@@ -1,0 +1,295 @@
+import asyncio
+import json
+import logging
+from collections.abc import Sequence
+from dataclasses import dataclass
+from functools import partial
+from typing import assert_never
+
+import httpx
+import httpx2
+from langchain.chat_models import init_chat_model
+from langchain_core.exceptions import ModelError, OutputParserException
+from langchain_core.language_models import BaseChatModel, LanguageModelInput
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, convert_to_messages
+from langchain_core.prompt_values import PromptValue
+from langchain_core.runnables import Runnable, RunnableConfig, RunnableLambda
+from langchain_core.utils.json import parse_json_markdown
+from pydantic import BaseModel, ValidationError
+
+from applywell.config import Settings
+from applywell.schemas.llm import ModelChoice, Provider, StructuredOutputMethod
+
+LOGGERS_THAT_RECORD_PROMPTS = (
+    "anthropic",
+    "google_genai",
+    "groq",
+    "httpcore",
+    "openai",
+    "openrouter",
+)
+KEY_FOR_SERVERS_WITHOUT_ONE = "no-key-needed"
+NORMAL_FINISHES = {
+    Provider.GROQ: ("finish_reason", frozenset({"stop", "tool_calls"})),
+    Provider.GOOGLE_GENAI: ("finish_reason", frozenset({"STOP"})),
+    Provider.OPENAI: ("finish_reason", frozenset({"stop", "tool_calls", "completed"})),
+    Provider.ANTHROPIC: ("stop_reason", frozenset({"end_turn", "tool_use", "stop_sequence"})),
+    Provider.OPENROUTER: ("finish_reason", frozenset({"stop", "tool_calls"})),
+    Provider.OLLAMA: ("done_reason", frozenset({"stop"})),
+}
+UNFINISHED_ANSWER_ERROR_NAMES = frozenset(
+    {"ContentFilterFinishReasonError", "LengthFinishReasonError"}
+)
+
+
+class AiNotConfiguredError(Exception):
+    """No AI model is set: LLM_MODEL is empty."""
+
+
+class ModelInputError(Exception):
+    """The prompt cannot be turned into messages. Its content is left out."""
+
+
+class InvalidModelAnswerError(Exception):
+    """The model did not give a complete answer in the requested schema. It is not kept."""
+
+
+class ModelProviderError(Exception):
+    """The provider call failed. Its own message is dropped: it can quote the prompt."""
+
+    def __init__(self, provider: Provider, error_name: str, status_code: int | None) -> None:
+        status = "" if status_code is None else f", HTTP {status_code}"
+        super().__init__(f"The {provider} model call failed ({error_name}{status})")
+        self.status_code = status_code
+
+
+class RejectedGeneration(BaseModel):
+    failed_generation: object = None
+
+
+class ProviderErrorBody(RejectedGeneration):
+    error: RejectedGeneration | None = None
+
+
+@dataclass(frozen=True)
+class CandidateModel:
+    model: BaseChatModel
+    provider: Provider
+
+
+def structured_model[AnswerT: BaseModel](
+    settings: Settings, schema: type[AnswerT]
+) -> Runnable[LanguageModelInput, AnswerT]:
+    """Build the configured model for one schema. The runnable is asynchronous only."""
+    choices = settings.chat_models()
+    if not choices:
+        raise AiNotConfiguredError("Set LLM_MODEL to use the AI features")
+    return structured_chain(
+        [build_chat_model(settings, choice) for choice in choices],
+        schema,
+        method=settings.llm_structured_output_method,
+        max_retries=settings.llm_max_retries,
+        timeout_seconds=settings.llm_timeout_seconds,
+    )
+
+
+def structured_chain[AnswerT: BaseModel](
+    candidates: Sequence[CandidateModel],
+    schema: type[AnswerT],
+    *,
+    method: StructuredOutputMethod | None,
+    max_retries: int,
+    timeout_seconds: float,
+) -> Runnable[LanguageModelInput, AnswerT]:
+    primary, *fallbacks = [
+        _answering_step(candidate, schema, method, max_retries, timeout_seconds)
+        for candidate in candidates
+    ]
+    chain = (
+        primary.with_fallbacks(fallbacks, exceptions_to_handle=(ModelProviderError,))
+        if fallbacks
+        else primary
+    )
+    return RunnableLambda(_as_messages) | chain
+
+
+def build_chat_model(settings: Settings, choice: ModelChoice) -> CandidateModel:
+    _keep_prompts_out_of_the_logs()
+    key = choice.api_key.get_secret_value() if choice.api_key else None
+    options: dict[str, object] = {}
+    if choice.base_url:
+        options["base_url"] = choice.base_url
+    if settings.llm_temperature is not None:
+        options["temperature"] = settings.llm_temperature
+    timeout = settings.llm_timeout_seconds
+    match choice.provider:
+        case Provider.GROQ | Provider.ANTHROPIC:
+            options.update(api_key=key, timeout=timeout, max_retries=0)
+        case Provider.OPENAI:
+            options.update(api_key=key or KEY_FOR_SERVERS_WITHOUT_ONE, timeout=timeout)
+            options.update(max_retries=0)
+        case Provider.GOOGLE_GENAI:
+            # This client counts attempts, not retries.
+            options.update(api_key=key, timeout=timeout, max_retries=1, vertexai=False)
+        case Provider.OPENROUTER:
+            # Its client retries for up to an hour unless told not to; it takes milliseconds.
+            options.update(
+                api_key=key,
+                timeout=int(timeout * 1000),
+                max_retries=0,
+                model_kwargs={"retries": None},
+            )
+        case Provider.OLLAMA:
+            options.update(client_kwargs={"timeout": timeout})
+        case _:
+            assert_never(choice.provider)
+    model = init_chat_model(
+        choice.name,
+        model_provider=choice.provider.value,
+        configurable_fields=None,
+        config_prefix=None,
+        **options,
+    )
+    return CandidateModel(model, choice.provider)
+
+
+def _as_messages(prompt: LanguageModelInput) -> list[BaseMessage]:
+    try:
+        match prompt:
+            case PromptValue():
+                return prompt.to_messages()
+            case str():
+                return [HumanMessage(content=prompt)]
+            case _:
+                return convert_to_messages(prompt)
+    except ValidationError as error:
+        problem = "; ".join(
+            f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}"
+            for item in error.errors(include_url=False, include_input=False, include_context=False)
+        )
+    except (KeyError, NotImplementedError, TypeError, ValueError) as error:
+        problem = type(error).__name__
+    raise ModelInputError(f"The prompt is not valid: {problem}")
+
+
+def _answering_step[AnswerT: BaseModel](
+    candidate: CandidateModel,
+    schema: type[AnswerT],
+    method: StructuredOutputMethod | None,
+    max_retries: int,
+    timeout_seconds: float,
+) -> Runnable[list[BaseMessage], AnswerT]:
+    arguments = {} if method is None else {"method": method}
+    structured: Runnable[LanguageModelInput, object] = candidate.model.with_structured_output(
+        schema, include_raw=True, **arguments
+    )
+
+    async def attempt(messages: list[BaseMessage], config: RunnableConfig) -> object:
+        # The clients' own timeouts restart with every byte; this one limits the whole attempt.
+        async with asyncio.timeout(timeout_seconds):
+            return await structured.ainvoke(messages, config)
+
+    attempts = RunnableLambda(attempt).with_retry(
+        retry_if_exception_type=_is_transient, stop_after_attempt=max_retries + 1
+    )
+
+    async def answer(messages: list[BaseMessage], config: RunnableConfig) -> AnswerT:
+        try:
+            result = await attempts.ainvoke(messages, config)
+        except Exception as error:
+            failure = _safe_failure(candidate.provider, schema, error)
+        else:
+            return _complete_answer(candidate.provider, schema, result)
+        # Raised outside the handler, so the provider's error is not attached as context.
+        raise failure
+
+    return RunnableLambda(answer)
+
+
+def _complete_answer[AnswerT: BaseModel](
+    provider: Provider, schema: type[AnswerT], result: object
+) -> AnswerT:
+    match result:
+        case {"raw": AIMessage() as raw, "parsed": parsed} if isinstance(parsed, schema):
+            if _finished_normally(provider, raw):
+                return parsed
+    raise _invalid_answer(schema)
+
+
+def _finished_normally(provider: Provider, raw: AIMessage) -> bool:
+    key, normal_reasons = NORMAL_FINISHES[provider]
+    if raw.response_metadata.get(key) not in normal_reasons:
+        return False
+    if raw.tool_calls:
+        return True
+    # The schema parser repairs cut-off JSON, so the text must also be complete on its own.
+    try:
+        parse_json_markdown(raw.text, parser=partial(json.loads, strict=False))
+    except json.JSONDecodeError:
+        return False
+    return True
+
+
+def _invalid_answer(schema: type[BaseModel]) -> InvalidModelAnswerError:
+    return InvalidModelAnswerError(
+        f"The AI model gave no complete answer that fits {schema.__name__}"
+    )
+
+
+def _safe_failure(
+    provider: Provider, schema: type[BaseModel], error: Exception
+) -> InvalidModelAnswerError | ModelProviderError:
+    if (
+        isinstance(error, OutputParserException)
+        or _rejects_the_schema(schema, error)
+        or type(error).__name__ in UNFINISHED_ANSWER_ERROR_NAMES
+        or _quotes_a_rejected_generation(error)
+    ):
+        return _invalid_answer(schema)
+    return ModelProviderError(provider, type(error).__name__, _status_code(error))
+
+
+def _rejects_the_schema(schema: type[BaseModel], error: Exception) -> bool:
+    title = schema.model_config.get("title") or schema.__name__
+    return isinstance(error, ValidationError) and error.title == title
+
+
+def _quotes_a_rejected_generation(error: Exception) -> bool:
+    # Groq answers HTTP 400 with the model's own text when the model writes a bad answer.
+    try:
+        body = ProviderErrorBody.model_validate(getattr(error, "body", None))
+    except ValidationError:
+        return False
+    details = body.error or body
+    return details.failed_generation is not None
+
+
+def _status_code(error: BaseException) -> int | None:
+    # Gemini's errors keep the status on the SDK error they were raised from.
+    for source in (error, error.__cause__):
+        for attribute in ("status_code", "code"):
+            if isinstance(status := getattr(source, attribute, None), int):
+                return status
+    return None
+
+
+def _is_transient(error: BaseException) -> bool:
+    network_errors = (ConnectionError, TimeoutError, httpx.TransportError, httpx2.TransportError)
+    if isinstance(error, network_errors):
+        return True
+    if isinstance(error, ModelError) and error.is_retryable:
+        return True
+    if isinstance(error.__cause__, network_errors):
+        return True
+    status = _status_code(error)
+    return status is not None and (
+        status in (httpx.codes.REQUEST_TIMEOUT, httpx.codes.TOO_MANY_REQUESTS)
+        or status >= httpx.codes.INTERNAL_SERVER_ERROR
+    )
+
+
+def _keep_prompts_out_of_the_logs() -> None:
+    for name in LOGGERS_THAT_RECORD_PROMPTS:
+        logger = logging.getLogger(name)
+        if logger.getEffectiveLevel() < logging.INFO:
+            logger.setLevel(logging.INFO)

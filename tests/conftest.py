@@ -12,6 +12,15 @@ from applywell.db.connection import Database
 
 ROOT = Path(__file__).parent.parent
 TEST_APPLICATION_NAME = "applywell-tests"
+REQUIRED_VARIABLES = {
+    "DEBUG": "true",
+    "POSTGRES_USER": "applywell",
+    "POSTGRES_PASSWORD": "a-real-database-password",
+    "POSTGRES_DB": "applywell",
+    "REDIS_PASSWORD": "a-real-redis-password",
+    "APP_PASSWORD": "a-real-app-password",
+    "SECRET_KEY": "a-real-secret-key-of-sufficient-length",
+}
 
 
 async def eventually(condition: Callable[[], Awaitable[bool]], timeout_seconds: float = 20) -> None:
@@ -29,6 +38,14 @@ async def count_connections(database: Database, application_name: str) -> int:
             {"name": application_name},
         )
     return int(count or 0)
+
+
+@pytest.fixture
+def required_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in Settings.model_fields:
+        monkeypatch.delenv(name.upper(), raising=False)
+    for name, value in REQUIRED_VARIABLES.items():
+        monkeypatch.setenv(name, value)
 
 
 @pytest.fixture(scope="session")

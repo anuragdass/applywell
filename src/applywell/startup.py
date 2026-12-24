@@ -1,6 +1,7 @@
 import logging
 import sys
 
+from applywell.ambient import forget_ambient_ai_variables
 from applywell.config import ConfigurationError, Settings, load_settings
 from applywell.logs import configure_logging
 
@@ -8,6 +9,7 @@ logger = logging.getLogger(__name__)
 
 
 def settings_or_exit() -> Settings:
+    forget_ambient_ai_variables()
     try:
         settings = load_settings()
     except ConfigurationError as error:

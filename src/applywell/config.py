@@ -13,6 +13,7 @@ from pydantic import (
 from pydantic_core import ErrorDetails
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from applywell.schemas.llm import PROVIDERS_WITHOUT_JSON_MODE, ModelChoice, StructuredOutputMethod
 from applywell.schemas.mail import Mailbox, SmtpSecurity, parse_mailbox
 
 PLACEHOLDER_PREFIX = "change-me"
@@ -118,6 +119,17 @@ class Settings(BaseSettings):
     feed_max_postings: int = Field(default=20_000, ge=1, le=100_000)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
+    llm_model: str | None = None
+    llm_api_key: SecretStr | None = None
+    llm_base_url: str | None = None
+    llm_fallback_model: str | None = None
+    llm_fallback_api_key: SecretStr | None = None
+    llm_fallback_base_url: str | None = None
+    llm_structured_output_method: StructuredOutputMethod | None = None
+    llm_timeout_seconds: float = Field(default=60, ge=1, le=600)
+    llm_max_retries: int = Field(default=2, ge=0, le=10)
+    llm_temperature: float | None = Field(default=None, ge=0, le=2)
+
     @field_validator("allowed_hosts", mode="before")
     @classmethod
     def split_hosts(cls, value: object) -> object:
@@ -221,18 +233,27 @@ class Settings(BaseSettings):
             raise ValueError("use only letters, digits and the characters . _ ~ -")
         return value
 
-    @field_validator("postgres_password", "redis_password", "app_password", "secret_key")
+    @field_validator(
+        "postgres_password",
+        "redis_password",
+        "app_password",
+        "secret_key",
+        "llm_api_key",
+        "llm_fallback_api_key",
+    )
     @classmethod
-    def refuse_unusable_secret(cls, value: SecretStr, info: ValidationInfo) -> SecretStr:
+    def refuse_unusable_secret(
+        cls, value: SecretStr | None, info: ValidationInfo
+    ) -> SecretStr | None:
+        if value is None:
+            return None
         secret = value.get_secret_value()
         if secret != secret.strip():
             raise ValueError("remove the spaces at the start or end")
         if secret.lower().startswith(PLACEHOLDER_PREFIX):
             raise ValueError("replace the placeholder with your own value")
         if info.data.get("debug") is False and secret.lower().startswith(LOCAL_ONLY_PREFIX):
-            raise ValueError(
-                "the published local-only value works only with DEBUG=true; set your own value"
-            )
+            raise ValueError("a local-only- value works only with DEBUG=true; set your own value")
         return value
 
     @model_validator(mode="after")
@@ -273,6 +294,28 @@ class Settings(BaseSettings):
             )
         return self
 
+    @model_validator(mode="after")
+    def require_usable_models(self) -> Self:
+        method = self.llm_structured_output_method
+        for choice in self.chat_models():
+            if method == "json_mode" and choice.provider in PROVIDERS_WITHOUT_JSON_MODE:
+                raise ValueError(
+                    f"LLM_STRUCTURED_OUTPUT_METHOD=json_mode is not supported by {choice.provider}"
+                )
+        return self
+
+    def chat_models(self) -> tuple[ModelChoice, ...]:
+        primary = _model_choice("LLM", self.llm_model, self.llm_api_key, self.llm_base_url)
+        fallback = _model_choice(
+            "LLM_FALLBACK",
+            self.llm_fallback_model,
+            self.llm_fallback_api_key,
+            self.llm_fallback_base_url,
+        )
+        if fallback and not primary:
+            raise ValueError("LLM_MODEL must be set when LLM_FALLBACK_MODEL is")
+        return tuple(choice for choice in (primary, fallback) if choice)
+
     @property
     def secure_cookies(self) -> bool:
         if self.session_cookie_secure is None:
@@ -288,6 +331,16 @@ def describe_problem(problem: ErrorDetails) -> str:
             return f"use at least {problem.get('ctx', {}).get('min_length')} characters"
         case _:
             return problem["msg"].removeprefix("Value error, ")
+
+
+def _model_choice(
+    prefix: str, model: str | None, api_key: SecretStr | None, base_url: str | None
+) -> ModelChoice | None:
+    if model:
+        return ModelChoice.from_variables(prefix, model, api_key, base_url)
+    if api_key or base_url:
+        raise ValueError(f"{prefix}_MODEL must be set when {prefix}_API_KEY or _BASE_URL is")
+    return None
 
 
 def load_settings() -> Settings:
