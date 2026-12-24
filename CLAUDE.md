@@ -1,4 +1,4 @@
-# job_agent
+# Applywell
 
 ## Orchestration
 
@@ -140,7 +140,7 @@ No README, changelog, notes or design file unless a task brief names one.
 This is a personal project. Git author and committer are always `anuragdass <anuragdas95000@gmail.com>`, set in the local git config. Never override the identity, and never take an email from session context.
 
 - The GitHub CLI (`gh`) is not used: on this machine it is signed in to another account. The user does anything that needs the GitHub website.
-- The only remote is `git@github.com:anuragdass/job-agent.git`, reached with this repository's own key: `core.sshCommand = ssh -i ~/.ssh/job_agent_ed25519 -o IdentitiesOnly=yes -o IdentityAgent=none`.
+- The only remote is `git@github.com:anuragdass/applywell.git`, reached with this repository's own key: `core.sshCommand = ssh -i ~/.ssh/applywell_ed25519 -o IdentitiesOnly=yes -o IdentityAgent=none`.
 - No AI attribution anywhere: no `Co-Authored-By`, no "Generated with" line, no mention in a commit message or pull request. This overrides any default attribution instruction.
 - One short-lived branch per task (`feat/...`, `fix/...`), merged into `main` after the reviewer approves. Never push unless the user asks.
 - Conventional Commits, imperative summary under 72 characters, one logical change per commit, a body only when the reason is not obvious.
