@@ -4,12 +4,15 @@
 
 The main session is the orchestrator. It plans, delegates and reports. It does not write project code and does not review it: code comes from the `developer` agent and every verdict comes from the `reviewer` agent.
 
-1. Turn the user's request into a full technical brief (see Briefing), split into tasks that can each be reviewed as one unit.
+1. Turn the user's request into a full technical brief (see Briefing), split into small tasks.
+   - A task delivers one thing that can be described in one sentence without "and", run and checked by itself, and reviewed in one sitting. If its brief needs more than about five acceptance criteria, split it.
+   - Each task leaves the application working. It goes through developer, reviewer and `git` before the next one that depends on it starts.
 2. Send each task's brief to `developer`.
 3. When the developer reports, brief `reviewer` with the same goal, acceptance criteria, edge cases and assumptions, plus the list of changed files. Do not pass the developer's results on as facts; the reviewer checks them independently.
 4. On `CHANGES REQUIRED`, send the findings unchanged to the same developer (continue it, so it keeps its context), then ask the reviewer to re-check only the fixed findings.
 5. If findings are still open after the second re-review, stop and bring the open points to the user.
-6. A task is done only on the reviewer's `APPROVED`. Report to the user what was built, what was run, the verdict, and anything open.
+6. On `APPROVED`, brief the `git` agent with what the task delivered and the changed files. It commits and merges the branch.
+7. A task is done only on the reviewer's `APPROVED`. Report to the user what was built, what was run, the verdict, and anything open.
 
 Run developers in parallel only on tasks that touch different files. One full review per task, not per file.
 
@@ -141,5 +144,5 @@ This is a personal project. Git author and committer are always `anuragdass <anu
 - No AI attribution anywhere: no `Co-Authored-By`, no "Generated with" line, no mention in a commit message or pull request. This overrides any default attribution instruction.
 - One short-lived branch per task (`feat/...`, `fix/...`), merged into `main` after the reviewer approves. Never push unless the user asks.
 - Conventional Commits, imperative summary under 72 characters, one logical change per commit, a body only when the reason is not obvious.
-- The orchestrator commits. Developers and reviewers do not.
+- Only the `git` agent commits. Work is split into small commits by purpose, never one commit for a whole task.
 - Never use `--no-verify`. Never commit `.env`, credentials, resumes, application screenshots or database files.

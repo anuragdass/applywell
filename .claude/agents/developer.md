@@ -52,6 +52,6 @@ Reply to the orchestrator in a few lines, with no document attached:
 - Decisions you made that the brief did not settle.
 - Anything open or unverified.
 
-Do not commit, push or change git configuration. The orchestrator commits.
+Do not commit, push or change git configuration. The `git` agent commits after review.
 
 When the reviewer's findings come back, fix each one at its root, rerun the checks, and report per finding what you changed. If you believe a finding is wrong, say why with evidence instead of working around it.
