@@ -1,0 +1,151 @@
+import asyncio
+from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
+
+import httpx2
+from pydantic import BaseModel, JsonValue, ValidationError
+
+from applywell.clients.html_text import UnreadableMarkupError
+from applywell.config import Settings
+from applywell.schemas.jobs import (
+    REJECTION_REASON_LENGTH,
+    BoardListing,
+    ExternalId,
+    JobPosting,
+    NumericId,
+    RejectedPosting,
+)
+
+_LONGEST_RETRY_AFTER_SECONDS = 86_400.0
+
+
+class JobFeedError(Exception):
+    pass
+
+
+class BoardNameInvalidError(JobFeedError):
+    pass
+
+
+class BoardNotFoundError(JobFeedError):
+    pass
+
+
+class BoardUnavailableError(JobFeedError):
+    def __init__(self, message: str, retry_after_seconds: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after_seconds = retry_after_seconds
+
+
+class FeedResponseInvalidError(JobFeedError):
+    pass
+
+
+class _Identified(BaseModel):
+    id: NumericId | ExternalId
+
+
+async def fetch_feed(
+    http: httpx2.AsyncClient,
+    url: str,
+    *,
+    params: dict[str, str],
+    settings: Settings,
+) -> bytes:
+    timeout_seconds = settings.feed_timeout_seconds
+    max_bytes = settings.feed_max_response_bytes
+    try:
+        async with (
+            asyncio.timeout(timeout_seconds),
+            http.stream(
+                "GET", url, params=params, follow_redirects=False, timeout=timeout_seconds
+            ) as response,
+        ):
+            _require_success(response)
+            _require_single_encoding(response)
+            body = bytearray()
+            async for chunk in response.aiter_bytes():
+                body += chunk
+                if len(body) > max_bytes:
+                    raise FeedResponseInvalidError(f"the response exceeds {max_bytes} bytes")
+            return bytes(body)
+    except (TimeoutError, httpx2.TimeoutException) as error:
+        raise BoardUnavailableError("the job board did not answer in time") from error
+    except httpx2.DecodingError as error:
+        raise FeedResponseInvalidError("the response could not be decompressed") from error
+    except httpx2.TransportError as error:
+        raise BoardUnavailableError("the connection to the job board failed") from error
+
+
+def collect_listing(
+    items: Sequence[JsonValue], parse: Callable[[JsonValue], JobPosting], *, max_postings: int
+) -> BoardListing:
+    if len(items) > max_postings:
+        raise FeedResponseInvalidError(f"the feed lists more than {max_postings} postings")
+    postings: dict[str, JobPosting] = {}
+    rejected: list[RejectedPosting] = []
+    for item in items:
+        try:
+            posting = parse(item)
+        except (ValidationError, UnreadableMarkupError) as error:
+            rejected.append(RejectedPosting(external_id=_identify(item), reason=_reason(error)))
+            continue
+        if posting.external_id in postings:
+            rejected.append(
+                RejectedPosting(
+                    external_id=posting.external_id, reason="the id repeats an earlier posting"
+                )
+            )
+            continue
+        postings[posting.external_id] = posting
+    return BoardListing(postings=tuple(postings.values()), rejected=tuple(rejected))
+
+
+def _require_success(response: httpx2.Response) -> None:
+    status = response.status_code
+    if status == httpx2.codes.OK:
+        return
+    if status == httpx2.codes.NOT_FOUND:
+        raise BoardNotFoundError("the job board does not exist")
+    if status == httpx2.codes.TOO_MANY_REQUESTS or httpx2.codes.is_server_error(status):
+        raise BoardUnavailableError(
+            f"the job board answered with status {status}",
+            _retry_after_seconds(response.headers.get("Retry-After")),
+        )
+    raise FeedResponseInvalidError(f"the job board answered with status {status}")
+
+
+def _require_single_encoding(response: httpx2.Response) -> None:
+    if len(response.headers.get_list("content-encoding", split_commas=True)) > 1:
+        raise FeedResponseInvalidError("the response is encoded more than once")
+
+
+def _retry_after_seconds(value: str | None) -> float | None:
+    if value is None:
+        return None
+    if value.isascii() and value.isdigit():
+        return min(float(value), _LONGEST_RETRY_AFTER_SECONDS)
+    try:
+        moment = parsedate_to_datetime(value)
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        return None
+    remaining = (moment - datetime.now(UTC)).total_seconds()
+    return min(max(0.0, remaining), _LONGEST_RETRY_AFTER_SECONDS)
+
+
+def _identify(item: JsonValue) -> str | None:
+    try:
+        return str(_Identified.model_validate(item).id)
+    except ValidationError:
+        return None
+
+
+def _reason(error: ValidationError | UnreadableMarkupError) -> str:
+    if isinstance(error, UnreadableMarkupError):
+        return f"content: {error}"
+    problem = error.errors(include_url=False, include_input=False, include_context=False)[0]
+    location = ".".join(str(part) for part in problem["loc"]) or "posting"
+    return f"{location}: {problem['msg']}"[:REJECTION_REASON_LENGTH]

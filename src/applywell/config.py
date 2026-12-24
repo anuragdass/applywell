@@ -102,6 +102,9 @@ class Settings(BaseSettings):
     prune_max_retries: int = Field(default=3, ge=0, le=20)
     shutdown_timeout_seconds: int = Field(default=10, ge=1, lt=20)
     db_migration_lock_timeout_seconds: float = Field(default=10, ge=0.1, le=600)
+    feed_timeout_seconds: float = Field(default=20, ge=0.1, le=300)
+    feed_max_response_bytes: int = Field(default=25_000_000, ge=1, le=200_000_000)
+    feed_max_postings: int = Field(default=20_000, ge=1, le=100_000)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
     @field_validator("allowed_hosts", mode="before")
