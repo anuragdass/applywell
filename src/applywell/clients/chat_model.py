@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import math
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -15,6 +16,7 @@ from langchain_core.language_models import BaseChatModel, LanguageModelInput
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, convert_to_messages
 from langchain_core.prompt_values import PromptValue
 from langchain_core.runnables import Runnable, RunnableConfig, RunnableLambda
+from langchain_core.runnables.retry import ExponentialJitterParams
 from langchain_core.utils.json import parse_json_markdown
 from pydantic import BaseModel, ValidationError
 
@@ -43,6 +45,7 @@ UNFINISHED_ANSWER_ERROR_NAMES = frozenset(
 )
 TIMEOUT_ERRORS = (TimeoutError, httpx.TimeoutException, httpx2.TimeoutException)
 NETWORK_ERRORS = (ConnectionError, TimeoutError, httpx.TransportError, httpx2.TransportError)
+RETRY_WAIT = ExponentialJitterParams(initial=1, exp_base=2, jitter=1)
 
 
 class AiNotConfiguredError(Exception):
@@ -133,6 +136,15 @@ def structured_chain[AnswerT: BaseModel](
     return RunnableLambda(_as_messages) | chain
 
 
+def longest_wait_seconds(max_retries: int, timeout_seconds: float) -> int:
+    """How long one model can take in all: every attempt timing out, and the waits between."""
+    waits = sum(
+        RETRY_WAIT["initial"] * RETRY_WAIT["exp_base"] ** retry + RETRY_WAIT["jitter"]
+        for retry in range(max_retries)
+    )
+    return math.ceil((max_retries + 1) * timeout_seconds + waits)
+
+
 def build_chat_model(settings: Settings, choice: ModelChoice) -> CandidateModel:
     _keep_prompts_out_of_the_logs()
     key = choice.api_key.get_secret_value() if choice.api_key else None
@@ -210,7 +222,9 @@ def _answering_step[AnswerT: BaseModel](
             return await structured.ainvoke(messages, config)
 
     attempts = RunnableLambda(attempt).with_retry(
-        retry_if_exception_type=_is_transient, stop_after_attempt=max_retries + 1
+        retry_if_exception_type=_is_transient,
+        stop_after_attempt=max_retries + 1,
+        exponential_jitter_params=RETRY_WAIT,
     )
 
     async def answer(messages: list[BaseMessage], config: RunnableConfig) -> AnswerT:
