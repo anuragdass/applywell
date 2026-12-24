@@ -1,8 +1,9 @@
 import asyncio
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from functools import partial
 from typing import assert_never
 
@@ -40,6 +41,8 @@ NORMAL_FINISHES = {
 UNFINISHED_ANSWER_ERROR_NAMES = frozenset(
     {"ContentFilterFinishReasonError", "LengthFinishReasonError"}
 )
+TIMEOUT_ERRORS = (TimeoutError, httpx.TimeoutException, httpx2.TimeoutException)
+NETWORK_ERRORS = (ConnectionError, TimeoutError, httpx.TransportError, httpx2.TransportError)
 
 
 class AiNotConfiguredError(Exception):
@@ -54,13 +57,26 @@ class InvalidModelAnswerError(Exception):
     """The model did not give a complete answer in the requested schema. It is not kept."""
 
 
+class NetworkFailure(StrEnum):
+    TIMED_OUT = "timed_out"
+    UNREACHABLE = "unreachable"
+
+
 class ModelProviderError(Exception):
     """The provider call failed. Its own message is dropped: it can quote the prompt."""
 
-    def __init__(self, provider: Provider, error_name: str, status_code: int | None) -> None:
+    def __init__(
+        self,
+        provider: Provider,
+        error_name: str,
+        status_code: int | None,
+        network_failure: NetworkFailure | None,
+    ) -> None:
         status = "" if status_code is None else f", HTTP {status_code}"
         super().__init__(f"The {provider} model call failed ({error_name}{status})")
+        self.error_name = error_name
         self.status_code = status_code
+        self.network_failure = network_failure
 
 
 class RejectedGeneration(BaseModel):
@@ -246,7 +262,25 @@ def _safe_failure(
         or _quotes_a_rejected_generation(error)
     ):
         return _invalid_answer(schema)
-    return ModelProviderError(provider, type(error).__name__, _status_code(error))
+    status = _status_code(error)
+    network_failure = _network_failure(error) if status is None else None
+    return ModelProviderError(provider, type(error).__name__, status, network_failure)
+
+
+def _network_failure(error: BaseException) -> NetworkFailure | None:
+    # The clients wrap the transport's error once or twice.
+    causes = tuple(_causes(error))
+    if any(isinstance(cause, TIMEOUT_ERRORS) for cause in causes):
+        return NetworkFailure.TIMED_OUT
+    if any(isinstance(cause, NETWORK_ERRORS) for cause in causes):
+        return NetworkFailure.UNREACHABLE
+    return None
+
+
+def _causes(error: BaseException | None) -> Iterator[BaseException]:
+    while error is not None:
+        yield error
+        error = error.__cause__
 
 
 def _rejects_the_schema(schema: type[BaseModel], error: Exception) -> bool:
@@ -274,12 +308,11 @@ def _status_code(error: BaseException) -> int | None:
 
 
 def _is_transient(error: BaseException) -> bool:
-    network_errors = (ConnectionError, TimeoutError, httpx.TransportError, httpx2.TransportError)
-    if isinstance(error, network_errors):
+    if isinstance(error, NETWORK_ERRORS):
         return True
     if isinstance(error, ModelError) and error.is_retryable:
         return True
-    if isinstance(error.__cause__, network_errors):
+    if isinstance(error.__cause__, NETWORK_ERRORS):
         return True
     status = _status_code(error)
     return status is not None and (
