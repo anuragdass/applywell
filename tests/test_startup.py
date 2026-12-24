@@ -5,20 +5,43 @@ import sys
 import pytest
 
 
-@pytest.mark.parametrize(
-    ("password", "status"), [("a-real-app-password", 0), ("change-me-app-password", 1)]
-)
-async def test_the_settings_check_fails_on_an_unusable_value(password: str, status: int) -> None:
+async def run_preflight(environment: dict[str, str]) -> tuple[int | None, str]:
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
         "applywell.startup",
-        env=os.environ | {"APP_PASSWORD": password},
+        env=os.environ | environment,
         stderr=asyncio.subprocess.PIPE,
     )
     async with asyncio.timeout(20):
         _, errors = await process.communicate()
+    return process.returncode, errors.decode()
 
-    assert process.returncode == status
-    assert ("APP_PASSWORD" in errors.decode()) is bool(status)
-    assert password not in errors.decode()
+
+@pytest.mark.parametrize(
+    ("password", "status"), [("a-real-app-password", 0), ("change-me-app-password", 1)]
+)
+async def test_the_settings_check_fails_on_an_unusable_value(password: str, status: int) -> None:
+    returncode, errors = await run_preflight({"APP_PASSWORD": password})
+
+    assert returncode == status
+    assert ("APP_PASSWORD" in errors) is bool(status)
+    assert password not in errors
+
+
+@pytest.mark.parametrize(("debug", "mode"), [("true", "local mode"), ("false", "production mode")])
+async def test_the_settings_check_says_which_mode_runs(debug: str, mode: str) -> None:
+    password = "a-real-app-password"
+    returncode, errors = await run_preflight(
+        {
+            "DEBUG": debug,
+            "ALLOWED_HOSTS": "localhost",
+            "APP_PASSWORD": password,
+            "LOG_LEVEL": "INFO",
+        }
+    )
+
+    assert returncode == 0
+    assert errors.count("Running in ") == 1
+    assert mode in errors
+    assert password not in errors
