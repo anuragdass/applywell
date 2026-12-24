@@ -2,10 +2,10 @@ from collections.abc import Callable
 
 import pytest
 
-from job_agent.config import Settings
-from job_agent.db.connection import Database
-from job_agent.web.middleware.headers import CONTENT_SECURITY_POLICY
-from job_agent.web.routes import overview
+from applywell.config import Settings
+from applywell.db.connection import Database
+from applywell.web.middleware.headers import CONTENT_SECURITY_POLICY
+from applywell.web.routes import overview
 from tests.web.conftest import RunningApp, csrf_token, running_app
 
 PROTECTED = ["/", "/agent/status", "/nowhere", "/logout"]
@@ -37,13 +37,13 @@ async def test_the_event_stream_needs_a_session(app: RunningApp) -> None:
 
 async def test_an_htmx_request_without_a_valid_session_leaves_the_page(app: RunningApp) -> None:
     async with app.client() as client:
-        client.cookies.set("job_agent_session", "tampered")
+        client.cookies.set("applywell_session", "tampered")
         response = await client.get("/agent/status", headers={"HX-Request": "true"})
 
     assert response.status_code == 401
     assert response.headers["HX-Redirect"] == "/login?expired=1"
     assert response.text == ""
-    assert 'job_agent_session=""' in response.headers["set-cookie"]
+    assert 'applywell_session=""' in response.headers["set-cookie"]
 
 
 async def test_a_stale_session_is_explained(app: RunningApp) -> None:
@@ -143,7 +143,7 @@ async def test_behind_https_only_an_https_origin_is_accepted(
         app.client() as client,
     ):
         page = await client.get("/login")
-        cookie = f"job_agent_login={page.cookies['job_agent_login']}"
+        cookie = f"applywell_login={page.cookies['applywell_login']}"
         form = {
             "password": app.settings.app_password.get_secret_value(),
             "csrf_token": csrf_token(page.text),
@@ -166,7 +166,7 @@ async def test_an_unexpected_error_shows_a_safe_page(
 
     monkeypatch.setattr(overview, "get_agent_state", fail)
     async with app.client() as client:
-        client.cookies.set("job_agent_session", app.context.signer.issue()[0])
+        client.cookies.set("applywell_session", app.context.signer.issue()[0])
         response = await client.get(
             "/agent/status" if htmx else "/", headers={"HX-Request": "true"} if htmx else {}
         )

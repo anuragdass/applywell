@@ -5,7 +5,7 @@ import pytest
 from celery.beat import SchedulingError
 from kombu.exceptions import OperationalError
 
-from job_agent.worker.log_filters import BrokerOutageFilter
+from applywell.worker.log_filters import BrokerOutageFilter
 
 type ExcInfo = tuple[type[BaseException], BaseException, TracebackType | None]
 

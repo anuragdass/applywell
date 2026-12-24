@@ -1,0 +1,60 @@
+import tempfile
+from datetime import timedelta
+from pathlib import Path
+
+from celery import Celery
+
+from applywell.config import Settings
+from applywell.worker.broker import broker_transport_options, broker_url
+from applywell.worker.tasks import HEARTBEAT_TASK, PRUNE_EVENTS_TASK
+
+BEAT_SCHEDULE_FILE = Path(tempfile.gettempdir()) / "celerybeat-schedule"
+
+
+def create_celery(settings: Settings) -> Celery:
+    app = Celery("applywell", include=["applywell.worker.tasks"], set_as_current=True)
+    app.conf.update(
+        broker_url=broker_url(settings),
+        broker_connection_timeout=settings.redis_timeout_seconds,
+        broker_connection_retry_on_startup=True,
+        broker_connection_max_retries=None,
+        broker_pool_acquire_timeout=settings.redis_timeout_seconds,
+        broker_transport_options=broker_transport_options(settings),
+        task_publish_retry_policy={
+            "max_retries": settings.broker_publish_max_retries,
+            "interval_start": 0,
+            "interval_step": settings.broker_publish_retry_interval_seconds,
+            "interval_max": settings.broker_publish_retry_interval_seconds,
+        },
+        task_annotations={PRUNE_EVENTS_TASK: {"max_retries": settings.prune_max_retries}},
+        task_serializer="json",
+        accept_content=["json"],
+        timezone="UTC",
+        enable_utc=True,
+        task_ignore_result=True,
+        task_acks_late=True,
+        task_reject_on_worker_lost=True,
+        task_soft_time_limit=settings.task_soft_time_limit_seconds,
+        task_time_limit=settings.task_time_limit_seconds,
+        worker_prefetch_multiplier=1,
+        worker_concurrency=settings.worker_concurrency,
+        worker_cancel_long_running_tasks_on_connection_loss=True,
+        worker_soft_shutdown_timeout=settings.worker_soft_shutdown_seconds,
+        beat_schedule_filename=str(BEAT_SCHEDULE_FILE),
+        beat_max_loop_interval=settings.heartbeat_interval_seconds,
+        beat_enable_remote_control=True,
+        beat_remote_control_max_tick_age=settings.heartbeat_timeout_seconds,
+        beat_schedule={
+            "heartbeat": {
+                "task": HEARTBEAT_TASK,
+                "schedule": timedelta(seconds=settings.heartbeat_interval_seconds),
+                "options": {"expires": settings.heartbeat_interval_seconds},
+            },
+            "prune-events": {
+                "task": PRUNE_EVENTS_TASK,
+                "schedule": timedelta(seconds=settings.events_prune_interval_seconds),
+                "options": {"expires": settings.events_prune_interval_seconds},
+            },
+        },
+    )
+    return app

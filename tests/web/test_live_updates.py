@@ -6,12 +6,12 @@ import httpx2
 import pytest
 from sqlalchemy import text
 
-from job_agent.config import Settings
-from job_agent.db.agent_state import set_paused
-from job_agent.db.connection import Database
-from job_agent.db.events import prune_events, send_heartbeat
-from job_agent.web.context import LISTENER_APPLICATION_NAME
-from job_agent.web.live.broker import Broker, LiveMessage
+from applywell.config import Settings
+from applywell.db.agent_state import set_paused
+from applywell.db.connection import Database
+from applywell.db.events import prune_events, send_heartbeat
+from applywell.web.context import LISTENER_APPLICATION_NAME
+from applywell.web.live.broker import Broker, LiveMessage
 from tests.conftest import eventually
 from tests.web.conftest import RunningApp, running_app
 from tests.web.sse import Received, server_sent_events

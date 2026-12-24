@@ -6,8 +6,8 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.pool import QueuePool
 
-from job_agent.db.connection import Database
-from job_agent.web.context import WEB_APPLICATION_NAME
+from applywell.db.connection import Database
+from applywell.web.context import WEB_APPLICATION_NAME
 from tests.conftest import count_connections, eventually
 from tests.web.conftest import RunningApp
 
@@ -24,7 +24,7 @@ async def open_raw_request(
     app: RunningApp, path: str, cookie: str
 ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
     reader, writer = await asyncio.open_connection("127.0.0.1", app.port)
-    headers = f"Host: 127.0.0.1\r\nCookie: job_agent_session={cookie}"
+    headers = f"Host: 127.0.0.1\r\nCookie: applywell_session={cookie}"
     writer.write(f"GET {path} HTTP/1.1\r\n{headers}\r\n\r\n".encode())
     await writer.drain()
     return reader, writer

@@ -6,7 +6,7 @@ from tests.web.conftest import RunningApp
 PROBE = """
 import sys
 
-from job_agent.web import health
+from applywell.web import health
 
 health.CONTAINER_PORT = int(sys.argv[1])
 try:

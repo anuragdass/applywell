@@ -8,11 +8,11 @@ import httpx2
 import pytest
 from sqlalchemy import text
 
-from job_agent.config import Settings
-from job_agent.db.connection import Database
-from job_agent.db.events import EVENTS_CHANNEL
-from job_agent.web import CONTAINER_PORT
-from job_agent.web.context import LISTENER_APPLICATION_NAME, WEB_APPLICATION_NAME
+from applywell.config import Settings
+from applywell.db.connection import Database
+from applywell.db.events import EVENTS_CHANNEL
+from applywell.web import CONTAINER_PORT
+from applywell.web.context import LISTENER_APPLICATION_NAME, WEB_APPLICATION_NAME
 from tests.conftest import count_connections, eventually
 from tests.web.conftest import RunningApp
 
@@ -61,7 +61,7 @@ async def test_the_process_exits_with_an_error_so_that_it_is_restarted(
         process = await asyncio.create_subprocess_exec(
             sys.executable,
             "-m",
-            "job_agent.web",
+            "applywell.web",
             env=os.environ,
             stdout=output,
             stderr=output,

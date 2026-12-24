@@ -4,8 +4,8 @@ from collections.abc import Callable
 import httpx2
 import pytest
 
-from job_agent.config import Settings
-from job_agent.db.connection import Database
+from applywell.config import Settings
+from applywell.db.connection import Database
 from tests.web.conftest import RunningApp, csrf_token, running_app
 from tests.web.markup import element
 
@@ -61,7 +61,7 @@ async def test_repeated_attempts_are_rate_limited(app: RunningApp) -> None:
 
 async def test_signing_out_ends_the_session_even_for_a_copied_cookie(app: RunningApp) -> None:
     async with app.signed_in_client() as (client, token), app.client() as thief:
-        thief.cookies.set("job_agent_session", client.cookies["job_agent_session"])
+        thief.cookies.set("applywell_session", client.cookies["applywell_session"])
         response = await client.post("/logout", data={"csrf_token": token})
         after = await thief.get("/")
 
@@ -110,7 +110,7 @@ async def assert_refused_with_a_fresh_form(
     client: httpx2.AsyncClient, app: RunningApp, refused: httpx2.Response
 ) -> None:
     assert (refused.status_code, refused.headers["location"]) == (303, "/login?retry=1")
-    assert "job_agent_session" not in client.cookies
+    assert "applywell_session" not in client.cookies
     form = (await client.get(refused.headers["location"])).text
     assert "That sign-in page was too old to use" in form
     accepted = await submit_form(client, app, csrf_token(form))
@@ -158,7 +158,7 @@ async def test_without_the_login_cookie_no_token_is_ever_accepted(
         refused = await submit_form(client, app, "anything")
 
     assert refused.headers["location"] == "/login?retry=1"
-    assert "job_agent_session" not in refused.headers.get("set-cookie", "")
+    assert "applywell_session" not in refused.headers.get("set-cookie", "")
 
 
 async def test_signing_in_clears_the_count_of_attempts(
@@ -197,7 +197,7 @@ async def test_an_expired_session_is_explained_and_removed(
         assert "set-cookie" not in stream.headers
         page = await client.get("/")
         assert page.headers["location"] == "/login?expired=1"
-        assert "job_agent_session" not in client.cookies
+        assert "applywell_session" not in client.cookies
         explained = await client.get(page.headers["location"])
 
     assert "Your session ended. Sign in again." in explained.text

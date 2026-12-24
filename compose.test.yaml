@@ -1,23 +1,23 @@
-name: job-agent-test
+name: applywell-test
 
 x-checks: &checks
-  image: job-agent-test:local
+  image: applywell-test:local
   build:
     context: .
     target: test
   init: true
 
 x-database-checks: &database-checks
-  image: job-agent-test:local
+  image: applywell-test:local
   build:
     context: .
     target: test
   init: true
   environment:
     POSTGRES_HOST: db
-    POSTGRES_USER: job_agent
+    POSTGRES_USER: applywell
     POSTGRES_PASSWORD: disposable-test-database
-    POSTGRES_DB: job_agent
+    POSTGRES_DB: applywell
     REDIS_HOST: redis
     REDIS_PASSWORD: disposable-test-redis
     APP_PASSWORD: disposable-test-password
@@ -33,13 +33,13 @@ services:
     image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     mem_limit: 768m
     environment:
-      POSTGRES_USER: job_agent
+      POSTGRES_USER: applywell
       POSTGRES_PASSWORD: disposable-test-database
-      POSTGRES_DB: job_agent
+      POSTGRES_DB: applywell
     tmpfs:
       - /var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U job_agent -d job_agent"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U applywell -d applywell"]
       interval: 2s
       retries: 30
 

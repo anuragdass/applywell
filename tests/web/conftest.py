@@ -7,10 +7,10 @@ from dataclasses import dataclass
 import httpx2
 import pytest
 
-from job_agent.config import Settings
-from job_agent.db.connection import Database
-from job_agent.web.context import AppContext
-from job_agent.web.server import LiveAwareServer
+from applywell.config import Settings
+from applywell.db.connection import Database
+from applywell.web.context import AppContext
+from applywell.web.server import LiveAwareServer
 from tests.conftest import eventually
 
 CSRF_FIELD = re.compile(r'name="csrf_token" value="([^"]+)"')

@@ -1,16 +1,16 @@
 import asyncio
 import random
 
-from job_agent.db.agent_state import get_agent_state, set_paused
-from job_agent.db.connection import Database
-from job_agent.db.events import (
+from applywell.db.agent_state import get_agent_state, set_paused
+from applywell.db.connection import Database
+from applywell.db.events import (
     can_resume_after,
     events_after,
     latest_event_id,
     prune_events,
     publish_event,
 )
-from job_agent.schemas.events import AgentStateChanged
+from applywell.schemas.events import AgentStateChanged
 
 WRITERS = 25
 

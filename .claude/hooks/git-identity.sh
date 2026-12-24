@@ -6,8 +6,8 @@ set -uo pipefail
 
 EXPECTED_EMAIL="anuragdas95000@gmail.com"
 EXPECTED_GITHUB="anuragdass"
-EXPECTED_REMOTE="git@github.com:anuragdass/job-agent.git"
-EXPECTED_KEY_NAME="job_agent_ed25519"
+EXPECTED_REMOTE="git@github.com:anuragdass/applywell.git"
+EXPECTED_KEY_NAME="applywell_ed25519"
 
 input=$(cat)
 cmd=$(jq -r '.tool_input.command // empty' <<<"$input")

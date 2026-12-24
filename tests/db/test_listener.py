@@ -1,5 +1,5 @@
-from job_agent.config import Settings
-from job_agent.db.listener import Listener
+from applywell.config import Settings
+from applywell.db.listener import Listener
 
 
 class IgnoringHandler:
@@ -21,7 +21,7 @@ async def test_the_listening_connection_uses_the_keepalive_settings(settings: Se
             "listener_keepalive_count": 9,
         }
     )
-    listener = Listener(changed, "job_agent-tests", (), IgnoringHandler())
+    listener = Listener(changed, "applywell-tests", (), IgnoringHandler())
 
     async with await listener._connect() as connection:
         parameters = connection.info.get_parameters()

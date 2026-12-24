@@ -2,13 +2,13 @@ import re
 
 import pytest
 
-from job_agent.config import ConfigurationError, Settings, load_settings
+from applywell.config import ConfigurationError, Settings, load_settings
 from tests.conftest import ROOT
 
 VALID = {
-    "POSTGRES_USER": "job_agent",
+    "POSTGRES_USER": "applywell",
     "POSTGRES_PASSWORD": "a-real-database-password",
-    "POSTGRES_DB": "job_agent",
+    "POSTGRES_DB": "applywell",
     "REDIS_PASSWORD": "a-real-redis-password",
     "APP_PASSWORD": "a-real-app-password",
     "SECRET_KEY": "a-real-secret-key-of-sufficient-length",

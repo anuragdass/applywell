@@ -12,7 +12,7 @@ async def test_the_settings_check_fails_on_an_unusable_value(password: str, stat
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
-        "job_agent.startup",
+        "applywell.startup",
         env=os.environ | {"APP_PASSWORD": password},
         stderr=asyncio.subprocess.PIPE,
     )

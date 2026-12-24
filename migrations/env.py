@@ -4,9 +4,9 @@ from alembic import context
 from sqlalchemy import Connection, pool
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from job_agent.db import models
-from job_agent.db.connection import database_url
-from job_agent.startup import settings_or_exit
+from applywell.db import models
+from applywell.db.connection import database_url
+from applywell.startup import settings_or_exit
 
 
 def run_migrations(connection: Connection) -> None:

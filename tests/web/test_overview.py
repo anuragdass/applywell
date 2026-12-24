@@ -1,10 +1,10 @@
 import asyncio
 from collections.abc import Callable
 
-from job_agent.config import Settings
-from job_agent.db.connection import Database
-from job_agent.db.events import send_heartbeat
-from job_agent.schemas.agent import WorkerStatus
+from applywell.config import Settings
+from applywell.db.connection import Database
+from applywell.db.events import send_heartbeat
+from applywell.schemas.agent import WorkerStatus
 from tests.conftest import eventually
 from tests.web.conftest import RunningApp, running_app
 from tests.web.markup import element, elements
@@ -138,7 +138,7 @@ async def test_an_unreachable_database_gives_a_friendly_503(
     settings = app_settings(postgres_port=1, heartbeat_timeout_seconds=0.3)
     async with running_app(settings, wait_for_listener=False) as app, app.client() as client:
         health = await client.get("/healthz")
-        client.cookies.set("job_agent_session", app.context.signer.issue()[0])
+        client.cookies.set("applywell_session", app.context.signer.issue()[0])
         page = await client.get("/")
         fragment = await client.get("/agent/status", headers=HTMX)
         await asyncio.sleep(0.6)
