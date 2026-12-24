@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 
 import httpx2
-from pydantic import JsonValue, TypeAdapter, ValidationError
+from pydantic import ConfigDict, JsonValue, TypeAdapter, ValidationError
 
 from applywell.clients.html_text import html_to_text
 from applywell.clients.job_feed import (
@@ -25,7 +25,9 @@ from applywell.schemas.lever import (
 
 _HOSTS: dict[LeverRegion, str] = {"global": "api.lever.co", "eu": "api.eu.lever.co"}
 _POSTINGS_URL = "https://{host}/v0/postings/{site}"
-_SITE_NAME: TypeAdapter[str] = TypeAdapter(LeverSiteName)
+_SITE_NAME: TypeAdapter[str] = TypeAdapter(
+    LeverSiteName, config=ConfigDict(hide_input_in_errors=True)
+)
 _WORKPLACES: dict[str, Workplace] = {
     "remote": "remote",
     "hybrid": "hybrid",
@@ -35,13 +37,17 @@ _WORKPLACES: dict[str, Workplace] = {
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
+def require_lever_site_name(site: str) -> None:
+    require_board_name(site, rule=_SITE_NAME, allowed="letters, digits, ., - or _")
+
+
 class LeverClient:
     def __init__(self, http: httpx2.AsyncClient, settings: Settings) -> None:
         self._http = http
         self._settings = settings
 
     async def list_jobs(self, site: str, *, region: LeverRegion = "global") -> BoardListing:
-        require_board_name(site, rule=_SITE_NAME, allowed="letters, digits, ., - or _")
+        require_lever_site_name(site)
         body = await fetch_feed(
             self._http,
             _POSTINGS_URL.format(host=_HOSTS[region], site=site),
