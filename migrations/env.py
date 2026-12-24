@@ -1,0 +1,38 @@
+import asyncio
+
+from alembic import context
+from sqlalchemy import Connection, pool
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from job_agent.db import models
+from job_agent.db.connection import database_url
+from job_agent.startup import settings_or_exit
+
+
+def run_migrations(connection: Connection) -> None:
+    context.configure(
+        connection=connection,
+        target_metadata=models.AgentStateRecord.metadata,
+        compare_type=True,
+        compare_server_default=True,
+    )
+    with context.begin_transaction():
+        context.run_migrations()
+
+
+async def migrate() -> None:
+    settings = settings_or_exit()
+    engine = create_async_engine(
+        database_url(settings),
+        poolclass=pool.NullPool,
+        connect_args={
+            "connect_timeout": settings.db_connect_timeout_seconds,
+            "options": f"-c lock_timeout={int(settings.db_migration_lock_timeout_seconds * 1000)}",
+        },
+    )
+    async with engine.connect() as connection:
+        await connection.run_sync(run_migrations)
+    await engine.dispose()
+
+
+asyncio.run(migrate())
