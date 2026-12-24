@@ -34,6 +34,14 @@ class BoardNotFoundError(JobFeedError):
     code = "board_not_found"
 
 
+class JobIdInvalidError(JobFeedError):
+    code = "job_id_invalid"
+
+
+class JobNotFoundError(JobFeedError):
+    code = "job_not_found"
+
+
 class BoardUnavailableError(JobFeedError):
     code = "board_unavailable"
 
@@ -63,6 +71,7 @@ async def fetch_feed(
     *,
     params: dict[str, str],
     settings: Settings,
+    not_found: JobFeedError | None = None,
 ) -> bytes:
     timeout_seconds = settings.feed_timeout_seconds
     max_bytes = settings.feed_max_response_bytes
@@ -73,7 +82,7 @@ async def fetch_feed(
                 "GET", url, params=params, follow_redirects=False, timeout=timeout_seconds
             ) as response,
         ):
-            _require_success(response)
+            _require_success(response, not_found)
             _require_single_encoding(response)
             body = bytearray()
             async for chunk in response.aiter_bytes():
@@ -113,12 +122,12 @@ def collect_listing(
     return BoardListing(postings=tuple(postings.values()), rejected=tuple(rejected))
 
 
-def _require_success(response: httpx2.Response) -> None:
+def _require_success(response: httpx2.Response, not_found: JobFeedError | None) -> None:
     status = response.status_code
     if status == httpx2.codes.OK:
         return
     if status == httpx2.codes.NOT_FOUND:
-        raise BoardNotFoundError("the job board does not exist")
+        raise not_found or BoardNotFoundError("the job board does not exist")
     if status == httpx2.codes.TOO_MANY_REQUESTS or httpx2.codes.is_server_error(status):
         raise BoardUnavailableError(
             f"the job board answered with status {status}",
