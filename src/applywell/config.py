@@ -27,6 +27,8 @@ REDIS_PASSWORD_PATTERN = re.compile(r"[A-Za-z0-9._~-]+")
 HOST_NAME_PATTERN = re.compile(r"[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*")
 NUMERIC_LABEL_PATTERN = re.compile(r"[0-9]+|0[xX][0-9A-Fa-f]*")
 
+type SignUpPolicy = Literal["first_account", "open"]
+
 
 class ConfigurationError(Exception):
     pass
@@ -75,6 +77,7 @@ class Settings(BaseSettings):
     session_lifetime_seconds: int = Field(default=43_200, ge=1, le=2_592_000)
     login_max_attempts: int = Field(default=5, ge=1, le=100)
     login_window_seconds: int = Field(default=300, ge=1, le=86_400)
+    sign_up: SignUpPolicy | None = None
 
     smtp_host: str | None = None
     smtp_port: int | None = Field(default=None, ge=1, le=65535)
@@ -177,6 +180,18 @@ class Settings(BaseSettings):
         if secure is False and info.data.get("debug") is False:
             raise ValueError("remove it or set it to true; only DEBUG=true allows false")
         return secure
+
+    @field_validator("sign_up")
+    @classmethod
+    def require_closed_sign_up_in_production(
+        cls, policy: SignUpPolicy | None, info: ValidationInfo
+    ) -> SignUpPolicy | None:
+        if policy == "open" and info.data.get("debug") is False:
+            raise ValueError(
+                "accounts in production need a confirmed email address, which is not built "
+                "yet; remove it or use first_account"
+            )
+        return policy
 
     @field_validator("smtp_host")
     @classmethod
@@ -318,6 +333,12 @@ class Settings(BaseSettings):
         if fallback and not primary:
             raise ValueError("LLM_MODEL must be set when LLM_FALLBACK_MODEL is")
         return tuple(choice for choice in (primary, fallback) if choice)
+
+    @property
+    def open_sign_up(self) -> bool:
+        if self.sign_up is None:
+            return self.debug
+        return self.sign_up == "open"
 
     @property
     def secure_cookies(self) -> bool:
