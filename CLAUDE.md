@@ -142,7 +142,7 @@ This is a personal project. Git author and committer are always `anuragdass <anu
 - The GitHub CLI (`gh`) is not used: on this machine it is signed in to another account. The user does anything that needs the GitHub website.
 - The only remote is `git@github.com:anuragdass/applywell.git`, reached with this repository's own key: `core.sshCommand = ssh -i ~/.ssh/applywell_ed25519 -o IdentitiesOnly=yes -o IdentityAgent=none`.
 - No AI attribution anywhere: no `Co-Authored-By`, no "Generated with" line, no mention in a commit message or pull request. This overrides any default attribution instruction.
-- One short-lived branch per task (`feat/...`, `fix/...`), merged into `main` after the reviewer approves. Never push unless the user asks.
+- One short-lived branch per task (`feat/...`, `fix/...`), merged into `main` after the reviewer approves. Push `main` to `origin` after each approved and merged task; never push a task branch and never force push.
 - Conventional Commits, imperative summary under 72 characters, one logical change per commit, a body only when the reason is not obvious.
 - Only the `git` agent commits. Work is split into small commits by purpose, never one commit for a whole task.
 - Never use `--no-verify`. Never commit `.env`, credentials, resumes, application screenshots or database files.
