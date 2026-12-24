@@ -4,15 +4,24 @@ from functools import partial
 import httpx2
 from pydantic import ConfigDict, JsonValue, TypeAdapter, ValidationError
 
+from applywell.clients.greenhouse_form import parse_application_form
 from applywell.clients.html_text import html_to_text
 from applywell.clients.job_feed import (
     FeedResponseInvalidError,
+    JobIdInvalidError,
+    JobNotFoundError,
     collect_listing,
     fetch_feed,
     require_board_name,
 )
 from applywell.config import Settings
-from applywell.schemas.greenhouse import GreenhouseBoard, GreenhouseBoardName, GreenhouseJob
+from applywell.schemas.application_forms import ApplicationForm
+from applywell.schemas.greenhouse import (
+    GreenhouseBoard,
+    GreenhouseBoardName,
+    GreenhouseJob,
+    GreenhouseJobId,
+)
 from applywell.schemas.jobs import BoardListing, JobPosting
 
 _JOBS_URL = "https://boards-api.greenhouse.io/v1/boards/{board}/jobs"
@@ -20,6 +29,7 @@ _LOCATION_SEPARATORS = re.compile(r"[;|]")
 _BOARD_NAME: TypeAdapter[str] = TypeAdapter(
     GreenhouseBoardName, config=ConfigDict(hide_input_in_errors=True)
 )
+_JOB_ID: TypeAdapter[str] = TypeAdapter(GreenhouseJobId)
 
 
 def require_greenhouse_board_name(board: str) -> None:
@@ -46,6 +56,21 @@ class GreenhouseClient:
         return collect_listing(
             feed.jobs, partial(_parse_job, board), max_postings=self._settings.feed_max_postings
         )
+
+    async def read_application_form(self, board: str, job_id: str) -> ApplicationForm:
+        require_greenhouse_board_name(board)
+        try:
+            _JOB_ID.validate_python(job_id)
+        except ValidationError as error:
+            raise JobIdInvalidError("a job id is a number of up to 18 digits") from error
+        body = await fetch_feed(
+            self._http,
+            f"{_JOBS_URL.format(board=board)}/{job_id}",
+            params={"questions": "true"},
+            settings=self._settings,
+            not_found=JobNotFoundError("the job does not exist or is closed"),
+        )
+        return parse_application_form(body, board=board, job_id=job_id)
 
 
 def _parse_job(board: str, item: JsonValue) -> JobPosting:

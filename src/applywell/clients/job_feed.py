@@ -109,7 +109,9 @@ def collect_listing(
         try:
             posting = parse(item)
         except (ValidationError, UnreadableMarkupError) as error:
-            rejected.append(RejectedPosting(external_id=_identify(item), reason=_reason(error)))
+            rejected.append(
+                RejectedPosting(external_id=_identify(item), reason=rejection_reason(error))
+            )
             continue
         if posting.external_id in postings:
             rejected.append(
@@ -163,9 +165,11 @@ def _identify(item: JsonValue) -> str | None:
         return None
 
 
-def _reason(error: ValidationError | UnreadableMarkupError) -> str:
+def rejection_reason(
+    error: ValidationError | UnreadableMarkupError, *, subject: str = "posting"
+) -> str:
     if isinstance(error, UnreadableMarkupError):
         return f"content: {error}"
     problem = error.errors(include_url=False, include_input=False, include_context=False)[0]
-    location = ".".join(str(part) for part in problem["loc"]) or "posting"
+    location = ".".join(str(part) for part in problem["loc"]) or subject
     return f"{location}: {problem['msg']}"[:REJECTION_REASON_LENGTH]
