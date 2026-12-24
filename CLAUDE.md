@@ -55,7 +55,7 @@ src/<package>/
   clients/       integrations with external systems
   db/            SQLAlchemy models, sessions, repositories, event publishing
   web/           FastAPI app: routes, templates, static files, live updates
-  worker/        queue consumer, scheduler, browser automation
+  worker/        Celery app, tasks, beat schedule
 migrations/      Alembic
 tests/           mirrors src/<package>/
 ```
@@ -91,10 +91,21 @@ Server-rendered with Jinja and htmx. No front-end framework. htmx and every othe
 
 - Live updates use server-sent events. No polling: no `setInterval`, no htmx `every`, no loop that queries for changes.
 - A change and its event row are written in one transaction, then signalled with Postgres `LISTEN/NOTIFY`. Event ids increase, and a reconnecting client resumes from `Last-Event-ID`.
-- The job queue is woken by `LISTEN/NOTIFY` and claimed with `FOR UPDATE SKIP LOCKED`. Timers are only for scheduled work and for recovering jobs from a dead worker.
 - One async engine and one bounded pool per process, opened and closed in the lifespan, with connect, checkout and statement timeouts.
 - A session lives for one unit of work and always commits or rolls back, then closes. No session or transaction is held during a model call, a browser step, a wait for the user or a streamed response. FastAPI session dependencies use `scope="function"`.
 - One dedicated `LISTEN` connection per process, shared by all subscribers, which reconnects after a failure. A disconnected client's subscription is always removed.
+
+### Background jobs
+
+Celery with Redis as the broker, and Celery beat for schedules. No hand-written worker loop, scheduler or queue.
+
+- Postgres is the source of truth for the state of work. Redis only carries messages: losing it must not lose work. A beat task re-sends work that is due in Postgres and has no live task.
+- Any task can run twice. Tasks are idempotent, claim their row in Postgres before acting, and use late acknowledgement. Anything that must never happen twice is guarded by a database record, not by Celery.
+- A task is sent only after the transaction that created its work has committed. Arguments are ids, never objects or personal data. JSON serialization only.
+- Tasks are thin: they call a service or graph. Each has soft and hard time limits, bounded retries with backoff and jitter for named transient errors only, and a recorded final failure.
+- Waiting for the user is a state in Postgres, never a sleeping or long-countdown task.
+- Async code runs on one event loop per worker process, created with that process's engine in `worker_process_init` and closed in `worker_process_shutdown`. Never `asyncio.run` per task, and never an engine created before the fork.
+- Quick work and browser work use separate queues, so that a long application never blocks the rest.
 
 ### LLM work: LangChain only
 
