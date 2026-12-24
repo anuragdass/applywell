@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from contextlib import asynccontextmanager
 
 import httpx2
@@ -20,7 +20,7 @@ from tests.web.sse import Received, server_sent_events
 @asynccontextmanager
 async def event_stream(
     client: httpx2.AsyncClient, last_event_id: str | None = None
-) -> AsyncIterator[AsyncIterator[Received]]:
+) -> AsyncGenerator[AsyncIterator[Received]]:
     headers = {} if last_event_id is None else {"Last-Event-ID": last_event_id}
     async with client.stream("GET", "/events", headers=headers) as response:
         assert response.status_code == 200

@@ -1,7 +1,7 @@
 import asyncio
 import contextlib
 import logging
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable
 
 from fastapi import Depends, FastAPI
 from starlette.middleware.body_limit import RequestBodyLimitMiddleware
@@ -32,7 +32,7 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
         stop_server()
 
     @contextlib.asynccontextmanager
-    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
         context.presence.start()
         listening = asyncio.create_task(context.listener.run())
         listening.add_done_callback(stop_if_listener_failed)

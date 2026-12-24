@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated
@@ -50,7 +50,7 @@ async def open_live_stream(
     context: Context,
     session: CurrentSession,
     last_event_id: Annotated[str | None, Header()] = None,
-) -> AsyncIterator[LiveStream]:
+) -> AsyncGenerator[LiveStream]:
     subscription = context.broker.subscribe(session.id)
     try:
         resume_id = None if last_event_id is None else parse_event_id(last_event_id)
@@ -71,7 +71,7 @@ def server_sent(message: LiveMessage) -> ServerSentEvent:
 @router.get("/events", response_class=EventSourceResponse)
 async def stream_events(
     stream: Annotated[LiveStream, Depends(open_live_stream)],
-) -> AsyncIterator[ServerSentEvent]:
+) -> AsyncGenerator[ServerSentEvent]:
     sent_id = -1 if stream.resume_id is None else stream.resume_id
     for message in stream.backlog:
         sent_id = message.id if message.id is not None else sent_id
