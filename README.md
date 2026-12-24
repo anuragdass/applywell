@@ -124,6 +124,7 @@ Only `web` is reachable from outside Docker, and only from your own machine.
 src/applywell/
   config.py       settings, checked at startup
   schemas/        data models for anything that crosses a boundary
+  clients/        connections to external systems, such as the mail server
   services/       sign-in sessions, passwords and rate limiting
   db/             tables, connections, events and the notification listener
   web/            dashboard
