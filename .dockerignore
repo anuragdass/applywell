@@ -7,5 +7,6 @@
 !src
 !migrations
 !tests
+!typings
 !docs/logo.svg
 **/__pycache__

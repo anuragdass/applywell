@@ -1,0 +1,243 @@
+import asyncio
+import multiprocessing
+import os
+import signal
+import sys
+import time
+import traceback
+from pathlib import Path
+
+import pytest
+
+from applywell.schemas.resumes import (
+    MEBIBYTE,
+    ResumeFault,
+    ResumeLimits,
+    ResumeProblem,
+    ResumeText,
+)
+from applywell.services.resume_text import ResumeReaderError, ResumeTextError, read_resume, sandbox
+from applywell.services.resume_text import reader as reader_module
+from tests.conftest import eventually
+from tests.services.resume_text.checks import assert_refused
+from tests.services.resume_text.files import (
+    Line,
+    Page,
+    fan_out_pdf,
+    lines_down,
+    pdf,
+)
+
+SMALL = pdf(Page(lines_down(50, 780, "Asha Testperson")))
+# PDFium needs about ten seconds for this many separately placed characters.
+SLOW = pdf(
+    Page([Line(10 + i % 50 * 12, 10 + i // 50, "a") for i in range(40_000)], compressed=True)
+)
+
+
+def sandbox_processes() -> list[int]:
+    found = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            command = (entry / "cmdline").read_bytes()
+        except OSError:
+            continue
+        if reader_module.SANDBOX_MODULE.encode() in command:
+            found.append(int(entry.name))
+    return found
+
+
+async def started_sandbox() -> int:
+    async def running() -> bool:
+        return bool(sandbox_processes())
+
+    await eventually(running)
+    return sandbox_processes()[0]
+
+
+async def test_a_file_over_the_size_limit_is_refused() -> None:
+    await assert_refused(SMALL + bytes(10 * MEBIBYTE), ResumeProblem.TOO_LARGE)
+
+
+async def test_a_compressed_page_that_unpacks_without_bound_is_refused() -> None:
+    document = pdf(Page(drawing=bytes(200 * MEBIBYTE), compressed=True))
+
+    await assert_refused(document, ResumeProblem.TOO_LARGE)
+
+
+async def test_a_page_that_expands_without_bound_is_refused() -> None:
+    await assert_refused(fan_out_pdf(), ResumeProblem.TOO_LARGE)
+
+
+async def test_a_parse_that_runs_too_long_is_stopped_without_blocking_the_event_loop() -> None:
+    ticks = 0
+
+    async def tick() -> None:
+        nonlocal ticks
+        while True:
+            await asyncio.sleep(0.05)
+            ticks += 1
+
+    ticking = asyncio.create_task(tick())
+    started = time.monotonic()
+    await assert_refused(SLOW, ResumeProblem.TOOK_TOO_LONG, ResumeLimits(timeout_seconds=2))
+    elapsed = time.monotonic() - started
+    ticking.cancel()
+
+    assert elapsed < 4
+    assert ticks > 20
+    assert sandbox_processes() == []
+
+
+async def test_a_cancelled_read_leaves_no_process_behind() -> None:
+    reading = asyncio.create_task(read_resume(SLOW))
+    await started_sandbox()
+
+    reading.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await reading
+
+    assert sandbox_processes() == []
+
+
+async def test_the_parser_process_receives_no_environment_and_cannot_write_files() -> None:
+    reading = asyncio.create_task(read_resume(SLOW))
+    process = Path("/proc") / str(await started_sandbox())
+
+    async def confined() -> bool:
+        limits = (process / "limits").read_text().splitlines()
+        return any(line.split()[:5] == ["Max", "file", "size", "0", "0"] for line in limits)
+
+    await eventually(confined)
+    environment = (process / "environ").read_bytes()
+    reading.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await reading
+
+    assert b"PASSWORD" not in environment
+    assert b"SECRET" not in environment
+
+
+async def test_the_parser_process_has_no_open_files_to_spare_and_dumps_no_core() -> None:
+    probe = """
+import errno
+import resource
+import socket
+import sys
+
+from applywell.schemas.resumes import ResumeLimits
+from applywell.services.resume_text.sandbox import confine
+
+hard = resource.getrlimit(resource.RLIMIT_CORE)[1]
+resource.setrlimit(resource.RLIMIT_CORE, (hard, hard))
+confine(ResumeLimits())
+for attempt in (lambda: open("/proc/self/environ"), socket.socket):
+    try:
+        attempt()
+    except OSError as error:
+        sys.stdout.write(f"{errno.errorcode[error.errno]} ")
+    else:
+        sys.stdout.write("opened ")
+sys.stdout.write(str(resource.getrlimit(resource.RLIMIT_CORE)[0]))
+"""
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-c",
+        probe,
+        stdout=asyncio.subprocess.PIPE,
+    )
+    async with asyncio.timeout(10):
+        output, _ = await process.communicate()
+
+    assert output.decode() == "EMFILE EMFILE 0"
+
+
+async def test_the_parser_process_ends_itself_if_nothing_stops_it() -> None:
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-m",
+        reader_module.SANDBOX_MODULE,
+        ResumeLimits(timeout_seconds=1).model_dump_json(),
+        stdin=asyncio.subprocess.PIPE,
+    )
+    async with asyncio.timeout(10):
+        status = await process.wait()
+
+    assert status == -signal.SIGALRM
+
+
+async def test_a_parser_process_killed_for_memory_is_reported_as_too_large() -> None:
+    reading = asyncio.create_task(read_resume(SLOW))
+    os.kill(await started_sandbox(), signal.SIGKILL)
+
+    with pytest.raises(ResumeTextError) as refusal:
+        await reading
+
+    assert refusal.value.problem is ResumeProblem.TOO_LARGE
+
+
+async def test_a_reader_that_cannot_start_is_not_blamed_on_the_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(reader_module, "SANDBOX_MODULE", "applywell.no_such_module")
+
+    with pytest.raises(ResumeReaderError, match="exit status 1"):
+        await read_resume(SMALL)
+
+
+@pytest.mark.parametrize("fault", [AttributeError, OSError, KeyError, ValueError])
+def test_a_fault_in_the_reader_is_passed_on_by_its_type_alone(
+    monkeypatch: pytest.MonkeyPatch, fault: type[Exception]
+) -> None:
+    def broken(data: bytes, limits: ResumeLimits) -> ResumeText:
+        raise fault("Asha Testperson")
+
+    monkeypatch.setattr(sandbox, "extract_resume", broken)
+
+    reply = sandbox.reply_to(SMALL, ResumeLimits())
+
+    assert reply == ResumeFault(error_type=fault.__name__)
+
+
+@pytest.mark.parametrize(
+    ("output", "reason"),
+    [
+        (ResumeFault(error_type="AttributeError").model_dump_json(), "AttributeError"),
+        ('{"format":"pdf","text":"Asha Testperson","page_count":0}', "invalid reply"),
+        ('{"format":"pdf","text":"Asha Testperson', "invalid reply"),
+    ],
+)
+async def test_a_failed_reader_is_raised_and_logged_without_resume_text(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, output: str, reason: str
+) -> None:
+    async def reply(data: bytes, limits: ResumeLimits) -> bytes:
+        return output.encode()
+
+    monkeypatch.setattr(reader_module, "_run_sandbox", reply)
+
+    with pytest.raises(ResumeReaderError, match=reason) as failure:
+        await read_resume(SMALL)
+
+    assert reason in caplog.text
+    assert "Asha" not in caplog.text + "".join(traceback.format_exception(failure.value))
+    assert "Asha" not in str(failure.value.__context__)
+
+
+async def test_the_result_does_not_show_resume_text() -> None:
+    resume = await read_resume(SMALL)
+
+    assert "Asha" not in repr(resume)
+
+
+def _read_in_child() -> None:
+    assert asyncio.run(read_resume(SMALL)).text == "Asha Testperson"
+
+
+async def test_the_reader_works_inside_a_daemonic_process() -> None:
+    process = multiprocessing.get_context("spawn").Process(target=_read_in_child, daemon=True)
+    process.start()
+    await asyncio.to_thread(process.join, 30)
+
+    assert process.exitcode == 0

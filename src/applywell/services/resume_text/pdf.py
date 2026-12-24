@@ -1,0 +1,57 @@
+from collections.abc import Iterator
+from ctypes import byref, c_int, create_string_buffer
+
+import pypdfium2
+from pypdfium2 import raw
+
+from applywell.schemas.resumes import ResumeLimits, ResumeProblem
+from applywell.services.resume_text.cleaning import clean_text
+from applywell.services.resume_text.document import Document
+from applywell.services.resume_text.errors import ResumeTextError
+
+_PASSWORD_ERRORS = frozenset({raw.FPDF_ERR_PASSWORD, raw.FPDF_ERR_SECURITY})
+# PDFium reports a word hyphenated across two lines with this control character.
+_HYPHENATED_BREAK = "\x02"
+
+
+def read_pdf(data: bytes, limits: ResumeLimits) -> Document:
+    try:
+        return _read(pypdfium2.PdfDocument(data), limits)
+    except pypdfium2.PdfiumError as error:
+        encrypted = error.err_code in _PASSWORD_ERRORS
+        problem = ResumeProblem.ENCRYPTED if encrypted else ResumeProblem.DAMAGED
+        raise ResumeTextError(problem) from None
+
+
+def _read(pdf: pypdfium2.PdfDocument, limits: ResumeLimits) -> Document:
+    page_count = len(pdf)
+    if page_count > limits.max_pages:
+        raise ResumeTextError(ResumeProblem.TOO_MANY_PAGES)
+    texts: list[str] = []
+    links: list[str] = []
+    length = 0
+    for index in range(page_count):
+        page = pdf[index]
+        extracted = page.get_textpage().get_text_bounded()
+        texts.append(clean_text(extracted.replace(_HYPHENATED_BREAK, "-\n")))
+        length += len(texts[-1])
+        if length > limits.max_characters:
+            raise ResumeTextError(ResumeProblem.TOO_LARGE)
+        links.extend(_links(pdf, page))
+    body = "\n\n".join(text for text in texts if text)
+    return Document(format="pdf", body=body, links=tuple(links), page_count=page_count)
+
+
+def _links(pdf: pypdfium2.PdfDocument, page: pypdfium2.PdfPage) -> Iterator[str]:
+    position = c_int(0)
+    link = raw.FPDF_LINK()
+    while raw.FPDFLink_Enumerate(page.raw, byref(position), byref(link)):
+        action = raw.FPDFLink_GetAction(link)
+        if not action:
+            continue
+        # The length includes the closing NUL, and is zero for an action without an address.
+        length = raw.FPDFAction_GetURIPath(pdf.raw, action, None, 0)
+        if length:
+            buffer = create_string_buffer(length)
+            raw.FPDFAction_GetURIPath(pdf.raw, action, buffer, length)
+            yield buffer.value.decode("utf-8", errors="replace")
