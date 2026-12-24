@@ -156,3 +156,7 @@ HOST_UID=$(id -u) HOST_GID=$(id -g) \
 4. Answering application questions, with sources
 5. Filling in and sending applications, live view, autopilot
 6. Workday
+
+## License
+
+Applywell is released under the [MIT License](LICENSE). The bundled htmx, htmx SSE extension, Inter font and Lucide icons keep their own licenses, whose notices are stored next to them under `src/applywell/web/`.
