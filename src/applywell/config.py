@@ -249,6 +249,10 @@ class Settings(BaseSettings):
         secret = value.get_secret_value()
         if secret != secret.strip():
             raise ValueError("remove the spaces at the start or end")
+        # A model key is sent as a header; the client reports a bad one as a network failure.
+        is_model_key = info.field_name in ("llm_api_key", "llm_fallback_api_key")
+        if is_model_key and not (secret.isascii() and secret.isprintable()):
+            raise ValueError("copy the key again: it has a line break or another odd character")
         if secret.lower().startswith(PLACEHOLDER_PREFIX):
             raise ValueError("replace the placeholder with your own value")
         if info.data.get("debug") is False and secret.lower().startswith(LOCAL_ONLY_PREFIX):
