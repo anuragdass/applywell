@@ -1,0 +1,158 @@
+<img src="docs/logo.svg" width="72" alt="">
+
+# Job Agent
+
+Job Agent applies for jobs on company career pages for you. You give it your resume and tell it what you are looking for. It finds openings, you pick the ones you want, and it fills in and sends the applications. When a form asks something it doesn't know about you, it stops and asks you.
+
+It runs in Docker, on your own machine or on a server.
+
+> **Status: early development.** The foundation is in place: dashboard, sign-in, live updates, background jobs and database. It does not find or apply for jobs yet. Anything marked *planned* below is designed but not built.
+
+## What it does and doesn't do
+
+- **It doesn't guess.** Every answer has to come from your resume or from something you told it. Questions about visas, work authorization, salary and diversity are only ever answered by you. *(planned)*
+- **It asks first.** You choose which jobs to go for, and you check the first ten applications before they are sent. After that you can turn on autopilot, within a daily limit. *(planned)*
+- **It doesn't get around CAPTCHAs.** If a site shows one, you solve it in a live view of the browser and the agent carries on. *(planned)*
+- **It doesn't automate LinkedIn.** LinkedIn's rules prohibit it. Job Agent uses the companies' own career pages, starting with those hosted on Greenhouse, Ashby and Lever.
+
+## How an application works
+
+*Planned. This is the flow the current foundation is being built for.*
+
+```mermaid
+flowchart LR
+    A[Read the job] --> B[Compare with<br>your profile]
+    B --> C{You accept?}
+    C -- yes --> D[Answer the<br>questions]
+    C -- no --> X[Skipped]
+    D -- fact missing --> E[Ask you]
+    E --> D
+    D --> F[Fill in the form]
+    F --> G[Send]
+    G --> H[Confirm it<br>was received]
+```
+
+Code checks each AI answer before it is used: the facts it cites must exist, and a chosen option must be one the form offers. An attempt is recorded before the form is sent. If the result is unclear, the application is marked unconfirmed and is not sent again automatically.
+
+## Getting started
+
+You need Docker with Compose. Nothing else is installed on your machine.
+
+```sh
+git clone https://github.com/anuragdass/job-agent.git
+cd job-agent
+cp .env.example .env
+```
+
+Open `.env` and replace the four values that start with `change-me`. Do this before the first start, because the database keeps the password it was created with. Put a value in single quotes if it contains `$` or `#`.
+
+```sh
+docker compose up --build
+```
+
+Open <http://localhost:8080> and sign in with the `APP_PASSWORD` you chose.
+
+`docker compose stop` stops everything and keeps your data.
+
+## Configuration
+
+All settings are environment variables, read from `.env`. The app refuses to start if one is missing or invalid, and names the variable.
+
+**Required**
+
+| Variable | What it is |
+|---|---|
+| `POSTGRES_PASSWORD` | Database password, at least 12 characters |
+| `REDIS_PASSWORD` | Message broker password, at least 12 letters, digits or `. _ ~ -` |
+| `APP_PASSWORD` | The password you sign in with, at least 12 characters |
+| `SECRET_KEY` | Signs session cookies, at least 32 characters. Generate one with `openssl rand -hex 32` |
+
+`POSTGRES_USER` and `POSTGRES_DB` are also required, and `.env.example` already sets them to `job_agent`.
+
+**Often changed**
+
+| Variable | Default | What it is |
+|---|---|---|
+| `WEB_PORT` | `8080` | Dashboard port on your machine |
+| `ALLOWED_HOSTS` | `localhost,127.0.0.1` | Host names the dashboard answers to |
+| `SESSION_COOKIE_SECURE` | `false` | Set to `true` when served over HTTPS |
+| `SESSION_LIFETIME_SECONDS` | `43200` | How long a sign-in lasts (12 hours) |
+| `WORKER_CONCURRENCY` | `2` | Background tasks that run at the same time |
+| `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
+
+Timeouts, connection pools and limits are listed in [`.env.example`](.env.example) with their defaults.
+
+**Planned**
+
+| Variable | What it will choose |
+|---|---|
+| `DEBUG` | Local mode with no setup, or production mode with HTTPS and email verification |
+| `LLM_MODEL`, `LLM_API_KEY`, `LLM_BASE_URL` | The AI model: Groq, Gemini, OpenAI, Anthropic, OpenRouter, or a local model through Ollama |
+| `BROWSER_PROVIDER` | Where the browser runs: its own container, Browserbase, or any remote browser |
+| `SMTP_*` | The mail server for account emails |
+
+## Architecture
+
+| Service | Role |
+|---|---|
+| `web` | Dashboard: FastAPI, Jinja templates and htmx |
+| `worker` | Celery worker for background jobs |
+| `beat` | Celery scheduler |
+| `redis` | Carries messages to the worker |
+| `db` | PostgreSQL, which holds all application state |
+| `preflight` | Checks the settings before anything else starts, then exits |
+| `migrate` | Applies database migrations at startup, then exits |
+
+Only `web` is reachable from outside Docker, and only from your own machine.
+
+**Live updates.** A change and its event are saved in one transaction, then announced with Postgres `LISTEN/NOTIFY`. Each open page receives it over server-sent events and refreshes the part that changed. A page that loses its connection resumes from the last event it saw. Nothing polls.
+
+**Background jobs.** Celery can deliver a job twice after a crash, so tasks are safe to repeat. Postgres, not Redis, holds the state of the work.
+
+## Project structure
+
+```
+src/job_agent/
+  config.py       settings, checked at startup
+  schemas/        data models for anything that crosses a boundary
+  services/       sign-in sessions, passwords and rate limiting
+  db/             tables, connections, events and the notification listener
+  web/            dashboard
+    routes/       pages and endpoints
+    live/         sends live updates to open pages
+    middleware/   access control and security headers
+    templates/    pages, partials and shared components
+    static/       styles, fonts and htmx, all served locally
+  worker/         Celery app, tasks and schedule
+migrations/       generated by Alembic from the models
+tests/            same layout as src/job_agent/
+compose.yaml      runs the app
+compose.test.yaml runs the checks
+```
+
+## Development
+
+The checks run in containers, with their own disposable database and Redis:
+
+```sh
+docker compose -f compose.test.yaml run --rm --build lint     # ruff
+docker compose -f compose.test.yaml run --rm --build types    # mypy, strict
+docker compose -f compose.test.yaml run --rm --build test     # pytest
+docker compose -f compose.test.yaml run --rm --build schema   # models match migrations
+```
+
+After changing a model, generate the migration. Migrations are never written by hand.
+
+```sh
+HOST_UID=$(id -u) HOST_GID=$(id -g) \
+  docker compose -f compose.test.yaml run --rm --build revision "add saved jobs"
+```
+
+## Roadmap
+
+1. Accounts, local and production modes, deployment with HTTPS
+2. Resume reading and a guided profile setup
+3. Job feeds from Greenhouse, Ashby and Lever for the US and India, with match scores
+4. Answering application questions, with sources
+5. Filling in and sending applications, live view, autopilot
+6. Workday
