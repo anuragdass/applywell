@@ -1,14 +1,14 @@
 name: applywell-test
 
 x-checks: &checks
-  image: applywell-test:local
+  image: applywell-test:${COMPOSE_PROJECT_NAME}
   build:
     context: .
     target: test
   init: true
 
 x-database-checks: &database-checks
-  image: applywell-test:local
+  image: applywell-test:${COMPOSE_PROJECT_NAME}
   build:
     context: .
     target: test
