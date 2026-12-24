@@ -1,0 +1,131 @@
+import re
+from typing import Annotated, Literal, Self
+
+from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+PLACEHOLDER_PREFIX = "change-me"
+MIN_PASSWORD_LENGTH = 12
+MIN_SECRET_KEY_LENGTH = 32
+REDIS_PASSWORD_PATTERN = re.compile(r"[A-Za-z0-9._~-]+")
+
+
+class ConfigurationError(Exception):
+    pass
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_ignore_empty=True, hide_input_in_errors=True, frozen=True)
+
+    postgres_user: str = Field(min_length=1)
+    postgres_password: SecretStr = Field(min_length=MIN_PASSWORD_LENGTH)
+    postgres_db: str = Field(min_length=1)
+    postgres_host: str = "db"
+    postgres_port: int = Field(default=5432, ge=1, le=65535)
+
+    redis_password: SecretStr = Field(min_length=MIN_PASSWORD_LENGTH)
+    redis_host: str = "redis"
+    redis_port: int = Field(default=6379, ge=1, le=65535)
+    redis_timeout_seconds: float = Field(default=3, ge=0.1, le=60)
+
+    app_password: SecretStr = Field(min_length=MIN_PASSWORD_LENGTH)
+    secret_key: SecretStr = Field(min_length=MIN_SECRET_KEY_LENGTH)
+
+    allowed_hosts: Annotated[tuple[str, ...], NoDecode] = ("localhost", "127.0.0.1")
+    session_cookie_secure: bool = False
+    session_lifetime_seconds: int = Field(default=43_200, ge=1, le=2_592_000)
+    login_max_attempts: int = Field(default=5, ge=1, le=100)
+    login_window_seconds: int = Field(default=300, ge=1, le=86_400)
+
+    db_pool_size: int = Field(default=5, ge=1, le=100)
+    db_max_overflow: int = Field(default=5, ge=0, le=100)
+    db_pool_timeout_seconds: float = Field(default=10, ge=0.1, le=300)
+    db_connect_timeout_seconds: int = Field(default=5, ge=2, le=60)
+    db_statement_timeout_seconds: float = Field(default=15, ge=0.1, le=3600)
+
+    heartbeat_interval_seconds: float = Field(default=5, ge=0.1, le=300)
+    heartbeat_timeout_seconds: float = Field(default=15, ge=0.1, le=900)
+    events_retention_count: int = Field(default=1000, ge=1, le=1_000_000)
+    events_prune_interval_seconds: float = Field(default=300, ge=1, le=86_400)
+    live_queue_size: int = Field(default=100, ge=1, le=10_000)
+    listener_backoff_initial_seconds: float = Field(default=0.5, ge=0.1, le=60)
+    listener_backoff_max_seconds: float = Field(default=10, ge=0.1, le=300)
+    listener_keepalive_idle_seconds: int = Field(default=30, ge=1, le=7200)
+    listener_keepalive_interval_seconds: int = Field(default=10, ge=1, le=600)
+    listener_keepalive_count: int = Field(default=3, ge=1, le=20)
+    worker_concurrency: int = Field(default=2, ge=1, le=64)
+    worker_db_pool_size: int = Field(default=1, ge=1, le=100)
+    worker_db_max_overflow: int = Field(default=1, ge=0, le=100)
+    worker_soft_shutdown_seconds: float = Field(default=10, ge=0, lt=20)
+    task_deadline_seconds: float = Field(default=25, ge=0.1, le=3600)
+    task_soft_time_limit_seconds: int = Field(default=30, ge=1, le=3600)
+    task_time_limit_seconds: int = Field(default=45, ge=2, le=7200)
+    broker_visibility_timeout_seconds: int = Field(default=3600, ge=1, le=86_400)
+    broker_publish_max_retries: int = Field(default=1, ge=0, le=10)
+    broker_publish_retry_interval_seconds: float = Field(default=0.2, ge=0, le=10)
+    prune_max_retries: int = Field(default=3, ge=0, le=20)
+    shutdown_timeout_seconds: int = Field(default=10, ge=1, lt=20)
+    db_migration_lock_timeout_seconds: float = Field(default=10, ge=0.1, le=600)
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+
+    @field_validator("allowed_hosts", mode="before")
+    @classmethod
+    def split_hosts(cls, value: object) -> object:
+        if isinstance(value, str):
+            return tuple(host.strip() for host in value.split(",") if host.strip())
+        return value
+
+    @field_validator("allowed_hosts")
+    @classmethod
+    def require_explicit_hosts(cls, hosts: tuple[str, ...]) -> tuple[str, ...]:
+        if not hosts or any("*" in host for host in hosts):
+            raise ValueError("list at least one host name, without wildcards")
+        return hosts
+
+    @field_validator("redis_password")
+    @classmethod
+    def require_config_safe_characters(cls, value: SecretStr) -> SecretStr:
+        if not REDIS_PASSWORD_PATTERN.fullmatch(value.get_secret_value()):
+            raise ValueError("use only letters, digits and the characters . _ ~ -")
+        return value
+
+    @field_validator("postgres_password", "redis_password", "app_password", "secret_key")
+    @classmethod
+    def refuse_unusable_secret(cls, value: SecretStr) -> SecretStr:
+        secret = value.get_secret_value()
+        if secret != secret.strip():
+            raise ValueError("remove the spaces at the start or end")
+        if secret.lower().startswith(PLACEHOLDER_PREFIX):
+            raise ValueError("replace the placeholder value from .env.example")
+        return value
+
+    @model_validator(mode="after")
+    def require_consistent_timings(self) -> Self:
+        if self.heartbeat_timeout_seconds <= self.heartbeat_interval_seconds:
+            raise ValueError("HEARTBEAT_TIMEOUT_SECONDS must exceed HEARTBEAT_INTERVAL_SECONDS")
+        if self.listener_backoff_initial_seconds > self.listener_backoff_max_seconds:
+            raise ValueError(
+                "LISTENER_BACKOFF_INITIAL_SECONDS must not exceed LISTENER_BACKOFF_MAX_SECONDS"
+            )
+        if not (
+            self.task_deadline_seconds
+            < self.task_soft_time_limit_seconds
+            < self.task_time_limit_seconds
+            < self.broker_visibility_timeout_seconds
+        ):
+            raise ValueError(
+                "TASK_DEADLINE_SECONDS, TASK_SOFT_TIME_LIMIT_SECONDS, TASK_TIME_LIMIT_SECONDS "
+                "and BROKER_VISIBILITY_TIMEOUT_SECONDS must increase in that order"
+            )
+        return self
+
+
+def load_settings() -> Settings:
+    try:
+        return Settings()
+    except ValidationError as error:
+        problems = [
+            f"  {'.'.join(str(part) for part in item['loc']).upper() or 'SETTINGS'}: {item['msg']}"
+            for item in error.errors(include_url=False, include_input=False, include_context=False)
+        ]
+        raise ConfigurationError("\n".join(["Invalid configuration:", *problems])) from None
