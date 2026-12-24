@@ -510,3 +510,19 @@ def test_a_mail_server_name_or_address_is_accepted(
     set_all(monkeypatch, MAIL | {"SMTP_HOST": host})
 
     assert load_settings().smtp_host == host
+
+
+@pytest.mark.parametrize("prefix", ["LLM", "LLM_FALLBACK"])
+@pytest.mark.parametrize("key", ["sk-first\nsecond", "sk-tab\there", "sk-\N{SNOWMAN}", "sk-\x7f"])
+def test_a_model_key_that_cannot_be_sent_is_refused(
+    monkeypatch: pytest.MonkeyPatch, required_environment: None, prefix: str, key: str
+) -> None:
+    monkeypatch.setenv("LLM_MODEL", "groq:small-model")
+    monkeypatch.setenv("LLM_API_KEY", "sk-usable")
+    monkeypatch.setenv(f"{prefix}_MODEL", "groq:small-model")
+    monkeypatch.setenv(f"{prefix}_API_KEY", key)
+
+    with pytest.raises(ConfigurationError, match=f"{prefix}_API_KEY: copy the key again") as raised:
+        load_settings()
+
+    assert "sk-" not in str(raised.value)

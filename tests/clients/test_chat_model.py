@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+import random
 import time
 import traceback
 from collections.abc import Generator, Sequence
@@ -32,6 +33,7 @@ from applywell.clients.chat_model import (
     ModelInputError,
     ModelProviderError,
     build_chat_model,
+    longest_wait_seconds,
     structured_chain,
     structured_model,
 )
@@ -293,6 +295,23 @@ async def test_a_transient_failure_is_retried() -> None:
 
     assert await chain(model, retries=1).ainvoke(PROMPT) == Job(title="Recovered")
     assert model.calls == 2
+
+
+async def test_the_promised_longest_wait_matches_the_pauses_really_taken(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pauses: list[float] = []
+
+    async def pause(seconds: float) -> None:
+        pauses.append(seconds)
+
+    monkeypatch.setattr(asyncio, "sleep", pause)
+    monkeypatch.setattr(random, "uniform", lambda _low, high: high)
+    model = failing(*(httpx.ReadTimeout("slow") for _ in range(3)))
+
+    await chain(model, retries=3).ainvoke(PROMPT)
+
+    assert 4 * 60 + sum(pauses) == longest_wait_seconds(3, 60)
 
 
 async def test_a_permanent_failure_is_not_retried() -> None:

@@ -1,8 +1,10 @@
 import asyncio
 import json
 import logging
-from collections.abc import Sequence
+import math
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from functools import partial
 from typing import assert_never
 
@@ -14,6 +16,7 @@ from langchain_core.language_models import BaseChatModel, LanguageModelInput
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, convert_to_messages
 from langchain_core.prompt_values import PromptValue
 from langchain_core.runnables import Runnable, RunnableConfig, RunnableLambda
+from langchain_core.runnables.retry import ExponentialJitterParams
 from langchain_core.utils.json import parse_json_markdown
 from pydantic import BaseModel, ValidationError
 
@@ -40,6 +43,9 @@ NORMAL_FINISHES = {
 UNFINISHED_ANSWER_ERROR_NAMES = frozenset(
     {"ContentFilterFinishReasonError", "LengthFinishReasonError"}
 )
+TIMEOUT_ERRORS = (TimeoutError, httpx.TimeoutException, httpx2.TimeoutException)
+NETWORK_ERRORS = (ConnectionError, TimeoutError, httpx.TransportError, httpx2.TransportError)
+RETRY_WAIT = ExponentialJitterParams(initial=1, exp_base=2, jitter=1)
 
 
 class AiNotConfiguredError(Exception):
@@ -54,13 +60,30 @@ class InvalidModelAnswerError(Exception):
     """The model did not give a complete answer in the requested schema. It is not kept."""
 
 
+class UnreportedFinishError(InvalidModelAnswerError):
+    """The answer was refused because the server did not say why the model stopped."""
+
+
+class NetworkFailure(StrEnum):
+    TIMED_OUT = "timed_out"
+    UNREACHABLE = "unreachable"
+
+
 class ModelProviderError(Exception):
     """The provider call failed. Its own message is dropped: it can quote the prompt."""
 
-    def __init__(self, provider: Provider, error_name: str, status_code: int | None) -> None:
+    def __init__(
+        self,
+        provider: Provider,
+        error_name: str,
+        status_code: int | None,
+        network_failure: NetworkFailure | None,
+    ) -> None:
         status = "" if status_code is None else f", HTTP {status_code}"
         super().__init__(f"The {provider} model call failed ({error_name}{status})")
+        self.error_name = error_name
         self.status_code = status_code
+        self.network_failure = network_failure
 
 
 class RejectedGeneration(BaseModel):
@@ -111,6 +134,15 @@ def structured_chain[AnswerT: BaseModel](
         else primary
     )
     return RunnableLambda(_as_messages) | chain
+
+
+def longest_wait_seconds(max_retries: int, timeout_seconds: float) -> int:
+    """How long one model can take in all: every attempt timing out, and the waits between."""
+    waits = sum(
+        RETRY_WAIT["initial"] * RETRY_WAIT["exp_base"] ** retry + RETRY_WAIT["jitter"]
+        for retry in range(max_retries)
+    )
+    return math.ceil((max_retries + 1) * timeout_seconds + waits)
 
 
 def build_chat_model(settings: Settings, choice: ModelChoice) -> CandidateModel:
@@ -190,7 +222,9 @@ def _answering_step[AnswerT: BaseModel](
             return await structured.ainvoke(messages, config)
 
     attempts = RunnableLambda(attempt).with_retry(
-        retry_if_exception_type=_is_transient, stop_after_attempt=max_retries + 1
+        retry_if_exception_type=_is_transient,
+        stop_after_attempt=max_retries + 1,
+        exponential_jitter_params=RETRY_WAIT,
     )
 
     async def answer(messages: list[BaseMessage], config: RunnableConfig) -> AnswerT:
@@ -213,12 +247,20 @@ def _complete_answer[AnswerT: BaseModel](
         case {"raw": AIMessage() as raw, "parsed": parsed} if isinstance(parsed, schema):
             if _finished_normally(provider, raw):
                 return parsed
+    match result:
+        case {"raw": AIMessage() as raw} if _finish_reason(provider, raw) is None:
+            raise _invalid_answer(schema, UnreportedFinishError)
     raise _invalid_answer(schema)
 
 
+def _finish_reason(provider: Provider, raw: AIMessage) -> object:
+    key, _ = NORMAL_FINISHES[provider]
+    return raw.response_metadata.get(key)
+
+
 def _finished_normally(provider: Provider, raw: AIMessage) -> bool:
-    key, normal_reasons = NORMAL_FINISHES[provider]
-    if raw.response_metadata.get(key) not in normal_reasons:
+    _, normal_reasons = NORMAL_FINISHES[provider]
+    if _finish_reason(provider, raw) not in normal_reasons:
         return False
     if raw.tool_calls:
         return True
@@ -230,10 +272,10 @@ def _finished_normally(provider: Provider, raw: AIMessage) -> bool:
     return True
 
 
-def _invalid_answer(schema: type[BaseModel]) -> InvalidModelAnswerError:
-    return InvalidModelAnswerError(
-        f"The AI model gave no complete answer that fits {schema.__name__}"
-    )
+def _invalid_answer(
+    schema: type[BaseModel], kind: type[InvalidModelAnswerError] = InvalidModelAnswerError
+) -> InvalidModelAnswerError:
+    return kind(f"The AI model gave no complete answer that fits {schema.__name__}")
 
 
 def _safe_failure(
@@ -246,7 +288,25 @@ def _safe_failure(
         or _quotes_a_rejected_generation(error)
     ):
         return _invalid_answer(schema)
-    return ModelProviderError(provider, type(error).__name__, _status_code(error))
+    status = _status_code(error)
+    network_failure = _network_failure(error) if status is None else None
+    return ModelProviderError(provider, type(error).__name__, status, network_failure)
+
+
+def _network_failure(error: BaseException) -> NetworkFailure | None:
+    # The clients wrap the transport's error once or twice.
+    causes = tuple(_causes(error))
+    if any(isinstance(cause, TIMEOUT_ERRORS) for cause in causes):
+        return NetworkFailure.TIMED_OUT
+    if any(isinstance(cause, NETWORK_ERRORS) for cause in causes):
+        return NetworkFailure.UNREACHABLE
+    return None
+
+
+def _causes(error: BaseException | None) -> Iterator[BaseException]:
+    while error is not None:
+        yield error
+        error = error.__cause__
 
 
 def _rejects_the_schema(schema: type[BaseModel], error: Exception) -> bool:
@@ -274,12 +334,11 @@ def _status_code(error: BaseException) -> int | None:
 
 
 def _is_transient(error: BaseException) -> bool:
-    network_errors = (ConnectionError, TimeoutError, httpx.TransportError, httpx2.TransportError)
-    if isinstance(error, network_errors):
+    if isinstance(error, NETWORK_ERRORS):
         return True
     if isinstance(error, ModelError) and error.is_retryable:
         return True
-    if isinstance(error.__cause__, network_errors):
+    if isinstance(error.__cause__, NETWORK_ERRORS):
         return True
     status = _status_code(error)
     return status is not None and (
