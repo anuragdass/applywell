@@ -1,5 +1,3 @@
-from collections.abc import Callable
-
 import pytest
 
 from applywell.config import Settings
@@ -135,13 +133,10 @@ async def test_the_origin_must_use_the_scheme_the_dashboard_is_served_on(
     assert response.status_code == 403
 
 
-async def test_behind_https_only_an_https_origin_is_accepted(
-    app_settings: Callable[..., Settings], database: Database
+async def test_in_production_only_an_https_origin_is_accepted(
+    production_settings: Settings, database: Database
 ) -> None:
-    async with (
-        running_app(app_settings(session_cookie_secure=True)) as app,
-        app.client() as client,
-    ):
+    async with running_app(production_settings) as app, app.client() as client:
         page = await client.get("/login")
         cookie = f"applywell_login={page.cookies['applywell_login']}"
         form = {

@@ -23,7 +23,7 @@ def is_same_origin(request: Request) -> bool:
     except ValueError:
         return False
     # A TLS proxy hands requests on as http; secure cookies say the browser is on https.
-    secure = get_context(request).settings.session_cookie_secure
+    secure = get_context(request).settings.secure_cookies
     scheme = "https" if secure else request.url.scheme
     return parts.scheme == scheme and parts.netloc.lower() == (
         request.headers.get("host", "").lower()

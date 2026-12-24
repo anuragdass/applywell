@@ -14,6 +14,8 @@ VALID = {
     "SECRET_KEY": "a-real-secret-key-of-sufficient-length",
 }
 REQUIRED = tuple(VALID)
+SECRETS = ("POSTGRES_PASSWORD", "REDIS_PASSWORD", "APP_PASSWORD", "SECRET_KEY")
+PUBLIC_HOST = "applywell.example.com"
 NUMERIC = tuple(
     name.upper()
     for name, field in Settings.model_fields.items()
@@ -25,15 +27,26 @@ NUMERIC = tuple(
 def environment(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in Settings.model_fields:
         monkeypatch.delenv(name.upper(), raising=False)
-    for name, value in VALID.items():
+    for name, value in (VALID | {"DEBUG": "true"}).items():
         monkeypatch.setenv(name, value)
+
+
+@pytest.fixture
+def production(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DEBUG", "false")
+    monkeypatch.setenv("ALLOWED_HOSTS", PUBLIC_HOST)
+
+
+def example_secrets() -> dict[str, str]:
+    example = (ROOT / ".env.example").read_text()
+    return dict(re.findall(r"^([A-Z_]+)='(local-only-[^']*)'$", example, re.MULTILINE))
 
 
 def test_valid_environment_loads_with_documented_defaults() -> None:
     settings = load_settings()
 
     assert settings.allowed_hosts == ("localhost", "127.0.0.1")
-    assert settings.session_cookie_secure is False
+    assert settings.secure_cookies is False
     assert "a-real" not in repr(settings)
 
 
@@ -79,25 +92,161 @@ def test_weak_value_is_refused_without_being_echoed(
     assert not value.strip() or value not in str(raised.value)
 
 
-def test_every_placeholder_in_the_example_file_is_refused(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_the_example_values_start_a_local_setup(monkeypatch: pytest.MonkeyPatch) -> None:
     example = (ROOT / ".env.example").read_text()
-    placeholders = dict(re.findall(r"^([A-Z_]+)='(change-me[^']*)'$", example, re.MULTILINE))
-    for name, value in placeholders.items():
+    for name, value in example_secrets().items():
+        monkeypatch.setenv(name, value)
+
+    assert set(example_secrets()) == set(SECRETS)
+    assert re.search(r"^DEBUG=true$", example, re.MULTILINE)
+    assert load_settings().debug is True
+
+
+@pytest.mark.usefixtures("production")
+def test_production_refuses_every_example_value_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, value in example_secrets().items():
         monkeypatch.setenv(name, value)
 
     with pytest.raises(ConfigurationError) as raised:
         load_settings()
 
-    assert set(placeholders) == {
-        "POSTGRES_PASSWORD",
-        "REDIS_PASSWORD",
-        "APP_PASSWORD",
-        "SECRET_KEY",
-    }
-    for name in placeholders:
-        assert name in str(raised.value)
+    for name, value in example_secrets().items():
+        assert f"{name}: " in str(raised.value)
+        assert value not in str(raised.value)
+
+
+@pytest.mark.parametrize("value", [None, "", "false", "False", "0"])
+def test_debug_off_or_unset_is_production(
+    monkeypatch: pytest.MonkeyPatch, value: str | None
+) -> None:
+    if value is None:
+        monkeypatch.delenv("DEBUG")
+    else:
+        monkeypatch.setenv("DEBUG", value)
+    monkeypatch.setenv("ALLOWED_HOSTS", PUBLIC_HOST)
+
+    settings = load_settings()
+
+    assert settings.debug is False
+    assert settings.secure_cookies is True
+    assert settings.allowed_hosts == (PUBLIC_HOST,)
+
+
+@pytest.mark.parametrize("value", ["true", "True", "1"])
+def test_debug_on_is_local_mode(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    monkeypatch.setenv("DEBUG", value)
+
+    settings = load_settings()
+
+    assert settings.debug is True
+    assert settings.secure_cookies is False
+    assert settings.allowed_hosts == ("localhost", "127.0.0.1")
+
+
+def test_an_unreadable_debug_value_is_the_only_problem_reported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DEBUG", "garbage")
+    monkeypatch.setenv("APP_PASSWORD", "local-only-app-password")
+
+    with pytest.raises(ConfigurationError) as raised:
+        load_settings()
+
+    assert re.fullmatch(r"Invalid configuration:\n  DEBUG: [^\n]+", str(raised.value))
+
+
+@pytest.mark.parametrize("secure", ["true", "false"])
+def test_local_mode_takes_an_explicit_cookie_setting(
+    monkeypatch: pytest.MonkeyPatch, secure: str
+) -> None:
+    monkeypatch.setenv("SESSION_COOKIE_SECURE", secure)
+
+    assert load_settings().secure_cookies is (secure == "true")
+
+
+@pytest.mark.usefixtures("production")
+def test_another_invalid_setting_adds_no_problems_of_its_own(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("POSTGRES_USER")
+    monkeypatch.setenv("APP_PASSWORD", "local-only-app-password")
+
+    with pytest.raises(ConfigurationError) as raised:
+        load_settings()
+
+    reported = re.findall(r"^  ([A-Z_]+): ", str(raised.value), re.MULTILINE)
+    assert reported == ["POSTGRES_USER", "APP_PASSWORD"]
+
+
+@pytest.mark.parametrize("name", SECRETS)
+@pytest.mark.parametrize("prefix", ["local-only-", "LOCAL-ONLY-", "change-me-"])
+@pytest.mark.usefixtures("production")
+def test_production_refuses_a_published_secret(
+    monkeypatch: pytest.MonkeyPatch, name: str, prefix: str
+) -> None:
+    value = f"{prefix}value-long-enough-for-every-limit"
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ConfigurationError, match=f"{name}: ") as raised:
+        load_settings()
+
+    assert value not in str(raised.value)
+
+
+@pytest.mark.parametrize("name", SECRETS)
+def test_local_mode_accepts_a_local_only_secret_in_capitals(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    monkeypatch.setenv(name, "LOCAL-ONLY-value-long-enough-for-every-limit")
+
+    assert load_settings().debug is True
+
+
+@pytest.mark.parametrize(
+    ("name", "value"), [("ALLOWED_HOSTS", None), ("SESSION_COOKIE_SECURE", "false")]
+)
+@pytest.mark.usefixtures("production")
+def test_production_needs_hosts_and_secure_cookies(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str | None
+) -> None:
+    if value is None:
+        monkeypatch.delenv(name)
+    else:
+        monkeypatch.setenv(name, value)
+
+    with pytest.raises(ConfigurationError, match=f"{name}: "):
+        load_settings()
+
+
+@pytest.mark.usefixtures("production")
+def test_every_production_problem_is_reported_together(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ALLOWED_HOSTS")
+    monkeypatch.setenv("SESSION_COOKIE_SECURE", "false")
+    monkeypatch.setenv("APP_PASSWORD", "local-only-app-password")
+    monkeypatch.setenv("SECRET_KEY", "short")
+
+    with pytest.raises(ConfigurationError) as raised:
+        load_settings()
+
+    for name in ("ALLOWED_HOSTS", "SESSION_COOKIE_SECURE", "APP_PASSWORD", "SECRET_KEY"):
+        assert f"{name}: " in str(raised.value)
+
+
+@pytest.mark.parametrize("hosts", ["localhost", "LocalHost,127.0.0.1,[::1]"])
+def test_local_mode_allows_loopback_names(monkeypatch: pytest.MonkeyPatch, hosts: str) -> None:
+    monkeypatch.setenv("ALLOWED_HOSTS", hosts)
+
+    assert load_settings().allowed_hosts == tuple(hosts.split(","))
+
+
+@pytest.mark.parametrize(
+    "hosts", [PUBLIC_HOST, f"localhost,{PUBLIC_HOST}", "app.localhost", "192.168.1.10"]
+)
+def test_local_mode_refuses_any_other_name(monkeypatch: pytest.MonkeyPatch, hosts: str) -> None:
+    monkeypatch.setenv("ALLOWED_HOSTS", hosts)
+
+    with pytest.raises(ConfigurationError, match=r"ALLOWED_HOSTS: .*set DEBUG=false"):
+        load_settings()
 
 
 def test_example_file_lists_every_setting() -> None:
@@ -107,6 +256,7 @@ def test_example_file_lists_every_setting() -> None:
     assert listed == {name.upper() for name in Settings.model_fields} | {"WEB_PORT"}
 
 
+@pytest.mark.usefixtures("production")
 def test_allowed_hosts_are_comma_separated(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ALLOWED_HOSTS", "localhost, host.docker.internal")
 
@@ -114,9 +264,90 @@ def test_allowed_hosts_are_comma_separated(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 @pytest.mark.parametrize(
+    "host",
+    [
+        "https://apply.example.test",
+        "a.example.com:443",
+        "a.example.com/",
+        "a.example.com/app",
+        "a example.com",
+        "a.example.com.",
+        ".example.com",
+        "a..example.com",
+        "user@example.com",
+        "b\u00fccher.example",
+        "::1",
+        "2001:db8::1",
+        "[::1]:8080",
+        "[0:0:0:0:0:0:0:1]",
+        "[::ffff:192.0.2.1]",
+        "[fe80::1%en0]",
+        "[not-an-address]",
+        "256.0.0.1",
+        "127.1",
+    ],
+)
+@pytest.mark.usefixtures("production")
+def test_a_host_that_can_never_match_is_refused(monkeypatch: pytest.MonkeyPatch, host: str) -> None:
+    monkeypatch.setenv("ALLOWED_HOSTS", f"{PUBLIC_HOST},{host}")
+
+    with pytest.raises(ConfigurationError, match=r"ALLOWED_HOSTS: write only the name"):
+        load_settings()
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "Apply.Example.COM",
+        "intranet",
+        "my_service",
+        "xn--bcher-kva.example",
+        "192.168.1.10",
+        "[2001:db8::1]",
+        "[2001:DB8::1]",
+    ],
+)
+@pytest.mark.usefixtures("production")
+def test_a_host_name_or_address_is_accepted(monkeypatch: pytest.MonkeyPatch, host: str) -> None:
+    monkeypatch.setenv("ALLOWED_HOSTS", host)
+
+    assert load_settings().allowed_hosts == (host,)
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "problem"),
+    [
+        ("DEBUG", "garbage", "use true or false"),
+        ("SESSION_COOKIE_SECURE", "garbage", "use true or false"),
+        ("APP_PASSWORD", "short", "use at least 12 characters"),
+        ("SECRET_KEY", "short", "use at least 32 characters"),
+        ("APP_PASSWORD", "change-me-app-password", "replace the placeholder with your own value"),
+    ],
+)
+def test_a_problem_is_worded_for_the_person_fixing_it(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str, problem: str
+) -> None:
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ConfigurationError) as raised:
+        load_settings()
+
+    assert str(raised.value) == f"Invalid configuration:\n  {name}: {problem}"
+
+
+@pytest.mark.usefixtures("production")
+def test_missing_hosts_also_points_to_local_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ALLOWED_HOSTS")
+
+    with pytest.raises(ConfigurationError, match=r"ALLOWED_HOSTS: .*or set DEBUG=true"):
+        load_settings()
+
+
+@pytest.mark.parametrize(
     ("name", "value"),
     [
         ("ALLOWED_HOSTS", "*"),
+        ("ALLOWED_HOSTS", " , "),
         ("HEARTBEAT_TIMEOUT_SECONDS", "1"),
         ("TASK_SOFT_TIME_LIMIT_SECONDS", "90"),
         ("TASK_DEADLINE_SECONDS", "30"),
@@ -152,7 +383,7 @@ def test_a_number_out_of_range_is_refused_by_name(
 def test_the_example_values_are_in_single_quotes() -> None:
     example = (ROOT / ".env.example").read_text()
 
-    secrets = re.findall(r"^[A-Z_]+=.*change-me.*$", example, re.MULTILINE)
+    secrets = re.findall(r"^[A-Z_]+=.*local-only-.*$", example, re.MULTILINE)
 
     assert len(secrets) == 4
     assert all(re.fullmatch(r"[A-Z_]+='[^']+'", line) for line in secrets)

@@ -19,6 +19,7 @@ x-app: &app
     - no-new-privileges:true
   stop_grace_period: 20s
   environment: &app-environment
+    - DEBUG
     - POSTGRES_USER
     - POSTGRES_PASSWORD
     - POSTGRES_DB

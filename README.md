@@ -42,15 +42,12 @@ You need Docker with Compose. Nothing else is installed on your machine.
 git clone https://github.com/anuragdass/applywell.git
 cd applywell
 cp .env.example .env
-```
-
-Open `.env` and replace the four values that start with `change-me`. Do this before the first start, because the database keeps the password it was created with. Put a value in single quotes if it contains `$` or `#`.
-
-```sh
 docker compose up --build
 ```
 
-Open <http://localhost:8080> and sign in with the `APP_PASSWORD` you chose.
+Open <http://localhost:8080> and sign in with `local-only-app-password`.
+
+This is local mode (`DEBUG=true`): the passwords in `.env.example` are public, and the app answers only to your own machine. To use your own, edit `.env` before the first start, because the database keeps the password it was created with. Put a value in single quotes if it contains `$` or `#`.
 
 `docker compose stop` stops everything and keeps your data.
 
@@ -58,7 +55,9 @@ Open <http://localhost:8080> and sign in with the `APP_PASSWORD` you chose.
 
 All settings are environment variables, read from `.env`. The app refuses to start if one is missing or invalid, and names the variable.
 
-**Required**
+`DEBUG=true` is local mode. Unset or `false` is production mode, which also refuses `local-only-` secrets, refuses `SESSION_COOKIE_SECURE=false` and needs `ALLOWED_HOSTS`. Production mode expects HTTPS in front of the dashboard, which the Compose file does not provide yet.
+
+**Required**, with your own values in production
 
 | Variable | What it is |
 |---|---|
@@ -74,8 +73,9 @@ All settings are environment variables, read from `.env`. The app refuses to sta
 | Variable | Default | What it is |
 |---|---|---|
 | `WEB_PORT` | `8080` | Dashboard port on your machine |
-| `ALLOWED_HOSTS` | `localhost,127.0.0.1` | Host names the dashboard answers to |
-| `SESSION_COOKIE_SECURE` | `false` | Set to `true` when served over HTTPS |
+| `DEBUG` | `false` | `true` for local mode; `.env.example` sets it |
+| `ALLOWED_HOSTS` | `localhost,127.0.0.1` in local mode, none in production | Host names the dashboard answers to. Local mode allows only `localhost`, `127.0.0.1` and `[::1]` |
+| `SESSION_COOKIE_SECURE` | `false` in local mode, `true` in production | Cookies are sent over HTTPS only |
 | `SESSION_LIFETIME_SECONDS` | `43200` | How long a sign-in lasts (12 hours) |
 | `WORKER_CONCURRENCY` | `2` | Background tasks that run at the same time |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
@@ -86,7 +86,6 @@ Timeouts, connection pools and limits are listed in [`.env.example`](.env.exampl
 
 | Variable | What it will choose |
 |---|---|
-| `DEBUG` | Local mode with no setup, or production mode with HTTPS and email verification |
 | `LLM_MODEL`, `LLM_API_KEY`, `LLM_BASE_URL` | The AI model: Groq, Gemini, OpenAI, Anthropic, OpenRouter, or a local model through Ollama |
 | `BROWSER_PROVIDER` | Where the browser runs: its own container, Browserbase, or any remote browser |
 | `SMTP_*` | The mail server for account emails |
