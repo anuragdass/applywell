@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from typing import ClassVar
 
 import httpx2
 from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
@@ -12,6 +13,7 @@ from applywell.schemas.jobs import (
     REJECTION_REASON_LENGTH,
     BoardListing,
     ExternalId,
+    FeedFailure,
     JobPosting,
     NumericId,
     RejectedPosting,
@@ -21,25 +23,27 @@ _LONGEST_RETRY_AFTER_SECONDS = 86_400.0
 
 
 class JobFeedError(Exception):
-    pass
+    code: ClassVar[FeedFailure]
 
 
 class BoardNameInvalidError(JobFeedError):
-    pass
+    code = "board_name_invalid"
 
 
 class BoardNotFoundError(JobFeedError):
-    pass
+    code = "board_not_found"
 
 
 class BoardUnavailableError(JobFeedError):
+    code = "board_unavailable"
+
     def __init__(self, message: str, retry_after_seconds: float | None = None) -> None:
         super().__init__(message)
         self.retry_after_seconds = retry_after_seconds
 
 
 class FeedResponseInvalidError(JobFeedError):
-    pass
+    code = "response_invalid"
 
 
 class _Identified(BaseModel):
