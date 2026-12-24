@@ -14,6 +14,15 @@ async def test_models_and_migrations_agree(migrated: None) -> None:
     await asyncio.to_thread(command.check, Config(ROOT / "alembic.ini"))
 
 
+async def test_migrations_can_be_undone_and_applied_again(database: Database) -> None:
+    config = Config(ROOT / "alembic.ini")
+
+    await asyncio.to_thread(command.downgrade, config, "base")
+    await asyncio.to_thread(command.upgrade, config, "head")
+
+    await asyncio.to_thread(command.check, config)
+
+
 async def test_a_migration_gives_up_on_a_locked_table(database: Database) -> None:
     async with database.unit_of_work() as session:
         await session.execute(text("LOCK TABLE alembic_version IN ACCESS EXCLUSIVE MODE"))

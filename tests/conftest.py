@@ -45,6 +45,8 @@ async def migrated(settings: Settings) -> None:
 async def database(settings: Settings, migrated: None) -> AsyncGenerator[Database]:
     database = Database(settings, TEST_APPLICATION_NAME, pool_size=10, max_overflow=20)
     async with database.unit_of_work() as session:
-        await session.execute(text("TRUNCATE agent_state, events RESTART IDENTITY"))
+        await session.execute(
+            text("TRUNCATE agent_state, events, accounts RESTART IDENTITY CASCADE")
+        )
     yield database
     await database.dispose()
