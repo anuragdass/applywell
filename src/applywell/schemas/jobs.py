@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from pydantic import (
@@ -30,9 +31,15 @@ REJECTION_REASON_LENGTH = 150
 
 _WITHOUT_NUL = r"^[^\x00]*$"
 ExternalId = Annotated[str, StringConstraints(min_length=1, max_length=200, pattern=_WITHOUT_NUL)]
-FeedText = Annotated[str, StringConstraints(pattern=_WITHOUT_NUL)]
+FeedText = Annotated[str, StringConstraints(max_length=500_000, pattern=_WITHOUT_NUL)]
 FeedLabel = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, pattern=_WITHOUT_NUL)
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=1000, pattern=_WITHOUT_NUL),
+]
+# A time zone can move the first and last days Python knows outside what it can read back.
+FeedMoment = Annotated[
+    AwareDatetime,
+    Field(ge=datetime(1, 1, 2, tzinfo=UTC), le=datetime.max.replace(tzinfo=UTC)),
 ]
 
 
@@ -44,12 +51,12 @@ class JobPosting(BaseModel):
     external_id: ExternalId
     company: FeedLabel | None
     title: FeedLabel
-    locations: tuple[FeedLabel, ...]
+    locations: tuple[FeedLabel, ...] = Field(max_length=500)
     workplace: Workplace | None
     description: FeedText
     url: HttpsUrl
-    published_at: AwareDatetime | None
-    updated_at: AwareDatetime | None
+    published_at: FeedMoment | None
+    updated_at: FeedMoment | None
 
 
 class RejectedPosting(BaseModel):
