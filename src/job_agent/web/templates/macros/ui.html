@@ -1,0 +1,58 @@
+{% macro icon(name) %}
+<span class="icon icon--{{ name }}" aria-hidden="true">{% include "icons/" ~ name ~ ".svg" %}</span>
+{% endmacro %}
+
+{% macro brand() %}
+<span class="brand">{{ icon("mark") }}<span>{{ product_name }}</span></span>
+{% endmacro %}
+
+{% macro button(label, variant="primary", icon_name=none, busy_label=none, id=none) %}
+<button class="button button--{{ variant }}" type="submit"{% if id %} id="{{ id }}"{% endif %}>
+  <span class="button__content">{% if icon_name %}{{ icon(icon_name) }}{% endif %}{{ label }}</span>
+  {% if busy_label %}
+  <span class="button__busy">{{ icon("loader-circle") }}{{ busy_label }}</span>
+  {% endif %}
+</button>
+{% endmacro %}
+
+{% macro status_indicator(tone, label, description) %}
+<div class="status status--{{ tone }}">
+  <h2 class="status__label"><span class="status__dot" aria-hidden="true"></span>{{ label }}</h2>
+  <p class="status__description">{{ description }}</p>
+</div>
+{% endmacro %}
+
+{% macro field(name, label, type="text", error=none, hint=none, autocomplete="off", autofocus=false) %}
+<div class="field">
+  <label class="field__label" for="{{ name }}">{{ label }}</label>
+  <input class="field__input" id="{{ name }}" name="{{ name }}" type="{{ type }}"
+    autocomplete="{{ autocomplete }}" required{% if autofocus %} autofocus{% endif %}{% if error %} aria-invalid="true" aria-describedby="{{ name }}-error"{% elif hint %} aria-describedby="{{ name }}-hint"{% endif %}>
+  {% if error %}
+  <p class="field__error" id="{{ name }}-error">{{ icon("circle-alert") }}<span>{{ error }}</span></p>
+  {% elif hint %}
+  <p class="field__hint" id="{{ name }}-hint">{{ hint }}</p>
+  {% endif %}
+</div>
+{% endmacro %}
+
+{% macro command(line) %}
+<div class="command">
+  <code class="command__line">{{ line }}</code>
+  <button class="button button--secondary command__copy" type="button" data-copy="{{ line }}">Copy command</button>
+</div>
+{% endmacro %}
+
+{% macro notice(message, tone="info", title=none) %}
+<div class="notice notice--{{ tone }}">
+  {{ icon("info" if tone == "info" else "circle-alert") }}
+  <p>{% if title %}<strong>{{ title }}.</strong> {% endif %}{{ message }}</p>
+</div>
+{% endmacro %}
+
+{% macro empty_state(icon_name, title, message) %}
+<div class="empty">
+  {{ icon(icon_name) }}
+  <p class="empty__title">{{ title }}</p>
+  <p class="empty__message">{{ message }}</p>
+</div>
+{% endmacro %}
