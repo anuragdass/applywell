@@ -6,4 +6,5 @@
 !src
 !migrations
 !tests
+!docs/logo.svg
 **/__pycache__
