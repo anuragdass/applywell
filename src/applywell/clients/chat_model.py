@@ -57,6 +57,10 @@ class InvalidModelAnswerError(Exception):
     """The model did not give a complete answer in the requested schema. It is not kept."""
 
 
+class UnreportedFinishError(InvalidModelAnswerError):
+    """The answer was refused because the server did not say why the model stopped."""
+
+
 class NetworkFailure(StrEnum):
     TIMED_OUT = "timed_out"
     UNREACHABLE = "unreachable"
@@ -229,12 +233,20 @@ def _complete_answer[AnswerT: BaseModel](
         case {"raw": AIMessage() as raw, "parsed": parsed} if isinstance(parsed, schema):
             if _finished_normally(provider, raw):
                 return parsed
+    match result:
+        case {"raw": AIMessage() as raw} if _finish_reason(provider, raw) is None:
+            raise _invalid_answer(schema, UnreportedFinishError)
     raise _invalid_answer(schema)
 
 
+def _finish_reason(provider: Provider, raw: AIMessage) -> object:
+    key, _ = NORMAL_FINISHES[provider]
+    return raw.response_metadata.get(key)
+
+
 def _finished_normally(provider: Provider, raw: AIMessage) -> bool:
-    key, normal_reasons = NORMAL_FINISHES[provider]
-    if raw.response_metadata.get(key) not in normal_reasons:
+    _, normal_reasons = NORMAL_FINISHES[provider]
+    if _finish_reason(provider, raw) not in normal_reasons:
         return False
     if raw.tool_calls:
         return True
@@ -246,10 +258,10 @@ def _finished_normally(provider: Provider, raw: AIMessage) -> bool:
     return True
 
 
-def _invalid_answer(schema: type[BaseModel]) -> InvalidModelAnswerError:
-    return InvalidModelAnswerError(
-        f"The AI model gave no complete answer that fits {schema.__name__}"
-    )
+def _invalid_answer(
+    schema: type[BaseModel], kind: type[InvalidModelAnswerError] = InvalidModelAnswerError
+) -> InvalidModelAnswerError:
+    return kind(f"The AI model gave no complete answer that fits {schema.__name__}")
 
 
 def _safe_failure(
