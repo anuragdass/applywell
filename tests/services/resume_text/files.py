@@ -1,9 +1,20 @@
 from collections.abc import Sequence
 from io import BytesIO
 from typing import NamedTuple
+from zipfile import ZIP_DEFLATED, ZipFile
 from zlib import compress
 
 from pypdf import PdfReader, PdfWriter
+
+WORD_NAMESPACES = (
+    'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
+    'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+    'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"'
+)
+RELATIONSHIP_TYPES = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+DOCUMENT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
+MACRO_DOCUMENT_TYPE = "application/vnd.ms-word.document.macroEnabled.main+xml"
 
 
 class Line(NamedTuple):
@@ -137,3 +148,72 @@ def encrypted(document: bytes, user_password: str, owner_password: str) -> bytes
     output = BytesIO()
     writer.write(output)
     return output.getvalue()
+
+
+def paragraph(text: str, properties: str = "") -> str:
+    return (
+        f"<w:p><w:pPr>{properties}</w:pPr><w:r><w:t xml:space='preserve'>{text}</w:t></w:r></w:p>"
+    )
+
+
+def table(*rows: Sequence[str]) -> str:
+    return (
+        "<w:tbl>"
+        + "".join(
+            "<w:tr>" + "".join(f"<w:tc>{cell}</w:tc>" for cell in row) + "</w:tr>" for row in rows
+        )
+        + "</w:tbl>"
+    )
+
+
+def relationships(*entries: tuple[str, str, str]) -> str:
+    items = "".join(
+        f'<Relationship Id="{identifier}" Type="{RELATIONSHIP_TYPES}/{kind}" Target="{target}"'
+        + (' TargetMode="External"' if kind == "hyperlink" else "")
+        + "/>"
+        for identifier, kind, target in entries
+    )
+    return (
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        f"{items}</Relationships>"
+    )
+
+
+def part(root: str, content: str) -> str:
+    return f"<w:{root} {WORD_NAMESPACES}>{content}</w:{root}>"
+
+
+def content_types(main_type: str = DOCUMENT_TYPE) -> str:
+    return (
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" '
+        'ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        f'<Override PartName="/word/document.xml" ContentType="{main_type}"/></Types>'
+    )
+
+
+def archive(parts: dict[str, str | bytes], compression: int = ZIP_DEFLATED) -> bytes:
+    output = BytesIO()
+    with ZipFile(output, "w", compression) as package:
+        for name, content in parts.items():
+            package.writestr(name, content)
+    return output.getvalue()
+
+
+def docx(
+    body: str,
+    *,
+    main_type: str = DOCUMENT_TYPE,
+    links: Sequence[tuple[str, str, str]] = (),
+    parts: dict[str, str | bytes] | None = None,
+) -> bytes:
+    return archive(
+        {
+            "[Content_Types].xml": content_types(main_type),
+            "_rels/.rels": relationships(("main", "officeDocument", "word/document.xml")),
+            "word/document.xml": part("document", f"<w:body>{body}</w:body>"),
+            "word/_rels/document.xml.rels": relationships(*links),
+            **(parts or {}),
+        }
+    )

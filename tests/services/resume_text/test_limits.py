@@ -2,10 +2,12 @@ import asyncio
 import multiprocessing
 import os
 import signal
+import struct
 import sys
 import time
 import traceback
 from pathlib import Path
+from zipfile import ZIP_BZIP2
 
 import pytest
 
@@ -23,8 +25,12 @@ from tests.services.resume_text.checks import assert_refused
 from tests.services.resume_text.files import (
     Line,
     Page,
+    archive,
+    docx,
     fan_out_pdf,
     lines_down,
+    paragraph,
+    part,
     pdf,
 )
 
@@ -61,6 +67,65 @@ async def test_a_file_over_the_size_limit_is_refused() -> None:
     await assert_refused(SMALL + bytes(10 * MEBIBYTE), ResumeProblem.TOO_LARGE)
 
 
+async def test_a_zip_bomb_is_refused_before_it_is_unpacked() -> None:
+    bomb = docx(paragraph("Asha"), parts={"word/media/image.bin": bytes(200 * MEBIBYTE)})
+
+    await assert_refused(bomb, ResumeProblem.TOO_LARGE)
+
+
+async def test_an_oversized_xml_part_is_refused() -> None:
+    document = docx(paragraph("Asha") + " " * (9 * MEBIBYTE))
+
+    await assert_refused(document, ResumeProblem.TOO_LARGE)
+
+
+async def test_an_archive_with_too_many_entries_is_refused() -> None:
+    document = docx(paragraph("Asha"), parts={f"word/{number}.xml": "" for number in range(1000)})
+
+    await assert_refused(document, ResumeProblem.TOO_LARGE)
+
+
+def understating_the_document_size(document: bytes) -> bytes:
+    forged = bytearray(document)
+    entry = forged.rindex(b"word/document.xml") - 46
+    assert forged[entry : entry + 4] == b"PK\x01\x02"
+    forged[entry + 24 : entry + 28] = struct.pack("<I", 100)
+    return bytes(forged)
+
+
+async def test_an_understated_unpacked_size_cannot_get_past_the_limit() -> None:
+    document = understating_the_document_size(docx(paragraph("a" * (300 * MEBIBYTE))))
+
+    # Inflating the whole part would hit the memory cap and be reported as too large.
+    await assert_refused(document, ResumeProblem.DAMAGED, ResumeLimits(memory_bytes=192 * MEBIBYTE))
+
+
+async def test_compression_without_an_output_bound_is_refused() -> None:
+    await assert_refused(archive({"a": "a"}, compression=ZIP_BZIP2), ResumeProblem.DAMAGED)
+
+
+@pytest.mark.parametrize(
+    ("declaration", "text"),
+    [
+        ('<!DOCTYPE d [<!ENTITY name "Asha">]>', "&name;"),
+        ("<!DOCTYPE d>", "Asha"),
+    ],
+    ids=["entity", "document type"],
+)
+async def test_xml_with_a_document_type_or_an_entity_is_refused(
+    declaration: str, text: str
+) -> None:
+    content = declaration + part("document", f"<w:body>{paragraph(text)}</w:body>")
+
+    await assert_refused(docx("", parts={"word/document.xml": content}), ResumeProblem.DAMAGED)
+
+
+async def test_endlessly_nested_xml_is_refused() -> None:
+    nested = "<w:sdt>" * 100_000 + "</w:sdt>" * 100_000
+
+    await assert_refused(docx(nested), ResumeProblem.DAMAGED)
+
+
 async def test_a_compressed_page_that_unpacks_without_bound_is_refused() -> None:
     document = pdf(Page(drawing=bytes(200 * MEBIBYTE), compressed=True))
 
@@ -69,6 +134,15 @@ async def test_a_compressed_page_that_unpacks_without_bound_is_refused() -> None
 
 async def test_a_page_that_expands_without_bound_is_refused() -> None:
     await assert_refused(fan_out_pdf(), ResumeProblem.TOO_LARGE)
+
+
+async def test_memory_use_is_capped() -> None:
+    document = docx(paragraph("Asha") + "<w:p/>" * 1_300_000)
+
+    await assert_refused(
+        document, ResumeProblem.TOO_LARGE, ResumeLimits(memory_bytes=128 * MEBIBYTE)
+    )
+    assert (await read_resume(document)).text == "Asha"
 
 
 async def test_a_parse_that_runs_too_long_is_stopped_without_blocking_the_event_loop() -> None:

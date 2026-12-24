@@ -1,3 +1,5 @@
+# zipfile loads this codec on first use, which is after new files can no longer be opened.
+import encodings.cp437  # noqa: F401
 import math
 import resource
 import signal

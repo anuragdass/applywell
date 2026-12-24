@@ -3,7 +3,9 @@ from applywell.services.resume_text.cleaning import with_links
 from applywell.services.resume_text.document import Document
 from applywell.services.resume_text.errors import ResumeTextError
 from applywell.services.resume_text.pdf import read_pdf
+from applywell.services.resume_text.word import read_word
 
+ZIP_SIGNATURE = b"PK\x03\x04"
 OLE_SIGNATURE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 # An encrypted .docx is an OLE container holding a stream of this name.
 OLE_ENCRYPTED_STREAM = "EncryptedPackage".encode("utf-16-le")
@@ -22,6 +24,8 @@ def extract_resume(data: bytes, limits: ResumeLimits) -> ResumeText:
 
 
 def _read(data: bytes, limits: ResumeLimits) -> Document:
+    if data.startswith(ZIP_SIGNATURE):
+        return read_word(data, limits)
     if data.startswith(OLE_SIGNATURE):
         if OLE_ENCRYPTED_STREAM in data:
             raise ResumeTextError(ResumeProblem.ENCRYPTED)
