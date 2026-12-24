@@ -138,7 +138,7 @@ async def test_an_unreachable_database_gives_a_friendly_503(
     settings = app_settings(postgres_port=1, heartbeat_timeout_seconds=0.3)
     async with running_app(settings, wait_for_listener=False) as app, app.client() as client:
         health = await client.get("/healthz")
-        client.cookies.set("applywell_session", app.context.signer.issue()[0])
+        client.cookies.set("applywell_session", "a-token-nobody-can-check")
         page = await client.get("/")
         fragment = await client.get("/agent/status", headers=HTMX)
         await asyncio.sleep(0.6)

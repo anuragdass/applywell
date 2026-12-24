@@ -8,6 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from applywell.db.models import AccountRecord, PasswordCredentialRecord
 from applywell.schemas.accounts import Account, AccountEmail, NewAccount, PasswordAccount
 
+# Any number will do, as long as nothing else takes the same advisory lock.
+ACCOUNT_CREATION_LOCK = 4_021_001
+
 
 class AccountExistsError(Exception):
     pass
@@ -20,6 +23,14 @@ class PasswordCredentialNotFoundError(Exception):
 def _stored_form(email: str) -> Function[str]:
     # Some capitals have no composed form while their lower case does, so compose after lowering.
     return func.normalize(func.lower(email), literal_column("NFC"))
+
+
+async def lock_account_creation(session: AsyncSession) -> None:
+    await session.execute(select(func.pg_advisory_xact_lock(ACCOUNT_CREATION_LOCK)))
+
+
+async def any_account_exists(session: AsyncSession) -> bool:
+    return bool(await session.scalar(select(select(AccountRecord.id).exists())))
 
 
 async def create_account(session: AsyncSession, new_account: NewAccount) -> Account:

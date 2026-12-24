@@ -1,6 +1,4 @@
 import asyncio
-import hashlib
-import hmac
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
@@ -36,13 +34,6 @@ class UnreadablePasswordHashError(Exception):
 
 class PasswordHashingUnavailableError(Exception):
     pass
-
-
-def password_matches(candidate: str, expected: SecretStr) -> bool:
-    return hmac.compare_digest(
-        hashlib.sha256(candidate.encode()).digest(),
-        hashlib.sha256(expected.get_secret_value().encode()).digest(),
-    )
 
 
 def normalised_password(password: SecretStr) -> str:

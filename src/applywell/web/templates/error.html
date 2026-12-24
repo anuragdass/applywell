@@ -1,15 +1,7 @@
-{% extends "base.html" %}
-{% import "macros/ui.html" as ui %}
+{% extends "centered.html" %}
 {% block title %}{{ page.title }}{% endblock %}
-{% block body %}
-<main class="centered">
-  <div class="centered__column">
-    {{ ui.brand() }}
-    <div class="panel stack">
-      <h1>{{ page.title }}</h1>
-      <p class="muted">{{ page.message }}</p>
-      <a class="button button--secondary" href="/">Go to Overview</a>
-    </div>
-  </div>
-</main>
+{% block panel %}
+<h1>{{ page.title }}</h1>
+<p class="muted">{{ page.message }}</p>
+<a class="button button--secondary" href="/">Go to Overview</a>
 {% endblock %}

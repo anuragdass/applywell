@@ -10,11 +10,10 @@ VALID = {
     "POSTGRES_PASSWORD": "a-real-database-password",
     "POSTGRES_DB": "applywell",
     "REDIS_PASSWORD": "a-real-redis-password",
-    "APP_PASSWORD": "a-real-app-password",
     "SECRET_KEY": "a-real-secret-key-of-sufficient-length",
 }
 REQUIRED = tuple(VALID)
-SECRETS = ("POSTGRES_PASSWORD", "REDIS_PASSWORD", "APP_PASSWORD", "SECRET_KEY")
+SECRETS = ("POSTGRES_PASSWORD", "REDIS_PASSWORD", "SECRET_KEY")
 PUBLIC_HOST = "applywell.example.com"
 NUMERIC = tuple(
     name.upper()
@@ -70,12 +69,10 @@ def test_missing_setting_names_the_variable(
         ("POSTGRES_PASSWORD", "short-pw"),
         ("REDIS_PASSWORD", "short-pw"),
         ("REDIS_PASSWORD", 'has"quote-and-more'),
-        ("APP_PASSWORD", "short-pw"),
         ("SECRET_KEY", "too-short-to-be-a-key"),
-        ("APP_PASSWORD", "change-me-app-password"),
+        ("POSTGRES_PASSWORD", "change-me-app-password"),
         ("SECRET_KEY", "CHANGE-ME-secret-key-of-at-least-32-characters"),
-        ("APP_PASSWORD", " " * 12),
-        ("APP_PASSWORD", "  change-me-app-password"),
+        ("POSTGRES_PASSWORD", "  change-me-app-password"),
         ("POSTGRES_PASSWORD", " " * 12),
         ("SECRET_KEY", "a-key-with-a-trailing-space-of-enough-length "),
     ],
@@ -147,7 +144,7 @@ def test_an_unreadable_debug_value_is_the_only_problem_reported(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("DEBUG", "garbage")
-    monkeypatch.setenv("APP_PASSWORD", "local-only-app-password")
+    monkeypatch.setenv("POSTGRES_PASSWORD", "local-only-database-password")
 
     with pytest.raises(ConfigurationError) as raised:
         load_settings()
@@ -169,13 +166,13 @@ def test_another_invalid_setting_adds_no_problems_of_its_own(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("POSTGRES_USER")
-    monkeypatch.setenv("APP_PASSWORD", "local-only-app-password")
+    monkeypatch.setenv("POSTGRES_PASSWORD", "local-only-database-password")
 
     with pytest.raises(ConfigurationError) as raised:
         load_settings()
 
     reported = re.findall(r"^  ([A-Z_]+): ", str(raised.value), re.MULTILINE)
-    assert reported == ["POSTGRES_USER", "APP_PASSWORD"]
+    assert reported == ["POSTGRES_USER", "POSTGRES_PASSWORD"]
 
 
 @pytest.mark.parametrize("name", SECRETS)
@@ -222,13 +219,13 @@ def test_production_needs_hosts_and_secure_cookies(
 def test_every_production_problem_is_reported_together(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("ALLOWED_HOSTS")
     monkeypatch.setenv("SESSION_COOKIE_SECURE", "false")
-    monkeypatch.setenv("APP_PASSWORD", "local-only-app-password")
+    monkeypatch.setenv("POSTGRES_PASSWORD", "local-only-database-password")
     monkeypatch.setenv("SECRET_KEY", "short")
 
     with pytest.raises(ConfigurationError) as raised:
         load_settings()
 
-    for name in ("ALLOWED_HOSTS", "SESSION_COOKIE_SECURE", "APP_PASSWORD", "SECRET_KEY"):
+    for name in ("ALLOWED_HOSTS", "SESSION_COOKIE_SECURE", "POSTGRES_PASSWORD", "SECRET_KEY"):
         assert f"{name}: " in str(raised.value)
 
 
@@ -319,9 +316,13 @@ def test_a_host_name_or_address_is_accepted(monkeypatch: pytest.MonkeyPatch, hos
     [
         ("DEBUG", "garbage", "use true or false"),
         ("SESSION_COOKIE_SECURE", "garbage", "use true or false"),
-        ("APP_PASSWORD", "short", "use at least 12 characters"),
+        ("POSTGRES_PASSWORD", "short", "use at least 12 characters"),
         ("SECRET_KEY", "short", "use at least 32 characters"),
-        ("APP_PASSWORD", "change-me-app-password", "replace the placeholder with your own value"),
+        (
+            "POSTGRES_PASSWORD",
+            "change-me-app-password",
+            "replace the placeholder with your own value",
+        ),
     ],
 )
 def test_a_problem_is_worded_for_the_person_fixing_it(
@@ -385,7 +386,7 @@ def test_the_example_values_are_in_single_quotes() -> None:
 
     secrets = re.findall(r"^[A-Z_]+=.*local-only-.*$", example, re.MULTILINE)
 
-    assert len(secrets) == 4
+    assert len(secrets) == 3
     assert all(re.fullmatch(r"[A-Z_]+='[^']+'", line) for line in secrets)
     assert "single quotes" in example
 

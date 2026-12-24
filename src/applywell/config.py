@@ -68,7 +68,6 @@ class Settings(BaseSettings):
     redis_port: int = Field(default=6379, ge=1, le=65535)
     redis_timeout_seconds: float = Field(default=3, ge=0.1, le=60)
 
-    app_password: SecretStr = Field(min_length=MIN_PASSWORD_LENGTH)
     secret_key: SecretStr = Field(min_length=MIN_SECRET_KEY_LENGTH)
 
     allowed_hosts: Annotated[tuple[str, ...], NoDecode] = Field(default=(), validate_default=True)
@@ -236,7 +235,6 @@ class Settings(BaseSettings):
     @field_validator(
         "postgres_password",
         "redis_password",
-        "app_password",
         "secret_key",
         "llm_api_key",
         "llm_fallback_api_key",

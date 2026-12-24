@@ -15,6 +15,7 @@ def test_the_readme_shows_the_logo_the_app_serves() -> None:
 async def test_a_signed_out_visitor_gets_the_logo_as_tab_icon_and_decoration(
     app: RunningApp,
 ) -> None:
+    await app.create_account()
     async with app.client() as client:
         page = elements((await client.get("/login")).text)
         logo = await client.get(LOGO_URL)

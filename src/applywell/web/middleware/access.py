@@ -1,17 +1,23 @@
 from urllib.parse import urlsplit
 
 from starlette.requests import Request
-from starlette.responses import PlainTextResponse, RedirectResponse, Response
+from starlette.responses import PlainTextResponse, RedirectResponse, Response, StreamingResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from applywell.db.connection import DATABASE_UNAVAILABLE
+from applywell.schemas.accounts import LiveSession
 from applywell.web.context import get_context
-from applywell.web.cookies import SESSION_COOKIE, clear_cookie
+from applywell.web.cookies import SESSION_COOKIE, clear_cookie, session_token
 from applywell.web.errors import error_response
+from applywell.web.live.outage import until_the_database_returns
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 LOGIN_PATH = "/login"
-PUBLIC_PATHS = frozenset({LOGIN_PATH, "/healthz"})
+SIGN_UP_PATH = "/signup"
+ACCESS_PATHS = frozenset({LOGIN_PATH, SIGN_UP_PATH})
+HEALTH_PATH = "/healthz"
 STATIC_PREFIX = "/static/"
+EVENT_STREAM = "text/event-stream"
 
 
 def is_same_origin(request: Request) -> bool:
@@ -30,11 +36,15 @@ def is_same_origin(request: Request) -> bool:
     )
 
 
+def wants_event_stream(request: Request) -> bool:
+    return EVENT_STREAM in request.headers.get("accept", "")
+
+
 def sign_in_required(request: Request) -> Response:
     stale = SESSION_COOKIE in request.cookies
-    location = "/login?expired=1" if stale else "/login"
+    location = f"{LOGIN_PATH}?expired=1" if stale else LOGIN_PATH
     # The cookie stays on a refused stream, or the page behind it could not say the session ended.
-    if "text/event-stream" in request.headers.get("accept", ""):
+    if wants_event_stream(request):
         return PlainTextResponse("Sign in required", status_code=401)
     response: Response
     if "hx-request" in request.headers:
@@ -46,6 +56,37 @@ def sign_in_required(request: Request) -> Response:
     return response
 
 
+def database_unavailable(request: Request) -> Response:
+    context = get_context(request)
+    # A browser gives up on a stream answered with an error, so during an outage it is held open.
+    if wants_event_stream(request) and not context.listener.connected.is_set():
+        return StreamingResponse(
+            until_the_database_returns(context.broker, context.listener.connected),
+            media_type=EVENT_STREAM,
+        )
+    return error_response(request, 503)
+
+
+async def find_session(request: Request) -> LiveSession | None:
+    token = session_token(request)
+    return await get_context(request).accounts.find_session(token) if token else None
+
+
+async def refusal(request: Request) -> Response | None:
+    if request.method not in SAFE_METHODS and not is_same_origin(request):
+        return error_response(request, 403)
+    path = request.url.path
+    if path == HEALTH_PATH or path.startswith(STATIC_PREFIX):
+        return None
+    try:
+        request.state.user_session = await find_session(request)
+    except DATABASE_UNAVAILABLE:
+        return database_unavailable(request)
+    if path not in ACCESS_PATHS and request.state.user_session is None:
+        return sign_in_required(request)
+    return None
+
+
 class AccessMiddleware:
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -54,14 +95,5 @@ class AccessMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        request = Request(scope)
-        token = request.cookies.get(SESSION_COOKIE)
-        request.state.user_session = get_context(request).signer.read(token) if token else None
-        if request.method not in SAFE_METHODS and not is_same_origin(request):
-            await error_response(request, 403)(scope, receive, send)
-            return
-        public = request.url.path in PUBLIC_PATHS or request.url.path.startswith(STATIC_PREFIX)
-        if not public and request.state.user_session is None:
-            await sign_in_required(request)(scope, receive, send)
-            return
-        await self.app(scope, receive, send)
+        response = await refusal(Request(scope))
+        await (response or self.app)(scope, receive, send)

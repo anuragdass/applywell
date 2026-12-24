@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import logging
 import threading
 import traceback
@@ -16,12 +17,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.config import Settings
 from applywell.db.account_sessions import create_session, end_account_sessions
-from applywell.db.accounts import AccountExistsError, replace_password_hash
+from applywell.db.accounts import create_account, replace_password_hash
 from applywell.db.connection import DATABASE_UNAVAILABLE, Database
 from applywell.db.models import AccountRecord, AccountSessionRecord, PasswordCredentialRecord
-from applywell.schemas.accounts import AccountSession, Credentials, PasswordProblem, SignedIn
+from applywell.schemas.accounts import (
+    Account,
+    AccountSession,
+    Credentials,
+    NewAccount,
+    PasswordProblem,
+    SignedIn,
+)
 from applywell.services import accounts, passwords
-from applywell.services.accounts import AccountService, InvalidCredentialsError
+from applywell.services.accounts import (
+    AccountService,
+    InvalidCredentialsError,
+    SignUpClosedError,
+)
 from applywell.services.password_rules import WeakPasswordError, check_new_password
 from applywell.services.passwords import (
     MAX_PASSWORD_LENGTH,
@@ -33,6 +45,7 @@ from applywell.services.passwords import (
 )
 from applywell.services.session_tokens import new_session_token
 from tests.conftest import TEST_APPLICATION_NAME
+from tests.hashing import watch_hashing
 from tests.tcp_link import TcpLink
 
 EMAIL = "person@example.com"
@@ -130,24 +143,6 @@ def hold_session_creation(monkeypatch: pytest.MonkeyPatch) -> tuple[asyncio.Even
     return reached, release
 
 
-class Watched(PasswordHasher):
-    def __init__(self, watch: Callable[[str], None]) -> None:
-        super().__init__()
-        self._watch = watch
-
-    def hash(self, password: str | bytes, *, salt: bytes | None = None) -> str:
-        self._watch("hash")
-        return super().hash(password, salt=salt)
-
-    def verify(self, hash: str | bytes, password: str | bytes) -> Literal[True]:
-        self._watch("verify")
-        return super().verify(hash, password)
-
-
-def watch_hashing(monkeypatch: pytest.MonkeyPatch, watch: Callable[[str], None]) -> None:
-    monkeypatch.setattr(passwords, "_hasher", Watched(watch))
-
-
 async def test_registration_signs_the_person_in(
     service: AccountService, database: Database
 ) -> None:
@@ -215,31 +210,50 @@ async def test_a_weak_password_creates_nothing(service: AccountService, database
     assert await account_count(database) == 0
 
 
-async def test_a_second_registration_of_an_email_is_refused(
-    service: AccountService, database: Database
+@pytest.mark.parametrize("email", [EMAIL.upper(), "second@example.com"])
+async def test_only_the_first_account_can_be_created_and_refusing_costs_no_hash(
+    service: AccountService, database: Database, monkeypatch: pytest.MonkeyPatch, email: str
 ) -> None:
+    assert await service.sign_up_open()
     await service.register(credentials())
+    work: list[str] = []
+    watch_hashing(monkeypatch, work.append)
 
-    with pytest.raises(AccountExistsError):
-        await service.register(credentials(EMAIL.upper(), OTHER_PASSWORD))
+    with pytest.raises(SignUpClosedError):
+        await service.register(credentials(email, OTHER_PASSWORD))
 
+    assert not await service.sign_up_open()
+    assert work == []
     assert await account_count(database) == 1
     assert await session_count(database) == 1
 
 
 async def test_two_registrations_at_once_create_one_account(
-    service: AccountService, database: Database
+    service: AccountService, database: Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    both_creating = asyncio.Event()
+    creating: list[NewAccount] = []
+
+    async def create_when_joined(session: AsyncSession, new_account: NewAccount) -> Account:
+        creating.append(new_account)
+        if len(creating) == 2:
+            both_creating.set()
+        # Unprotected, both get here; protected, the second waits for the first to commit.
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(both_creating.wait(), 1)
+        return await create_account(session, new_account)
+
+    monkeypatch.setattr(accounts, "create_account", create_when_joined)
+
     outcomes = await asyncio.gather(
         service.register(credentials()),
-        service.register(credentials(EMAIL.upper(), OTHER_PASSWORD)),
+        service.register(credentials("second@example.com", OTHER_PASSWORD)),
         return_exceptions=True,
     )
 
-    assert sorted(type(outcome).__name__ for outcome in outcomes) == [
-        AccountExistsError.__name__,
-        SignedIn.__name__,
-    ]
+    assert sorted(type(outcome).__name__ for outcome in outcomes) == sorted(
+        [SignedIn.__name__, SignUpClosedError.__name__]
+    )
     assert await account_count(database) == 1
     assert await session_count(database) == 1
 
@@ -534,8 +548,6 @@ async def test_an_unexpected_renewal_failure_is_not_ignored(
 async def test_hashing_that_cannot_run_is_never_a_wrong_password(
     service: AccountService, database: Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    await service.register(credentials())
-
     class Failing(PasswordHasher):
         def hash(self, password: str | bytes, *, salt: bytes | None = None) -> str:
             raise HashingError("Memory allocation error")
@@ -543,10 +555,14 @@ async def test_hashing_that_cannot_run_is_never_a_wrong_password(
         def verify(self, hash: str | bytes, password: str | bytes) -> Literal[True]:
             raise VerificationError("Memory allocation error")
 
+    with monkeypatch.context() as patched:
+        patched.setattr(passwords, "_hasher", Failing())
+        with pytest.raises(PasswordHashingUnavailableError):
+            await service.register(credentials())
+    await service.register(credentials())
     monkeypatch.setattr(passwords, "_hasher", Failing())
 
     for attempt in (
-        service.register(credentials("new@example.com")),
         service.authenticate(credentials()),
         service.authenticate(credentials("nobody@example.com")),
     ):
@@ -573,7 +589,10 @@ async def test_a_damaged_stored_hash_is_an_error_and_opens_no_session(
 async def test_cancelling_during_hashing_writes_nothing(
     service: AccountService, database: Database, monkeypatch: pytest.MonkeyPatch, operation: str
 ) -> None:
-    await service.register(credentials())
+    existing = 0
+    if operation == "authenticate":
+        await service.register(credentials())
+        existing = 1
     started, release = threading.Event(), threading.Event()
 
     def hold(_: str) -> None:
@@ -582,7 +601,7 @@ async def test_cancelling_during_hashing_writes_nothing(
 
     watch_hashing(monkeypatch, hold)
     running = asyncio.create_task(
-        service.register(credentials("new@example.com"))
+        service.register(credentials())
         if operation == "register"
         else service.authenticate(credentials())
     )
@@ -593,8 +612,8 @@ async def test_cancelling_during_hashing_writes_nothing(
 
     with pytest.raises(asyncio.CancelledError):
         await running
-    assert await account_count(database) == 1
-    assert await session_count(database) == 1
+    assert await account_count(database) == existing
+    assert await session_count(database) == existing
 
 
 @pytest.fixture
@@ -632,12 +651,13 @@ async def test_a_database_that_is_away_is_reported_without_secrets(
 
 async def test_nothing_secret_shows_in_repr_or_errors(service: AccountService) -> None:
     given = credentials()
+    with pytest.raises(WeakPasswordError) as weak:
+        await service.register(credentials(password="secretpass"))
     registered = await service.register(given)
 
-    errors: list[BaseException] = []
+    errors: list[BaseException] = [weak.value]
     for attempt in (
         service.register(credentials()),
-        service.register(credentials("new@example.com", "secretpass")),
         service.authenticate(credentials(password=OTHER_PASSWORD)),
     ):
         with pytest.raises(Exception) as error:  # noqa: PT011

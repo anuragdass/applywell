@@ -6,13 +6,18 @@ from dataclasses import dataclass
 
 import httpx2
 import pytest
+from pydantic import SecretStr
 
 from applywell.config import Settings
 from applywell.db.connection import Database
+from applywell.schemas.accounts import Credentials, SignedIn
 from applywell.web.context import AppContext
 from applywell.web.server import LiveAwareServer
 from tests.conftest import eventually
 
+EMAIL = "person@example.com"
+PASSWORD = "plum orbit seventeen lanterns"
+CREDENTIALS = Credentials(email=EMAIL, password=SecretStr(PASSWORD))
 CSRF_FIELD = re.compile(r'name="csrf_token" value="([^"]+)"')
 
 
@@ -20,6 +25,16 @@ def csrf_token(page: str) -> str:
     match = CSRF_FIELD.search(page)
     assert match
     return match.group(1)
+
+
+async def submit_access_form(
+    client: httpx2.AsyncClient,
+    token: str,
+    path: str = "/login",
+    email: str = EMAIL,
+    password: str = PASSWORD,
+) -> httpx2.Response:
+    return await client.post(path, data={"email": email, "password": password, "csrf_token": token})
 
 
 @dataclass(frozen=True)
@@ -40,17 +55,20 @@ class RunningApp:
     def client(self) -> httpx2.AsyncClient:
         return httpx2.AsyncClient(base_url=self.url, headers={"Origin": self.url}, timeout=10)
 
+    async def create_account(self) -> None:
+        if await self.context.accounts.sign_up_open():
+            await self.context.accounts.register(CREDENTIALS)
+
+    async def new_session(self) -> SignedIn:
+        await self.create_account()
+        return await self.context.accounts.authenticate(CREDENTIALS)
+
     @asynccontextmanager
     async def signed_in_client(self) -> AsyncGenerator[tuple[httpx2.AsyncClient, str]]:
+        await self.create_account()
         async with self.client() as client:
             token = csrf_token((await client.get("/login")).text)
-            response = await client.post(
-                "/login",
-                data={
-                    "password": self.settings.app_password.get_secret_value(),
-                    "csrf_token": token,
-                },
-            )
+            response = await submit_access_form(client, token)
             assert response.status_code == 303
             yield client, csrf_token((await client.get("/")).text)
 

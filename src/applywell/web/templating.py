@@ -13,7 +13,7 @@ STATIC_DIRECTORY = WEB_DIRECTORY / "static"
 
 def session_context(request: Request) -> dict[str, str | None]:
     session = find_user_session(request)
-    token = get_context(request).signer.csrf_token(session.id) if session else None
+    token = get_context(request).csrf.token(str(session.session.id)) if session else None
     return {"session_csrf_token": token}
 
 

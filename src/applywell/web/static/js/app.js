@@ -78,12 +78,20 @@ function followVisibility() {
   }
 }
 
+function suspendAll() {
+  for (const source of liveSources) {
+    source.suspend();
+  }
+}
+
 htmx.createEventSource = (url) => new PausableSource(url);
 document.addEventListener("visibilitychange", followVisibility);
 window.addEventListener("pageshow", followVisibility);
-window.addEventListener("pagehide", () => {
-  for (const source of liveSources) {
-    source.suspend();
+window.addEventListener("pagehide", suspendAll);
+// The server ends the stream on sign-out, which htmx would report as an error.
+document.addEventListener("submit", (event) => {
+  if (event.target.matches("[data-ends-live-updates]")) {
+    suspendAll();
   }
 });
 

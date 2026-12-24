@@ -312,15 +312,15 @@ ul {
 }
 
 .button__busy,
-form.htmx-request .button__content {
+form:is(.htmx-request, .form--busy) .button__content {
   visibility: hidden;
 }
 
-form.htmx-request .button__busy {
+form:is(.htmx-request, .form--busy) .button__busy {
   visibility: visible;
 }
 
-form.htmx-request .button {
+form:is(.htmx-request, .form--busy) .button {
   cursor: progress;
 }
 
@@ -401,6 +401,28 @@ form.htmx-request .button {
   gap: var(--space-2);
   color: var(--color-danger);
   font-size: var(--text-sm);
+}
+
+.field__messages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.field__reveal {
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: var(--space-2);
+  min-height: var(--target);
+  cursor: pointer;
+}
+
+.field__reveal input {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0;
+  accent-color: var(--color-accent);
 }
 
 .notice {

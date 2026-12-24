@@ -3,6 +3,7 @@ from enum import StrEnum
 from typing import Annotated
 from uuid import UUID
 
+from email_validator import validate_email
 from pydantic import (
     AfterValidator,
     AwareDatetime,
@@ -12,6 +13,7 @@ from pydantic import (
     SecretBytes,
     SecretStr,
     StringConstraints,
+    field_validator,
 )
 
 EMAIL_MAX_LENGTH = 254
@@ -44,6 +46,21 @@ class AccountEmail(AccountModel):
 
 class Credentials(AccountEmail):
     password: SecretStr
+
+
+class SignUp(Credentials):
+    @field_validator("email")
+    @classmethod
+    def require_an_address(cls, email: str) -> str:
+        validate_email(email, check_deliverability=False)
+        return email
+
+
+class AccessForm(BaseModel):
+    model_config = ConfigDict(frozen=True, hide_input_in_errors=True)
+
+    email: str = Field(default="", repr=False)
+    password: SecretStr = SecretStr("")
 
 
 class NewAccount(AccountEmail):

@@ -7,8 +7,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.db.account_sessions import create_session, end_session, find_live_session
 from applywell.db.accounts import (
+    any_account_exists,
     create_account,
     find_password_account,
+    lock_account_creation,
     lock_password_credential,
     renew_password_hash,
 )
@@ -47,17 +49,32 @@ class InvalidCredentialsError(Exception):
         super().__init__("the email address or the password is wrong")
 
 
+class SignUpClosedError(Exception):
+    def __init__(self) -> None:
+        super().__init__("an account already exists, so no other can be created")
+
+
 class AccountService:
     def __init__(self, database: Database, session_lifetime: timedelta) -> None:
         self._database = database
         self._session_lifetime = session_lifetime
 
+    async def sign_up_open(self) -> bool:
+        async with self._database.unit_of_work() as session:
+            return not await any_account_exists(session)
+
     async def register(self, credentials: Credentials) -> SignedIn:
+        # Only the first account can be created until data is separated per account.
+        if not await self.sign_up_open():
+            raise SignUpClosedError
         check_new_password(credentials.email, credentials.password)
         new_account = NewAccount(
             email=credentials.email, password_hash=await hash_password(credentials.password)
         )
         async with self._database.unit_of_work() as session:
+            await lock_account_creation(session)
+            if await any_account_exists(session):
+                raise SignUpClosedError
             account = await create_account(session, new_account)
             return await self._start_session(session, account)
 
