@@ -3,6 +3,8 @@ from collections.abc import AsyncGenerator, Callable
 import pytest
 from playwright.async_api import (
     BrowserContext,
+    ConsoleMessage,
+    Locator,
     Page,
     Request,
     Route,
@@ -20,7 +22,7 @@ from applywell.web.live.broker import LiveMessage
 from applywell.web.routes import overview
 from tests.conftest import eventually
 from tests.tcp_link import TcpLink
-from tests.web.conftest import RunningApp, running_app
+from tests.web.conftest import EMAIL, PASSWORD, RunningApp, running_app
 
 CONNECTIONS_PER_HOST = 6
 SET_HIDDEN = """hidden => {
@@ -48,13 +50,23 @@ async def browser() -> AsyncGenerator[BrowserContext]:
 
 
 async def open_dashboard(context: BrowserContext, app: RunningApp) -> Page:
+    await app.create_account()
     page = await context.new_page()
     await page.goto(f"{app.url}/")
     if page.url.endswith("/login"):
-        await page.get_by_label("Password").fill(app.settings.app_password.get_secret_value())
+        await fill_access_form(page)
         await page.get_by_role("button", name="Sign in").click()
         await page.wait_for_url(f"{app.url}/")
     return page
+
+
+async def fill_access_form(page: Page, password: str = PASSWORD) -> None:
+    await page.get_by_label("Email address").fill(EMAIL)
+    await page.get_by_label("Password", exact=True).fill(password)
+
+
+def password_field(page: Page) -> Locator:
+    return page.get_by_label("Password", exact=True)
 
 
 async def set_hidden(page: Page, hidden: bool) -> None:
@@ -177,20 +189,65 @@ async def test_only_the_submitted_form_shows_that_it_is_busy(
     await held.pop().continue_()
 
 
-async def test_the_password_field_has_focus_before_and_after_a_wrong_password(
+async def test_the_email_field_has_focus_first_and_the_password_after_a_wrong_one(
     browser: BrowserContext, quiet_app: RunningApp
 ) -> None:
+    await quiet_app.create_account()
     page = await browser.new_page()
     await page.goto(f"{quiet_app.url}/login")
-    field = page.get_by_label("Password")
-    await expect(field).to_be_focused()
+    await expect(page.get_by_label("Email address")).to_be_focused()
 
+    await page.keyboard.type(EMAIL)
+    await page.keyboard.press("Tab")
     await page.keyboard.type("not-the-password")
     await page.keyboard.press("Enter")
 
-    await expect(page.get_by_text("That password is not right")).to_be_visible()
-    await expect(field).to_be_focused()
-    await expect(field).to_have_attribute("aria-invalid", "true")
+    await expect(page.get_by_text("That email address or password is not right")).to_be_visible()
+    await expect(password_field(page)).to_be_focused()
+    await expect(password_field(page)).to_have_attribute("aria-invalid", "true")
+    await expect(page.get_by_label("Email address")).to_have_value(EMAIL)
+
+
+async def test_a_person_signs_up_signs_out_and_signs_in_again_without_errors(
+    browser: BrowserContext, quiet_app: RunningApp
+) -> None:
+    page = await browser.new_page()
+    errors: list[str] = []
+
+    def record(message: ConsoleMessage) -> None:
+        if message.type == "error":
+            errors.append(message.text)
+
+    page.on("console", record)
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    await page.goto(f"{quiet_app.url}/")
+    await expect(page).to_have_url(f"{quiet_app.url}/signup")
+
+    await fill_access_form(page)
+    await page.get_by_role("button", name="Create account").press("Enter")
+    await expect(page.get_by_role("heading", name="Overview")).to_be_visible()
+    for _ in range(3):
+        await open_streams(quiet_app, 1)
+        await page.get_by_role("button", name="Sign out").click()
+        await expect(page).to_have_url(f"{quiet_app.url}/login")
+        await open_streams(quiet_app, 0)
+        await fill_access_form(page)
+        await page.get_by_role("button", name="Sign in").click()
+        await expect(page.get_by_role("heading", name="Overview")).to_be_visible()
+
+    assert errors == []
+
+
+async def test_signing_out_in_one_tab_takes_the_others_to_sign_in(
+    browser: BrowserContext, quiet_app: RunningApp
+) -> None:
+    first = await open_dashboard(browser, quiet_app)
+    second = await open_dashboard(browser, quiet_app)
+    await open_streams(quiet_app, 2)
+
+    await first.get_by_role("button", name="Sign out").click()
+
+    await expect(second).to_have_url(f"{quiet_app.url}/login")
 
 
 @pytest.mark.parametrize("hidden", [False, True])

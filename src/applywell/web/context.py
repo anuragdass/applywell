@@ -7,9 +7,10 @@ from applywell.config import Settings
 from applywell.db.connection import Database
 from applywell.db.events import EVENTS_CHANNEL, HEARTBEAT_CHANNEL
 from applywell.db.listener import Listener
-from applywell.schemas.sessions import UserSession
+from applywell.schemas.accounts import LiveSession
+from applywell.services.accounts import AccountService
+from applywell.services.csrf import CsrfSigner
 from applywell.services.rate_limit import AttemptLimiter
-from applywell.services.sessions import SessionSigner
 from applywell.web.live.broker import Broker, LiveMessage
 from applywell.web.live.feed import EventFeed
 from applywell.web.live.presence import WorkerPresence
@@ -22,8 +23,9 @@ LISTENER_APPLICATION_NAME = "applywell-web-listener"
 class AppContext:
     settings: Settings
     database: Database
-    signer: SessionSigner
-    login_limiter: AttemptLimiter
+    accounts: AccountService
+    csrf: CsrfSigner
+    attempt_limiter: AttemptLimiter
     broker: Broker
     presence: WorkerPresence
     listener: Listener
@@ -41,12 +43,9 @@ def build_context(settings: Settings) -> AppContext:
     return AppContext(
         settings=settings,
         database=database,
-        signer=SessionSigner(
-            settings.secret_key,
-            settings.app_password,
-            timedelta(seconds=settings.session_lifetime_seconds),
-        ),
-        login_limiter=AttemptLimiter(settings.login_max_attempts, settings.login_window_seconds),
+        accounts=AccountService(database, timedelta(seconds=settings.session_lifetime_seconds)),
+        csrf=CsrfSigner(settings.secret_key),
+        attempt_limiter=AttemptLimiter(settings.login_max_attempts, settings.login_window_seconds),
         broker=broker,
         presence=presence,
         listener=Listener(
@@ -65,6 +64,6 @@ def get_context(connection: HTTPConnection) -> AppContext:
     return context
 
 
-def find_user_session(connection: HTTPConnection) -> UserSession | None:
+def find_user_session(connection: HTTPConnection) -> LiveSession | None:
     session = getattr(connection.state, "user_session", None)
-    return session if isinstance(session, UserSession) else None
+    return session if isinstance(session, LiveSession) else None

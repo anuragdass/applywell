@@ -4,12 +4,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
 from applywell.db.events import can_resume_after, events_after, latest_event_id
-from applywell.schemas.sessions import UserSession
 from applywell.web.context import AppContext
+from applywell.web.cookies import session_token
 from applywell.web.dependencies import Context, CurrentSession
 from applywell.web.live.broker import LiveMessage, Subscription
 
@@ -20,7 +20,7 @@ router = APIRouter()
 
 @dataclass(frozen=True)
 class LiveStream:
-    session: UserSession
+    expires_at: datetime
     subscription: Subscription
     resume_id: int | None
     backlog: list[LiveMessage]
@@ -46,19 +46,28 @@ async def missed_messages(
         ]
 
 
+async def session_has_ended(context: AppContext, request: Request) -> bool:
+    token = session_token(request)
+    return token is None or await context.accounts.find_session(token) is None
+
+
 async def open_live_stream(
+    request: Request,
     context: Context,
     session: CurrentSession,
     last_event_id: Annotated[str | None, Header()] = None,
 ) -> AsyncGenerator[LiveStream]:
-    subscription = context.broker.subscribe(session.id)
+    subscription = context.broker.subscribe(session.session.id)
     try:
+        # A sign-out between the middleware's lookup and the subscription could not close it.
+        if await session_has_ended(context, request):
+            raise HTTPException(status_code=401)
         resume_id = None if last_event_id is None else parse_event_id(last_event_id)
         backlog: list[LiveMessage] = []
         # Without a listener the database may be away, and connecting sends every stream a refresh.
         if context.listener.connected.is_set():
             backlog = await missed_messages(context, last_event_id is None, resume_id)
-        yield LiveStream(session, subscription, resume_id, backlog)
+        yield LiveStream(session.session.expires_at, subscription, resume_id, backlog)
     finally:
         context.broker.unsubscribe(subscription)
 
@@ -77,7 +86,7 @@ async def stream_events(
         sent_id = message.id if message.id is not None else sent_id
         yield server_sent(message)
     while True:
-        remaining = (stream.session.expires_at - datetime.now(UTC)).total_seconds()
+        remaining = (stream.expires_at - datetime.now(UTC)).total_seconds()
         try:
             message = await asyncio.wait_for(stream.subscription.receive(), max(remaining, 0))
         except TimeoutError:

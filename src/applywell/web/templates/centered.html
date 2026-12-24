@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% import "macros/ui.html" as ui %}
+{% block body %}
+<main class="centered">
+  <div class="centered__column">
+    {{ ui.brand() }}
+    <div class="panel stack">
+      {% block panel %}{% endblock %}
+    </div>
+  </div>
+</main>
+{% endblock %}

@@ -18,7 +18,6 @@ REQUIRED_VARIABLES = {
     "POSTGRES_PASSWORD": "a-real-database-password",
     "POSTGRES_DB": "applywell",
     "REDIS_PASSWORD": "a-real-redis-password",
-    "APP_PASSWORD": "a-real-app-password",
     "SECRET_KEY": "a-real-secret-key-of-sufficient-length",
 }
 

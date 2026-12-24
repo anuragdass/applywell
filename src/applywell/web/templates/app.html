@@ -18,7 +18,7 @@
         </li>
       </ul>
     </nav>
-    <form class="sidebar__account" method="post" action="/logout">
+    <form class="sidebar__account" method="post" action="/logout" data-ends-live-updates>
       <input type="hidden" name="csrf_token" value="{{ session_csrf_token }}">
       {{ ui.button("Sign out", variant="quiet", icon_name="log-out") }}
     </form>

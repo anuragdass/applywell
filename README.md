@@ -45,7 +45,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Open <http://localhost:8080> and sign in with `local-only-app-password`.
+Open <http://localhost:8080> and create your account with your email address and a password. You sign in with them from then on. For now one account can be created.
 
 This is local mode (`DEBUG=true`): the passwords in `.env.example` are public, and the app answers only to your own machine. To use your own, edit `.env` before the first start, because the database keeps the password it was created with. Put a value in single quotes if it contains `$` or `#`.
 
@@ -63,8 +63,7 @@ All settings are environment variables, read from `.env`. The app refuses to sta
 |---|---|
 | `POSTGRES_PASSWORD` | Database password, at least 12 characters |
 | `REDIS_PASSWORD` | Message broker password, at least 12 letters, digits or `. _ ~ -` |
-| `APP_PASSWORD` | The password you sign in with, at least 12 characters |
-| `SECRET_KEY` | Signs session cookies, at least 32 characters. Generate one with `openssl rand -hex 32` |
+| `SECRET_KEY` | Protects the dashboard's forms, at least 32 characters. Generate one with `openssl rand -hex 32` |
 
 `POSTGRES_USER` and `POSTGRES_DB` are also required, and `.env.example` already sets them to `applywell`.
 
@@ -141,7 +140,7 @@ src/applywell/
   config.py       settings, checked at startup
   schemas/        data models for anything that crosses a boundary
   clients/        connections to external systems, such as the mail server and the AI model
-  services/       sign-in sessions, passwords and rate limiting
+  services/       accounts, passwords and rate limiting
   db/             tables, connections, events and the notification listener
   web/            dashboard
     routes/       pages and endpoints

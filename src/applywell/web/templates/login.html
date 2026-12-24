@@ -1,19 +1,13 @@
-{% extends "base.html" %}
+{% extends "centered.html" %}
 {% import "macros/ui.html" as ui %}
 {% block title %}Sign in{% endblock %}
-{% block body %}
-<main class="centered">
-  <div class="centered__column">
-    {{ ui.brand() }}
-    <div class="panel stack">
-      <h1>Sign in</h1>
-      {% if notice %}{{ ui.notice(notice) }}{% endif %}
-      <form class="stack" method="post" action="/login">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        {{ ui.field("password", "Password", type="password", error=error, hint="The password chosen when " ~ product_name ~ " was set up.", autocomplete="current-password", autofocus=true) }}
-        {{ ui.button("Sign in") }}
-      </form>
-    </div>
-  </div>
-</main>
+{% block panel %}
+<h1>Sign in</h1>
+{% if form.notice %}{{ ui.notice(form.notice.message, tone=form.notice.tone, title=form.notice.title) }}{% endif %}
+<form class="stack" method="post" action="/login">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  {{ ui.field("email", "Email address", value=form.email, errors=form.email_errors, autocomplete="username", email=true, autofocus=not form.password_errors) }}
+  {{ ui.field("password", "Password", type="password", errors=form.password_errors, autocomplete="current-password", autofocus=form.password_errors and not form.email_errors) }}
+  {{ ui.button("Sign in") }}
+</form>
 {% endblock %}

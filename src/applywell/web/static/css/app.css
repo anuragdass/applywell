@@ -403,6 +403,12 @@ form.htmx-request .button {
   font-size: var(--text-sm);
 }
 
+.field__messages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
 .notice {
   display: flex;
   gap: var(--space-3);

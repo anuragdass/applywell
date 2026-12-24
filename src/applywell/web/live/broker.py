@@ -1,5 +1,6 @@
 import asyncio
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
@@ -14,7 +15,7 @@ class LiveMessage(BaseModel):
 
 
 class Subscription:
-    def __init__(self, session_id: str, queue_size: int) -> None:
+    def __init__(self, session_id: UUID | None, queue_size: int) -> None:
         self.session_id = session_id
         self._queue: asyncio.Queue[LiveMessage] = asyncio.Queue(queue_size)
 
@@ -42,7 +43,7 @@ class Broker:
     def subscriber_count(self) -> int:
         return len(self._subscriptions)
 
-    def subscribe(self, session_id: str) -> Subscription:
+    def subscribe(self, session_id: UUID | None) -> Subscription:
         subscription = Subscription(session_id, self._queue_size)
         if self._closed:
             subscription.close()
@@ -58,7 +59,7 @@ class Broker:
             if not subscription.offer(message):
                 self._drop(subscription)
 
-    def close_session(self, session_id: str) -> None:
+    def close_session(self, session_id: UUID) -> None:
         for subscription in tuple(self._subscriptions):
             if subscription.session_id == session_id:
                 self._drop(subscription)

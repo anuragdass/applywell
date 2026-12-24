@@ -22,13 +22,17 @@
 </div>
 {% endmacro %}
 
-{% macro field(name, label, type="text", error=none, hint=none, autocomplete="off", autofocus=false) %}
+{% macro field(name, label, type="text", value="", errors=(), hint=none, autocomplete="off", autofocus=false, email=false) %}
 <div class="field">
   <label class="field__label" for="{{ name }}">{{ label }}</label>
   <input class="field__input" id="{{ name }}" name="{{ name }}" type="{{ type }}"
-    autocomplete="{{ autocomplete }}" required{% if autofocus %} autofocus{% endif %}{% if error %} aria-invalid="true" aria-describedby="{{ name }}-error"{% elif hint %} aria-describedby="{{ name }}-hint"{% endif %}>
-  {% if error %}
-  <p class="field__error" id="{{ name }}-error">{{ icon("circle-alert") }}<span>{{ error }}</span></p>
+    autocomplete="{{ autocomplete }}" required{% if value %} value="{{ value }}"{% endif %}{% if email %} inputmode="email"{% endif %}{% if email %} autocapitalize="none" spellcheck="false"{% endif %}{% if autofocus %} autofocus{% endif %}{% if errors %} aria-invalid="true" aria-describedby="{{ name }}-error"{% elif hint %} aria-describedby="{{ name }}-hint"{% endif %}>
+  {% if errors %}
+  <p class="field__error" id="{{ name }}-error">{{ icon("circle-alert") }}<span class="field__messages">
+    {% for error in errors %}
+    <span>{{ error }}</span>
+    {% endfor %}
+  </span></p>
   {% elif hint %}
   <p class="field__hint" id="{{ name }}-hint">{{ hint }}</p>
   {% endif %}

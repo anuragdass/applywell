@@ -21,7 +21,6 @@ x-database-checks: &database-checks
     POSTGRES_DB: applywell
     REDIS_HOST: redis
     REDIS_PASSWORD: disposable-test-redis
-    APP_PASSWORD: disposable-test-password
     SECRET_KEY: disposable-test-signing-key-not-a-secret
   depends_on:
     db:

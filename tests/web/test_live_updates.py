@@ -1,6 +1,7 @@
 import asyncio
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from uuid import uuid4
 
 import httpx2
 import pytest
@@ -171,7 +172,7 @@ async def test_open_streams_follow_ids_that_start_again(
 
 async def test_a_subscriber_that_falls_behind_is_disconnected() -> None:
     broker = Broker(queue_size=2)
-    slow = broker.subscribe("session")
+    slow = broker.subscribe(uuid4())
 
     for event_id in range(3):
         broker.publish(LiveMessage(event="state", id=event_id))
@@ -185,7 +186,7 @@ async def test_a_closed_broker_accepts_no_new_subscribers() -> None:
     broker = Broker(queue_size=2)
     broker.close()
 
-    subscription = broker.subscribe("session")
+    subscription = broker.subscribe(uuid4())
 
     assert broker.subscriber_count == 0
     with pytest.raises(asyncio.QueueShutDown):

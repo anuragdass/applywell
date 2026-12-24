@@ -35,7 +35,7 @@ GENERIC_ERROR_PAGE = ErrorPage(
 )
 
 
-class SignInFormRejectedError(Exception):
+class AccessFormRejectedError(Exception):
     pass
 
 
@@ -70,8 +70,8 @@ async def handle_invalid_request(request: Request, _: Exception) -> Response:
     return error_response(request, 422)
 
 
-async def handle_rejected_sign_in_form(_: Request, __: Exception) -> Response:
-    return RedirectResponse("/login?retry=1", status_code=303)
+async def handle_rejected_access_form(request: Request, _: Exception) -> Response:
+    return RedirectResponse(f"{request.url.path}?retry=1", status_code=303)
 
 
 async def handle_database_unavailable(request: Request, _: Exception) -> Response:
@@ -87,7 +87,7 @@ async def handle_unexpected_error(request: Request, _: Exception) -> Response:
 def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(HTTPException, handle_http_error)
     app.add_exception_handler(RequestValidationError, handle_invalid_request)
-    app.add_exception_handler(SignInFormRejectedError, handle_rejected_sign_in_form)
+    app.add_exception_handler(AccessFormRejectedError, handle_rejected_access_form)
     for error_type in DATABASE_UNAVAILABLE:
         app.add_exception_handler(error_type, handle_database_unavailable)
     app.add_exception_handler(Exception, handle_unexpected_error)
