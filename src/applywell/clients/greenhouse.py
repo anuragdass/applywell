@@ -2,7 +2,7 @@ import re
 from functools import partial
 
 import httpx2
-from pydantic import JsonValue, TypeAdapter, ValidationError
+from pydantic import ConfigDict, JsonValue, TypeAdapter, ValidationError
 
 from applywell.clients.html_text import html_to_text
 from applywell.clients.job_feed import (
@@ -17,7 +17,13 @@ from applywell.schemas.jobs import BoardListing, JobPosting
 
 _JOBS_URL = "https://boards-api.greenhouse.io/v1/boards/{board}/jobs"
 _LOCATION_SEPARATORS = re.compile(r"[;|]")
-_BOARD_NAME: TypeAdapter[str] = TypeAdapter(GreenhouseBoardName)
+_BOARD_NAME: TypeAdapter[str] = TypeAdapter(
+    GreenhouseBoardName, config=ConfigDict(hide_input_in_errors=True)
+)
+
+
+def require_greenhouse_board_name(board: str) -> None:
+    require_board_name(board, rule=_BOARD_NAME, allowed="letters, digits, - or _")
 
 
 class GreenhouseClient:
@@ -26,7 +32,7 @@ class GreenhouseClient:
         self._settings = settings
 
     async def list_jobs(self, board: str) -> BoardListing:
-        require_board_name(board, rule=_BOARD_NAME, allowed="letters, digits, - or _")
+        require_greenhouse_board_name(board)
         body = await fetch_feed(
             self._http,
             _JOBS_URL.format(board=board),

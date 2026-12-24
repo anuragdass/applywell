@@ -10,6 +10,7 @@ from applywell.db.connection import Database
 from applywell.db.job_postings import (
     JobBoardExistsError,
     add_job_board,
+    require_unstored_job_board,
     save_listing,
     start_board_read,
 )
@@ -21,6 +22,11 @@ from applywell.schemas.jobs import BoardListing, JobPosting
 async def add(database: Database, address: JobBoardAddress) -> JobBoard:
     async with database.unit_of_work() as session:
         return await add_job_board(session, address)
+
+
+async def require_unstored(database: Database, address: JobBoardAddress) -> None:
+    async with database.unit_of_work() as session:
+        await require_unstored_job_board(session, address)
 
 
 async def start(database: Database, board: JobBoard) -> BoardRead:
@@ -67,6 +73,8 @@ async def test_a_board_is_stored_once(database: Database, address: JobBoardAddre
     await add(database, address)
 
     with pytest.raises(JobBoardExistsError):
+        await require_unstored(database, address)
+    with pytest.raises(JobBoardExistsError):
         await add(database, address)
 
 
@@ -78,7 +86,10 @@ async def test_platform_region_and_name_together_tell_boards_apart(database: Dat
         JobBoardAddress(platform="lever", name="example-orchard", region="global"),
     ]
 
-    boards = [await add(database, address) for address in addresses]
+    boards = []
+    for address in addresses:
+        await require_unstored(database, address)
+        boards.append(await add(database, address))
 
     assert len({board.id for board in boards}) == len(addresses)
 

@@ -2,7 +2,7 @@ from functools import partial
 from urllib.parse import quote
 
 import httpx2
-from pydantic import JsonValue, TypeAdapter, ValidationError
+from pydantic import ConfigDict, JsonValue, TypeAdapter, ValidationError
 
 from applywell.clients.html_text import html_to_text
 from applywell.clients.job_feed import (
@@ -16,8 +16,12 @@ from applywell.schemas.ashby import AshbyBoard, AshbyJob, AshbyVisibility
 from applywell.schemas.jobs import BoardListing, BoardName, JobPosting, Workplace
 
 _JOBS_URL = "https://api.ashbyhq.com/posting-api/job-board/{board}"
-_BOARD_NAME: TypeAdapter[str] = TypeAdapter(BoardName)
+_BOARD_NAME: TypeAdapter[str] = TypeAdapter(BoardName, config=ConfigDict(hide_input_in_errors=True))
 _WORKPLACES: dict[str, Workplace] = {"Remote": "remote", "Hybrid": "hybrid", "OnSite": "onsite"}
+
+
+def require_ashby_board_name(board: str) -> None:
+    require_board_name(board, rule=_BOARD_NAME, allowed="letters, digits, spaces, ., - or _")
 
 
 class AshbyClient:
@@ -26,7 +30,7 @@ class AshbyClient:
         self._settings = settings
 
     async def list_jobs(self, board: str) -> BoardListing:
-        require_board_name(board, rule=_BOARD_NAME, allowed="letters, digits, spaces, ., - or _")
+        require_ashby_board_name(board)
         body = await fetch_feed(
             self._http,
             _JOBS_URL.format(board=quote(board, safe="")),
