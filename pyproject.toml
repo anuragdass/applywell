@@ -9,6 +9,7 @@ dependencies = [
   "alembic>=1.20.1",
   "argon2-cffi>=25.1.0",
   "celery[redis]>=5.7.0",
+  "defusedxml>=0.7.1",
   "email-validator>=2.4.0",
   "fastapi>=0.168.4",
   "httpx2>=2.18.2",
@@ -17,6 +18,7 @@ dependencies = [
   "psycopg[binary]>=3.3.11",
   "pydantic>=2.14.4",
   "pydantic-settings>=2.16.4",
+  "pypdfium2>=5.16.0",
   "python-multipart>=0.0.37",
   "sqlalchemy[asyncio]>=2.1.10",
   "uvicorn[standard]>=0.58.0",
@@ -29,10 +31,12 @@ dev = [
   "celery-types>=0.26.0",
   "mypy>=2.5.0",
   "playwright>=1.66.1",
+  "pypdf[crypto]>=7.4.2",
   "pytest>=9.2.0",
   "pytest-asyncio>=1.5.0",
   "ruff>=0.17.8",
   "trustme>=1.2.1",
+  "types-defusedxml>=0.7.0.20260504",
 ]
 
 [build-system]
@@ -54,6 +58,7 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "ASYNC", "S", "RUF", "PT", "C4",
 strict = true
 python_version = "3.14"
 files = ["src", "tests", "migrations"]
+mypy_path = "typings"
 plugins = ["pydantic.mypy"]
 enable_error_code = ["deprecated"]
 

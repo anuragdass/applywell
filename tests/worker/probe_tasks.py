@@ -1,3 +1,4 @@
+import logging
 import os
 import time
 
@@ -5,8 +6,12 @@ from celery import shared_task
 from redis import Redis
 from sqlalchemy import text
 
+from applywell.services.resume_text import read_resume
 from applywell.worker.runtime import WorkerRuntime, run_in_worker
+from tests.services.resume_text.files import Page, lines_down, pdf
 from tests.worker.redis_client import redis_client
+
+logger = logging.getLogger(__name__)
 
 
 async def sleep_in_database(runtime: WorkerRuntime, seconds: float) -> None:
@@ -57,3 +62,13 @@ async def block_the_loop(_: WorkerRuntime) -> None:
 @shared_task(name="probe.block")
 def block() -> None:
     run_in_worker(block_the_loop)
+
+
+async def read_a_resume(_: WorkerRuntime) -> None:
+    resume = await read_resume(pdf(Page(lines_down(50, 780, "Asha Testperson"))))
+    logger.info("resume read: %s, %s page", resume.format, resume.page_count)
+
+
+@shared_task(name="probe.read_resume")
+def read_resume_in_worker() -> None:
+    run_in_worker(read_a_resume)
