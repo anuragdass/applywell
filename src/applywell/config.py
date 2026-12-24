@@ -2,6 +2,7 @@ import re
 from typing import Annotated, Literal, Self
 
 from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
+from pydantic_core import ErrorDetails
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 PLACEHOLDER_PREFIX = "change-me"
@@ -96,7 +97,7 @@ class Settings(BaseSettings):
         if secret != secret.strip():
             raise ValueError("remove the spaces at the start or end")
         if secret.lower().startswith(PLACEHOLDER_PREFIX):
-            raise ValueError("replace the placeholder value from .env.example")
+            raise ValueError("replace the placeholder with your own value")
         return value
 
     @model_validator(mode="after")
@@ -120,12 +121,23 @@ class Settings(BaseSettings):
         return self
 
 
+def describe_problem(problem: ErrorDetails) -> str:
+    match problem["type"]:
+        case "bool_parsing" | "bool_type":
+            return "use true or false"
+        case "too_short":
+            return f"use at least {problem.get('ctx', {}).get('min_length')} characters"
+        case _:
+            return problem["msg"].removeprefix("Value error, ")
+
+
 def load_settings() -> Settings:
     try:
         return Settings()
     except ValidationError as error:
         problems = [
-            f"  {'.'.join(str(part) for part in item['loc']).upper() or 'SETTINGS'}: {item['msg']}"
-            for item in error.errors(include_url=False, include_input=False, include_context=False)
+            f"  {'.'.join(str(part) for part in item['loc']).upper() or 'SETTINGS'}: "
+            f"{describe_problem(item)}"
+            for item in error.errors(include_url=False, include_input=False)
         ]
         raise ConfigurationError("\n".join(["Invalid configuration:", *problems])) from None

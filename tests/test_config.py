@@ -114,6 +114,26 @@ def test_allowed_hosts_are_comma_separated(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 @pytest.mark.parametrize(
+    ("name", "value", "problem"),
+    [
+        ("SESSION_COOKIE_SECURE", "garbage", "use true or false"),
+        ("APP_PASSWORD", "short", "use at least 12 characters"),
+        ("SECRET_KEY", "short", "use at least 32 characters"),
+        ("APP_PASSWORD", "change-me-app-password", "replace the placeholder with your own value"),
+    ],
+)
+def test_a_problem_is_worded_for_the_person_fixing_it(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str, problem: str
+) -> None:
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ConfigurationError) as raised:
+        load_settings()
+
+    assert str(raised.value) == f"Invalid configuration:\n  {name}: {problem}"
+
+
+@pytest.mark.parametrize(
     ("name", "value"),
     [
         ("ALLOWED_HOSTS", "*"),
