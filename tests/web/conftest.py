@@ -1,6 +1,6 @@
 import asyncio
 import re
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
@@ -41,7 +41,7 @@ class RunningApp:
         return httpx2.AsyncClient(base_url=self.url, headers={"Origin": self.url}, timeout=10)
 
     @asynccontextmanager
-    async def signed_in_client(self) -> AsyncIterator[tuple[httpx2.AsyncClient, str]]:
+    async def signed_in_client(self) -> AsyncGenerator[tuple[httpx2.AsyncClient, str]]:
         async with self.client() as client:
             token = csrf_token((await client.get("/login")).text)
             response = await client.post(
@@ -62,7 +62,7 @@ class RunningApp:
 @asynccontextmanager
 async def running_app(
     settings: Settings, wait_for_listener: bool = True, port: int = 0
-) -> AsyncIterator[RunningApp]:
+) -> AsyncGenerator[RunningApp]:
     server = LiveAwareServer(settings, host="127.0.0.1", port=port)
     serving = asyncio.create_task(server.serve())
 
@@ -89,6 +89,6 @@ def app_settings(settings: Settings) -> Callable[..., Settings]:
 
 
 @pytest.fixture
-async def app(settings: Settings, database: Database) -> AsyncIterator[RunningApp]:
+async def app(settings: Settings, database: Database) -> AsyncGenerator[RunningApp]:
     async with running_app(settings) as running:
         yield running

@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable
 
 import pytest
 from playwright.async_api import (
@@ -32,13 +32,13 @@ SET_HIDDEN = """hidden => {
 @pytest.fixture
 async def quiet_app(
     app_settings: Callable[..., Settings], database: Database
-) -> AsyncIterator[RunningApp]:
+) -> AsyncGenerator[RunningApp]:
     async with running_app(app_settings(heartbeat_timeout_seconds=600)) as app:
         yield app
 
 
 @pytest.fixture
-async def browser() -> AsyncIterator[BrowserContext]:
+async def browser() -> AsyncGenerator[BrowserContext]:
     async with async_playwright() as playwright:
         chromium = await playwright.chromium.launch()
         context = await chromium.new_context()

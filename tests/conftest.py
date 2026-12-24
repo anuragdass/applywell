@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from pathlib import Path
 
 import pytest
@@ -42,7 +42,7 @@ async def migrated(settings: Settings) -> None:
 
 
 @pytest.fixture
-async def database(settings: Settings, migrated: None) -> AsyncIterator[Database]:
+async def database(settings: Settings, migrated: None) -> AsyncGenerator[Database]:
     database = Database(settings, TEST_APPLICATION_NAME, pool_size=10, max_overflow=20)
     async with database.unit_of_work() as session:
         await session.execute(text("TRUNCATE agent_state, events RESTART IDENTITY"))

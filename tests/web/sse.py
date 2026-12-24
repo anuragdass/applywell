@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 
 import httpx2
@@ -10,7 +10,7 @@ class Received:
     id: str | None
 
 
-async def server_sent_events(response: httpx2.Response) -> AsyncIterator[Received]:
+async def server_sent_events(response: httpx2.Response) -> AsyncGenerator[Received]:
     fields: dict[str, str] = {}
     async for line in response.aiter_lines():
         if line and not line.startswith(":"):

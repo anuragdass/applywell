@@ -3,7 +3,7 @@ import contextlib
 import os
 import signal
 import sys
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncGenerator, Generator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -47,7 +47,7 @@ WORKER_ENVIRONMENT = {
 
 
 @pytest.fixture
-def broker() -> Iterator[Redis]:
+def broker() -> Generator[Redis]:
     client = redis_client()
     client.flushdb()
     yield client
@@ -62,7 +62,7 @@ def celery_app(settings: Settings) -> Celery:
 @asynccontextmanager
 async def celery_process(
     log: Path, *arguments: str, **environment: str
-) -> AsyncIterator[asyncio.subprocess.Process]:
+) -> AsyncGenerator[asyncio.subprocess.Process]:
     with log.open("ab") as output:
         process = await asyncio.create_subprocess_exec(
             sys.executable,
@@ -91,7 +91,7 @@ async def celery_process(
 @asynccontextmanager
 async def running_worker(
     celery_app: Celery, log: Path, **environment: str
-) -> AsyncIterator[asyncio.subprocess.Process]:
+) -> AsyncGenerator[asyncio.subprocess.Process]:
     async with celery_process(
         log,
         "worker",

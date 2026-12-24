@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request
@@ -36,7 +36,7 @@ async def verify_csrf_token(request: Request, context: Context) -> None:
     raise HTTPException(status_code=403)
 
 
-async def database_session(context: Context) -> AsyncIterator[AsyncSession]:
+async def database_session(context: Context) -> AsyncGenerator[AsyncSession]:
     async with context.database.unit_of_work() as session:
         yield session
 

@@ -1,6 +1,6 @@
 import asyncio
 import contextlib
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 
 import pytest
@@ -23,7 +23,7 @@ def open_database(settings: Settings) -> OpenDatabase:
     @asynccontextmanager
     async def opened(
         pool_size: int = 1, max_overflow: int = 0, **overrides: object
-    ) -> AsyncIterator[Database]:
+    ) -> AsyncGenerator[Database]:
         database = Database(
             settings.model_copy(update=overrides),
             PROBE_APPLICATION_NAME,
