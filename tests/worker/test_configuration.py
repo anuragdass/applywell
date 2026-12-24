@@ -1,0 +1,63 @@
+import time
+
+import pytest
+from kombu.exceptions import OperationalError
+from pydantic import SecretStr
+
+from job_agent.config import Settings
+from job_agent.worker.broker import broker_url
+from job_agent.worker.factory import create_celery
+from job_agent.worker.tasks import HEARTBEAT_TASK, PRUNE_EVENTS_TASK
+
+
+def test_messages_are_json_utc_late_acknowledged_without_results(settings: Settings) -> None:
+    conf = create_celery(settings).conf
+
+    assert conf.accept_content == ["json"]
+    assert conf.task_serializer == "json"
+    assert str(conf.timezone) == "UTC"
+    assert conf.result_backend is None
+    assert conf.task_ignore_result
+    assert conf.task_acks_late
+    assert conf.task_reject_on_worker_lost
+    assert conf.worker_prefetch_multiplier == 1
+    assert conf.broker_transport_options["visibility_timeout"] > conf.task_time_limit
+
+
+def test_the_broker_password_is_escaped_and_masked(settings: Settings) -> None:
+    changed = settings.model_copy(update={"redis_password": SecretStr("p@ss:word/#?")})
+
+    assert "p%40ss%3Aword%2F%23%3F@" in broker_url(changed)
+    with create_celery(changed).connection() as connection:
+        assert "ss" not in connection.as_uri().split("@")[0].removeprefix("redis://")
+
+
+def test_publishing_fails_quickly_when_the_broker_is_down(settings: Settings) -> None:
+    app = create_celery(settings.model_copy(update={"redis_port": 1, "redis_timeout_seconds": 1}))
+    started = time.monotonic()
+
+    with pytest.raises(OperationalError):
+        app.send_task(HEARTBEAT_TASK)
+
+    assert time.monotonic() - started < 10
+
+
+def test_retry_limits_come_from_the_settings(settings: Settings) -> None:
+    app = create_celery(
+        settings.model_copy(
+            update={
+                "prune_max_retries": 7,
+                "broker_publish_max_retries": 4,
+                "broker_publish_retry_interval_seconds": 0.5,
+            }
+        )
+    )
+
+    assert app.tasks[PRUNE_EVENTS_TASK].max_retries == 7
+    assert app.tasks[HEARTBEAT_TASK].max_retries == 0
+    assert app.conf.task_publish_retry_policy == {
+        "max_retries": 4,
+        "interval_start": 0,
+        "interval_step": 0.5,
+        "interval_max": 0.5,
+    }

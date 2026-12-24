@@ -1,0 +1,73 @@
+import asyncio
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict
+
+type LiveEventName = Literal["ready", "state", "worker", "refresh", "session-expired"]
+
+
+class LiveMessage(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    event: LiveEventName
+    id: int | None = None
+
+
+class Subscription:
+    def __init__(self, session_id: str, queue_size: int) -> None:
+        self.session_id = session_id
+        self._queue: asyncio.Queue[LiveMessage] = asyncio.Queue(queue_size)
+
+    async def receive(self) -> LiveMessage:
+        return await self._queue.get()
+
+    def offer(self, message: LiveMessage) -> bool:
+        try:
+            self._queue.put_nowait(message)
+        except asyncio.QueueFull:
+            return False
+        return True
+
+    def close(self) -> None:
+        self._queue.shutdown(immediate=True)
+
+
+class Broker:
+    def __init__(self, queue_size: int) -> None:
+        self._queue_size = queue_size
+        self._subscriptions: set[Subscription] = set()
+        self._closed = False
+
+    @property
+    def subscriber_count(self) -> int:
+        return len(self._subscriptions)
+
+    def subscribe(self, session_id: str) -> Subscription:
+        subscription = Subscription(session_id, self._queue_size)
+        if self._closed:
+            subscription.close()
+        else:
+            self._subscriptions.add(subscription)
+        return subscription
+
+    def unsubscribe(self, subscription: Subscription) -> None:
+        self._subscriptions.discard(subscription)
+
+    def publish(self, message: LiveMessage) -> None:
+        for subscription in tuple(self._subscriptions):
+            if not subscription.offer(message):
+                self._drop(subscription)
+
+    def close_session(self, session_id: str) -> None:
+        for subscription in tuple(self._subscriptions):
+            if subscription.session_id == session_id:
+                self._drop(subscription)
+
+    def close(self) -> None:
+        self._closed = True
+        for subscription in tuple(self._subscriptions):
+            self._drop(subscription)
+
+    def _drop(self, subscription: Subscription) -> None:
+        subscription.close()
+        self.unsubscribe(subscription)

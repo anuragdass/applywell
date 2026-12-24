@@ -1,0 +1,22 @@
+{% extends "app.html" %}
+{% block title %}Overview{% endblock %}
+{% block content %}
+<h1>Overview</h1>
+<div class="stack" hx-ext="sse" sse-connect="/events" sse-close="session-expired">
+  <div id="connection" role="status" hidden>
+    {{ ui.notice("Trying to reconnect. What you see may be out of date.", tone="warning", title="Lost contact with " ~ product_name) }}
+  </div>
+  <div id="notices" role="alert"></div>
+  <section class="panel" id="agent-status" aria-label="Agent status" aria-live="polite"
+    hx-get="/agent/status" hx-sync="this:replace"
+    hx-trigger="sse:state, sse:worker, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body">
+    {% include "partials/agent_status.html" %}
+  </section>
+  <section aria-labelledby="applications-heading">
+    <h2 class="section-title" id="applications-heading">Applications</h2>
+    <div class="panel">
+      {{ ui.empty_state("inbox", "Nothing has been applied for yet", "Each application will be listed here.") }}
+    </div>
+  </section>
+</div>
+{% endblock %}

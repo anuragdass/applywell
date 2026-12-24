@@ -49,6 +49,7 @@ Check every changed file against every rule of the Engineering standard. Look ha
 - `Any`, `# type: ignore`, untyped signatures, dicts passed where a model belongs.
 - Swallowed exceptions, silent fallbacks, defaults returned in place of failures, external calls without timeouts.
 - Hardcoded secrets, model names, URLs or tunables. Unvalidated input. Untrusted text that reaches a prompt or a tool with authority to act.
+- A migration written or edited by hand. Regenerate it from the models in a temporary copy and compare; run `alembic check`.
 - Polling where an event belongs. A database session or transaction held across a model call, browser step, wait or stream. A connection, listener or browser that is not released on error or cancellation; prove it by counting connections before and after.
 - Comments, restating docstrings, dead code, duplicated logic, speculative abstraction, unclear names.
 - Files in the wrong layer, dependencies pointing the wrong way, documents no brief asked for.

@@ -1,0 +1,23 @@
+{% import "macros/ui.html" as ui %}
+{% if worker == "offline" %}
+  {{ ui.status_indicator("danger", "Not responding", "Applications are on hold because part of " ~ product_name ~ " has stopped answering." ~ (" It is also set to paused." if agent.paused else "") ~ " To start it again, run this command in the folder where you installed " ~ product_name ~ ". This page updates by itself.") }}
+  {{ ui.command("docker compose restart redis worker beat") }}
+{% else %}
+  {% if agent.paused %}
+  {{ ui.status_indicator("warning", "Paused", "Nothing will happen until you resume.") }}
+  {% elif worker == "starting" %}
+  {{ ui.status_indicator("neutral", "Checking", "Waiting to hear from the agent. This takes a few seconds.") }}
+  {% else %}
+  {{ ui.status_indicator("success", "Running", "The agent is on. Pause it at any time.") }}
+  {% endif %}
+  {% set action = "resume" if agent.paused else "pause" %}
+  <form method="post" action="/agent/{{ action }}" hx-post="/agent/{{ action }}"
+    hx-target="#agent-status" hx-swap="innerHTML" hx-sync="this:drop">
+    <input type="hidden" name="csrf_token" value="{{ session_csrf_token }}">
+    {% if agent.paused %}
+    {{ ui.button("Resume", icon_name="play", busy_label="Resuming", id="agent-toggle") }}
+    {% else %}
+    {{ ui.button("Pause", variant="secondary", icon_name="pause", busy_label="Pausing", id="agent-toggle") }}
+    {% endif %}
+  </form>
+{% endif %}

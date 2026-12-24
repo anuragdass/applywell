@@ -9,3 +9,24 @@ for role in GIT_AUTHOR_IDENT GIT_COMMITTER_IDENT; do
     exit 1
   fi
 done
+
+gitleaks_image="ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f"
+repository=$(git rev-parse --show-toplevel)
+common_directory=$(git rev-parse --path-format=absolute --git-common-dir)
+index=$(git rev-parse --path-format=absolute --git-path index)
+
+if ! docker info >/dev/null 2>&1; then
+  echo "Commit rejected: start Docker so that staged changes can be scanned for secrets." >&2
+  exit 1
+fi
+# gitleaks exits 0 when git fails inside the container, so what it reads is checked first.
+# `commit -a` and `commit <path>` stage into a temporary index, named by GIT_INDEX_FILE.
+if ! docker run --rm --network none \
+  -v "$repository:$repository:ro" -v "$common_directory:$common_directory:ro" \
+  -e GIT_INDEX_FILE="$index" --entrypoint sh "$gitleaks_image" -c '
+    test -r "$GIT_INDEX_FILE" && git -C "$1" diff --cached --no-ext-diff >/dev/null || exit 1
+    exec gitleaks git --pre-commit --staged --redact --no-banner --verbose "$1"
+  ' sh "$repository"; then
+  echo "Commit rejected: the secret scan found a secret or could not read the repository. See the output above." >&2
+  exit 1
+fi
