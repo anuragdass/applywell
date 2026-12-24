@@ -14,6 +14,7 @@ from applywell.db.accounts import (
     PasswordCredentialNotFoundError,
     create_account,
     find_password_account,
+    lock_password_credential,
     renew_password_hash,
     replace_password_hash,
 )
@@ -96,6 +97,34 @@ async def test_composed_and_decomposed_forms_of_an_email_are_one_account(
 
     assert found is not None
     assert found.account == created
+
+
+@pytest.mark.parametrize(
+    ("capitals", "small"),
+    [
+        ("H\u0331", "\u1e96"),
+        ("J\u030c", "\u01f0"),
+        ("T\u0308", "\u1e97"),
+        ("W\u030a", "\u1e98"),
+        ("Y\u030a", "\u1e99"),
+        ("\u0399\u0308\u0301", "\u0390"),
+    ],
+)
+async def test_a_capital_without_a_composed_form_is_the_same_account(
+    database: Database, capitals: str, small: str
+) -> None:
+    created = await register(database, f"{capitals}@example.com")
+
+    with pytest.raises(AccountExistsError):
+        await register(database, f"{small}@example.com")
+    async with database.unit_of_work() as session:
+        for spelling in (capitals, small):
+            found = await find_password_account(
+                session, AccountEmail(email=f"{spelling}@example.com")
+            )
+            assert found is not None
+            assert found.account == created
+    assert created.email == f"{small}@example.com"
 
 
 def test_the_email_length_limit_counts_the_composed_text() -> None:
@@ -249,3 +278,14 @@ async def test_deleting_an_account_removes_what_belongs_to_it(database: Database
     async with database.unit_of_work() as session:
         assert await session.scalar(select(func.count(PasswordCredentialRecord.account_id))) == 0
         assert await session.scalar(select(func.count(AccountSessionRecord.id))) == 0
+
+
+async def test_the_credential_is_locked_only_while_the_hash_is_the_stored_one(
+    database: Database,
+) -> None:
+    account = await register(database)
+
+    async with database.unit_of_work() as session:
+        assert await lock_password_credential(session, account.id, HASH)
+        assert not await lock_password_credential(session, account.id, SecretStr("other"))
+        assert not await lock_password_credential(session, uuid7(), HASH)

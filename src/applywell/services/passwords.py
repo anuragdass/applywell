@@ -45,14 +45,18 @@ def password_matches(candidate: str, expected: SecretStr) -> bool:
     )
 
 
-def _hashable(password: SecretStr) -> bytes:
+def normalised_password(password: SecretStr) -> str:
     text = password.get_secret_value()
     if len(text) <= MAX_UNNORMALISED_PASSWORD_LENGTH:
         text = unicodedata.normalize("NFC", text)
     if len(text) > MAX_PASSWORD_LENGTH:
         raise PasswordTooLongError(f"a password has at most {MAX_PASSWORD_LENGTH} characters")
+    return text
+
+
+def _hashable(password: SecretStr) -> bytes:
     # A strict encoding error would carry the whole password.
-    return text.encode(errors="surrogatepass")
+    return normalised_password(password).encode(errors="surrogatepass")
 
 
 async def hash_password(password: SecretStr) -> SecretStr:
