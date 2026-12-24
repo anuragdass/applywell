@@ -1,8 +1,11 @@
+import asyncio
+import logging
 from datetime import timedelta
+from uuid import UUID
 
 import pytest
 from pydantic import SecretBytes, SecretStr
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from applywell.db.account_sessions import (
     SessionTokenExistsError,
@@ -17,6 +20,7 @@ from applywell.db.connection import Database
 from applywell.db.models import AccountSessionRecord
 from applywell.schemas.accounts import Account, AccountSession, NewAccount
 from applywell.services.session_tokens import new_session_token
+from tests.conftest import TEST_APPLICATION_NAME, eventually
 
 HOUR = timedelta(hours=1)
 
@@ -137,3 +141,74 @@ async def test_pruning_removes_only_expired_sessions(database: Database) -> None
 
     async with database.unit_of_work() as session:
         assert list(await session.scalars(select(AccountSessionRecord.id))) == [live.id]
+
+
+async def stored_session_ids(database: Database) -> set[UUID]:
+    async with database.unit_of_work() as session:
+        return set(await session.scalars(select(AccountSessionRecord.id)))
+
+
+async def prune(database: Database) -> None:
+    async with database.unit_of_work() as session:
+        await delete_expired_sessions(session)
+
+
+async def is_blocked_on_a_lock(database: Database) -> bool:
+    async with database.unit_of_work() as session:
+        return bool(
+            await session.scalar(
+                text(
+                    "SELECT count(*) FROM pg_stat_activity "
+                    "WHERE application_name = :name AND wait_event_type = 'Lock'"
+                ),
+                {"name": TEST_APPLICATION_NAME},
+            )
+        )
+
+
+async def test_pruning_does_not_read_the_removed_rows_back(
+    database: Database, caplog: pytest.LogCaptureFixture
+) -> None:
+    await sign_in(database, await register(database), timedelta(seconds=-1))
+    caplog.set_level(logging.INFO, logger="sqlalchemy.engine")
+
+    await prune(database)
+
+    [deletion] = [message for message in caplog.messages if message.startswith("DELETE")]
+    assert "RETURNING" not in deletion
+
+
+async def test_pruning_with_nothing_expired_removes_nothing(database: Database) -> None:
+    _, live = await sign_in(database, await register(database))
+
+    await prune(database)
+
+    assert await stored_session_ids(database) == {live.id}
+
+
+async def test_pruning_waits_for_a_sign_out_of_the_same_session(database: Database) -> None:
+    account = await register(database)
+    _, expired = await sign_in(database, account, timedelta(seconds=-1))
+    _, live = await sign_in(database, account)
+
+    async with database.unit_of_work() as session:
+        await end_session(session, expired.id)
+        pruning = asyncio.create_task(prune(database))
+        await eventually(lambda: is_blocked_on_a_lock(database))
+    await pruning
+
+    assert await stored_session_ids(database) == {live.id}
+
+
+async def test_two_prunes_at_once_both_succeed(database: Database) -> None:
+    account = await register(database)
+    await sign_in(database, account, timedelta(seconds=-1))
+    _, live = await sign_in(database, account)
+
+    async with database.unit_of_work() as session:
+        await delete_expired_sessions(session)
+        second = asyncio.create_task(prune(database))
+        await eventually(lambda: is_blocked_on_a_lock(database))
+    await second
+
+    assert await stored_session_ids(database) == {live.id}

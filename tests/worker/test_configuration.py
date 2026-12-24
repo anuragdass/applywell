@@ -1,4 +1,5 @@
 import time
+from datetime import timedelta
 
 import pytest
 from kombu.exceptions import OperationalError
@@ -7,7 +8,7 @@ from pydantic import SecretStr
 from applywell.config import Settings
 from applywell.worker.broker import broker_url
 from applywell.worker.factory import create_celery
-from applywell.worker.tasks import HEARTBEAT_TASK, PRUNE_EVENTS_TASK
+from applywell.worker.tasks import HEARTBEAT_TASK, PRUNE_EVENTS_TASK, PRUNE_SESSIONS_TASK
 
 
 def test_messages_are_json_utc_late_acknowledged_without_results(settings: Settings) -> None:
@@ -42,6 +43,25 @@ def test_publishing_fails_quickly_when_the_broker_is_down(settings: Settings) ->
     assert time.monotonic() - started < 10
 
 
+def test_beat_schedules_each_task_at_its_interval_and_lets_it_expire(settings: Settings) -> None:
+    changed = settings.model_copy(
+        update={
+            "heartbeat_interval_seconds": 2,
+            "events_prune_interval_seconds": 30,
+            "sessions_prune_interval_seconds": 90,
+        }
+    )
+
+    assert {
+        entry["task"]: (entry["schedule"], entry["options"])
+        for entry in create_celery(changed).conf.beat_schedule.values()
+    } == {
+        HEARTBEAT_TASK: (timedelta(seconds=2), {"expires": 2}),
+        PRUNE_EVENTS_TASK: (timedelta(seconds=30), {"expires": 30}),
+        PRUNE_SESSIONS_TASK: (timedelta(seconds=90), {"expires": 90}),
+    }
+
+
 def test_retry_limits_come_from_the_settings(settings: Settings) -> None:
     app = create_celery(
         settings.model_copy(
@@ -54,6 +74,7 @@ def test_retry_limits_come_from_the_settings(settings: Settings) -> None:
     )
 
     assert app.tasks[PRUNE_EVENTS_TASK].max_retries == 7
+    assert app.tasks[PRUNE_SESSIONS_TASK].max_retries == 7
     assert app.tasks[HEARTBEAT_TASK].max_retries == 0
     assert app.conf.task_publish_retry_policy == {
         "max_retries": 4,
