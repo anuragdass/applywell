@@ -26,6 +26,7 @@ _CONTENT = (
     JobPostingRecord.source_published_at,
     JobPostingRecord.source_updated_at,
 )
+_ALREADY_STORED = "this job board is already stored"
 
 
 class JobBoardExistsError(Exception):
@@ -36,6 +37,18 @@ class JobBoardNotFoundError(Exception):
     pass
 
 
+async def require_unstored_job_board(session: AsyncSession, address: JobBoardAddress) -> None:
+    stored = await session.scalar(
+        select(JobBoardRecord.id).where(
+            JobBoardRecord.platform == address.platform,
+            JobBoardRecord.region.is_not_distinct_from(address.region),
+            JobBoardRecord.name == address.name,
+        )
+    )
+    if stored is not None:
+        raise JobBoardExistsError(_ALREADY_STORED)
+
+
 async def add_job_board(session: AsyncSession, address: JobBoardAddress) -> JobBoard:
     record = await session.scalar(
         insert(JobBoardRecord)
@@ -44,7 +57,7 @@ async def add_job_board(session: AsyncSession, address: JobBoardAddress) -> JobB
         .returning(JobBoardRecord)
     )
     if record is None:
-        raise JobBoardExistsError("this job board is already stored")
+        raise JobBoardExistsError(_ALREADY_STORED)
     return JobBoard.model_validate(record)
 
 
