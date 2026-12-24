@@ -6,9 +6,13 @@ from celery import Celery
 
 from applywell.config import Settings
 from applywell.worker.broker import broker_transport_options, broker_url
-from applywell.worker.tasks import HEARTBEAT_TASK, PRUNE_EVENTS_TASK
+from applywell.worker.tasks import HEARTBEAT_TASK, PRUNE_EVENTS_TASK, PRUNE_SESSIONS_TASK
 
 BEAT_SCHEDULE_FILE = Path(tempfile.gettempdir()) / "celerybeat-schedule"
+
+
+def periodic(task: str, seconds: float) -> dict[str, object]:
+    return {"task": task, "schedule": timedelta(seconds=seconds), "options": {"expires": seconds}}
 
 
 def create_celery(settings: Settings) -> Celery:
@@ -26,7 +30,10 @@ def create_celery(settings: Settings) -> Celery:
             "interval_step": settings.broker_publish_retry_interval_seconds,
             "interval_max": settings.broker_publish_retry_interval_seconds,
         },
-        task_annotations={PRUNE_EVENTS_TASK: {"max_retries": settings.prune_max_retries}},
+        task_annotations={
+            task: {"max_retries": settings.prune_max_retries}
+            for task in (PRUNE_EVENTS_TASK, PRUNE_SESSIONS_TASK)
+        },
         task_serializer="json",
         accept_content=["json"],
         timezone="UTC",
@@ -45,16 +52,11 @@ def create_celery(settings: Settings) -> Celery:
         beat_enable_remote_control=True,
         beat_remote_control_max_tick_age=settings.heartbeat_timeout_seconds,
         beat_schedule={
-            "heartbeat": {
-                "task": HEARTBEAT_TASK,
-                "schedule": timedelta(seconds=settings.heartbeat_interval_seconds),
-                "options": {"expires": settings.heartbeat_interval_seconds},
-            },
-            "prune-events": {
-                "task": PRUNE_EVENTS_TASK,
-                "schedule": timedelta(seconds=settings.events_prune_interval_seconds),
-                "options": {"expires": settings.events_prune_interval_seconds},
-            },
+            "heartbeat": periodic(HEARTBEAT_TASK, settings.heartbeat_interval_seconds),
+            "prune-events": periodic(PRUNE_EVENTS_TASK, settings.events_prune_interval_seconds),
+            "prune-sessions": periodic(
+                PRUNE_SESSIONS_TASK, settings.sessions_prune_interval_seconds
+            ),
         },
     )
     return app

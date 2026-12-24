@@ -94,6 +94,7 @@ class Settings(BaseSettings):
     heartbeat_timeout_seconds: float = Field(default=15, ge=0.1, le=900)
     events_retention_count: int = Field(default=1000, ge=1, le=1_000_000)
     events_prune_interval_seconds: float = Field(default=300, ge=1, le=86_400)
+    sessions_prune_interval_seconds: float = Field(default=3600, ge=1, le=86_400)
     live_queue_size: int = Field(default=100, ge=1, le=10_000)
     listener_backoff_initial_seconds: float = Field(default=0.5, ge=0.1, le=60)
     listener_backoff_max_seconds: float = Field(default=10, ge=0.1, le=300)

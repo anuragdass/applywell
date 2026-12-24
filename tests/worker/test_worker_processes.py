@@ -5,6 +5,7 @@ import signal
 import sys
 from collections.abc import AsyncGenerator, Generator
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from pathlib import Path
 
 import psycopg
@@ -19,8 +20,9 @@ from applywell.db.events import HEARTBEAT_CHANNEL, events_after, publish_event
 from applywell.schemas.events import AgentStateChanged
 from applywell.worker.factory import create_celery
 from applywell.worker.runtime import WORKER_APPLICATION_NAME
-from applywell.worker.tasks import HEARTBEAT_TASK, PRUNE_EVENTS_TASK
+from applywell.worker.tasks import HEARTBEAT_TASK, PRUNE_EVENTS_TASK, PRUNE_SESSIONS_TASK
 from tests.conftest import count_connections, eventually
+from tests.db.test_account_sessions import register, sign_in, stored_session_ids
 from tests.tcp_link import TcpLink
 from tests.worker.redis_client import redis_client
 
@@ -322,6 +324,70 @@ async def test_pruning_applies_the_retention_setting(
 
     async with database.unit_of_work() as session:
         assert [event.id for event in await events_after(session, 0)] == [4, 5]
+
+
+async def test_pruning_in_a_worker_removes_only_expired_sessions(
+    database: Database, broker: Redis, celery_app: Celery, tmp_path: Path
+) -> None:
+    account = await register(database)
+    other = await register(database, "other@example.com")
+    kept = set()
+    for owner in (account, other):
+        await sign_in(database, owner, timedelta(seconds=-1))
+        _, live = await sign_in(database, owner)
+        kept.add(live.id)
+
+    log = tmp_path / "worker.log"
+    async with running_worker(celery_app, log):
+        celery_app.send_task(PRUNE_SESSIONS_TASK)
+        celery_app.send_task(PRUNE_SESSIONS_TASK)
+        await drained(broker)
+
+    assert await stored_session_ids(database) == kept
+    assert "raised unexpected" not in log.read_text()
+
+
+async def test_beat_has_expired_sessions_removed(
+    database: Database, broker: Redis, celery_app: Celery, tmp_path: Path
+) -> None:
+    account = await register(database)
+    await sign_in(database, account, timedelta(seconds=-1))
+    _, live = await sign_in(database, account)
+
+    async def pruned() -> bool:
+        return await stored_session_ids(database) == {live.id}
+
+    async with (
+        running_worker(celery_app, tmp_path / "worker.log"),
+        celery_process(
+            tmp_path / "beat.log",
+            "beat",
+            "--schedule",
+            str(tmp_path / "schedule"),
+            SESSIONS_PRUNE_INTERVAL_SECONDS="1",
+        ),
+    ):
+        await eventually(pruned)
+
+
+@pytest.mark.parametrize("task", [PRUNE_EVENTS_TASK, PRUNE_SESSIONS_TASK])
+async def test_a_cleanup_that_cannot_reach_the_database_is_retried_then_recorded(
+    broker: Redis, settings: Settings, celery_app: Celery, tmp_path: Path, task: str
+) -> None:
+    log = tmp_path / "worker.log"
+    async with running_worker(celery_app, log, POSTGRES_PORT="1", PRUNE_MAX_RETRIES="2"):
+        celery_app.send_task(task)
+
+        async def gave_up() -> bool:
+            return "raised unexpected: OperationalError" in log.read_text()
+
+        await eventually(gave_up, 40)
+        await drained(broker)
+
+    output = log.read_text()
+    assert output.count("retry: Retry in") == 2
+    assert output.count("raised unexpected") == 1
+    assert settings.postgres_password.get_secret_value() not in output
 
 
 async def test_the_health_probe_succeeds_only_while_its_node_answers(
