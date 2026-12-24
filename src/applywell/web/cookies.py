@@ -12,7 +12,7 @@ def set_cookie(response: Response, settings: Settings, name: str, value: str, ma
         value,
         max_age=max_age,
         path="/",
-        secure=settings.session_cookie_secure,
+        secure=settings.secure_cookies,
         httponly=True,
         samesite="strict",
     )
@@ -20,5 +20,5 @@ def set_cookie(response: Response, settings: Settings, name: str, value: str, ma
 
 def clear_cookie(response: Response, settings: Settings, name: str) -> None:
     response.delete_cookie(
-        name, path="/", secure=settings.session_cookie_secure, httponly=True, samesite="strict"
+        name, path="/", secure=settings.secure_cookies, httponly=True, samesite="strict"
     )

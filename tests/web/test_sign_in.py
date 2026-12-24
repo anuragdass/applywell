@@ -27,16 +27,44 @@ async def test_the_session_cookie_is_protected(app: RunningApp) -> None:
     assert "Secure" not in cookies
 
 
-async def test_the_secure_flag_follows_the_setting(
-    app_settings: Callable[..., Settings], database: Database
+async def test_production_marks_every_cookie_it_sets_or_clears_secure(
+    production_settings: Settings, database: Database
 ) -> None:
-    async with (
-        running_app(app_settings(session_cookie_secure=True)) as app,
-        app.client() as client,
-    ):
-        response = await client.get("/login")
+    async with running_app(production_settings) as app, app.client() as client:
+        https = app.url.replace("http:", "https:")
+        page = await client.get("/login")
+        login_cookie = f"applywell_login={page.cookies['applywell_login']}"
+        signed_in = await client.post(
+            "/login",
+            data={
+                "password": app.settings.app_password.get_secret_value(),
+                "csrf_token": csrf_token(page.text),
+            },
+            headers={"Cookie": login_cookie, "Origin": https},
+        )
+        session_cookie = f"applywell_session={signed_in.cookies['applywell_session']}"
+        overview = await client.get("/", headers={"Cookie": session_cookie})
+        signed_out = await client.post(
+            "/logout",
+            data={"csrf_token": csrf_token(overview.text)},
+            headers={"Cookie": session_cookie, "Origin": https},
+        )
+        stale = await client.get("/", headers={"Cookie": "applywell_session=stale"})
 
-    assert "Secure" in response.headers["set-cookie"]
+    cookies = [
+        cookie
+        for response in (page, signed_in, signed_out, stale)
+        for cookie in response.headers.get_list("set-cookie")
+    ]
+    names = [cookie.split("=", 1)[0] for cookie in cookies]
+    assert names == [
+        "applywell_login",
+        "applywell_session",
+        "applywell_login",
+        "applywell_session",
+        "applywell_session",
+    ]
+    assert all("; Secure" in cookie for cookie in cookies)
 
 
 async def test_wrong_and_empty_passwords_are_explained(app: RunningApp) -> None:

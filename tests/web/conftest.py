@@ -89,6 +89,14 @@ def app_settings(settings: Settings) -> Callable[..., Settings]:
 
 
 @pytest.fixture
+def production_settings(monkeypatch: pytest.MonkeyPatch) -> Settings:
+    monkeypatch.setenv("DEBUG", "false")
+    monkeypatch.setenv("ALLOWED_HOSTS", "127.0.0.1")
+    monkeypatch.delenv("SESSION_COOKIE_SECURE", raising=False)
+    return Settings()
+
+
+@pytest.fixture
 async def app(settings: Settings, database: Database) -> AsyncGenerator[RunningApp]:
     async with running_app(settings) as running:
         yield running

@@ -2,11 +2,21 @@ import re
 from ipaddress import AddressValueError, IPv4Address, IPv6Address
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
+from pydantic import (
+    Field,
+    SecretStr,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 from pydantic_core import ErrorDetails
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 PLACEHOLDER_PREFIX = "change-me"
+LOCAL_ONLY_PREFIX = "local-only-"
+LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "[::1]"})
+LOCAL_DEFAULT_HOSTS = ("localhost", "127.0.0.1")
 MIN_PASSWORD_LENGTH = 12
 MIN_SECRET_KEY_LENGTH = 32
 REDIS_PASSWORD_PATTERN = re.compile(r"[A-Za-z0-9._~-]+")
@@ -40,6 +50,9 @@ def can_match_a_host_header(host: str) -> bool:
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_ignore_empty=True, hide_input_in_errors=True, frozen=True)
 
+    # Declared first: field validators only see the fields declared before theirs.
+    debug: bool = False
+
     postgres_user: str = Field(min_length=1)
     postgres_password: SecretStr = Field(min_length=MIN_PASSWORD_LENGTH)
     postgres_db: str = Field(min_length=1)
@@ -54,8 +67,8 @@ class Settings(BaseSettings):
     app_password: SecretStr = Field(min_length=MIN_PASSWORD_LENGTH)
     secret_key: SecretStr = Field(min_length=MIN_SECRET_KEY_LENGTH)
 
-    allowed_hosts: Annotated[tuple[str, ...], NoDecode] = ("localhost", "127.0.0.1")
-    session_cookie_secure: bool = False
+    allowed_hosts: Annotated[tuple[str, ...], NoDecode] = Field(default=(), validate_default=True)
+    session_cookie_secure: bool | None = None
     session_lifetime_seconds: int = Field(default=43_200, ge=1, le=2_592_000)
     login_max_attempts: int = Field(default=5, ge=1, le=100)
     login_window_seconds: int = Field(default=300, ge=1, le=86_400)
@@ -95,21 +108,49 @@ class Settings(BaseSettings):
     @classmethod
     def split_hosts(cls, value: object) -> object:
         if isinstance(value, str):
-            return tuple(host.strip() for host in value.split(",") if host.strip())
+            hosts = tuple(host.strip() for host in value.split(",") if host.strip())
+            if not hosts:
+                raise ValueError("list at least one host name")
+            return hosts
         return value
 
     @field_validator("allowed_hosts")
     @classmethod
-    def require_explicit_hosts(cls, hosts: tuple[str, ...]) -> tuple[str, ...]:
-        if not hosts or any("*" in host for host in hosts):
-            raise ValueError("list at least one host name, without wildcards")
+    def require_hosts_fit_for_mode(
+        cls, hosts: tuple[str, ...], info: ValidationInfo
+    ) -> tuple[str, ...]:
+        if not hosts:
+            if info.data.get("debug") is False:
+                raise ValueError(
+                    "set it to the host names people use to open the dashboard, separated by "
+                    "commas, or set DEBUG=true on your own machine"
+                )
+            return LOCAL_DEFAULT_HOSTS
+        if any("*" in host for host in hosts):
+            raise ValueError("write each host name in full, without wildcards")
         if not all(can_match_a_host_header(host) for host in hosts):
             raise ValueError(
                 "write only the name or IP address, without https://, a port, a path or a "
                 "final dot; put IPv6 in brackets, in its short form, and write international "
                 "names in their xn-- form"
             )
+        if info.data.get("debug") is True and any(
+            host.lower() not in LOOPBACK_HOSTS for host in hosts
+        ):
+            raise ValueError(
+                "with DEBUG=true only localhost, 127.0.0.1 and [::1] are allowed; "
+                "set DEBUG=false to serve any other name"
+            )
         return hosts
+
+    @field_validator("session_cookie_secure")
+    @classmethod
+    def require_secure_cookie_in_production(
+        cls, secure: bool | None, info: ValidationInfo
+    ) -> bool | None:
+        if secure is False and info.data.get("debug") is False:
+            raise ValueError("remove it or set it to true; only DEBUG=true allows false")
+        return secure
 
     @field_validator("redis_password")
     @classmethod
@@ -120,12 +161,16 @@ class Settings(BaseSettings):
 
     @field_validator("postgres_password", "redis_password", "app_password", "secret_key")
     @classmethod
-    def refuse_unusable_secret(cls, value: SecretStr) -> SecretStr:
+    def refuse_unusable_secret(cls, value: SecretStr, info: ValidationInfo) -> SecretStr:
         secret = value.get_secret_value()
         if secret != secret.strip():
             raise ValueError("remove the spaces at the start or end")
         if secret.lower().startswith(PLACEHOLDER_PREFIX):
             raise ValueError("replace the placeholder with your own value")
+        if info.data.get("debug") is False and secret.lower().startswith(LOCAL_ONLY_PREFIX):
+            raise ValueError(
+                "the published local-only value works only with DEBUG=true; set your own value"
+            )
         return value
 
     @model_validator(mode="after")
@@ -147,6 +192,12 @@ class Settings(BaseSettings):
                 "and BROKER_VISIBILITY_TIMEOUT_SECONDS must increase in that order"
             )
         return self
+
+    @property
+    def secure_cookies(self) -> bool:
+        if self.session_cookie_secure is None:
+            return not self.debug
+        return self.session_cookie_secure
 
 
 def describe_problem(problem: ErrorDetails) -> str:
