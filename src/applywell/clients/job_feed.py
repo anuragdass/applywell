@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 
 import httpx2
-from pydantic import BaseModel, JsonValue, ValidationError
+from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
 
 from applywell.clients.html_text import UnreadableMarkupError
 from applywell.config import Settings
@@ -44,6 +44,13 @@ class FeedResponseInvalidError(JobFeedError):
 
 class _Identified(BaseModel):
     id: NumericId | ExternalId
+
+
+def require_board_name(board: str, *, rule: TypeAdapter[str], allowed: str) -> None:
+    try:
+        rule.validate_python(board)
+    except ValidationError as error:
+        raise BoardNameInvalidError(f"a board name holds up to 100 {allowed}") from error
 
 
 async def fetch_feed(

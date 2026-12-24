@@ -1,6 +1,10 @@
-from pydantic import AwareDatetime, BaseModel, ConfigDict, JsonValue
+from typing import Annotated
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, JsonValue, StringConstraints
 
 from applywell.schemas.jobs import HttpsUrl, NumericId
+
+GreenhouseBoardName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]+$", max_length=100)]
 
 
 class GreenhouseModel(BaseModel):
