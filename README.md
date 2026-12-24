@@ -80,6 +80,23 @@ All settings are environment variables, read from `.env`. The app refuses to sta
 | `WORKER_CONCURRENCY` | `2` | Background tasks that run at the same time |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
 
+**Email**, optional for now. Set none of these, or at least `SMTP_HOST` and `SMTP_FROM`.
+
+| Variable | Default | What it is |
+|---|---|---|
+| `SMTP_HOST` | none | Your mail server's name or IP address |
+| `SMTP_PORT` | `587`, `465` or `25`, following `SMTP_SECURITY` | Your mail server's port |
+| `SMTP_USERNAME`, `SMTP_PASSWORD` | none | Sign-in for the mail server; set both or neither |
+| `SMTP_FROM` | none | The sender, such as `Applywell <jobs@example.com>`, on a public domain, not `localhost` or `.local` |
+| `SMTP_SECURITY` | `starttls` | `starttls`, `tls` (encrypted from the start) or `none`, which only local mode allows |
+| `SMTP_TIMEOUT_SECONDS` | `15` | Longest one email may take to send |
+
+To check the mail settings, send yourself a test email. It prints whether the server accepted it, or which variable to check:
+
+```sh
+docker compose run --rm --build --no-deps preflight python -m applywell.send_test_email you@example.com
+```
+
 Timeouts, connection pools and limits are listed in [`.env.example`](.env.example) with their defaults.
 
 **Planned**
@@ -88,7 +105,6 @@ Timeouts, connection pools and limits are listed in [`.env.example`](.env.exampl
 |---|---|
 | `LLM_MODEL`, `LLM_API_KEY`, `LLM_BASE_URL` | The AI model: Groq, Gemini, OpenAI, Anthropic, OpenRouter, or a local model through Ollama |
 | `BROWSER_PROVIDER` | Where the browser runs: its own container, Browserbase, or any remote browser |
-| `SMTP_*` | The mail server for account emails |
 
 ## Architecture
 
@@ -114,6 +130,7 @@ Only `web` is reachable from outside Docker, and only from your own machine.
 src/applywell/
   config.py       settings, checked at startup
   schemas/        data models for anything that crosses a boundary
+  clients/        connections to external systems, such as the mail server
   services/       sign-in sessions, passwords and rate limiting
   db/             tables, connections, events and the notification listener
   web/            dashboard

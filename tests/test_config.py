@@ -388,3 +388,124 @@ def test_the_example_values_are_in_single_quotes() -> None:
     assert len(secrets) == 4
     assert all(re.fullmatch(r"[A-Z_]+='[^']+'", line) for line in secrets)
     assert "single quotes" in example
+
+
+MAIL = {"SMTP_HOST": "smtp.example.com", "SMTP_FROM": "Applywell <jobs@example.com>"}
+SIGN_IN = {"SMTP_USERNAME": "jobs@example.com", "SMTP_PASSWORD": "mail pässword $#"}
+
+
+def set_all(monkeypatch: pytest.MonkeyPatch, variables: dict[str, str]) -> None:
+    for name, value in variables.items():
+        monkeypatch.setenv(name, value)
+
+
+def test_email_is_optional() -> None:
+    settings = load_settings()
+
+    assert settings.smtp_host is None
+    assert settings.smtp_from is None
+
+
+@pytest.mark.usefixtures("production")
+def test_a_complete_mail_setup_loads(monkeypatch: pytest.MonkeyPatch) -> None:
+    set_all(monkeypatch, MAIL | SIGN_IN)
+
+    settings = load_settings()
+
+    assert settings.smtp_security == "starttls"
+    assert settings.smtp_from is not None
+    assert settings.smtp_from.display_name == "Applywell"
+    assert settings.smtp_from.address == "jobs@example.com"
+    assert settings.smtp_password is not None
+    assert settings.smtp_password.get_secret_value() == SIGN_IN["SMTP_PASSWORD"]
+    assert SIGN_IN["SMTP_PASSWORD"] not in repr(settings)
+
+
+@pytest.mark.parametrize(
+    ("variables", "missing"),
+    [
+        ({"SMTP_HOST": "smtp.example.com"}, "SMTP_FROM"),
+        ({"SMTP_FROM": "jobs@example.com"}, "SMTP_HOST"),
+        ({"SMTP_PORT": "2525"}, "SMTP_HOST, SMTP_FROM"),
+        ({"SMTP_SECURITY": "tls"}, "SMTP_HOST, SMTP_FROM"),
+        ({"SMTP_TIMEOUT_SECONDS": "5"}, "SMTP_HOST, SMTP_FROM"),
+        (MAIL | {"SMTP_USERNAME": "jobs@example.com"}, "SMTP_PASSWORD"),
+        (MAIL | {"SMTP_PASSWORD": "a-mail-password"}, "SMTP_USERNAME"),
+    ],
+)
+def test_a_partly_set_up_mail_server_is_refused(
+    monkeypatch: pytest.MonkeyPatch, variables: dict[str, str], missing: str
+) -> None:
+    set_all(monkeypatch, variables)
+
+    with pytest.raises(ConfigurationError) as raised:
+        load_settings()
+
+    assert str(raised.value) == (
+        "Invalid configuration:\n  SETTINGS: email is partly set up: "
+        f"also set {missing}, or remove every SMTP_ variable"
+    )
+
+
+def test_empty_mail_variables_count_as_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    set_all(monkeypatch, {"SMTP_HOST": "", "SMTP_FROM": "", "SMTP_PASSWORD": ""})
+
+    assert load_settings().smtp_host is None
+
+
+def test_local_mode_allows_unencrypted_mail(monkeypatch: pytest.MonkeyPatch) -> None:
+    set_all(monkeypatch, MAIL | {"SMTP_SECURITY": "none"})
+
+    assert load_settings().smtp_security == "none"
+
+
+@pytest.mark.usefixtures("production")
+def test_production_refuses_unencrypted_mail(monkeypatch: pytest.MonkeyPatch) -> None:
+    set_all(monkeypatch, MAIL | {"SMTP_SECURITY": "none"})
+
+    with pytest.raises(ConfigurationError, match=r"SMTP_SECURITY: use starttls or tls"):
+        load_settings()
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("SMTP_HOST", "smtp://smtp.example.com"),
+        ("SMTP_HOST", "smtp.example.com:587"),
+        ("SMTP_HOST", "[::1]"),
+        ("SMTP_HOST", "a" * 64 + ".example.com"),
+        ("SMTP_PORT", "0"),
+        ("SMTP_PORT", "65536"),
+        ("SMTP_SECURITY", "ssl"),
+        ("SMTP_TIMEOUT_SECONDS", "0"),
+        ("SMTP_TIMEOUT_SECONDS", "inf"),
+        ("SMTP_FROM", "Applywell"),
+        ("SMTP_USERNAME", "jobs\udcff"),
+        ("SMTP_PASSWORD", "latin-1-password\udcff"),
+        ("SMTP_FROM", "Applywell\r\nBcc: x@example.com <jobs@example.com>"),
+    ],
+)
+def test_an_unusable_mail_value_is_refused_by_name(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    set_all(monkeypatch, MAIL | {name: value})
+
+    with pytest.raises(ConfigurationError, match=f"{name}: "):
+        load_settings()
+
+
+@pytest.mark.parametrize("sender", ["jobs@home.local", "jobs@localhost"])
+def test_a_home_network_sender_is_told_why(monkeypatch: pytest.MonkeyPatch, sender: str) -> None:
+    set_all(monkeypatch, MAIL | {"SMTP_FROM": sender})
+
+    with pytest.raises(ConfigurationError, match=r"SMTP_FROM: .*public domain, not localhost"):
+        load_settings()
+
+
+@pytest.mark.parametrize("host", ["mail", "192.0.2.10", "::1", "smtp.example.com"])
+def test_a_mail_server_name_or_address_is_accepted(
+    monkeypatch: pytest.MonkeyPatch, host: str
+) -> None:
+    set_all(monkeypatch, MAIL | {"SMTP_HOST": host})
+
+    assert load_settings().smtp_host == host
