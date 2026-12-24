@@ -1,0 +1,81 @@
+from uuid import UUID
+
+from pydantic import SecretStr
+from sqlalchemy import Update, func, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from applywell.db.models import AccountRecord, PasswordCredentialRecord
+from applywell.schemas.accounts import Account, AccountEmail, NewAccount, PasswordAccount
+
+
+class AccountExistsError(Exception):
+    pass
+
+
+class PasswordCredentialNotFoundError(Exception):
+    pass
+
+
+async def create_account(session: AsyncSession, new_account: NewAccount) -> Account:
+    # A unique violation would abort the transaction and put the address in the database log.
+    record = await session.scalar(
+        insert(AccountRecord)
+        .values(email=func.lower(new_account.email))
+        .on_conflict_do_nothing(index_elements=[AccountRecord.email])
+        .returning(AccountRecord)
+    )
+    if record is None:
+        raise AccountExistsError("an account with this email address already exists")
+    await session.execute(
+        insert(PasswordCredentialRecord).values(
+            account_id=record.id, password_hash=new_account.password_hash.get_secret_value()
+        )
+    )
+    return Account.model_validate(record)
+
+
+async def find_password_account(
+    session: AsyncSession, sought: AccountEmail
+) -> PasswordAccount | None:
+    result = await session.execute(
+        select(AccountRecord, PasswordCredentialRecord.password_hash)
+        .join(PasswordCredentialRecord, PasswordCredentialRecord.account_id == AccountRecord.id)
+        .where(AccountRecord.email == func.lower(sought.email))
+    )
+    row = result.one_or_none()
+    if row is None:
+        return None
+    record, password_hash = row
+    return PasswordAccount(account=Account.model_validate(record), password_hash=password_hash)
+
+
+def _password_hash_update(account_id: UUID, password_hash: SecretStr) -> Update:
+    return (
+        update(PasswordCredentialRecord)
+        .where(PasswordCredentialRecord.account_id == account_id)
+        .values(password_hash=password_hash.get_secret_value(), updated_at=func.now())
+    )
+
+
+async def replace_password_hash(
+    session: AsyncSession, account_id: UUID, password_hash: SecretStr
+) -> None:
+    replaced = await session.scalar(
+        _password_hash_update(account_id, password_hash).returning(
+            PasswordCredentialRecord.account_id
+        )
+    )
+    if replaced is None:
+        raise PasswordCredentialNotFoundError("the account has no password to replace")
+
+
+async def renew_password_hash(
+    session: AsyncSession, account_id: UUID, *, verified_hash: SecretStr, renewed_hash: SecretStr
+) -> bool:
+    renewed = await session.scalar(
+        _password_hash_update(account_id, renewed_hash)
+        .where(PasswordCredentialRecord.password_hash == verified_hash.get_secret_value())
+        .returning(PasswordCredentialRecord.account_id)
+    )
+    return renewed is not None

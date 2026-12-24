@@ -1,0 +1,74 @@
+import unicodedata
+from typing import Annotated
+from uuid import UUID
+
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretBytes,
+    SecretStr,
+    StringConstraints,
+)
+
+EMAIL_MAX_LENGTH = 254
+
+
+def _canonical_email(value: str) -> str:
+    composed = unicodedata.normalize("NFC", value)
+    if any(unicodedata.category(character) == "Cc" for character in composed):
+        raise ValueError("an email address has no control characters")
+    return composed
+
+
+type EmailAddress = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True),
+    AfterValidator(_canonical_email),
+    Field(min_length=1, max_length=EMAIL_MAX_LENGTH),
+]
+
+
+class AccountModel(BaseModel):
+    model_config = ConfigDict(
+        from_attributes=True, frozen=True, extra="forbid", hide_input_in_errors=True
+    )
+
+
+class AccountEmail(AccountModel):
+    email: EmailAddress = Field(repr=False)
+
+
+class NewAccount(AccountEmail):
+    password_hash: SecretStr
+
+
+class Account(AccountModel):
+    id: UUID
+    email: str = Field(repr=False)
+    email_verified_at: AwareDatetime | None
+    created_at: AwareDatetime
+
+
+class PasswordAccount(AccountModel):
+    account: Account
+    password_hash: SecretStr
+
+
+class AccountSession(AccountModel):
+    id: UUID
+    account_id: UUID
+    created_at: AwareDatetime
+    expires_at: AwareDatetime
+
+
+class LiveSession(AccountModel):
+    session: AccountSession
+    account: Account
+
+
+class SessionToken(AccountModel):
+    token: SecretStr
+    token_hash: SecretBytes
