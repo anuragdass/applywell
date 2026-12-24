@@ -3,7 +3,7 @@
 {% endmacro %}
 
 {% macro brand() %}
-<span class="brand">{{ icon("mark") }}<span>{{ product_name }}</span></span>
+<span class="brand"><img class="brand__logo" src="/static/logo.svg" alt="" width="24" height="24"><span>{{ product_name }}</span></span>
 {% endmacro %}
 
 {% macro button(label, variant="primary", icon_name=none, busy_label=none, id=none) %}
