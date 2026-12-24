@@ -28,6 +28,7 @@ RUN uv sync --locked
 COPY alembic.ini .env.example ./
 COPY migrations ./migrations
 COPY tests ./tests
+COPY docs/logo.svg ./docs/
 ENV PATH=/app/.venv/bin:$PATH RUFF_CACHE_DIR=/tmp/ruff MYPY_CACHE_DIR=/tmp/mypy PYTEST_ADDOPTS="-p no:cacheprovider"
 USER app
 
