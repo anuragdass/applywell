@@ -1,0 +1,186 @@
+name: job-agent
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-app: &app
+  image: job-agent:local
+  logging: *logging
+  init: true
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  stop_grace_period: 20s
+  environment: &app-environment
+    - POSTGRES_USER
+    - POSTGRES_PASSWORD
+    - POSTGRES_DB
+    - POSTGRES_HOST
+    - POSTGRES_PORT
+    - REDIS_PASSWORD
+    - REDIS_HOST
+    - REDIS_PORT
+    - REDIS_TIMEOUT_SECONDS
+    - APP_PASSWORD
+    - SECRET_KEY
+    - ALLOWED_HOSTS
+    - SESSION_COOKIE_SECURE
+    - SESSION_LIFETIME_SECONDS
+    - LOGIN_MAX_ATTEMPTS
+    - LOGIN_WINDOW_SECONDS
+    - DB_POOL_SIZE
+    - DB_MAX_OVERFLOW
+    - DB_POOL_TIMEOUT_SECONDS
+    - DB_CONNECT_TIMEOUT_SECONDS
+    - DB_STATEMENT_TIMEOUT_SECONDS
+    - DB_MIGRATION_LOCK_TIMEOUT_SECONDS
+    - HEARTBEAT_INTERVAL_SECONDS
+    - HEARTBEAT_TIMEOUT_SECONDS
+    - EVENTS_RETENTION_COUNT
+    - EVENTS_PRUNE_INTERVAL_SECONDS
+    - LIVE_QUEUE_SIZE
+    - LISTENER_BACKOFF_INITIAL_SECONDS
+    - LISTENER_BACKOFF_MAX_SECONDS
+    - LISTENER_KEEPALIVE_IDLE_SECONDS
+    - LISTENER_KEEPALIVE_INTERVAL_SECONDS
+    - LISTENER_KEEPALIVE_COUNT
+    - WORKER_CONCURRENCY
+    - WORKER_DB_POOL_SIZE
+    - WORKER_DB_MAX_OVERFLOW
+    - WORKER_SOFT_SHUTDOWN_SECONDS
+    - TASK_DEADLINE_SECONDS
+    - TASK_SOFT_TIME_LIMIT_SECONDS
+    - TASK_TIME_LIMIT_SECONDS
+    - BROKER_VISIBILITY_TIMEOUT_SECONDS
+    - BROKER_PUBLISH_MAX_RETRIES
+    - BROKER_PUBLISH_RETRY_INTERVAL_SECONDS
+    - PRUNE_MAX_RETRIES
+    - SHUTDOWN_TIMEOUT_SECONDS
+    - LOG_LEVEL
+    - REMAP_SIGTERM=SIGQUIT
+
+x-healthcheck: &healthcheck
+  interval: 30s
+  timeout: 8s
+  retries: 3
+  start_period: 30s
+  start_interval: 1s
+
+services:
+  preflight:
+    <<: *app
+    build:
+      context: .
+      target: runtime
+    command: ["python", "-m", "job_agent.startup"]
+    mem_limit: 256m
+
+  db:
+    logging: *logging
+    depends_on:
+      preflight:
+        condition: service_completed_successfully
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    restart: unless-stopped
+    mem_limit: 768m
+    environment:
+      - POSTGRES_USER
+      - POSTGRES_PASSWORD
+      - POSTGRES_DB
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+
+  migrate:
+    <<: *app
+    pull_policy: never
+    command: ["alembic", "upgrade", "head"]
+    mem_limit: 256m
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    <<: *app
+    pull_policy: never
+    restart: unless-stopped
+    command: ["python", "-m", "job_agent.web"]
+    mem_limit: 384m
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "python", "-m", "job_agent.web.health"]
+
+  redis:
+    logging: *logging
+    depends_on:
+      preflight:
+        condition: service_completed_successfully
+    image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    user: redis
+    init: true
+    restart: unless-stopped
+    mem_limit: 192m
+    environment:
+      - REDIS_PASSWORD
+      - REDISCLI_AUTH=${REDIS_PASSWORD:-}
+    command:
+      - sh
+      - -c
+      - |
+        exec redis-server - --appendonly yes --maxmemory 128mb --maxmemory-policy noeviction <<EOF
+        requirepass "$${REDIS_PASSWORD:?set REDIS_PASSWORD}"
+        EOF
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+
+  worker:
+    <<: *app
+    pull_policy: never
+    restart: unless-stopped
+    command: ["celery", "--app", "job_agent.worker.app", "worker"]
+    mem_limit: 512m
+    stop_grace_period: 30s
+    depends_on: &background-dependencies
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "python", "-m", "job_agent.worker.health", "celery"]
+
+  beat:
+    <<: *app
+    pull_policy: never
+    restart: unless-stopped
+    command: ["celery", "--app", "job_agent.worker.app", "beat"]
+    mem_limit: 256m
+    depends_on: *background-dependencies
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "python", "-m", "job_agent.worker.health", "celerybeat"]
+
+volumes:
+  pgdata:
+  redisdata:
