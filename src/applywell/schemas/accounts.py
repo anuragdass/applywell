@@ -42,6 +42,10 @@ class AccountEmail(AccountModel):
     email: EmailAddress = Field(repr=False)
 
 
+class Credentials(AccountEmail):
+    password: SecretStr
+
+
 class NewAccount(AccountEmail):
     password_hash: SecretStr
 
@@ -73,6 +77,12 @@ class LiveSession(AccountModel):
 class SessionToken(AccountModel):
     token: SecretStr
     token_hash: SecretBytes
+
+
+class SignedIn(AccountModel):
+    account: Account
+    session: AccountSession
+    token: SecretStr
 
 
 class PasswordProblem(StrEnum):

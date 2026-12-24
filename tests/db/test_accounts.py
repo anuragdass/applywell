@@ -14,6 +14,7 @@ from applywell.db.accounts import (
     PasswordCredentialNotFoundError,
     create_account,
     find_password_account,
+    lock_password_credential,
     renew_password_hash,
     replace_password_hash,
 )
@@ -277,3 +278,14 @@ async def test_deleting_an_account_removes_what_belongs_to_it(database: Database
     async with database.unit_of_work() as session:
         assert await session.scalar(select(func.count(PasswordCredentialRecord.account_id))) == 0
         assert await session.scalar(select(func.count(AccountSessionRecord.id))) == 0
+
+
+async def test_the_credential_is_locked_only_while_the_hash_is_the_stored_one(
+    database: Database,
+) -> None:
+    account = await register(database)
+
+    async with database.unit_of_work() as session:
+        assert await lock_password_credential(session, account.id, HASH)
+        assert not await lock_password_credential(session, account.id, SecretStr("other"))
+        assert not await lock_password_credential(session, uuid7(), HASH)

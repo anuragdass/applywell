@@ -9,7 +9,9 @@ TOKEN_BYTES = 32
 
 
 def hash_session_token(token: SecretStr) -> SecretBytes:
-    return SecretBytes(hashlib.sha256(token.get_secret_value().encode()).digest())
+    # A strict encoding error would carry the whole token.
+    encoded = token.get_secret_value().encode(errors="surrogatepass")
+    return SecretBytes(hashlib.sha256(encoded).digest())
 
 
 def new_session_token() -> SessionToken:

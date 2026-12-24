@@ -55,6 +55,26 @@ async def find_password_account(
     return PasswordAccount(account=Account.model_validate(record), password_hash=password_hash)
 
 
+async def lock_password_credential(
+    session: AsyncSession, account_id: UUID, password_hash: SecretStr
+) -> bool:
+    # A deletion takes the account before the credential; any other order can deadlock with it.
+    await session.execute(
+        select(AccountRecord.id)
+        .where(AccountRecord.id == account_id)
+        .with_for_update(read=True, key_share=True)
+    )
+    locked = await session.scalar(
+        select(PasswordCredentialRecord.account_id)
+        .where(
+            PasswordCredentialRecord.account_id == account_id,
+            PasswordCredentialRecord.password_hash == password_hash.get_secret_value(),
+        )
+        .with_for_update(read=True)
+    )
+    return locked is not None
+
+
 def _password_hash_update(account_id: UUID, password_hash: SecretStr) -> Update:
     return (
         update(PasswordCredentialRecord)
