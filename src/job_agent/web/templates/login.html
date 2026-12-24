@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% import "macros/ui.html" as ui %}
+{% block title %}Sign in{% endblock %}
+{% block body %}
+<main class="centered">
+  <div class="centered__column">
+    {{ ui.brand() }}
+    <div class="panel stack">
+      <h1>Sign in</h1>
+      {% if notice %}{{ ui.notice(notice) }}{% endif %}
+      <form class="stack" method="post" action="/login">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        {{ ui.field("password", "Password", type="password", error=error, hint="The password chosen when " ~ product_name ~ " was set up.", autocomplete="current-password", autofocus=true) }}
+        {{ ui.button("Sign in") }}
+      </form>
+    </div>
+  </div>
+</main>
+{% endblock %}

@@ -1,0 +1,93 @@
+import asyncio
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Header
+from fastapi.sse import EventSourceResponse, ServerSentEvent
+
+from job_agent.db.events import can_resume_after, events_after, latest_event_id
+from job_agent.schemas.sessions import UserSession
+from job_agent.web.context import AppContext
+from job_agent.web.dependencies import Context, CurrentSession
+from job_agent.web.live.broker import LiveMessage, Subscription
+
+MAX_EVENT_ID_DIGITS = 18
+
+router = APIRouter()
+
+
+@dataclass(frozen=True)
+class LiveStream:
+    session: UserSession
+    subscription: Subscription
+    resume_id: int | None
+    backlog: list[LiveMessage]
+
+
+def parse_event_id(value: str) -> int | None:
+    if value.isascii() and value.isdigit() and len(value) <= MAX_EVENT_ID_DIGITS:
+        return int(value)
+    return None
+
+
+async def missed_messages(
+    context: AppContext, first_connection: bool, resume_id: int | None
+) -> list[LiveMessage]:
+    async with context.database.unit_of_work() as session:
+        if first_connection:
+            return [LiveMessage(event="ready", id=await latest_event_id(session))]
+        if resume_id is None or not await can_resume_after(session, resume_id):
+            return [LiveMessage(event="refresh", id=await latest_event_id(session))]
+        return [
+            LiveMessage(event="state", id=event.id)
+            for event in await events_after(session, resume_id)
+        ]
+
+
+async def open_live_stream(
+    context: Context,
+    session: CurrentSession,
+    last_event_id: Annotated[str | None, Header()] = None,
+) -> AsyncIterator[LiveStream]:
+    subscription = context.broker.subscribe(session.id)
+    try:
+        resume_id = None if last_event_id is None else parse_event_id(last_event_id)
+        backlog: list[LiveMessage] = []
+        # Without a listener the database may be away, and connecting sends every stream a refresh.
+        if context.listener.connected.is_set():
+            backlog = await missed_messages(context, last_event_id is None, resume_id)
+        yield LiveStream(session, subscription, resume_id, backlog)
+    finally:
+        context.broker.unsubscribe(subscription)
+
+
+def server_sent(message: LiveMessage) -> ServerSentEvent:
+    event_id = None if message.id is None else str(message.id)
+    return ServerSentEvent(event=message.event, id=event_id, raw_data=message.event)
+
+
+@router.get("/events", response_class=EventSourceResponse)
+async def stream_events(
+    stream: Annotated[LiveStream, Depends(open_live_stream)],
+) -> AsyncIterator[ServerSentEvent]:
+    sent_id = -1 if stream.resume_id is None else stream.resume_id
+    for message in stream.backlog:
+        sent_id = message.id if message.id is not None else sent_id
+        yield server_sent(message)
+    while True:
+        remaining = (stream.session.expires_at - datetime.now(UTC)).total_seconds()
+        try:
+            message = await asyncio.wait_for(stream.subscription.receive(), max(remaining, 0))
+        except TimeoutError:
+            yield server_sent(LiveMessage(event="session-expired"))
+            return
+        except asyncio.QueueShutDown:
+            return
+        if message.id is not None:
+            # A refresh may carry a lower id: the ids restart when the database is restored.
+            if message.id <= sent_id and message.event != "refresh":
+                continue
+            sent_id = message.id
+        yield server_sent(message)

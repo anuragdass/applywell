@@ -1,0 +1,94 @@
+import asyncio
+import re
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+
+import httpx2
+import pytest
+
+from job_agent.config import Settings
+from job_agent.db.connection import Database
+from job_agent.web.context import AppContext
+from job_agent.web.server import LiveAwareServer
+from tests.conftest import eventually
+
+CSRF_FIELD = re.compile(r'name="csrf_token" value="([^"]+)"')
+
+
+def csrf_token(page: str) -> str:
+    match = CSRF_FIELD.search(page)
+    assert match
+    return match.group(1)
+
+
+@dataclass(frozen=True)
+class RunningApp:
+    server: LiveAwareServer
+    serving: asyncio.Task[None]
+    port: int
+    settings: Settings
+
+    @property
+    def context(self) -> AppContext:
+        return self.server.context
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.port}"
+
+    def client(self) -> httpx2.AsyncClient:
+        return httpx2.AsyncClient(base_url=self.url, headers={"Origin": self.url}, timeout=10)
+
+    @asynccontextmanager
+    async def signed_in_client(self) -> AsyncIterator[tuple[httpx2.AsyncClient, str]]:
+        async with self.client() as client:
+            token = csrf_token((await client.get("/login")).text)
+            response = await client.post(
+                "/login",
+                data={
+                    "password": self.settings.app_password.get_secret_value(),
+                    "csrf_token": token,
+                },
+            )
+            assert response.status_code == 303
+            yield client, csrf_token((await client.get("/")).text)
+
+    async def stop(self) -> None:
+        self.server.should_exit = True
+        await self.serving
+
+
+@asynccontextmanager
+async def running_app(
+    settings: Settings, wait_for_listener: bool = True, port: int = 0
+) -> AsyncIterator[RunningApp]:
+    server = LiveAwareServer(settings, host="127.0.0.1", port=port)
+    serving = asyncio.create_task(server.serve())
+
+    async def started() -> bool:
+        return server.started and (
+            not wait_for_listener or server.context.listener.connected.is_set()
+        )
+
+    await eventually(started)
+    port = server.servers[0].sockets[0].getsockname()[1]
+    app = RunningApp(server, serving, port, settings)
+    try:
+        yield app
+    finally:
+        await app.stop()
+
+
+@pytest.fixture
+def app_settings(settings: Settings) -> Callable[..., Settings]:
+    def with_overrides(**overrides: object) -> Settings:
+        return settings.model_copy(update=overrides)
+
+    return with_overrides
+
+
+@pytest.fixture
+async def app(settings: Settings, database: Database) -> AsyncIterator[RunningApp]:
+    async with running_app(settings) as running:
+        yield running
