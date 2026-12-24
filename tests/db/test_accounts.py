@@ -98,6 +98,34 @@ async def test_composed_and_decomposed_forms_of_an_email_are_one_account(
     assert found.account == created
 
 
+@pytest.mark.parametrize(
+    ("capitals", "small"),
+    [
+        ("H\u0331", "\u1e96"),
+        ("J\u030c", "\u01f0"),
+        ("T\u0308", "\u1e97"),
+        ("W\u030a", "\u1e98"),
+        ("Y\u030a", "\u1e99"),
+        ("\u0399\u0308\u0301", "\u0390"),
+    ],
+)
+async def test_a_capital_without_a_composed_form_is_the_same_account(
+    database: Database, capitals: str, small: str
+) -> None:
+    created = await register(database, f"{capitals}@example.com")
+
+    with pytest.raises(AccountExistsError):
+        await register(database, f"{small}@example.com")
+    async with database.unit_of_work() as session:
+        for spelling in (capitals, small):
+            found = await find_password_account(
+                session, AccountEmail(email=f"{spelling}@example.com")
+            )
+            assert found is not None
+            assert found.account == created
+    assert created.email == f"{small}@example.com"
+
+
 def test_the_email_length_limit_counts_the_composed_text() -> None:
     assert len(AccountEmail(email="e\u0301" * 254).email) == 254
 

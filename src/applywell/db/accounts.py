@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from pydantic import SecretStr
-from sqlalchemy import Update, func, select, update
+from sqlalchemy import Function, Update, func, literal_column, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,11 +17,16 @@ class PasswordCredentialNotFoundError(Exception):
     pass
 
 
+def _stored_form(email: str) -> Function[str]:
+    # Some capitals have no composed form while their lower case does, so compose after lowering.
+    return func.normalize(func.lower(email), literal_column("NFC"))
+
+
 async def create_account(session: AsyncSession, new_account: NewAccount) -> Account:
     # A unique violation would abort the transaction and put the address in the database log.
     record = await session.scalar(
         insert(AccountRecord)
-        .values(email=func.lower(new_account.email))
+        .values(email=_stored_form(new_account.email))
         .on_conflict_do_nothing(index_elements=[AccountRecord.email])
         .returning(AccountRecord)
     )
@@ -41,7 +46,7 @@ async def find_password_account(
     result = await session.execute(
         select(AccountRecord, PasswordCredentialRecord.password_hash)
         .join(PasswordCredentialRecord, PasswordCredentialRecord.account_id == AccountRecord.id)
-        .where(AccountRecord.email == func.lower(sought.email))
+        .where(AccountRecord.email == _stored_form(sought.email))
     )
     row = result.one_or_none()
     if row is None:
