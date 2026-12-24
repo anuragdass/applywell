@@ -12,6 +12,7 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-install-project --no-dev
 
 FROM dependencies AS build
+COPY LICENSE ./
 COPY src ./src
 RUN uv sync --locked --no-dev --no-editable
 
@@ -23,6 +24,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends libatomic1 \
     && .venv/bin/playwright install --with-deps --only-shell chromium \
     && rm -rf /var/lib/apt/lists/*
+COPY LICENSE ./
 COPY src ./src
 RUN uv sync --locked
 COPY alembic.ini .env.example ./

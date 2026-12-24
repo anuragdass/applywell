@@ -1,6 +1,7 @@
 *
 !pyproject.toml
 !uv.lock
+!LICENSE
 !alembic.ini
 !.env.example
 !src
