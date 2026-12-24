@@ -18,6 +18,8 @@ x-app: &app
   security_opt:
     - no-new-privileges:true
   stop_grace_period: 20s
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
   environment: &app-environment
     - DEBUG
     - POSTGRES_USER
@@ -75,6 +77,16 @@ x-app: &app
     - FEED_MAX_RESPONSE_BYTES
     - FEED_MAX_POSTINGS
     - LOG_LEVEL
+    - LLM_MODEL
+    - LLM_API_KEY
+    - LLM_BASE_URL
+    - LLM_FALLBACK_MODEL
+    - LLM_FALLBACK_API_KEY
+    - LLM_FALLBACK_BASE_URL
+    - LLM_STRUCTURED_OUTPUT_METHOD
+    - LLM_TIMEOUT_SECONDS
+    - LLM_MAX_RETRIES
+    - LLM_TEMPERATURE
     - REMAP_SIGTERM=SIGQUIT
 
 x-healthcheck: &healthcheck
