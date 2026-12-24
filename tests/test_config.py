@@ -14,6 +14,7 @@ VALID = {
     "SECRET_KEY": "a-real-secret-key-of-sufficient-length",
 }
 REQUIRED = tuple(VALID)
+PUBLIC_HOST = "applywell.example.com"
 NUMERIC = tuple(
     name.upper()
     for name, field in Settings.model_fields.items()
@@ -111,6 +112,55 @@ def test_allowed_hosts_are_comma_separated(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setenv("ALLOWED_HOSTS", "localhost, host.docker.internal")
 
     assert load_settings().allowed_hosts == ("localhost", "host.docker.internal")
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "https://apply.example.test",
+        "a.example.com:443",
+        "a.example.com/",
+        "a.example.com/app",
+        "a example.com",
+        "a.example.com.",
+        ".example.com",
+        "a..example.com",
+        "user@example.com",
+        "b\u00fccher.example",
+        "::1",
+        "2001:db8::1",
+        "[::1]:8080",
+        "[0:0:0:0:0:0:0:1]",
+        "[::ffff:192.0.2.1]",
+        "[fe80::1%en0]",
+        "[not-an-address]",
+        "256.0.0.1",
+        "127.1",
+    ],
+)
+def test_a_host_that_can_never_match_is_refused(monkeypatch: pytest.MonkeyPatch, host: str) -> None:
+    monkeypatch.setenv("ALLOWED_HOSTS", f"{PUBLIC_HOST},{host}")
+
+    with pytest.raises(ConfigurationError, match=r"ALLOWED_HOSTS: write only the name"):
+        load_settings()
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "Apply.Example.COM",
+        "intranet",
+        "my_service",
+        "xn--bcher-kva.example",
+        "192.168.1.10",
+        "[2001:db8::1]",
+        "[2001:DB8::1]",
+    ],
+)
+def test_a_host_name_or_address_is_accepted(monkeypatch: pytest.MonkeyPatch, host: str) -> None:
+    monkeypatch.setenv("ALLOWED_HOSTS", host)
+
+    assert load_settings().allowed_hosts == (host,)
 
 
 @pytest.mark.parametrize(

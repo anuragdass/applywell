@@ -1,4 +1,5 @@
 import re
+from ipaddress import AddressValueError, IPv4Address, IPv6Address
 from typing import Annotated, Literal, Self
 
 from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
@@ -9,10 +10,31 @@ PLACEHOLDER_PREFIX = "change-me"
 MIN_PASSWORD_LENGTH = 12
 MIN_SECRET_KEY_LENGTH = 32
 REDIS_PASSWORD_PATTERN = re.compile(r"[A-Za-z0-9._~-]+")
+HOST_NAME_PATTERN = re.compile(r"[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*")
+NUMERIC_LABEL_PATTERN = re.compile(r"[0-9]+|0[xX][0-9A-Fa-f]*")
 
 
 class ConfigurationError(Exception):
     pass
+
+
+def can_match_a_host_header(host: str) -> bool:
+    # Browsers send one canonical spelling of an IP address, and only that one can match.
+    try:
+        if host.startswith("[") and host.endswith("]"):
+            address = IPv6Address(host[1:-1])
+            return (
+                address.compressed == host[1:-1].lower()
+                and address.scope_id is None
+                and address.ipv4_mapped is None
+            )
+        if not HOST_NAME_PATTERN.fullmatch(host):
+            return False
+        if NUMERIC_LABEL_PATTERN.fullmatch(host.rsplit(".", 1)[-1]):
+            IPv4Address(host)
+    except AddressValueError:
+        return False
+    return True
 
 
 class Settings(BaseSettings):
@@ -81,6 +103,12 @@ class Settings(BaseSettings):
     def require_explicit_hosts(cls, hosts: tuple[str, ...]) -> tuple[str, ...]:
         if not hosts or any("*" in host for host in hosts):
             raise ValueError("list at least one host name, without wildcards")
+        if not all(can_match_a_host_header(host) for host in hosts):
+            raise ValueError(
+                "write only the name or IP address, without https://, a port, a path or a "
+                "final dot; put IPv6 in brackets, in its short form, and write international "
+                "names in their xn-- form"
+            )
         return hosts
 
     @field_validator("redis_password")
