@@ -1,0 +1,77 @@
+name: job-agent-test
+
+x-checks: &checks
+  image: job-agent-test:local
+  build:
+    context: .
+    target: test
+  init: true
+
+x-database-checks: &database-checks
+  image: job-agent-test:local
+  build:
+    context: .
+    target: test
+  init: true
+  environment:
+    POSTGRES_HOST: db
+    POSTGRES_USER: job_agent
+    POSTGRES_PASSWORD: disposable-test-database
+    POSTGRES_DB: job_agent
+    REDIS_HOST: redis
+    REDIS_PASSWORD: disposable-test-redis
+    APP_PASSWORD: disposable-test-password
+    SECRET_KEY: disposable-test-signing-key-not-a-secret
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  db:
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    mem_limit: 768m
+    environment:
+      POSTGRES_USER: job_agent
+      POSTGRES_PASSWORD: disposable-test-database
+      POSTGRES_DB: job_agent
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U job_agent -d job_agent"]
+      interval: 2s
+      retries: 30
+
+  redis:
+    image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    mem_limit: 192m
+    command: ["redis-server", "--requirepass", "disposable-test-redis", "--save", ""]
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "disposable-test-redis", "ping"]
+      interval: 2s
+      retries: 30
+
+  lint:
+    <<: *checks
+    command: ["sh", "-c", "ruff format --check . && ruff check ."]
+
+  types:
+    <<: *checks
+    command: ["mypy"]
+
+  test:
+    <<: *database-checks
+    command: ["pytest"]
+
+  schema:
+    <<: *database-checks
+    command: ["sh", "-c", "alembic upgrade head && alembic check"]
+
+  revision:
+    <<: *database-checks
+    user: "${HOST_UID:-10001}:${HOST_GID:-10001}"
+    volumes:
+      - ./migrations:/app/migrations
+    entrypoint: ["sh", "-c", "alembic upgrade head && alembic revision --autogenerate -m \"$$0\""]
+    command: ["describe the change"]
