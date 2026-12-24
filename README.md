@@ -91,6 +91,12 @@ All settings are environment variables, read from `.env`. The app refuses to sta
 | `SMTP_SECURITY` | `starttls` | `starttls`, `tls` (encrypted from the start) or `none`, which only local mode allows |
 | `SMTP_TIMEOUT_SECONDS` | `15` | Longest one email may take to send |
 
+To check the mail settings, send yourself a test email. It prints whether the server accepted it, or which variable to check:
+
+```sh
+docker compose run --rm --build --no-deps preflight python -m applywell.send_test_email you@example.com
+```
+
 Timeouts, connection pools and limits are listed in [`.env.example`](.env.example) with their defaults.
 
 **Planned**
