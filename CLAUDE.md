@@ -93,6 +93,7 @@ Server-rendered with Jinja and htmx. No front-end framework. htmx and every othe
 - A change and its event row are written in one transaction, then signalled with Postgres `LISTEN/NOTIFY`. Event ids increase, and a reconnecting client resumes from `Last-Event-ID`.
 - One async engine and one bounded pool per process, opened and closed in the lifespan, with connect, checkout and statement timeouts.
 - A session lives for one unit of work and always commits or rolls back, then closes. No session or transaction is held during a model call, a browser step, a wait for the user or a streamed response. FastAPI session dependencies use `scope="function"`.
+- Migrations are always generated from the models with `alembic revision --autogenerate`, never written or edited by hand. If the output is wrong or incomplete, fix the models or the Alembic configuration, delete the unapplied migration and generate it again. A migration that has been merged is never changed. Rows the application needs are created by application code. If autogenerate cannot express a change, stop and ask the user. `alembic check` runs with the other checks and must report no difference.
 - One dedicated `LISTEN` connection per process, shared by all subscribers, which reconnects after a failure. A disconnected client's subscription is always removed.
 
 ### Background jobs
