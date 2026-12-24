@@ -130,6 +130,10 @@ def test_a_name_with_any_number_of_digits_and_symbols_is_matched(password: str, 
     assert MATCHES_EMAIL in problems(password, email)
 
 
+def test_a_two_letter_name_is_too_short_to_give_a_password_away() -> None:
+    assert problems("jo 4829 1773 0458", "jo@example.com") == set()
+
+
 def test_every_broken_rule_is_reported() -> None:
     assert problems("aaaaaaa", "aaaaaaa@example.com") == {TOO_SHORT, COMMON, MATCHES_EMAIL}
 
