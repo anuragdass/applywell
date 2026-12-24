@@ -1,5 +1,5 @@
 import re
-from ipaddress import AddressValueError, IPv4Address, IPv6Address
+from ipaddress import AddressValueError, IPv4Address, IPv6Address, ip_address
 from typing import Annotated, Literal, Self
 
 from pydantic import (
@@ -13,12 +13,15 @@ from pydantic import (
 from pydantic_core import ErrorDetails
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from applywell.schemas.mail import Mailbox, SmtpSecurity, parse_mailbox
+
 PLACEHOLDER_PREFIX = "change-me"
 LOCAL_ONLY_PREFIX = "local-only-"
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "[::1]"})
 LOCAL_DEFAULT_HOSTS = ("localhost", "127.0.0.1")
 MIN_PASSWORD_LENGTH = 12
 MIN_SECRET_KEY_LENGTH = 32
+MAX_HOST_LABEL_LENGTH = 63
 REDIS_PASSWORD_PATTERN = re.compile(r"[A-Za-z0-9._~-]+")
 HOST_NAME_PATTERN = re.compile(r"[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*")
 NUMERIC_LABEL_PATTERN = re.compile(r"[0-9]+|0[xX][0-9A-Fa-f]*")
@@ -72,6 +75,14 @@ class Settings(BaseSettings):
     session_lifetime_seconds: int = Field(default=43_200, ge=1, le=2_592_000)
     login_max_attempts: int = Field(default=5, ge=1, le=100)
     login_window_seconds: int = Field(default=300, ge=1, le=86_400)
+
+    smtp_host: str | None = None
+    smtp_port: int | None = Field(default=None, ge=1, le=65535)
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_from: Annotated[Mailbox | None, NoDecode] = None
+    smtp_security: SmtpSecurity = "starttls"
+    smtp_timeout_seconds: float = Field(default=15, ge=0.1, le=120)
 
     db_pool_size: int = Field(default=5, ge=1, le=100)
     db_max_overflow: int = Field(default=5, ge=0, le=100)
@@ -155,6 +166,54 @@ class Settings(BaseSettings):
             raise ValueError("remove it or set it to true; only DEBUG=true allows false")
         return secure
 
+    @field_validator("smtp_host")
+    @classmethod
+    def require_bare_host(cls, host: str | None) -> str | None:
+        if host is None:
+            return None
+        try:
+            ip_address(host)
+        except ValueError:
+            if not HOST_NAME_PATTERN.fullmatch(host) or any(
+                len(label) > MAX_HOST_LABEL_LENGTH for label in host.split(".")
+            ):
+                raise ValueError(
+                    "write only the server's name or IP address, without a scheme, port or brackets"
+                ) from None
+        return host
+
+    @field_validator("smtp_username", "smtp_password")
+    @classmethod
+    def require_utf8(cls, value: str | SecretStr | None) -> str | SecretStr | None:
+        text = value.get_secret_value() if isinstance(value, SecretStr) else value
+        try:
+            (text or "").encode()
+        except UnicodeEncodeError:
+            raise ValueError("save it as UTF-8 text") from None
+        return value
+
+    @field_validator("smtp_from", mode="before")
+    @classmethod
+    def parse_sender(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        try:
+            return parse_mailbox(value)
+        except ValueError:
+            raise ValueError(
+                "write one address, such as jobs@example.com or Applywell <jobs@example.com>, "
+                "with a public domain, not localhost or .local"
+            ) from None
+
+    @field_validator("smtp_security")
+    @classmethod
+    def require_encryption_in_production(
+        cls, security: SmtpSecurity, info: ValidationInfo
+    ) -> SmtpSecurity:
+        if security == "none" and info.data.get("debug") is False:
+            raise ValueError("use starttls or tls; only DEBUG=true allows none")
+        return security
+
     @field_validator("redis_password")
     @classmethod
     def require_config_safe_characters(cls, value: SecretStr) -> SecretStr:
@@ -193,6 +252,24 @@ class Settings(BaseSettings):
             raise ValueError(
                 "TASK_DEADLINE_SECONDS, TASK_SOFT_TIME_LIMIT_SECONDS, TASK_TIME_LIMIT_SECONDS "
                 "and BROKER_VISIBILITY_TIMEOUT_SECONDS must increase in that order"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def require_complete_mail_settings(self) -> Self:
+        if not any(name.startswith("smtp_") for name in self.model_fields_set):
+            return self
+        required: dict[str, object] = {"SMTP_HOST": self.smtp_host, "SMTP_FROM": self.smtp_from}
+        if self.smtp_username is not None or self.smtp_password is not None:
+            required |= {
+                "SMTP_USERNAME": self.smtp_username,
+                "SMTP_PASSWORD": self.smtp_password,
+            }
+        missing = [name for name, value in required.items() if value is None]
+        if missing:
+            raise ValueError(
+                f"email is partly set up: also set {', '.join(missing)}, "
+                "or remove every SMTP_ variable"
             )
         return self
 
