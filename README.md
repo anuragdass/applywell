@@ -136,7 +136,7 @@ The checks run in containers, with their own disposable database and Redis:
 
 ```sh
 docker compose -f compose.test.yaml run --rm --build lint     # ruff
-docker compose -f compose.test.yaml run --rm --build types    # mypy, strict
+docker compose -f compose.test.yaml run --rm --build types    # mypy strict, deprecated API
 docker compose -f compose.test.yaml run --rm --build test     # pytest
 docker compose -f compose.test.yaml run --rm --build schema   # models match migrations
 ```

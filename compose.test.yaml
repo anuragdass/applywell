@@ -58,7 +58,7 @@ services:
 
   types:
     <<: *checks
-    command: ["mypy"]
+    command: ["sh", "-c", "mypy && basedpyright"]
 
   test:
     <<: *database-checks
