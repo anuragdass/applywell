@@ -2,9 +2,10 @@ from fastapi import APIRouter, Request
 from starlette.responses import RedirectResponse, Response
 
 from applywell.db.agent_state import get_agent_state, set_paused
+from applywell.schemas.accounts import LiveSession
 from applywell.schemas.agent import AgentState
 from applywell.web.context import AppContext
-from applywell.web.dependencies import Context, DatabaseSession
+from applywell.web.dependencies import Context, CurrentSession, DatabaseSession
 from applywell.web.templating import templates
 
 router = APIRouter()
@@ -19,35 +20,45 @@ def agent_status_fragment(request: Request, context: AppContext, agent: AgentSta
 
 
 @router.get("/")
-async def show_overview(request: Request, context: Context, session: DatabaseSession) -> Response:
+async def show_overview(
+    request: Request, context: Context, user: CurrentSession, session: DatabaseSession
+) -> Response:
+    agent = await get_agent_state(session, user.account.id)
     return templates.TemplateResponse(
-        request,
-        "overview.html",
-        {"agent": await get_agent_state(session), "worker": context.presence.status},
+        request, "overview.html", {"agent": agent, "worker": context.presence.status}
     )
 
 
 @router.get("/agent/status")
 async def show_agent_status(
-    request: Request, context: Context, session: DatabaseSession
+    request: Request, context: Context, user: CurrentSession, session: DatabaseSession
 ) -> Response:
-    return agent_status_fragment(request, context, await get_agent_state(session))
+    agent = await get_agent_state(session, user.account.id)
+    return agent_status_fragment(request, context, agent)
 
 
 async def change_paused(
-    request: Request, context: AppContext, session: DatabaseSession, paused: bool
+    request: Request,
+    context: AppContext,
+    user: LiveSession,
+    session: DatabaseSession,
+    paused: bool,
 ) -> Response:
-    agent = await set_paused(session, paused)
+    agent = await set_paused(session, user.account.id, paused)
     if "hx-request" not in request.headers:
         return RedirectResponse("/", status_code=303)
     return agent_status_fragment(request, context, agent)
 
 
 @router.post("/agent/pause")
-async def pause_agent(request: Request, context: Context, session: DatabaseSession) -> Response:
-    return await change_paused(request, context, session, paused=True)
+async def pause_agent(
+    request: Request, context: Context, user: CurrentSession, session: DatabaseSession
+) -> Response:
+    return await change_paused(request, context, user, session, paused=True)
 
 
 @router.post("/agent/resume")
-async def resume_agent(request: Request, context: Context, session: DatabaseSession) -> Response:
-    return await change_paused(request, context, session, paused=False)
+async def resume_agent(
+    request: Request, context: Context, user: CurrentSession, session: DatabaseSession
+) -> Response:
+    return await change_paused(request, context, user, session, paused=False)

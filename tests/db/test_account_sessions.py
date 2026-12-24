@@ -5,7 +5,7 @@ from uuid import UUID
 
 import pytest
 from pydantic import SecretBytes, SecretStr
-from sqlalchemy import select, text
+from sqlalchemy import select
 
 from applywell.db.account_sessions import (
     SessionTokenExistsError,
@@ -20,7 +20,7 @@ from applywell.db.connection import Database
 from applywell.db.models import AccountSessionRecord
 from applywell.schemas.accounts import Account, AccountSession, NewAccount
 from applywell.services.session_tokens import new_session_token
-from tests.conftest import TEST_APPLICATION_NAME, eventually
+from tests.conftest import eventually, is_blocked_on_a_lock
 
 HOUR = timedelta(hours=1)
 
@@ -151,19 +151,6 @@ async def stored_session_ids(database: Database) -> set[UUID]:
 async def prune(database: Database) -> None:
     async with database.unit_of_work() as session:
         await delete_expired_sessions(session)
-
-
-async def is_blocked_on_a_lock(database: Database) -> bool:
-    async with database.unit_of_work() as session:
-        return bool(
-            await session.scalar(
-                text(
-                    "SELECT count(*) FROM pg_stat_activity "
-                    "WHERE application_name = :name AND wait_event_type = 'Lock'"
-                ),
-                {"name": TEST_APPLICATION_NAME},
-            )
-        )
 
 
 async def test_pruning_does_not_read_the_removed_rows_back(

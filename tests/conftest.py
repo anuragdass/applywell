@@ -1,17 +1,22 @@
 import asyncio
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from alembic import command
 from alembic.config import Config
+from pydantic import SecretStr
 from sqlalchemy import text
 
 from applywell.config import Settings
+from applywell.db.accounts import create_account
 from applywell.db.connection import Database
+from applywell.schemas.accounts import NewAccount
 
 ROOT = Path(__file__).parent.parent
 TEST_APPLICATION_NAME = "applywell-tests"
+UNUSABLE_HASH = SecretStr("not-a-password-hash")
 REQUIRED_VARIABLES = {
     "DEBUG": "true",
     "POSTGRES_USER": "applywell",
@@ -39,6 +44,29 @@ async def count_connections(database: Database, application_name: str) -> int:
     return int(count or 0)
 
 
+async def add_account(
+    database: Database,
+    email: str = "person@example.com",
+    password_hash: SecretStr | None = None,
+) -> UUID:
+    async with database.unit_of_work() as session:
+        new_account = NewAccount(email=email, password_hash=password_hash or UNUSABLE_HASH)
+        return (await create_account(session, new_account)).id
+
+
+async def is_blocked_on_a_lock(database: Database) -> bool:
+    async with database.unit_of_work() as session:
+        return bool(
+            await session.scalar(
+                text(
+                    "SELECT count(*) FROM pg_stat_activity "
+                    "WHERE application_name = :name AND wait_event_type = 'Lock'"
+                ),
+                {"name": TEST_APPLICATION_NAME},
+            )
+        )
+
+
 @pytest.fixture
 def required_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in Settings.model_fields:
@@ -62,7 +90,15 @@ async def database(settings: Settings, migrated: None) -> AsyncGenerator[Databas
     database = Database(settings, TEST_APPLICATION_NAME, pool_size=10, max_overflow=20)
     async with database.unit_of_work() as session:
         await session.execute(
-            text("TRUNCATE agent_state, events, accounts, job_boards RESTART IDENTITY CASCADE")
+            text(
+                "TRUNCATE account_agent_states, account_events, accounts, job_boards "
+                "RESTART IDENTITY CASCADE"
+            )
         )
     yield database
     await database.dispose()
+
+
+@pytest.fixture
+async def account_id(database: Database) -> UUID:
+    return await add_account(database)

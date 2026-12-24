@@ -12,7 +12,7 @@ from applywell.schemas.accounts import LiveSession
 from applywell.web.live.outage import DATABASE_BACK
 from applywell.web.middleware.headers import CONTENT_SECURITY_POLICY
 from applywell.web.routes import overview
-from tests.conftest import eventually
+from tests.conftest import add_account, eventually
 from tests.tcp_link import TcpLink
 from tests.web.conftest import EMAIL, PASSWORD, RunningApp, csrf_token, running_app
 
@@ -169,7 +169,7 @@ async def test_in_production_only_an_https_origin_is_accepted(
 async def test_an_unexpected_error_shows_a_safe_page(
     app: RunningApp, monkeypatch: pytest.MonkeyPatch, htmx: bool
 ) -> None:
-    async def fail(_: object) -> None:
+    async def fail(*_: object) -> None:
         raise RuntimeError("internal-detail-that-must-not-leak")
 
     monkeypatch.setattr(overview, "get_agent_state", fail)
@@ -259,7 +259,7 @@ async def test_a_stream_asked_for_during_an_outage_says_nothing_and_ends_when_it
                 "GET", "/events", headers={"Accept": "text/event-stream"}
             ) as response:
                 assert response.status_code == 200
-                await set_paused_in(database)
+                await pause_new_account(database)
                 await link.restore()
                 async with asyncio.timeout(10):
                     body = "".join([chunk async for chunk in response.aiter_text()])
@@ -271,9 +271,10 @@ async def test_a_stream_asked_for_during_an_outage_says_nothing_and_ends_when_it
     assert refused.status_code == 401
 
 
-async def set_paused_in(database: Database) -> None:
+async def pause_new_account(database: Database) -> None:
+    account_id = await add_account(database)
     async with database.unit_of_work() as session:
-        await set_paused(session, True)
+        await set_paused(session, account_id, True)
 
 
 async def test_a_sign_out_while_a_stream_is_being_opened_still_closes_it(

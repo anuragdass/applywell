@@ -13,14 +13,19 @@ from applywell.db.connection import Database
 from applywell.db.events import EVENTS_CHANNEL
 from applywell.web import CONTAINER_PORT
 from applywell.web.context import LISTENER_APPLICATION_NAME, WEB_APPLICATION_NAME
-from tests.conftest import count_connections, eventually
+from tests.conftest import add_account, count_connections, eventually
 from tests.web.conftest import RunningApp
 
 
 async def announce_an_event_of_an_unknown_kind(database: Database) -> None:
+    account_id = await add_account(database)
     async with database.unit_of_work() as session:
         await session.execute(
-            text("INSERT INTO events (kind, payload) VALUES ('unknown_kind', '{}')")
+            text(
+                "INSERT INTO account_events (account_id, kind, payload) "
+                "VALUES (:account_id, 'unknown_kind', '{}')"
+            ),
+            {"account_id": account_id},
         )
         await session.execute(text("SELECT pg_notify(:channel, '')"), {"channel": EVENTS_CHANNEL})
 

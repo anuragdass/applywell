@@ -9,10 +9,11 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.staticfiles import StaticFiles
 
 from applywell import PRODUCT_NAME
+from applywell.db.accounts import AccountNotFoundError
 from applywell.web.context import AppContext
 from applywell.web.dependencies import verify_csrf_token
 from applywell.web.errors import register_error_handlers
-from applywell.web.middleware.access import AccessMiddleware
+from applywell.web.middleware.access import AccessMiddleware, handle_missing_account
 from applywell.web.middleware.headers import SecurityHeadersMiddleware
 from applywell.web.routes import auth, events, health, overview
 from applywell.web.templating import STATIC_DIRECTORY
@@ -63,6 +64,7 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
     )
     app.add_middleware(SecurityHeadersMiddleware)
     register_error_handlers(app)
+    app.add_exception_handler(AccountNotFoundError, handle_missing_account)
     app.mount("/static", StaticFiles(directory=STATIC_DIRECTORY), name="static")
     for module in (auth, overview, events, health):
         app.include_router(module.router)

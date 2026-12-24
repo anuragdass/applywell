@@ -7,6 +7,7 @@ from collections.abc import AsyncGenerator, Generator
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
+from uuid import UUID
 
 import psycopg
 import pytest
@@ -16,7 +17,7 @@ from sqlalchemy import text
 
 from applywell.config import Settings
 from applywell.db.connection import Database
-from applywell.db.events import HEARTBEAT_CHANNEL, events_after, publish_event
+from applywell.db.events import HEARTBEAT_CHANNEL, events_of_all_accounts_after, publish_event
 from applywell.schemas.events import AgentStateChanged
 from applywell.worker.factory import create_celery
 from applywell.worker.runtime import WORKER_APPLICATION_NAME
@@ -311,11 +312,13 @@ async def test_beat_sends_heartbeats_and_answers_while_it_schedules(
 
 
 async def test_pruning_applies_the_retention_setting(
-    database: Database, broker: Redis, celery_app: Celery, tmp_path: Path
+    database: Database, account_id: UUID, broker: Redis, celery_app: Celery, tmp_path: Path
 ) -> None:
     async with database.unit_of_work() as session:
         for _ in range(5):
-            await publish_event(session, "agent_state_changed", AgentStateChanged(paused=True))
+            await publish_event(
+                session, account_id, "agent_state_changed", AgentStateChanged(paused=True)
+            )
 
     async with running_worker(celery_app, tmp_path / "worker.log"):
         celery_app.send_task(PRUNE_EVENTS_TASK)
@@ -323,7 +326,7 @@ async def test_pruning_applies_the_retention_setting(
         await drained(broker)
 
     async with database.unit_of_work() as session:
-        assert [event.id for event in await events_after(session, 0)] == [4, 5]
+        assert [event.id for event in await events_of_all_accounts_after(session, 0)] == [4, 5]
 
 
 async def test_pruning_in_a_worker_removes_only_expired_sessions(

@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
+from uuid import UUID
 
 import pytest
 from sqlalchemy import exc, text
@@ -9,7 +10,7 @@ from sqlalchemy.pool import QueuePool
 
 from applywell.config import Settings
 from applywell.db.connection import Database
-from applywell.db.events import events_after, publish_event
+from applywell.db.events import events_of_all_accounts_after, publish_event
 from applywell.schemas.events import AgentStateChanged
 from tests.conftest import count_connections, eventually
 
@@ -61,31 +62,37 @@ async def backend_id(database: Database) -> int:
         return int(await session.scalar(text("SELECT pg_backend_pid()")) or 0)
 
 
-async def write_event_then(database: Database, step: Callable[[], object]) -> None:
+async def write_event_then(
+    database: Database, account_id: UUID, step: Callable[[], object]
+) -> None:
     async with database.unit_of_work() as session:
-        await publish_event(session, "agent_state_changed", AgentStateChanged(paused=True))
+        await publish_event(
+            session, account_id, "agent_state_changed", AgentStateChanged(paused=True)
+        )
         step()
         await session.execute(text("SELECT pg_sleep(30)"))
 
 
 async def recorded_events(database: Database) -> int:
     async with database.unit_of_work() as session:
-        return len(await events_after(session, 0))
+        return len(await events_of_all_accounts_after(session, 0))
 
 
-async def test_an_error_rolls_back_the_unit_of_work(database: Database) -> None:
+async def test_an_error_rolls_back_the_unit_of_work(database: Database, account_id: UUID) -> None:
     def fail() -> None:
         raise LookupError
 
     with pytest.raises(LookupError):
-        await write_event_then(database, fail)
+        await write_event_then(database, account_id, fail)
 
     assert await recorded_events(database) == 0
 
 
-async def test_cancellation_rolls_back_the_unit_of_work(database: Database) -> None:
+async def test_cancellation_rolls_back_the_unit_of_work(
+    database: Database, account_id: UUID
+) -> None:
     written = asyncio.Event()
-    writing = asyncio.create_task(write_event_then(database, written.set))
+    writing = asyncio.create_task(write_event_then(database, account_id, written.set))
     await written.wait()
     await asyncio.sleep(0.2)
 

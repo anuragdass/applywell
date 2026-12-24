@@ -56,6 +56,11 @@ def sign_in_required(request: Request) -> Response:
     return response
 
 
+async def handle_missing_account(request: Request, _: Exception) -> Response:
+    # The account was deleted after this request's session was looked up.
+    return sign_in_required(request)
+
+
 def database_unavailable(request: Request) -> Response:
     context = get_context(request)
     # A browser gives up on a stream answered with an error, so during an outage it is held open.

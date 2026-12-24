@@ -51,7 +51,7 @@ async def test_dropped_streams_and_requests_leave_nothing_behind(
         writer.transport.abort()
 
     async with database.unit_of_work() as session:
-        await session.execute(text("LOCK TABLE agent_state IN ACCESS EXCLUSIVE MODE"))
+        await session.execute(text("LOCK TABLE account_agent_states IN ACCESS EXCLUSIVE MODE"))
         requests = [
             await open_raw_request(app, path, cookie) for path in ["/", "/agent/status"] * 10
         ]

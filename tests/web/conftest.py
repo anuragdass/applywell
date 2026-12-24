@@ -3,17 +3,20 @@ import re
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from uuid import UUID
 
 import httpx2
 import pytest
 from pydantic import SecretStr
 
 from applywell.config import Settings
+from applywell.db.accounts import find_password_account
 from applywell.db.connection import Database
-from applywell.schemas.accounts import Credentials, SignedIn
+from applywell.schemas.accounts import AccountEmail, Credentials, SignedIn
+from applywell.services.passwords import hash_password
 from applywell.web.context import AppContext
 from applywell.web.server import LiveAwareServer
-from tests.conftest import eventually
+from tests.conftest import add_account, eventually
 
 EMAIL = "person@example.com"
 PASSWORD = "plum orbit seventeen lanterns"
@@ -55,20 +58,32 @@ class RunningApp:
     def client(self) -> httpx2.AsyncClient:
         return httpx2.AsyncClient(base_url=self.url, headers={"Origin": self.url}, timeout=10)
 
-    async def create_account(self) -> None:
+    async def create_account(self, email: str = EMAIL) -> UUID:
+        async with self.context.database.unit_of_work() as session:
+            found = await find_password_account(session, AccountEmail(email=email))
+        if found:
+            return found.account.id
+        credentials = Credentials(email=email, password=CREDENTIALS.password)
         if await self.context.accounts.sign_up_open():
-            await self.context.accounts.register(CREDENTIALS)
+            return (await self.context.accounts.register(credentials)).account.id
+        # Sign-up allows one account, so any other goes straight into the database.
+        password_hash = await hash_password(credentials.password)
+        return await add_account(self.context.database, email, password_hash)
 
-    async def new_session(self) -> SignedIn:
-        await self.create_account()
-        return await self.context.accounts.authenticate(CREDENTIALS)
+    async def new_session(self, email: str = EMAIL) -> SignedIn:
+        await self.create_account(email)
+        return await self.context.accounts.authenticate(
+            Credentials(email=email, password=CREDENTIALS.password)
+        )
 
     @asynccontextmanager
-    async def signed_in_client(self) -> AsyncGenerator[tuple[httpx2.AsyncClient, str]]:
-        await self.create_account()
+    async def signed_in_client(
+        self, email: str = EMAIL
+    ) -> AsyncGenerator[tuple[httpx2.AsyncClient, str]]:
+        await self.create_account(email)
         async with self.client() as client:
             token = csrf_token((await client.get("/login")).text)
-            response = await submit_access_form(client, token)
+            response = await submit_access_form(client, token, email=email)
             assert response.status_code == 303
             yield client, csrf_token((await client.get("/")).text)
 
