@@ -67,6 +67,7 @@ dependencies = [
     { name = "alembic" },
     { name = "celery", extra = ["redis"] },
     { name = "fastapi" },
+    { name = "httpx2" },
     { name = "itsdangerous" },
     { name = "jinja2" },
     { name = "psycopg", extra = ["binary"] },
@@ -81,7 +82,6 @@ dependencies = [
 dev = [
     { name = "basedpyright" },
     { name = "celery-types" },
-    { name = "httpx2" },
     { name = "mypy" },
     { name = "playwright" },
     { name = "pytest" },
@@ -94,6 +94,7 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.20.1" },
     { name = "celery", extras = ["redis"], specifier = ">=5.7.0" },
     { name = "fastapi", specifier = ">=0.168.4" },
+    { name = "httpx2", specifier = ">=2.18.2" },
     { name = "itsdangerous", specifier = ">=2.2.0" },
     { name = "jinja2", specifier = ">=3.1.6" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.11" },
@@ -108,7 +109,6 @@ requires-dist = [
 dev = [
     { name = "basedpyright", specifier = ">=1.40.3" },
     { name = "celery-types", specifier = ">=0.26.0" },
-    { name = "httpx2", specifier = ">=2.18.2" },
     { name = "mypy", specifier = ">=2.5.0" },
     { name = "playwright", specifier = ">=1.66.1" },
     { name = "pytest", specifier = ">=9.2.0" },
