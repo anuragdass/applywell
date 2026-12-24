@@ -1,0 +1,804 @@
+[[companies]]
+company = "1Password"
+address = { platform = "ashby", name = "1password" }
+markets = ["us"]
+
+[[companies]]
+company = "Abridge"
+address = { platform = "ashby", name = "abridge" }
+markets = ["us"]
+
+[[companies]]
+company = "Adyen"
+address = { platform = "greenhouse", name = "adyen" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Affirm"
+address = { platform = "greenhouse", name = "affirm" }
+markets = ["us"]
+
+[[companies]]
+company = "Agoda"
+address = { platform = "greenhouse", name = "agoda" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Airbnb"
+address = { platform = "greenhouse", name = "airbnb" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Almabase"
+address = { platform = "ashby", name = "almabase" }
+markets = ["india"]
+
+[[companies]]
+company = "Anthropic"
+address = { platform = "greenhouse", name = "anthropic" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Anyscale"
+address = { platform = "ashby", name = "anyscale" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Appian"
+address = { platform = "greenhouse", name = "appian" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Asana"
+address = { platform = "greenhouse", name = "asana" }
+markets = ["us"]
+
+[[companies]]
+company = "Astranis"
+address = { platform = "greenhouse", name = "astranis" }
+markets = ["us"]
+
+[[companies]]
+company = "Atlan"
+address = { platform = "ashby", name = "atlan" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Axios"
+address = { platform = "greenhouse", name = "axios" }
+markets = ["us"]
+
+[[companies]]
+company = "BitGo"
+address = { platform = "greenhouse", name = "bitgo" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Brex"
+address = { platform = "greenhouse", name = "brex" }
+markets = ["us"]
+
+[[companies]]
+company = "Bureau"
+address = { platform = "ashby", name = "bureau" }
+markets = ["india"]
+
+[[companies]]
+company = "Carta"
+address = { platform = "greenhouse", name = "carta" }
+markets = ["us"]
+
+[[companies]]
+company = "Celonis"
+address = { platform = "greenhouse", name = "celonis" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Chime"
+address = { platform = "greenhouse", name = "chime" }
+markets = ["us"]
+
+[[companies]]
+company = "ClickHouse"
+address = { platform = "ashby", name = "clickhouse" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Cognition"
+address = { platform = "ashby", name = "cognition" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Coinbase"
+address = { platform = "greenhouse", name = "coinbase" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Commure"
+address = { platform = "ashby", name = "commure" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Commvault"
+address = { platform = "greenhouse", name = "commvault" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Contentsquare"
+address = { platform = "lever", name = "contentsquare", region = "global" }
+markets = ["us"]
+
+[[companies]]
+company = "CoreWeave"
+address = { platform = "greenhouse", name = "coreweave" }
+markets = ["us"]
+
+[[companies]]
+company = "Coupa"
+address = { platform = "lever", name = "coupa", region = "global" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "CRED"
+address = { platform = "lever", name = "cred", region = "global" }
+markets = ["india"]
+
+[[companies]]
+company = "Crypto.com"
+address = { platform = "lever", name = "crypto", region = "global" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Databricks"
+address = { platform = "greenhouse", name = "databricks" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Datadog"
+address = { platform = "greenhouse", name = "datadog" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Deepgram"
+address = { platform = "ashby", name = "deepgram" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Discord"
+address = { platform = "greenhouse", name = "discord" }
+markets = ["us"]
+
+[[companies]]
+company = "Dropbox"
+address = { platform = "greenhouse", name = "dropbox" }
+markets = ["us"]
+
+[[companies]]
+company = "Druva"
+address = { platform = "greenhouse", name = "druva" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "DRW"
+address = { platform = "greenhouse", name = "drweng" }
+markets = ["us"]
+
+[[companies]]
+company = "Duolingo"
+address = { platform = "greenhouse", name = "duolingo" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Egen"
+address = { platform = "lever", name = "egen", region = "global" }
+markets = ["india"]
+
+[[companies]]
+company = "Eight Sleep"
+address = { platform = "ashby", name = "eightsleep" }
+markets = ["us"]
+
+[[companies]]
+company = "Elastic"
+address = { platform = "greenhouse", name = "elastic" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "ElevenLabs"
+address = { platform = "ashby", name = "elevenlabs" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Epic Games"
+address = { platform = "greenhouse", name = "epicgames" }
+markets = ["us"]
+
+[[companies]]
+company = "Ethos Life"
+address = { platform = "greenhouse", name = "ethoslife" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Everpure"
+address = { platform = "greenhouse", name = "purestorage" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Extreme Networks"
+address = { platform = "lever", name = "extremenetworks", region = "global" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Factory"
+address = { platform = "ashby", name = "factory" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Fastly"
+address = { platform = "greenhouse", name = "fastly" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Figma"
+address = { platform = "greenhouse", name = "figma" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Fin"
+address = { platform = "greenhouse", name = "intercom" }
+markets = ["us"]
+
+[[companies]]
+company = "Fivetran"
+address = { platform = "greenhouse", name = "fivetran" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Flatiron Health"
+address = { platform = "greenhouse", name = "flatironhealth" }
+markets = ["us"]
+
+[[companies]]
+company = "Flexport"
+address = { platform = "greenhouse", name = "flexport" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Formlabs"
+address = { platform = "greenhouse", name = "formlabs" }
+markets = ["us"]
+
+[[companies]]
+company = "FourKites"
+address = { platform = "greenhouse", name = "fourkites" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Fullscript"
+address = { platform = "lever", name = "fullscript", region = "global" }
+markets = ["us"]
+
+[[companies]]
+company = "Ginkgo Bioworks"
+address = { platform = "greenhouse", name = "ginkgobioworks" }
+markets = ["us"]
+
+[[companies]]
+company = "GitLab"
+address = { platform = "greenhouse", name = "gitlab" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Glean"
+address = { platform = "greenhouse", name = "gleanwork" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Glossier"
+address = { platform = "greenhouse", name = "glossier" }
+markets = ["us"]
+
+[[companies]]
+company = "Groww"
+address = { platform = "greenhouse", name = "groww" }
+markets = ["india"]
+
+[[companies]]
+company = "Gusto"
+address = { platform = "greenhouse", name = "gusto" }
+markets = ["us"]
+
+[[companies]]
+company = "Harry's"
+address = { platform = "greenhouse", name = "harrys" }
+markets = ["us"]
+
+[[companies]]
+company = "Harvey"
+address = { platform = "ashby", name = "harvey" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "HelloFresh"
+address = { platform = "greenhouse", name = "hellofresh" }
+markets = ["us"]
+
+[[companies]]
+company = "Hermeus"
+address = { platform = "lever", name = "hermeus", region = "global" }
+markets = ["us"]
+
+[[companies]]
+company = "HighRadius"
+address = { platform = "greenhouse", name = "highradius" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Hopper"
+address = { platform = "ashby", name = "hopper" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "IMC"
+address = { platform = "greenhouse", name = "imc" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Instacart"
+address = { platform = "greenhouse", name = "instacart" }
+markets = ["us"]
+
+[[companies]]
+company = "Jane Street"
+address = { platform = "greenhouse", name = "janestreet" }
+markets = ["us"]
+
+[[companies]]
+company = "JFrog"
+address = { platform = "greenhouse", name = "jfrog" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "JumpCloud"
+address = { platform = "lever", name = "jumpcloud", region = "global" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Jump Trading"
+address = { platform = "greenhouse", name = "jumptrading" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Kalshi"
+address = { platform = "ashby", name = "kalshi" }
+markets = ["us"]
+
+[[companies]]
+company = "Khan Academy"
+address = { platform = "greenhouse", name = "khanacademy" }
+markets = ["us"]
+
+[[companies]]
+company = "LaunchDarkly"
+address = { platform = "greenhouse", name = "launchdarkly" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Lovable"
+address = { platform = "ashby", name = "lovable" }
+markets = ["us"]
+
+[[companies]]
+company = "Lucid Motors"
+address = { platform = "greenhouse", name = "lucidmotors" }
+markets = ["us"]
+
+[[companies]]
+company = "Lyft"
+address = { platform = "greenhouse", name = "lyft" }
+markets = ["us"]
+
+[[companies]]
+company = "Match Group"
+address = { platform = "lever", name = "matchgroup", region = "global" }
+markets = ["us"]
+
+[[companies]]
+company = "Meesho"
+address = { platform = "lever", name = "meesho", region = "global" }
+markets = ["india"]
+
+[[companies]]
+company = "Mindtickle"
+address = { platform = "lever", name = "mindtickle", region = "global" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Mixpanel"
+address = { platform = "greenhouse", name = "mixpanel" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "MongoDB"
+address = { platform = "greenhouse", name = "mongodb" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Natera"
+address = { platform = "greenhouse", name = "natera" }
+markets = ["us"]
+
+[[companies]]
+company = "Nebius"
+address = { platform = "greenhouse", name = "nebius" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Netskope"
+address = { platform = "greenhouse", name = "netskope" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "New Relic"
+address = { platform = "greenhouse", name = "newrelic" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Nium"
+address = { platform = "lever", name = "nium", region = "global" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Notion"
+address = { platform = "ashby", name = "notion" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Observe.AI"
+address = { platform = "greenhouse", name = "observeai" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Octopus Energy"
+address = { platform = "lever", name = "octoenergy", region = "global" }
+markets = ["us"]
+
+[[companies]]
+company = "Okta"
+address = { platform = "greenhouse", name = "okta" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Omada Health"
+address = { platform = "greenhouse", name = "omadahealth" }
+markets = ["us"]
+
+[[companies]]
+company = "OpenAI"
+address = { platform = "ashby", name = "openai" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Oscar Health"
+address = { platform = "greenhouse", name = "oscar" }
+markets = ["us"]
+
+[[companies]]
+company = "Outreach"
+address = { platform = "lever", name = "outreach", region = "global" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Palantir"
+address = { platform = "lever", name = "palantir", region = "global" }
+markets = ["us"]
+
+[[companies]]
+company = "Patreon"
+address = { platform = "ashby", name = "patreon" }
+markets = ["us"]
+
+[[companies]]
+company = "Paytm"
+address = { platform = "lever", name = "paytm", region = "global" }
+markets = ["india"]
+
+[[companies]]
+company = "Peloton"
+address = { platform = "greenhouse", name = "peloton" }
+markets = ["us"]
+
+[[companies]]
+company = "Pigment"
+address = { platform = "lever", name = "pigment", region = "global" }
+markets = ["us"]
+
+[[companies]]
+company = "Pinterest"
+address = { platform = "greenhouse", name = "pinterest" }
+markets = ["us"]
+
+[[companies]]
+company = "Plaid"
+address = { platform = "ashby", name = "plaid" }
+markets = ["us"]
+
+[[companies]]
+company = "Planet"
+address = { platform = "greenhouse", name = "planetlabs" }
+markets = ["us"]
+
+[[companies]]
+company = "Pocket FM"
+address = { platform = "lever", name = "pocketfm", region = "global" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Point72"
+address = { platform = "greenhouse", name = "point72" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "PointClickCare"
+address = { platform = "lever", name = "pointclickcare", region = "global" }
+markets = ["us"]
+
+[[companies]]
+company = "Qualtrics"
+address = { platform = "greenhouse", name = "qualtrics" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Ramp"
+address = { platform = "ashby", name = "ramp" }
+markets = ["us"]
+
+[[companies]]
+company = "Razorpay"
+address = { platform = "greenhouse", name = "razorpaysoftwareprivatelimited" }
+markets = ["india"]
+
+[[companies]]
+company = "Reddit"
+address = { platform = "greenhouse", name = "reddit" }
+markets = ["us"]
+
+[[companies]]
+company = "Redis"
+address = { platform = "ashby", name = "redis" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Riot Games"
+address = { platform = "greenhouse", name = "riotgames" }
+markets = ["us"]
+
+[[companies]]
+company = "Robinhood"
+address = { platform = "greenhouse", name = "robinhood" }
+markets = ["us"]
+
+[[companies]]
+company = "Roblox"
+address = { platform = "greenhouse", name = "roblox" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Rocket Lab"
+address = { platform = "greenhouse", name = "rocketlab" }
+markets = ["us"]
+
+[[companies]]
+company = "Rubrik"
+address = { platform = "greenhouse", name = "rubrik" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Rula"
+address = { platform = "ashby", name = "rula" }
+markets = ["us"]
+
+[[companies]]
+company = "Salesloft"
+address = { platform = "greenhouse", name = "salesloft" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "SambaNova"
+address = { platform = "greenhouse", name = "sambanovasystems" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Samsara"
+address = { platform = "greenhouse", name = "samsara" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Samsung Semiconductor"
+address = { platform = "greenhouse", name = "samsungsemiconductor" }
+markets = ["us"]
+
+[[companies]]
+company = "Sardine"
+address = { platform = "ashby", name = "sardine" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Sarvam"
+address = { platform = "ashby", name = "sarvam" }
+markets = ["india"]
+
+[[companies]]
+company = "Scopely"
+address = { platform = "greenhouse", name = "scopely" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "SentinelOne"
+address = { platform = "greenhouse", name = "sentinellabs" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "SingleStore"
+address = { platform = "greenhouse", name = "singlestore" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Snowflake"
+address = { platform = "ashby", name = "snowflake" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Socure"
+address = { platform = "ashby", name = "socure" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "SoFi"
+address = { platform = "greenhouse", name = "sofi" }
+markets = ["us"]
+
+[[companies]]
+company = "Sonatype"
+address = { platform = "lever", name = "sonatype", region = "global" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Starburst"
+address = { platform = "greenhouse", name = "starburst" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "StockX"
+address = { platform = "greenhouse", name = "stockx" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Strava"
+address = { platform = "ashby", name = "strava" }
+markets = ["us"]
+
+[[companies]]
+company = "Stripe"
+address = { platform = "greenhouse", name = "stripe" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Sumo Logic"
+address = { platform = "greenhouse", name = "sumologic" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Supabase"
+address = { platform = "ashby", name = "supabase" }
+markets = ["us"]
+
+[[companies]]
+company = "sweetgreen"
+address = { platform = "greenhouse", name = "sweetgreen" }
+markets = ["us"]
+
+[[companies]]
+company = "Temporal Technologies"
+address = { platform = "ashby", name = "temporal" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Tenstorrent"
+address = { platform = "greenhouse", name = "tenstorrent" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Toast"
+address = { platform = "greenhouse", name = "toast" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Together AI"
+address = { platform = "greenhouse", name = "togetherai" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Turing"
+address = { platform = "greenhouse", name = "turing" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Twilio"
+address = { platform = "greenhouse", name = "twilio" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Veeva"
+address = { platform = "lever", name = "veeva", region = "global" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Verkada"
+address = { platform = "greenhouse", name = "verkada" }
+markets = ["us"]
+
+[[companies]]
+company = "Watershed"
+address = { platform = "ashby", name = "watershed" }
+markets = ["us"]
+
+[[companies]]
+company = "Waymo"
+address = { platform = "greenhouse", name = "waymo" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Whoop"
+address = { platform = "ashby", name = "whoop" }
+markets = ["us"]
+
+[[companies]]
+company = "Wiz"
+address = { platform = "greenhouse", name = "wizinc" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Xometry"
+address = { platform = "greenhouse", name = "xometry" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Xsolla"
+address = { platform = "lever", name = "xsolla", region = "global" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Yext"
+address = { platform = "greenhouse", name = "yext" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Zapier"
+address = { platform = "ashby", name = "zapier" }
+markets = ["india"]
+
+[[companies]]
+company = "Zeta"
+address = { platform = "lever", name = "zeta", region = "global" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Zocdoc"
+address = { platform = "greenhouse", name = "zocdoc" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Zoox"
+address = { platform = "lever", name = "zoox", region = "global" }
+markets = ["us"]
+
+[[companies]]
+company = "Zscaler"
+address = { platform = "greenhouse", name = "zscaler" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Zuora"
+address = { platform = "greenhouse", name = "zuora" }
+markets = ["us", "india"]
