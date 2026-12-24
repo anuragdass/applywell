@@ -109,6 +109,12 @@ Timeouts, connection pools and limits are listed in [`.env.example`](.env.exampl
 
 For Ollama on the same machine, set `LLM_BASE_URL=http://host.docker.internal:11434`. On Linux, Ollama must also listen beyond localhost (`OLLAMA_HOST=0.0.0.0` in Ollama's own settings).
 
+To check that your model works, run this; it sends one small question to each model you set:
+
+```sh
+docker compose run --rm --build --no-deps preflight python -m applywell.check_ai_model
+```
+
 **Planned**
 
 | Variable | What it will choose |
@@ -139,8 +145,10 @@ Only `web` is reachable from outside Docker, and only from your own machine.
 src/applywell/
   config.py       settings, checked at startup
   schemas/        data models for anything that crosses a boundary
+  prompts/        prompt templates
+  chains/         prompt, model and structured answer put together
   clients/        connections to external systems, such as the mail server and the AI model
-  services/       accounts, passwords and rate limiting
+  services/       accounts, passwords, rate limiting and the AI model check
   db/             tables, connections, events and the notification listener
   web/            dashboard
     routes/       pages and endpoints

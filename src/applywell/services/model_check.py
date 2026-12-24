@@ -1,0 +1,206 @@
+import sys
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import get_args
+
+import httpx
+
+from applywell.chains.model_check import answers_correctly
+from applywell.clients.chat_model import (
+    InvalidModelAnswerError,
+    ModelProviderError,
+    NetworkFailure,
+    UnreportedFinishError,
+    longest_wait_seconds,
+)
+from applywell.config import Settings
+from applywell.schemas.llm import (
+    PROVIDERS_WITHOUT_JSON_MODE,
+    ModelChoice,
+    Provider,
+    StructuredOutputMethod,
+)
+
+NO_MODEL = (
+    "No AI model is set up. Set LLM_MODEL to provider:model, for example "
+    "groq:openai/gpt-oss-120b, and LLM_API_KEY to your key, then run this again."
+)
+SEE_README = 'see the Ollama note under "AI model" in README.md'
+
+
+@dataclass(frozen=True)
+class CheckedModel:
+    label: str
+    variables: str
+    choice: ModelChoice
+
+    @property
+    def runs_on_a_named_server(self) -> bool:
+        return self.choice.provider is Provider.OLLAMA or self.choice.base_url is not None
+
+    @property
+    def settings_to_check(self) -> tuple[str, ...]:
+        names = ["MODEL"]
+        if self.choice.provider is not Provider.OLLAMA:
+            names.append("API_KEY")
+        if self.runs_on_a_named_server:
+            names.append("BASE_URL")
+        return tuple(f"{self.variables}_{name}" for name in names)
+
+
+async def check(settings: Settings) -> int:
+    choices = settings.chat_models()
+    if not choices:
+        sys.stderr.write(f"{NO_MODEL}\n")
+        return 1
+    labels = (("main model", "LLM"), ("fallback model", "LLM_FALLBACK"))
+    status = 0
+    for (label, variables), choice in zip(labels, choices, strict=False):
+        model = CheckedModel(label, variables, choice)
+        problem = await _problem_with(settings, model)
+        if problem is None:
+            _say(f"The {label} works: {choice.provider}:{choice.name} answered correctly.")
+        else:
+            sys.stderr.write(f"The {label} does not work. {problem}\n")
+            status = 1
+    return status
+
+
+def _say(sentence: str) -> None:
+    sys.stdout.write(f"{sentence}\n")
+    sys.stdout.flush()
+
+
+async def _problem_with(settings: Settings, model: CheckedModel) -> str | None:
+    wait = longest_wait_seconds(settings.llm_max_retries, settings.llm_timeout_seconds)
+    _say(
+        f"Asking the {model.label} ({model.variables}_MODEL="
+        f"{model.choice.provider}:{model.choice.name}) one small question. "
+        f"Please wait; this takes about {wait} seconds at most."
+    )
+    try:
+        correct = await answers_correctly(settings, model.choice)
+    except UnreportedFinishError:
+        server = (
+            f"another server in {model.variables}_BASE_URL or " if model.choice.base_url else ""
+        )
+        return (
+            "Its server does not say whether an answer is complete, so Applywell refuses every "
+            f"answer from it. Use {server}another model in {model.variables}_MODEL."
+        )
+    except InvalidModelAnswerError:
+        return (
+            "It answered, but not completely in the form Applywell needs. Set "
+            f"LLM_STRUCTURED_OUTPUT_METHOD to {_other_methods(settings)}, or use another model in "
+            f"{model.variables}_MODEL."
+        )
+    except ModelProviderError as error:
+        return _describe_failure(settings, model, error)
+    if correct:
+        return None
+    return f"It answered a simple sum wrongly. Use another model in {model.variables}_MODEL."
+
+
+def _listed(names: Sequence[str], conjunction: str) -> str:
+    *others, last = names
+    return f"{', '.join(others)} {conjunction} {last}" if others else last
+
+
+def _other_methods(settings: Settings) -> str:
+    providers = {choice.provider for choice in settings.chat_models()}
+    unusable = {settings.llm_structured_output_method}
+    if providers & PROVIDERS_WITHOUT_JSON_MODE:
+        unusable.add("json_mode")
+    return _listed(
+        [method for method in get_args(StructuredOutputMethod) if method not in unusable], "or"
+    )
+
+
+def _describe_failure(settings: Settings, model: CheckedModel, error: ModelProviderError) -> str:
+    if error.network_failure is NetworkFailure.TIMED_OUT:
+        return _describe_timeout(
+            model, f"did not answer within {settings.llm_timeout_seconds:g} seconds"
+        )
+    if error.status_code == httpx.codes.REQUEST_TIMEOUT:
+        return _describe_timeout(model, "did not answer in time")
+    if error.network_failure is NetworkFailure.UNREACHABLE:
+        return _describe_unreachable(model)
+    if error.status_code is None:
+        return (
+            f"The call failed ({error.error_name}). "
+            f"Check {_listed(model.settings_to_check, 'and')}."
+        )
+    return _describe_refusal(settings, model, error.status_code)
+
+
+def _describe_timeout(model: CheckedModel, what_happened: str) -> str:
+    server = f" Check {model.variables}_BASE_URL too." if model.runs_on_a_named_server else ""
+    return f"Its server {what_happened}. Try again later, or raise LLM_TIMEOUT_SECONDS.{server}"
+
+
+def _describe_unreachable(model: CheckedModel) -> str:
+    if not model.runs_on_a_named_server:
+        return (
+            "Its provider could not be reached. Check your internet connection and try again, "
+            f"or use another provider in {model.variables}_MODEL."
+        )
+    return (
+        f"Its server could not be reached. Check that it is running and that "
+        f"{model.variables}_BASE_URL is right. For Ollama on this machine, {SEE_README}."
+    )
+
+
+def _describe_refusal(settings: Settings, model: CheckedModel, status: int) -> str:
+    variables = model.variables
+    match status:
+        case _ if status < httpx.codes.BAD_REQUEST:
+            return (
+                "Its provider did not send a usable answer. Try again later. If it keeps "
+                f"happening, check {_listed(model.settings_to_check, 'and')}."
+            )
+        case httpx.codes.UNAUTHORIZED | httpx.codes.FORBIDDEN:
+            return _describe_refused_access(model, status)
+        case httpx.codes.NOT_FOUND:
+            return _describe_unknown_model(model)
+        case httpx.codes.PAYMENT_REQUIRED | httpx.codes.TOO_MANY_REQUESTS:
+            return (
+                "Its provider says a limit is reached: too many requests, or the quota or credit "
+                "of your plan is used up. Try again later, or change "
+                f"{_listed(model.settings_to_check, 'or')}."
+            )
+        case _ if status >= httpx.codes.INTERNAL_SERVER_ERROR:
+            return (
+                f"Its provider has a fault of its own (HTTP {status}). Try again later, or use "
+                f"another provider in {variables}_MODEL."
+            )
+        case _:
+            return (
+                f"Its provider refused the request (HTTP {status}). Check "
+                f"{_listed(model.settings_to_check, 'and')}. If they are right, set "
+                f"LLM_STRUCTURED_OUTPUT_METHOD to {_other_methods(settings)}, or use another model."
+            )
+
+
+def _describe_refused_access(model: CheckedModel, status: int) -> str:
+    variables = model.variables
+    if model.choice.provider is Provider.OLLAMA:
+        return f"Its server refused the request (HTTP {status}). Check {variables}_BASE_URL."
+    if model.choice.api_key is None:
+        return f"Its server needs a key. Set {variables}_API_KEY."
+    return (
+        f"Its provider refused the key. Check that {variables}_API_KEY is right and may "
+        f"use the model in {variables}_MODEL."
+    )
+
+
+def _describe_unknown_model(model: CheckedModel) -> str:
+    sentence = (
+        "Its server does not know that model. Check the name after the colon in "
+        f"{model.variables}_MODEL."
+    )
+    if model.choice.base_url is not None:
+        ending = " (it usually ends in /v1)" if model.choice.provider is Provider.OPENAI else ""
+        sentence += f" Also check the address in {model.variables}_BASE_URL{ending}."
+    if model.choice.provider is Provider.OLLAMA:
+        sentence += f" Ollama must download a model first: ollama pull {model.choice.name}"
+    return sentence

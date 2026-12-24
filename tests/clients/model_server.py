@@ -29,6 +29,7 @@ class ModelServer:
     status: int = 200
     error: dict[str, object] = field(default_factory=lambda: {"message": "broken"})
     behaviour: Literal["reply", "drip", "hang_up"] = "reply"
+    body: object = None
     requests: list[SentRequest] = field(default_factory=list)
     client_left: threading.Event = field(default_factory=threading.Event)
     url: str = ""
@@ -162,7 +163,10 @@ def model_server() -> Generator[ModelServer]:
             if server.behaviour == "hang_up":
                 self.close_connection = True
                 return
-            data = json.dumps(server.reply(self.path, bool(body.get("tools")))).encode()
+            reply = server.body
+            if reply is None:
+                reply = server.reply(self.path, bool(body.get("tools")))
+            data = json.dumps(reply).encode()
             self.send_response(server.status)
             self.send_header("content-type", "application/json")
             self.send_header("content-length", str(len(data)))

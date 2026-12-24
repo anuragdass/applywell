@@ -2,7 +2,7 @@ from enum import StrEnum
 from typing import Literal, Self
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 StructuredOutputMethod = Literal["function_calling", "json_mode", "json_schema"]
 
@@ -24,6 +24,12 @@ PATHS_ADDED_BY_THE_CLIENT = {
     Provider.ANTHROPIC: "/v1",
     Provider.OLLAMA: "/v1",
 }
+
+
+class SumAnswer(BaseModel):
+    """The answer to a small sum."""
+
+    total: int = Field(description="The two numbers added together", ge=0, le=1000)
 
 
 class ModelChoice(BaseModel):
