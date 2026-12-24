@@ -387,7 +387,7 @@ async def test_a_crash_while_reading_leaves_the_board_as_it_was(
     [
         (
             JobBoardAddress(platform="ashby", name="Example Orchard"),
-            "api.ashbyhq.com/posting-api/job-board/Example%20Orchard",
+            "api.ashbyhq.com/posting-api/job-board/example%20orchard",
             {
                 "jobs": [
                     {
