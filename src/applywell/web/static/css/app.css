@@ -312,15 +312,15 @@ ul {
 }
 
 .button__busy,
-form.htmx-request .button__content {
+form:is(.htmx-request, .form--busy) .button__content {
   visibility: hidden;
 }
 
-form.htmx-request .button__busy {
+form:is(.htmx-request, .form--busy) .button__busy {
   visibility: visible;
 }
 
-form.htmx-request .button {
+form:is(.htmx-request, .form--busy) .button {
   cursor: progress;
 }
 

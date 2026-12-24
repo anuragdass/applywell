@@ -1,4 +1,6 @@
-from collections.abc import AsyncGenerator, Callable
+import asyncio
+import json
+from collections.abc import AsyncGenerator, Awaitable, Callable
 
 import pytest
 from playwright.async_api import (
@@ -11,12 +13,14 @@ from playwright.async_api import (
     async_playwright,
     expect,
 )
-from sqlalchemy import exc
+from sqlalchemy import exc, func, select
 
 from applywell.config import Settings
 from applywell.db.agent_state import set_paused
 from applywell.db.connection import Database
 from applywell.db.events import send_heartbeat
+from applywell.db.models import AccountRecord, AccountSessionRecord
+from applywell.schemas.accounts import Credentials, SignedIn
 from applywell.schemas.agent import AgentState
 from applywell.web.live.broker import LiveMessage
 from applywell.web.routes import overview
@@ -248,6 +252,121 @@ async def test_signing_out_in_one_tab_takes_the_others_to_sign_in(
     await first.get_by_role("button", name="Sign out").click()
 
     await expect(second).to_have_url(f"{quiet_app.url}/login")
+
+
+async def click_twice(page: Page) -> None:
+    box = await page.get_by_role("button", name="Create account").bounding_box()
+    assert box
+    middle = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    await page.mouse.click(*middle)
+    await page.wait_for_timeout(100)
+    await page.mouse.click(*middle)
+
+
+async def press_enter_twice(page: Page) -> None:
+    await page.keyboard.press("Enter")
+    await page.wait_for_timeout(100)
+    await page.keyboard.press("Enter")
+
+
+# Playwright cannot read a page whose navigation is pending, so the page reports each submit.
+REPORT_SUBMITS = """window.addEventListener("submit", (event) => console.log(JSON.stringify([
+  event.defaultPrevented,
+  getComputedStyle(event.target.querySelector(".button__busy")).visibility,
+  event.target.querySelector(".button__busy").textContent.trim(),
+  event.target.querySelector("button[type=submit]").ariaDisabled,
+])))"""
+# A submit that leads nowhere, as when the person stops the page from loading.
+STAY_ON_THE_PAGE = """window.addEventListener("submit", (event) => event.preventDefault())"""
+BUSY_STATE = """() => [
+  getComputedStyle(document.querySelector(".button__busy")).visibility,
+  document.querySelector("form button[type=submit]").ariaDisabled,
+]"""
+
+
+@pytest.mark.parametrize("submit_twice", [click_twice, press_enter_twice])
+async def test_submitting_sign_up_twice_still_signs_the_person_in(
+    browser: BrowserContext,
+    quiet_app: RunningApp,
+    database: Database,
+    monkeypatch: pytest.MonkeyPatch,
+    submit_twice: Callable[[Page], Awaitable[None]],
+) -> None:
+    register = quiet_app.context.accounts.register
+    release = asyncio.Event()
+
+    async def held(credentials: Credentials) -> SignedIn:
+        signed_in = await register(credentials)
+        await release.wait()
+        return signed_in
+
+    monkeypatch.setattr(quiet_app.context.accounts, "register", held)
+    page = await browser.new_page()
+    submits: list[str] = []
+    page.on("console", lambda message: submits.append(message.text))
+    await page.add_init_script(REPORT_SUBMITS)
+    await page.goto(f"{quiet_app.url}/signup")
+    await fill_access_form(page)
+
+    async def both_reported() -> bool:
+        return len(submits) == 2
+
+    try:
+        await submit_twice(page)
+        await eventually(both_reported, 5)
+    finally:
+        release.set()
+
+    busy = ["visible", "Creating account", "true"]
+    assert [json.loads(submit) for submit in submits] == [[False, *busy], [True, *busy]]
+    await expect(page.get_by_role("heading", name="Overview")).to_be_visible()
+    async with database.unit_of_work() as session:
+        assert await session.scalar(select(func.count(AccountRecord.id))) == 1
+        assert await session.scalar(select(func.count(AccountSessionRecord.id))) == 1
+
+
+async def test_the_form_works_again_after_a_failed_connection_and_back(
+    browser: BrowserContext, quiet_app: RunningApp
+) -> None:
+    await quiet_app.create_account()
+    page = await browser.new_page()
+    async with TcpLink("127.0.0.1", quiet_app.port) as link:
+        url = f"http://127.0.0.1:{link.port}"
+        await page.goto(f"{url}/login?expired=1")
+        await fill_access_form(page)
+        link.cut()
+        await page.get_by_role("button", name="Sign in").click()
+        await page.wait_for_url("chrome-error://**")
+        await link.restore()
+
+        await page.go_back()
+        await fill_access_form(page)
+        await page.get_by_role("button", name="Sign in").click()
+
+        await expect(page.get_by_role("heading", name="Overview")).to_be_visible()
+
+
+@pytest.mark.parametrize("freed_by", ["pageshow", "time"])
+async def test_a_busy_form_is_freed(
+    browser: BrowserContext, quiet_app: RunningApp, freed_by: str
+) -> None:
+    await quiet_app.create_account()
+    page = await browser.new_page()
+    await page.clock.install()
+    await page.add_init_script(STAY_ON_THE_PAGE)
+    await page.goto(f"{quiet_app.url}/login")
+    await fill_access_form(page)
+    await page.get_by_role("button", name="Sign in").click()
+    assert await page.evaluate(BUSY_STATE) == ["visible", "true"]
+
+    if freed_by == "time":
+        await page.clock.fast_forward(30_000)
+    else:
+        await page.evaluate(
+            "() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))"
+        )
+
+    assert await page.evaluate(BUSY_STATE) == ["hidden", None]
 
 
 @pytest.mark.parametrize("hidden", [False, True])
