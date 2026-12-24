@@ -18,10 +18,15 @@ from applywell.clients.job_feed import (
 )
 from applywell.config import Settings
 from applywell.db.connection import DATABASE_UNAVAILABLE, Database
-from applywell.db.job_postings import JobBoardNotFoundError, add_job_board
+from applywell.db.job_postings import (
+    JobBoardExistsError,
+    JobBoardNotFoundError,
+    add_job_board,
+)
 from applywell.db.models import JobBoardRecord, JobPostingRecord
-from applywell.schemas.job_boards import JobBoardAddress, RefreshSummary
-from applywell.services.job_boards import refresh_job_board
+from applywell.schemas.job_boards import JobBoard, JobBoardAddress, RefreshSummary
+from applywell.services.job_board_links import UnsupportedSiteError
+from applywell.services.job_boards import add_job_board_from_link, refresh_job_board
 from tests.conftest import eventually
 from tests.job_feeds import greenhouse_job
 
@@ -588,3 +593,162 @@ async def test_a_save_that_fails_part_way_saves_nothing(
     assert all(posting.title.startswith("Gardener") for posting in postings.values())
     assert all(posting.closed_at is None for posting in postings.values())
     assert (await stored_board(database, board_id)).last_succeeded_at == before.last_succeeded_at
+
+
+LINK = "https://job-boards.greenhouse.io/example-orchard"
+
+
+async def add_from_link(
+    database: Database, settings: Settings, link: str, handler: Handler
+) -> JobBoard:
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as http:
+        return await add_job_board_from_link(link, database=database, http=http, settings=settings)
+
+
+async def stored_boards(database: Database) -> list[JobBoardRecord]:
+    async with database.unit_of_work() as session:
+        return list(await session.scalars(select(JobBoardRecord)))
+
+
+def no_request(request: httpx2.Request) -> httpx2.Response:
+    raise AssertionError("no request expected")
+
+
+async def test_a_board_from_a_link_is_read_once_and_stored_with_its_postings(
+    database: Database, settings: Settings
+) -> None:
+    asked: list[str] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        asked.append(request.url.host + request.url.path)
+        return httpx2.Response(200, json={"jobs": [greenhouse_job(1), greenhouse_job(2)]})
+
+    board = await add_from_link(
+        database, settings, "boards.eu.greenhouse.io/Example-Orchard/jobs/1", handler
+    )
+
+    assert asked == ["boards-api.greenhouse.io/v1/boards/example-orchard/jobs"]
+    assert (board.platform, board.name, board.region) == ("greenhouse", "example-orchard", None)
+    [record] = await stored_boards(database)
+    assert record.id == board.id
+    assert record.last_succeeded_at is not None
+    assert record.last_checked_at == record.last_succeeded_at
+    assert record.last_failure is None
+    assert await open_ids(database) == {"1", "2"}
+    assert await refresh(
+        database, settings, board.id, feed(greenhouse_job(1), greenhouse_job(2))
+    ) == RefreshSummary(rejected=0)
+
+
+async def test_a_board_with_no_open_jobs_is_stored(database: Database, settings: Settings) -> None:
+    board = await add_from_link(database, settings, LINK, feed())
+
+    assert [record.id for record in await stored_boards(database)] == [board.id]
+    assert await stored_postings(database) == {}
+
+
+def refuse_the_connection(request: httpx2.Request) -> httpx2.Response:
+    raise httpx2.ConnectError("refused", request=request)
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        Failure(answer(404), BoardNotFoundError, "board_not_found"),
+        Failure(
+            answer(429, **{"Retry-After": "90"}), BoardUnavailableError, "board_unavailable", 90
+        ),
+        Failure(refuse_the_connection, BoardUnavailableError, "board_unavailable"),
+        Failure(answer(200), FeedResponseInvalidError, "response_invalid"),
+    ],
+    ids=["missing", "rate limited", "unreachable", "unreadable"],
+)
+async def test_a_board_that_cannot_be_read_is_not_stored(
+    database: Database, settings: Settings, failure: Failure
+) -> None:
+    with pytest.raises(failure.error) as raised:
+        await add_from_link(database, settings, LINK, failure.handler)
+
+    assert getattr(raised.value, "retry_after_seconds", None) == failure.retry_after_seconds
+    assert await stored_boards(database) == []
+
+
+@pytest.mark.parametrize(
+    ("link", "error"),
+    [
+        ("https://example.com/careers", UnsupportedSiteError),
+        ("boards.greenhouse.io/example.orchard", BoardNameInvalidError),
+    ],
+)
+async def test_a_refused_link_requests_and_stores_nothing(
+    database: Database, settings: Settings, link: str, error: type[Exception]
+) -> None:
+    with pytest.raises(error):
+        await add_from_link(database, settings, link, no_request)
+
+    assert await stored_boards(database) == []
+
+
+@pytest.mark.parametrize(
+    "link",
+    [LINK, "boards.greenhouse.io/EXAMPLE-ORCHARD"],
+    ids=["same link", "other capitals"],
+)
+async def test_a_stored_board_is_reported_and_left_alone(
+    database: Database, settings: Settings, link: str
+) -> None:
+    await add_from_link(database, settings, LINK, feed(greenhouse_job(1)))
+    [before] = await stored_boards(database)
+
+    with pytest.raises(JobBoardExistsError):
+        await add_from_link(database, settings, link, no_request)
+
+    [after] = await stored_boards(database)
+    assert after.last_succeeded_at == before.last_succeeded_at
+    assert await open_ids(database) == {"1"}
+
+
+async def test_two_people_adding_one_board_at_once_store_it_once(
+    database: Database, settings: Settings
+) -> None:
+    both_reading = asyncio.Barrier(2)
+
+    async def handler(request: httpx2.Request) -> httpx2.Response:
+        async with asyncio.timeout(5):
+            await both_reading.wait()
+        return httpx2.Response(200, json={"jobs": [greenhouse_job(1)]})
+
+    results = await asyncio.gather(
+        add_from_link(database, settings, LINK, handler),
+        add_from_link(database, settings, LINK.upper(), handler),
+        return_exceptions=True,
+    )
+
+    assert sorted(type(result).__name__ for result in results) == [
+        "JobBoard",
+        "JobBoardExistsError",
+    ]
+    assert len(await stored_boards(database)) == 1
+    assert len(await stored_postings(database)) == 1
+
+
+async def test_no_database_session_is_held_while_a_new_board_is_read(
+    database: Database, settings: Settings, saver: Database
+) -> None:
+    async def handler(request: httpx2.Request) -> httpx2.Response:
+        async with asyncio.timeout(5):
+            await saver.ping()
+        return httpx2.Response(200, json={"jobs": []})
+
+    assert (await add_from_link(saver, settings, LINK, handler)).name == "example-orchard"
+
+
+async def test_a_board_whose_postings_cannot_be_saved_is_not_stored(
+    database: Database, settings: Settings, saver: Database
+) -> None:
+    async with database.unit_of_work() as blocker:
+        await blocker.execute(text("LOCK TABLE job_postings IN EXCLUSIVE MODE"))
+        with pytest.raises(exc.OperationalError):
+            await add_from_link(saver, settings, LINK, feed(greenhouse_job(1)))
+
+    assert await stored_boards(database) == []
