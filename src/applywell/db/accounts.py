@@ -20,6 +20,10 @@ class PasswordCredentialNotFoundError(Exception):
     pass
 
 
+class AccountNotFoundError(Exception):
+    pass
+
+
 def _stored_form(email: str) -> Function[str]:
     # Some capitals have no composed form while their lower case does, so compose after lowering.
     return func.normalize(func.lower(email), literal_column("NFC"))
@@ -66,15 +70,25 @@ async def find_password_account(
     return PasswordAccount(account=Account.model_validate(record), password_hash=password_hash)
 
 
-async def lock_password_credential(
-    session: AsyncSession, account_id: UUID, password_hash: SecretStr
-) -> bool:
-    # A deletion takes the account before the credential; any other order can deadlock with it.
-    await session.execute(
+async def lock_account(session: AsyncSession, account_id: UUID) -> bool:
+    # A deletion takes the account before what belongs to it; any other order can deadlock.
+    locked = await session.scalar(
         select(AccountRecord.id)
         .where(AccountRecord.id == account_id)
         .with_for_update(read=True, key_share=True)
     )
+    return locked is not None
+
+
+async def require_account(session: AsyncSession, account_id: UUID) -> None:
+    if not await lock_account(session, account_id):
+        raise AccountNotFoundError("the account no longer exists")
+
+
+async def lock_password_credential(
+    session: AsyncSession, account_id: UUID, password_hash: SecretStr
+) -> bool:
+    await lock_account(session, account_id)
     locked = await session.scalar(
         select(PasswordCredentialRecord.account_id)
         .where(

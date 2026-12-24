@@ -3,11 +3,12 @@ from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
-from applywell.db.events import can_resume_after, events_after, latest_event_id
+from applywell.db.events import events_resuming_after, latest_event_id
 from applywell.web.context import AppContext
 from applywell.web.cookies import session_token
 from applywell.web.dependencies import Context, CurrentSession
@@ -33,17 +34,19 @@ def parse_event_id(value: str) -> int | None:
 
 
 async def missed_messages(
-    context: AppContext, first_connection: bool, resume_id: int | None
+    context: AppContext, account_id: UUID, first_connection: bool, resume_id: int | None
 ) -> list[LiveMessage]:
     async with context.database.unit_of_work() as session:
         if first_connection:
-            return [LiveMessage(event="ready", id=await latest_event_id(session))]
-        if resume_id is None or not await can_resume_after(session, resume_id):
-            return [LiveMessage(event="refresh", id=await latest_event_id(session))]
-        return [
-            LiveMessage(event="state", id=event.id)
-            for event in await events_after(session, resume_id)
-        ]
+            return [LiveMessage(event="ready", id=await latest_event_id(session, account_id))]
+        missed = (
+            None
+            if resume_id is None
+            else await events_resuming_after(session, account_id, resume_id)
+        )
+        if missed is None:
+            return [LiveMessage(event="refresh", id=await latest_event_id(session, account_id))]
+        return [LiveMessage(event="state", id=event.id) for event in missed]
 
 
 async def session_has_ended(context: AppContext, request: Request) -> bool:
@@ -57,7 +60,7 @@ async def open_live_stream(
     session: CurrentSession,
     last_event_id: Annotated[str | None, Header()] = None,
 ) -> AsyncGenerator[LiveStream]:
-    subscription = context.broker.subscribe(session.session.id)
+    subscription = context.broker.subscribe(session.session)
     try:
         # A sign-out between the middleware's lookup and the subscription could not close it.
         if await session_has_ended(context, request):
@@ -66,7 +69,9 @@ async def open_live_stream(
         backlog: list[LiveMessage] = []
         # Without a listener the database may be away, and connecting sends every stream a refresh.
         if context.listener.connected.is_set():
-            backlog = await missed_messages(context, last_event_id is None, resume_id)
+            backlog = await missed_messages(
+                context, session.account.id, last_event_id is None, resume_id
+            )
         yield LiveStream(session.session.expires_at, subscription, resume_id, backlog)
     finally:
         context.broker.unsubscribe(subscription)

@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from applywell.schemas.accounts import AccountSession
+
 type LiveEventName = Literal["ready", "state", "worker", "refresh", "session-expired"]
 
 
@@ -15,8 +17,8 @@ class LiveMessage(BaseModel):
 
 
 class Subscription:
-    def __init__(self, session_id: UUID | None, queue_size: int) -> None:
-        self.session_id = session_id
+    def __init__(self, session: AccountSession | None, queue_size: int) -> None:
+        self.session = session
         self._queue: asyncio.Queue[LiveMessage] = asyncio.Queue(queue_size)
 
     async def receive(self) -> LiveMessage:
@@ -43,8 +45,8 @@ class Broker:
     def subscriber_count(self) -> int:
         return len(self._subscriptions)
 
-    def subscribe(self, session_id: UUID | None) -> Subscription:
-        subscription = Subscription(session_id, self._queue_size)
+    def subscribe(self, session: AccountSession | None) -> Subscription:
+        subscription = Subscription(session, self._queue_size)
         if self._closed:
             subscription.close()
         else:
@@ -54,19 +56,30 @@ class Broker:
     def unsubscribe(self, subscription: Subscription) -> None:
         self._subscriptions.discard(subscription)
 
-    def publish(self, message: LiveMessage) -> None:
+    def publish(self, account_id: UUID, message: LiveMessage) -> None:
         for subscription in tuple(self._subscriptions):
-            if not subscription.offer(message):
-                self._drop(subscription)
+            if subscription.session and subscription.session.account_id == account_id:
+                self._offer(subscription, message)
+
+    def publish_to_everyone(
+        self, event: Literal["worker", "refresh"], event_id: int | None = None
+    ) -> None:
+        message = LiveMessage(event=event, id=event_id)
+        for subscription in tuple(self._subscriptions):
+            self._offer(subscription, message)
 
     def close_session(self, session_id: UUID) -> None:
         for subscription in tuple(self._subscriptions):
-            if subscription.session_id == session_id:
+            if subscription.session and subscription.session.id == session_id:
                 self._drop(subscription)
 
     def close(self) -> None:
         self._closed = True
         for subscription in tuple(self._subscriptions):
+            self._drop(subscription)
+
+    def _offer(self, subscription: Subscription, message: LiveMessage) -> None:
+        if not subscription.offer(message):
             self._drop(subscription)
 
     def _drop(self, subscription: Subscription) -> None:

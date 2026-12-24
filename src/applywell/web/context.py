@@ -11,7 +11,7 @@ from applywell.schemas.accounts import LiveSession
 from applywell.services.accounts import AccountService
 from applywell.services.csrf import CsrfSigner
 from applywell.services.rate_limit import AttemptLimiter
-from applywell.web.live.broker import Broker, LiveMessage
+from applywell.web.live.broker import Broker
 from applywell.web.live.feed import EventFeed
 from applywell.web.live.presence import WorkerPresence
 
@@ -38,7 +38,7 @@ def build_context(settings: Settings) -> AppContext:
     broker = Broker(settings.live_queue_size)
     presence = WorkerPresence(
         settings.heartbeat_timeout_seconds,
-        on_change=lambda: broker.publish(LiveMessage(event="worker")),
+        on_change=lambda: broker.publish_to_everyone("worker"),
     )
     return AppContext(
         settings=settings,

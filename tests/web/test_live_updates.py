@@ -1,7 +1,8 @@
 import asyncio
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from uuid import uuid4
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
 
 import httpx2
 import pytest
@@ -11,6 +12,7 @@ from applywell.config import Settings
 from applywell.db.agent_state import set_paused
 from applywell.db.connection import Database
 from applywell.db.events import prune_events, send_heartbeat
+from applywell.schemas.accounts import AccountSession
 from applywell.web.context import LISTENER_APPLICATION_NAME
 from applywell.web.live.broker import Broker, LiveMessage
 from tests.conftest import eventually
@@ -34,9 +36,14 @@ async def next_event(events: AsyncIterator[Received]) -> Received:
         return await anext(events)
 
 
-async def change(database: Database, paused: bool) -> None:
+async def change(database: Database, account_id: UUID, paused: bool) -> None:
     async with database.unit_of_work() as session:
-        await set_paused(session, paused)
+        await set_paused(session, account_id, paused)
+
+
+def account_session(account_id: UUID) -> AccountSession:
+    now = datetime.now(UTC)
+    return AccountSession(id=uuid4(), account_id=account_id, created_at=now, expires_at=now)
 
 
 async def terminate_listener(database: Database) -> None:
@@ -59,7 +66,7 @@ async def test_a_change_reaches_every_open_stream(app: RunningApp, database: Dat
         assert await next_event(first) == Received("ready", "0")
         assert await next_event(second) == Received("ready", "0")
 
-        await change(database, True)
+        await change(database, await app.create_account(), True)
 
         assert await next_event(first) == Received("state", "1")
         assert await next_event(second) == Received("state", "1")
@@ -80,19 +87,21 @@ async def test_a_heartbeat_announces_a_returning_worker_without_an_id(
 async def test_a_reconnecting_client_receives_what_it_missed(
     app: RunningApp, database: Database
 ) -> None:
+    account_id = await app.create_account()
     for paused in (True, False, True):
-        await change(database, paused)
+        await change(database, account_id, paused)
     async with app.signed_in_client() as (client, _), event_stream(client, "1") as events:
         assert await next_event(events) == Received("state", "2")
         assert await next_event(events) == Received("state", "3")
 
 
-@pytest.mark.parametrize("last_event_id", ["0", "99", "abc", "-1", "9" * 40])
+@pytest.mark.parametrize("last_event_id", ["0", "1", "99", "abc", "-1", "9" * 40])
 async def test_an_unusable_last_event_id_asks_for_a_refresh(
     app: RunningApp, database: Database, last_event_id: str
 ) -> None:
+    account_id = await app.create_account()
     for paused in (True, False, True):
-        await change(database, paused)
+        await change(database, account_id, paused)
     async with database.unit_of_work() as session:
         await prune_events(session, keep=1)
     async with app.signed_in_client() as (client, _), event_stream(client, last_event_id) as events:
@@ -133,7 +142,7 @@ async def test_the_listener_reconnects_and_catches_up(app: RunningApp, database:
             return not app.context.listener.connected.is_set()
 
         await eventually(disconnected)
-        await change(database, True)
+        await change(database, await app.create_account(), True)
 
         assert await next_event(events) == Received("state", "1")
         assert await next_event(events) == Received("refresh", "1")
@@ -142,11 +151,12 @@ async def test_the_listener_reconnects_and_catches_up(app: RunningApp, database:
 async def test_a_resuming_client_never_receives_an_id_it_already_has(
     app: RunningApp, database: Database
 ) -> None:
+    account_id = await app.create_account()
     for paused in (True, False, True):
-        await change(database, paused)
+        await change(database, account_id, paused)
     async with app.signed_in_client() as (client, _), event_stream(client, "3") as events:
         for event_id in (1, 2, 3, 4):
-            app.context.broker.publish(LiveMessage(event="state", id=event_id))
+            app.context.broker.publish(account_id, LiveMessage(event="state", id=event_id))
 
         assert await next_event(events) == Received("state", "4")
 
@@ -156,26 +166,28 @@ async def test_open_streams_follow_ids_that_start_again(
 ) -> None:
     async with app.signed_in_client() as (client, _), event_stream(client) as events:
         await next_event(events)
+        account_id = await app.create_account()
         for paused in (True, False, True):
-            await change(database, paused)
+            await change(database, account_id, paused)
         for event_id in ("1", "2", "3"):
             assert await next_event(events) == Received("state", event_id)
 
         async with database.unit_of_work() as session:
-            await session.execute(text("TRUNCATE events RESTART IDENTITY"))
+            await session.execute(text("TRUNCATE account_events RESTART IDENTITY"))
         await terminate_listener(database)
 
         assert await next_event(events) == Received("refresh", "0")
-        await change(database, False)
+        await change(database, account_id, False)
         assert await next_event(events) == Received("state", "1")
 
 
 async def test_a_subscriber_that_falls_behind_is_disconnected() -> None:
     broker = Broker(queue_size=2)
-    slow = broker.subscribe(uuid4())
+    account_id = uuid4()
+    slow = broker.subscribe(account_session(account_id))
 
     for event_id in range(3):
-        broker.publish(LiveMessage(event="state", id=event_id))
+        broker.publish(account_id, LiveMessage(event="state", id=event_id))
 
     assert broker.subscriber_count == 0
     with pytest.raises(asyncio.QueueShutDown):
@@ -186,7 +198,7 @@ async def test_a_closed_broker_accepts_no_new_subscribers() -> None:
     broker = Broker(queue_size=2)
     broker.close()
 
-    subscription = broker.subscribe(uuid4())
+    subscription = broker.subscribe(account_session(uuid4()))
 
     assert broker.subscriber_count == 0
     with pytest.raises(asyncio.QueueShutDown):

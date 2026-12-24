@@ -22,7 +22,6 @@ from applywell.db.events import send_heartbeat
 from applywell.db.models import AccountRecord, AccountSessionRecord
 from applywell.schemas.accounts import Credentials, SignedIn
 from applywell.schemas.agent import AgentState
-from applywell.web.live.broker import LiveMessage
 from applywell.web.routes import overview
 from tests.conftest import eventually
 from tests.tcp_link import TcpLink
@@ -84,9 +83,10 @@ async def open_streams(app: RunningApp, count: int) -> None:
     await eventually(reached, 10)
 
 
-async def pause(database: Database) -> None:
-    async with database.unit_of_work() as session:
-        await set_paused(session, True)
+async def pause(app: RunningApp) -> None:
+    account_id = await app.create_account()
+    async with app.context.database.unit_of_work() as session:
+        await set_paused(session, account_id, True)
 
 
 async def test_more_tabs_than_the_browser_has_connections_stay_usable(
@@ -107,14 +107,14 @@ async def test_more_tabs_than_the_browser_has_connections_stay_usable(
 
 
 async def test_a_tab_hidden_during_a_change_shows_it_when_shown_again(
-    browser: BrowserContext, quiet_app: RunningApp, database: Database
+    browser: BrowserContext, quiet_app: RunningApp
 ) -> None:
     page = await open_dashboard(browser, quiet_app)
     await open_streams(quiet_app, 1)
     await set_hidden(page, True)
     await open_streams(quiet_app, 0)
 
-    await pause(database)
+    await pause(quiet_app)
     await set_hidden(page, False)
 
     await expect(page.get_by_text("Paused", exact=True)).to_be_visible()
@@ -122,7 +122,7 @@ async def test_a_tab_hidden_during_a_change_shows_it_when_shown_again(
 
 
 async def test_a_page_kept_for_back_and_forward_releases_and_reopens_its_stream(
-    browser: BrowserContext, quiet_app: RunningApp, database: Database
+    browser: BrowserContext, quiet_app: RunningApp
 ) -> None:
     page = await open_dashboard(browser, quiet_app)
     await open_streams(quiet_app, 1)
@@ -131,7 +131,7 @@ async def test_a_page_kept_for_back_and_forward_releases_and_reopens_its_stream(
         "() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))"
     )
     await open_streams(quiet_app, 0)
-    await pause(database)
+    await pause(quiet_app)
     await page.evaluate(
         "() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))"
     )
@@ -141,7 +141,7 @@ async def test_a_page_kept_for_back_and_forward_releases_and_reopens_its_stream(
 
 
 async def test_a_hidden_tab_does_not_retry_a_refused_stream(
-    browser: BrowserContext, quiet_app: RunningApp, database: Database
+    browser: BrowserContext, quiet_app: RunningApp
 ) -> None:
     page = await open_dashboard(browser, quiet_app)
     await open_streams(quiet_app, 1)
@@ -162,12 +162,12 @@ async def test_a_hidden_tab_does_not_retry_a_refused_stream(
 
     await open_streams(quiet_app, 1)
     await expect(page.get_by_text("Lost contact with")).to_be_hidden()
-    await pause(database)
+    await pause(quiet_app)
     await expect(page.get_by_text("Paused", exact=True)).to_be_visible()
 
 
 async def test_only_the_submitted_form_shows_that_it_is_busy(
-    browser: BrowserContext, quiet_app: RunningApp, database: Database
+    browser: BrowserContext, quiet_app: RunningApp
 ) -> None:
     page = await open_dashboard(browser, quiet_app)
     await open_streams(quiet_app, 1)
@@ -180,7 +180,7 @@ async def test_only_the_submitted_form_shows_that_it_is_busy(
         return bool(held)
 
     await page.route("**/agent/**", hold)
-    await pause(database)
+    await pause(quiet_app)
     await eventually(holding)
     await expect(page.locator("#agent-status.htmx-request")).to_be_visible()
     await expect(page.locator(".button__busy")).to_be_hidden()
@@ -491,14 +491,14 @@ async def assert_nothing_is_asked_again(page: Page, requests: list[Request]) -> 
 async def test_try_again_fetches_the_status_when_no_event_will_follow(
     browser: BrowserContext, quiet_app: RunningApp, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def exhausted(_: object) -> AgentState:
+    async def exhausted(*_: object) -> AgentState:
         raise exc.TimeoutError("QueuePool limit reached")
 
     page = await open_dashboard(browser, quiet_app)
     await open_streams(quiet_app, 1)
     with monkeypatch.context() as patched:
         patched.setattr(overview, "get_agent_state", exhausted)
-        quiet_app.context.broker.publish(LiveMessage(event="refresh"))
+        quiet_app.context.broker.publish_to_everyone("refresh")
         retry = page.get_by_role("button", name="Try again")
         await expect(retry).to_be_visible()
 

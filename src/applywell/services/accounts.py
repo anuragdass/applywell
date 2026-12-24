@@ -64,7 +64,6 @@ class AccountService:
             return not await any_account_exists(session)
 
     async def register(self, credentials: Credentials) -> SignedIn:
-        # Only the first account can be created until data is separated per account.
         if not await self.sign_up_open():
             raise SignUpClosedError
         check_new_password(credentials.email, credentials.password)
