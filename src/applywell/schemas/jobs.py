@@ -15,7 +15,12 @@ from pydantic import (
 type Platform = Literal["greenhouse", "ashby", "lever"]
 type Workplace = Literal["remote", "hybrid", "onsite"]
 type FeedFailure = Literal[
-    "board_name_invalid", "board_not_found", "board_unavailable", "response_invalid"
+    "board_name_invalid",
+    "board_not_found",
+    "board_unavailable",
+    "job_id_invalid",
+    "job_not_found",
+    "response_invalid",
 ]
 
 BoardName = Annotated[
