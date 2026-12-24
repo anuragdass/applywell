@@ -1,5 +1,8 @@
 import asyncio
+import logging
 import random
+
+import pytest
 
 from applywell.db.agent_state import get_agent_state, set_paused
 from applywell.db.connection import Database
@@ -76,6 +79,20 @@ async def test_pruning_keeps_the_newest_events(database: Database) -> None:
         assert await can_resume_after(session, ids[2])
         assert not await can_resume_after(session, ids[1])
         assert not await can_resume_after(session, ids[-1] + 1)
+
+
+async def test_pruning_does_not_read_the_removed_events_back(
+    database: Database, caplog: pytest.LogCaptureFixture
+) -> None:
+    for _ in range(2):
+        await write_event(database)
+    caplog.set_level(logging.INFO, logger="sqlalchemy.engine")
+
+    async with database.unit_of_work() as session:
+        await prune_events(session, keep=1)
+
+    [deletion] = [message for message in caplog.messages if message.startswith("DELETE")]
+    assert "RETURNING" not in deletion
 
 
 async def test_pruning_fewer_events_than_the_limit_removes_nothing(database: Database) -> None:

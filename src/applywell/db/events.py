@@ -1,6 +1,7 @@
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from applywell.db.deletes import delete_backlog
 from applywell.db.models import EventRecord
 from applywell.schemas.events import AgentStateChanged, Event, EventKind
 
@@ -50,4 +51,4 @@ async def prune_events(session: AsyncSession, keep: int) -> None:
         .limit(1)
         .scalar_subquery()
     )
-    await session.execute(delete(EventRecord).where(EventRecord.id < oldest_kept))
+    await session.execute(delete_backlog(EventRecord).where(EventRecord.id < oldest_kept))

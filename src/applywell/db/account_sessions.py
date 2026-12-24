@@ -6,6 +6,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from applywell.db.deletes import delete_backlog
 from applywell.db.models import AccountRecord, AccountSessionRecord
 from applywell.schemas.accounts import Account, AccountSession, LiveSession
 
@@ -69,5 +70,5 @@ async def end_account_sessions(
 
 async def delete_expired_sessions(session: AsyncSession) -> None:
     await session.execute(
-        delete(AccountSessionRecord).where(AccountSessionRecord.expires_at <= func.now())
+        delete_backlog(AccountSessionRecord).where(AccountSessionRecord.expires_at <= func.now())
     )
