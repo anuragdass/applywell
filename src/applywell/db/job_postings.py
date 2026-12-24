@@ -1,0 +1,176 @@
+from collections.abc import Sequence
+from itertools import batched
+from uuid import UUID
+
+from sqlalchemy import String, all_, any_, func, literal, or_, select, update
+from sqlalchemy.dialects.postgresql import ARRAY, insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from applywell.db.models import JobBoardRecord, JobPostingRecord
+from applywell.schemas.job_boards import BoardRead, JobBoard, JobBoardAddress, RefreshSummary
+from applywell.schemas.jobs import (
+    BoardListing,
+    FeedFailure,
+    JobPosting,
+    RejectedPosting,
+)
+
+_BATCH_SIZE = 500
+_CONTENT = (
+    JobPostingRecord.company,
+    JobPostingRecord.title,
+    JobPostingRecord.locations,
+    JobPostingRecord.workplace,
+    JobPostingRecord.description,
+    JobPostingRecord.url,
+    JobPostingRecord.source_published_at,
+    JobPostingRecord.source_updated_at,
+)
+
+
+class JobBoardExistsError(Exception):
+    pass
+
+
+class JobBoardNotFoundError(Exception):
+    pass
+
+
+async def add_job_board(session: AsyncSession, address: JobBoardAddress) -> JobBoard:
+    record = await session.scalar(
+        insert(JobBoardRecord)
+        .values(address.model_dump())
+        .on_conflict_do_nothing()
+        .returning(JobBoardRecord)
+    )
+    if record is None:
+        raise JobBoardExistsError("this job board is already stored")
+    return JobBoard.model_validate(record)
+
+
+async def start_board_read(session: AsyncSession, board_id: UUID) -> BoardRead:
+    result = await session.execute(
+        select(JobBoardRecord, func.clock_timestamp()).where(JobBoardRecord.id == board_id)
+    )
+    row = result.one_or_none()
+    if row is None:
+        raise JobBoardNotFoundError("there is no such job board")
+    record, started_at = row
+    return BoardRead(board=JobBoard.model_validate(record), started_at=started_at)
+
+
+async def record_read_failure(session: AsyncSession, read: BoardRead, failure: FeedFailure) -> None:
+    await session.execute(
+        update(JobBoardRecord)
+        .where(
+            JobBoardRecord.id == read.board.id,
+            or_(
+                JobBoardRecord.last_checked_at.is_(None),
+                JobBoardRecord.last_checked_at < read.started_at,
+            ),
+        )
+        .values(last_checked_at=read.started_at, last_failure=failure)
+    )
+
+
+async def save_listing(
+    session: AsyncSession, read: BoardRead, listing: BoardListing
+) -> RefreshSummary:
+    # The lock makes saves of one board take turns, so what one reads here stays true until commit.
+    board = await session.scalar(
+        select(JobBoardRecord)
+        .where(JobBoardRecord.id == read.board.id)
+        .with_for_update(key_share=True)
+    )
+    if board is None:
+        raise JobBoardNotFoundError("there is no such job board")
+    rejected = len(listing.rejected)
+    if board.last_succeeded_at is not None and read.started_at <= board.last_succeeded_at:
+        return RefreshSummary(rejected=rejected, superseded=True)
+    new = changed = reopened = 0
+    for postings in batched(listing.postings, _BATCH_SIZE, strict=False):
+        saved = await _save_postings(session, read, postings)
+        new += saved.new
+        changed += saved.changed
+        reopened += saved.reopened
+    closed = await _close_missing(session, read, listing.rejected)
+    board.last_succeeded_at = read.started_at
+    if board.last_checked_at is None or board.last_checked_at <= read.started_at:
+        board.last_checked_at = read.started_at
+        board.last_failure = None
+    return RefreshSummary(
+        new=new, changed=changed, closed=closed, reopened=reopened, rejected=rejected
+    )
+
+
+async def _save_postings(
+    session: AsyncSession, read: BoardRead, postings: Sequence[JobPosting]
+) -> RefreshSummary:
+    external_ids = literal([posting.external_id for posting in postings], ARRAY(String))
+    these = (
+        JobPostingRecord.board_id == read.board.id,
+        JobPostingRecord.external_id == any_(external_ids),
+    )
+    stored = await session.execute(
+        select(func.count(), func.count(JobPostingRecord.closed_at)).where(*these)
+    )
+    known, reopened = stored.one()
+    upsert = insert(JobPostingRecord)
+    written = await session.scalars(
+        upsert.on_conflict_do_update(
+            index_elements=[JobPostingRecord.board_id, JobPostingRecord.external_id],
+            set_={column.key: upsert.excluded[column.key] for column in _CONTENT},
+            where=or_(
+                *(column.is_distinct_from(upsert.excluded[column.key]) for column in _CONTENT)
+            ),
+        ).returning(JobPostingRecord.id),
+        [_row(read, posting) for posting in postings],
+        execution_options={"render_nulls": True},
+    )
+    new = len(postings) - known
+    changed = len(written.all()) - new
+    await session.execute(
+        update(JobPostingRecord)
+        .where(*these, JobPostingRecord.last_seen_at < read.started_at)
+        .values(last_seen_at=read.started_at, closed_at=None)
+        .execution_options(synchronize_session=False)
+    )
+    return RefreshSummary(new=new, changed=changed, reopened=reopened, rejected=0)
+
+
+def _row(read: BoardRead, posting: JobPosting) -> dict[str, object]:
+    return {
+        "board_id": read.board.id,
+        "external_id": posting.external_id,
+        "company": posting.company,
+        "title": posting.title,
+        "locations": list(posting.locations),
+        "workplace": posting.workplace,
+        "description": posting.description,
+        "url": str(posting.url),
+        "source_published_at": posting.published_at,
+        "source_updated_at": posting.updated_at,
+        "first_seen_at": read.started_at,
+        "last_seen_at": read.started_at,
+    }
+
+
+async def _close_missing(
+    session: AsyncSession, read: BoardRead, rejected: Sequence[RejectedPosting]
+) -> int:
+    rejected_ids = [posting.external_id for posting in rejected if posting.external_id is not None]
+    if len(rejected_ids) < len(rejected):
+        return 0
+    closed = await session.scalars(
+        update(JobPostingRecord)
+        .where(
+            JobPostingRecord.board_id == read.board.id,
+            JobPostingRecord.closed_at.is_(None),
+            JobPostingRecord.last_seen_at < read.started_at,
+            JobPostingRecord.external_id != all_(literal(rejected_ids, ARRAY(String))),
+        )
+        .values(closed_at=read.started_at)
+        .returning(JobPostingRecord.id)
+        .execution_options(synchronize_session=False)
+    )
+    return len(closed.all())
