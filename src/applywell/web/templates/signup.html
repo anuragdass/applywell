@@ -2,6 +2,7 @@
 {% import "macros/ui.html" as ui %}
 {% block title %}{{ "Sign in instead" if closed else "Create your account" }}{% endblock %}
 {% block head %}
+<script src="/static/js/password.js" defer></script>
 <script src="/static/js/forms.js" defer></script>
 {% endblock %}
 {% block panel %}
@@ -16,7 +17,7 @@
 <form class="stack" method="post" action="/signup" data-submit-once>
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   {{ ui.field("email", "Email address", value=form.email, errors=form.email_errors, autocomplete="username", email=true, autofocus=form.email_errors or not form.password_errors) }}
-  {{ ui.field("password", "Password", type="password", errors=form.password_errors, hint="At least " ~ min_password_length ~ " characters. A few unrelated words work well.", autocomplete="new-password", autofocus=form.password_errors and not form.email_errors) }}
+  {{ ui.field("password", "Password", type="password", errors=form.password_errors, hint="At least " ~ min_password_length ~ " characters. A few unrelated words work well.", autocomplete="new-password", autofocus=form.password_errors and not form.email_errors, revealable=true) }}
   {{ ui.button("Create account", busy_label="Creating account") }}
 </form>
 {% endif %}

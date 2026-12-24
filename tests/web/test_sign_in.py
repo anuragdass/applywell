@@ -462,6 +462,9 @@ async def test_the_fields_are_marked_up_for_a_password_manager(app: RunningApp) 
         "autocomplete": "current-password",
         "required": None,
     }
+    [reveal] = [item for item in elements(new) if "data-reveal" in item.attributes]
+    assert "hidden" in reveal.attributes
+    assert not [item for item in elements(returning) if "data-reveal" in item.attributes]
 
 
 async def assert_refused_with_a_fresh_form(

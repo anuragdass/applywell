@@ -254,6 +254,38 @@ async def test_signing_out_in_one_tab_takes_the_others_to_sign_in(
     await expect(second).to_have_url(f"{quiet_app.url}/login")
 
 
+async def test_the_password_can_be_shown_while_it_is_chosen(
+    browser: BrowserContext, quiet_app: RunningApp
+) -> None:
+    page = await browser.new_page()
+    await page.goto(f"{quiet_app.url}/signup")
+    field = password_field(page)
+    await field.fill(PASSWORD)
+    await expect(field).to_have_attribute("type", "password")
+
+    await page.get_by_role("checkbox", name="Show password").press("Space")
+    await expect(field).to_have_attribute("type", "text")
+    await page.get_by_role("checkbox", name="Show password").press("Space")
+
+    await expect(field).to_have_attribute("type", "password")
+
+
+async def test_without_javascript_there_is_no_show_password_control_and_sign_up_works(
+    quiet_app: RunningApp,
+) -> None:
+    async with async_playwright() as playwright:
+        chromium = await playwright.chromium.launch()
+        page = await chromium.new_page(java_script_enabled=False)
+        await page.goto(f"{quiet_app.url}/signup")
+        await expect(page.get_by_text("Show password")).to_be_hidden()
+
+        await fill_access_form(page)
+        await page.get_by_role("button", name="Create account").click()
+
+        await expect(page.get_by_role("heading", name="Overview")).to_be_visible()
+        await chromium.close()
+
+
 async def click_twice(page: Page) -> None:
     box = await page.get_by_role("button", name="Create account").bounding_box()
     assert box
