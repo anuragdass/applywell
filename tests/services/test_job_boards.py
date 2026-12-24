@@ -1,0 +1,590 @@
+import asyncio
+from collections.abc import AsyncGenerator, Callable, Coroutine
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from uuid import UUID, uuid7
+
+import httpx2
+import pytest
+from pydantic import JsonValue
+from sqlalchemy import exc, select, text
+
+from applywell.clients.job_feed import (
+    BoardNameInvalidError,
+    BoardNotFoundError,
+    BoardUnavailableError,
+    FeedResponseInvalidError,
+    JobFeedError,
+)
+from applywell.config import Settings
+from applywell.db.connection import DATABASE_UNAVAILABLE, Database
+from applywell.db.job_postings import JobBoardNotFoundError, add_job_board
+from applywell.db.models import JobBoardRecord, JobPostingRecord
+from applywell.schemas.job_boards import JobBoardAddress, RefreshSummary
+from applywell.services.job_boards import refresh_job_board
+from tests.conftest import eventually
+from tests.job_feeds import greenhouse_job
+
+type Respond = Callable[[httpx2.Request], httpx2.Response]
+type Handler = Respond | Callable[[httpx2.Request], Coroutine[None, None, httpx2.Response]]
+
+SAVER_NAME = "applywell-saver"
+ORCHARD = JobBoardAddress(platform="greenhouse", name="example-orchard")
+
+
+def feed(*jobs: JsonValue) -> Respond:
+    return lambda request: httpx2.Response(200, json={"jobs": list(jobs)})
+
+
+def answer(status: int, **headers: str) -> Respond:
+    return lambda request: httpx2.Response(status, headers=headers, content=b"not a job list")
+
+
+async def add(database: Database, address: JobBoardAddress = ORCHARD) -> UUID:
+    async with database.unit_of_work() as session:
+        return (await add_job_board(session, address)).id
+
+
+async def refresh(
+    database: Database, settings: Settings, board_id: UUID, handler: Handler
+) -> RefreshSummary:
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as http:
+        return await refresh_job_board(board_id, database=database, http=http, settings=settings)
+
+
+async def stored_board(database: Database, board_id: UUID) -> JobBoardRecord:
+    async with database.unit_of_work() as session:
+        return await session.get_one(JobBoardRecord, board_id)
+
+
+async def stored_postings(database: Database) -> dict[str, JobPostingRecord]:
+    async with database.unit_of_work() as session:
+        records = await session.scalars(select(JobPostingRecord))
+        return {record.external_id: record for record in records}
+
+
+async def open_ids(database: Database) -> set[str]:
+    postings = await stored_postings(database)
+    return {key for key, posting in postings.items() if posting.closed_at is None}
+
+
+def stored_fields(posting: JobPostingRecord) -> dict[str, object]:
+    return {
+        column.key: getattr(posting, column.key)
+        for column in JobPostingRecord.__table__.columns
+        if column.key != "last_seen_at"
+    }
+
+
+@pytest.fixture
+async def saver(settings: Settings, database: Database) -> AsyncGenerator[Database]:
+    saver = Database(
+        settings.model_copy(update={"db_statement_timeout_seconds": 2}),
+        SAVER_NAME,
+        pool_size=1,
+        max_overflow=0,
+    )
+    yield saver
+    await saver.dispose()
+
+
+async def test_the_first_refresh_saves_every_posting(
+    database: Database, settings: Settings
+) -> None:
+    board_id = await add(database)
+
+    summary = await refresh(
+        database, settings, board_id, feed(greenhouse_job(1), greenhouse_job(2))
+    )
+
+    assert summary == RefreshSummary(new=2, rejected=0)
+    postings = await stored_postings(database)
+    assert postings.keys() == {"1", "2"}
+    first = postings["1"]
+    board = await stored_board(database, board_id)
+    assert first.board_id == board_id
+    assert first.company == "Example Orchard"
+    assert first.title == "Gardener 1"
+    assert first.locations == ["Lisbon", "Porto"]
+    assert first.workplace is None
+    assert first.description == "Grow things."
+    assert first.url == "https://jobs.example.com/orchard/1"
+    assert first.source_published_at == datetime(2026, 3, 2, 9, tzinfo=UTC)
+    assert first.source_updated_at == datetime(2026, 3, 3, 9, tzinfo=UTC)
+    assert first.first_seen_at == first.last_seen_at == board.last_succeeded_at
+    assert first.closed_at is None
+    assert board.last_checked_at == board.last_succeeded_at
+    assert board.last_failure is None
+
+
+async def test_an_identical_refresh_changes_only_when_postings_were_last_seen(
+    database: Database, settings: Settings
+) -> None:
+    board_id = await add(database)
+    jobs = feed(greenhouse_job(1), greenhouse_job(2, company_name=None, first_published=None))
+    await refresh(database, settings, board_id, jobs)
+    before = await stored_postings(database)
+
+    summary = await refresh(database, settings, board_id, jobs)
+
+    after = await stored_postings(database)
+    assert summary == RefreshSummary(rejected=0)
+    for key, posting in after.items():
+        assert stored_fields(posting) == stored_fields(before[key])
+        assert posting.last_seen_at > before[key].last_seen_at
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"title": "Head Gardener"},
+        {"content": "&lt;p&gt;Grow other things.&lt;/p&gt;"},
+        {"company_name": None},
+        {"location": {"name": "Porto"}},
+        {"absolute_url": "https://jobs.example.com/moved"},
+        {"first_published": None},
+        {"updated_at": "2026-04-01T09:00:00+00:00"},
+    ],
+    ids=["title", "text", "company", "location", "link", "published", "updated"],
+)
+async def test_a_different_posting_counts_as_changed(
+    database: Database, settings: Settings, change: dict[str, JsonValue]
+) -> None:
+    board_id = await add(database)
+    await refresh(database, settings, board_id, feed(greenhouse_job(1), greenhouse_job(2)))
+    before = (await stored_postings(database))["1"]
+
+    summary = await refresh(
+        database, settings, board_id, feed(greenhouse_job(1, **change), greenhouse_job(2))
+    )
+
+    after = (await stored_postings(database))["1"]
+    assert summary == RefreshSummary(changed=1, rejected=0)
+    assert stored_fields(after) != stored_fields(before)
+    assert after.first_seen_at == before.first_seen_at
+
+
+async def test_a_different_workplace_counts_as_changed(
+    database: Database, settings: Settings
+) -> None:
+    board_id = await add(database, JobBoardAddress(platform="ashby", name="example-orchard"))
+
+    def ashby(workplace: str) -> Respond:
+        job = {
+            "id": "a1",
+            "title": "Gardener",
+            "jobUrl": "https://jobs.example.com/a1",
+            "isListed": True,
+            "workplaceType": workplace,
+        }
+        return lambda request: httpx2.Response(200, json={"jobs": [job]})
+
+    await refresh(database, settings, board_id, ashby("Remote"))
+
+    summary = await refresh(database, settings, board_id, ashby("OnSite"))
+
+    assert summary == RefreshSummary(changed=1, rejected=0)
+    assert (await stored_postings(database))["a1"].workplace == "onsite"
+
+
+async def test_a_posting_that_leaves_is_closed_and_one_that_returns_is_reopened(
+    database: Database, settings: Settings
+) -> None:
+    board_id = await add(database)
+    both = feed(greenhouse_job(1), greenhouse_job(2))
+    await refresh(database, settings, board_id, both)
+    first_seen = (await stored_postings(database))["2"].first_seen_at
+
+    gone = await refresh(database, settings, board_id, feed(greenhouse_job(1)))
+    closed_at = (await stored_postings(database))["2"].closed_at
+    still_gone = await refresh(database, settings, board_id, feed(greenhouse_job(1)))
+    kept_closed_at = (await stored_postings(database))["2"].closed_at
+    back = await refresh(database, settings, board_id, both)
+
+    returned = (await stored_postings(database))["2"]
+    assert gone == RefreshSummary(closed=1, rejected=0)
+    assert still_gone == RefreshSummary(rejected=0)
+    assert closed_at is not None
+    assert kept_closed_at == closed_at
+    assert back == RefreshSummary(reopened=1, rejected=0)
+    assert returned.closed_at is None
+    assert returned.first_seen_at == first_seen
+    assert returned.last_seen_at > closed_at
+
+
+async def test_a_posting_that_returns_with_new_text_is_reopened_and_changed(
+    database: Database, settings: Settings
+) -> None:
+    board_id = await add(database)
+    await refresh(database, settings, board_id, feed(greenhouse_job(1)))
+    await refresh(database, settings, board_id, feed())
+
+    summary = await refresh(database, settings, board_id, feed(greenhouse_job(1, title="New")))
+
+    assert summary == RefreshSummary(changed=1, reopened=1, rejected=0)
+
+
+async def test_an_empty_board_closes_what_it_had(database: Database, settings: Settings) -> None:
+    board_id = await add(database)
+    await refresh(database, settings, board_id, feed(greenhouse_job(1), greenhouse_job(2)))
+
+    summary = await refresh(database, settings, board_id, feed())
+
+    assert summary == RefreshSummary(closed=2, rejected=0)
+    assert await open_ids(database) == set()
+    assert len(await stored_postings(database)) == 2
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {"title": None},
+        {"title": "x" * 1001},
+        {"company_name": "x" * 1001},
+        {"location": {"name": "x" * 1001}},
+        {"location": {"name": ";".join(str(number) for number in range(501))}},
+        {"content": "x" * 500_001},
+        {"content": "a&#38;b\x00"},
+        {"title": "a\x00b"},
+        {"first_published": "0001-01-01T00:00:00+14:00"},
+        {"updated_at": "9999-12-31T23:59:59-14:00"},
+    ],
+    ids=[
+        "no title",
+        "long title",
+        "long company",
+        "long location",
+        "many locations",
+        "long text",
+        "nul in text",
+        "nul in title",
+        "ancient date",
+        "far future date",
+    ],
+)
+async def test_a_rejected_posting_is_not_closed(
+    database: Database, settings: Settings, broken: dict[str, JsonValue]
+) -> None:
+    board_id = await add(database)
+    await refresh(database, settings, board_id, feed(greenhouse_job(1), greenhouse_job(2)))
+    before = (await stored_postings(database))["1"]
+
+    summary = await refresh(database, settings, board_id, feed(greenhouse_job(1, **broken)))
+
+    assert summary == RefreshSummary(closed=1, rejected=1)
+    assert await open_ids(database) == {"1"}
+    assert stored_fields((await stored_postings(database))["1"]) == stored_fields(before)
+
+
+@pytest.mark.parametrize("nameless", [{"title": "no id"}, "not an object"])
+async def test_a_rejected_posting_without_an_id_stops_every_closing(
+    database: Database, settings: Settings, nameless: JsonValue
+) -> None:
+    board_id = await add(database)
+    await refresh(database, settings, board_id, feed(greenhouse_job(1), greenhouse_job(2)))
+
+    summary = await refresh(database, settings, board_id, feed(greenhouse_job(3), nameless))
+
+    assert summary == RefreshSummary(new=1, rejected=1)
+    assert await open_ids(database) == {"1", "2", "3"}
+
+
+@dataclass(frozen=True)
+class Failure:
+    handler: Respond
+    error: type[JobFeedError]
+    code: str
+    retry_after_seconds: float | None = None
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        Failure(answer(404), BoardNotFoundError, "board_not_found"),
+        Failure(
+            answer(429, **{"Retry-After": "90"}), BoardUnavailableError, "board_unavailable", 90
+        ),
+        Failure(answer(503), BoardUnavailableError, "board_unavailable"),
+        Failure(answer(200), FeedResponseInvalidError, "response_invalid"),
+    ],
+    ids=["removed", "rate limited", "server error", "unreadable"],
+)
+async def test_a_failed_read_is_recorded_and_closes_nothing(
+    database: Database, settings: Settings, failure: Failure
+) -> None:
+    board_id = await add(database)
+    await refresh(database, settings, board_id, feed(greenhouse_job(1)))
+    succeeded = await stored_board(database, board_id)
+
+    with pytest.raises(failure.error) as raised:
+        await refresh(database, settings, board_id, failure.handler)
+
+    failed = await stored_board(database, board_id)
+    assert getattr(raised.value, "retry_after_seconds", None) == failure.retry_after_seconds
+    assert failed.last_failure == failure.code
+    assert failed.last_checked_at is not None
+    assert succeeded.last_checked_at is not None
+    assert failed.last_checked_at > succeeded.last_checked_at
+    assert failed.last_succeeded_at == succeeded.last_succeeded_at
+    assert await open_ids(database) == {"1"}
+
+    await refresh(database, settings, board_id, feed(greenhouse_job(1)))
+    assert (await stored_board(database, board_id)).last_failure is None
+
+
+async def test_a_board_name_the_site_cannot_have_is_recorded(
+    database: Database, settings: Settings
+) -> None:
+    board_id = await add(database, JobBoardAddress(platform="greenhouse", name="with space"))
+
+    with pytest.raises(BoardNameInvalidError):
+        await refresh(database, settings, board_id, feed())
+
+    assert (await stored_board(database, board_id)).last_failure == "board_name_invalid"
+
+
+async def test_no_database_session_is_held_while_the_feed_is_read(
+    database: Database, settings: Settings, saver: Database
+) -> None:
+    board_id = await add(database)
+
+    async def handler(request: httpx2.Request) -> httpx2.Response:
+        async with asyncio.timeout(5):
+            await saver.ping()
+        return httpx2.Response(200, json={"jobs": [greenhouse_job(1)]})
+
+    assert (await refresh(saver, settings, board_id, handler)).new == 1
+
+
+async def test_an_unknown_board_is_an_error_before_any_request(
+    database: Database, settings: Settings
+) -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        raise AssertionError("no request expected")
+
+    with pytest.raises(JobBoardNotFoundError):
+        await refresh(database, settings, uuid7(), handler)
+
+
+async def test_a_crash_while_reading_leaves_the_board_as_it_was(
+    database: Database, settings: Settings
+) -> None:
+    board_id = await add(database)
+
+    def crash(request: httpx2.Request) -> httpx2.Response:
+        raise RuntimeError("crash")
+
+    with pytest.raises(RuntimeError):
+        await refresh(database, settings, board_id, crash)
+
+    board = await stored_board(database, board_id)
+    assert board.last_checked_at is None
+    assert board.last_failure is None
+
+
+@pytest.mark.parametrize(
+    ("address", "location", "payload"),
+    [
+        (
+            JobBoardAddress(platform="ashby", name="Example Orchard"),
+            "api.ashbyhq.com/posting-api/job-board/Example%20Orchard",
+            {
+                "jobs": [
+                    {
+                        "id": "a1",
+                        "title": "Gardener",
+                        "jobUrl": "https://jobs.example.com/a1",
+                        "isListed": True,
+                        "isRemote": True,
+                    }
+                ]
+            },
+        ),
+        (
+            JobBoardAddress(platform="lever", name="example-orchard", region="eu"),
+            "api.eu.lever.co/v0/postings/example-orchard",
+            [{"id": "a1", "text": "Gardener", "hostedUrl": "https://jobs.example.com/a1"}],
+        ),
+    ],
+    ids=["ashby", "lever eu"],
+)
+async def test_each_board_is_read_from_its_own_site(
+    database: Database,
+    settings: Settings,
+    address: JobBoardAddress,
+    location: str,
+    payload: JsonValue,
+) -> None:
+    board_id = await add(database, address)
+    asked: list[str] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        path = request.url.raw_path.decode().partition("?")[0]
+        asked.append(request.url.host + path)
+        return httpx2.Response(200, json=payload)
+
+    summary = await refresh(database, settings, board_id, handler)
+
+    assert summary.new == 1
+    assert asked == [location]
+
+
+async def test_the_same_id_on_two_boards_is_two_postings(
+    database: Database, settings: Settings
+) -> None:
+    first = await add(database)
+    second = await add(database, JobBoardAddress(platform="greenhouse", name="other-orchard"))
+    await refresh(database, settings, first, feed(greenhouse_job(1)))
+
+    summary = await refresh(database, settings, second, feed(greenhouse_job(1, title="Other")))
+    await refresh(database, settings, second, feed())
+
+    async with database.unit_of_work() as session:
+        records = (await session.scalars(select(JobPostingRecord))).all()
+    assert summary.new == 1
+    assert {(record.board_id, record.closed_at is None) for record in records} == {
+        (first, True),
+        (second, False),
+    }
+
+
+async def slow_refresh(
+    database: Database, settings: Settings, board_id: UUID, handler: Respond
+) -> tuple[asyncio.Task[RefreshSummary], asyncio.Event]:
+    asked = asyncio.Event()
+    release = asyncio.Event()
+
+    async def held(request: httpx2.Request) -> httpx2.Response:
+        asked.set()
+        await release.wait()
+        return handler(request)
+
+    task = asyncio.create_task(refresh(database, settings, board_id, held))
+    await asked.wait()
+    return task, release
+
+
+async def test_an_older_read_that_finishes_last_changes_nothing(
+    database: Database, settings: Settings
+) -> None:
+    board_id = await add(database)
+    old, release = await slow_refresh(
+        database, settings, board_id, feed(greenhouse_job(1, title="Old"), greenhouse_job(2))
+    )
+    await refresh(database, settings, board_id, feed(greenhouse_job(1), greenhouse_job(3)))
+    newer = await stored_board(database, board_id)
+
+    release.set()
+
+    assert await old == RefreshSummary(rejected=0, superseded=True)
+    postings = await stored_postings(database)
+    assert await open_ids(database) == {"1", "3"}
+    assert postings.keys() == {"1", "3"}
+    assert postings["1"].title == "Gardener 1"
+    assert (await stored_board(database, board_id)).last_succeeded_at == newer.last_succeeded_at
+
+
+async def test_an_older_failure_does_not_replace_a_newer_success(
+    database: Database, settings: Settings
+) -> None:
+    board_id = await add(database)
+    old, release = await slow_refresh(database, settings, board_id, answer(503))
+    await refresh(database, settings, board_id, feed(greenhouse_job(1)))
+    newer = await stored_board(database, board_id)
+
+    release.set()
+
+    with pytest.raises(BoardUnavailableError):
+        await old
+    board = await stored_board(database, board_id)
+    assert board.last_failure is None
+    assert board.last_checked_at == newer.last_checked_at
+
+
+async def test_an_older_success_is_saved_and_the_newer_failure_stays(
+    database: Database, settings: Settings
+) -> None:
+    board_id = await add(database)
+    old, release = await slow_refresh(database, settings, board_id, feed(greenhouse_job(1)))
+    with pytest.raises(BoardUnavailableError):
+        await refresh(database, settings, board_id, answer(503))
+    failed = await stored_board(database, board_id)
+
+    release.set()
+
+    assert (await old).new == 1
+    board = await stored_board(database, board_id)
+    assert board.last_failure == "board_unavailable"
+    assert board.last_checked_at == failed.last_checked_at
+    assert board.last_succeeded_at is not None
+    assert board.last_checked_at is not None
+    assert board.last_succeeded_at < board.last_checked_at
+
+
+async def test_many_refreshes_at_once_leave_one_row_for_each_posting(
+    database: Database, settings: Settings
+) -> None:
+    board_id = await add(database)
+    jobs = [greenhouse_job(number) for number in range(1200)]
+    feeds = [feed(*jobs), feed(*reversed(jobs))] * 3
+
+    summaries = await asyncio.gather(
+        *(refresh(database, settings, board_id, handler) for handler in feeds)
+    )
+
+    assert sum(summary.new for summary in summaries) == 1200
+    assert sum(summary.changed + summary.closed + summary.reopened for summary in summaries) == 0
+    assert len(await stored_postings(database)) == 1200
+
+
+async def saver_is_waiting_for_a_lock(database: Database) -> bool:
+    async with database.unit_of_work() as session:
+        waiting = await session.scalar(
+            text(
+                "SELECT count(*) FROM pg_stat_activity "
+                "WHERE application_name = :name AND wait_event_type = 'Lock'"
+            ),
+            {"name": SAVER_NAME},
+        )
+    return bool(waiting == 1)
+
+
+@pytest.mark.parametrize(
+    ("lose_the_connection", "error"),
+    [(False, exc.OperationalError), (True, DATABASE_UNAVAILABLE)],
+    ids=["statement timeout", "lost connection"],
+)
+async def test_a_save_that_fails_part_way_saves_nothing(
+    database: Database,
+    settings: Settings,
+    saver: Database,
+    lose_the_connection: bool,
+    error: type[Exception] | tuple[type[Exception], ...],
+) -> None:
+    board_id = await add(database)
+    await refresh(database, settings, board_id, feed(*map(greenhouse_job, range(600))))
+    before = await stored_board(database, board_id)
+    changed = feed(*(greenhouse_job(number, title="Renamed") for number in range(1, 601)))
+
+    async with database.unit_of_work() as blocker:
+        await blocker.execute(
+            text("SELECT 1 FROM job_postings WHERE external_id = '550' FOR UPDATE")
+        )
+        saving = asyncio.create_task(refresh(saver, settings, board_id, changed))
+        await eventually(lambda: saver_is_waiting_for_a_lock(database))
+        if lose_the_connection:
+            await blocker.execute(
+                text(
+                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                    "WHERE application_name = :name"
+                ),
+                {"name": SAVER_NAME},
+            )
+        with pytest.raises(error):
+            await saving
+
+    postings = await stored_postings(database)
+    assert len(postings) == 600
+    assert all(posting.title.startswith("Gardener") for posting in postings.values())
+    assert all(posting.closed_at is None for posting in postings.values())
+    assert (await stored_board(database, board_id)).last_succeeded_at == before.last_succeeded_at
