@@ -11,13 +11,13 @@ from playwright.async_api import (
 )
 from sqlalchemy import exc
 
-from job_agent.config import Settings
-from job_agent.db.agent_state import set_paused
-from job_agent.db.connection import Database
-from job_agent.db.events import send_heartbeat
-from job_agent.schemas.agent import AgentState
-from job_agent.web.live.broker import LiveMessage
-from job_agent.web.routes import overview
+from applywell.config import Settings
+from applywell.db.agent_state import set_paused
+from applywell.db.connection import Database
+from applywell.db.events import send_heartbeat
+from applywell.schemas.agent import AgentState
+from applywell.web.live.broker import LiveMessage
+from applywell.web.routes import overview
 from tests.conftest import eventually
 from tests.tcp_link import TcpLink
 from tests.web.conftest import RunningApp, running_app

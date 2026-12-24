@@ -5,7 +5,7 @@ from celery import shared_task
 from redis import Redis
 from sqlalchemy import text
 
-from job_agent.worker.runtime import WorkerRuntime, run_in_worker
+from applywell.worker.runtime import WorkerRuntime, run_in_worker
 from tests.worker.redis_client import redis_client
 
 

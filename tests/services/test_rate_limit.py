@@ -1,4 +1,4 @@
-from job_agent.services.rate_limit import AttemptLimiter
+from applywell.services.rate_limit import AttemptLimiter
 
 
 class Clock:

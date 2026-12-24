@@ -6,7 +6,7 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import text
 
-from job_agent.db.connection import Database
+from applywell.db.connection import Database
 from tests.conftest import ROOT
 
 

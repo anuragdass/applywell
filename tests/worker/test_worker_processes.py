@@ -13,13 +13,13 @@ from celery import Celery
 from redis import Redis
 from sqlalchemy import text
 
-from job_agent.config import Settings
-from job_agent.db.connection import Database
-from job_agent.db.events import HEARTBEAT_CHANNEL, events_after, publish_event
-from job_agent.schemas.events import AgentStateChanged
-from job_agent.worker.factory import create_celery
-from job_agent.worker.runtime import WORKER_APPLICATION_NAME
-from job_agent.worker.tasks import HEARTBEAT_TASK, PRUNE_EVENTS_TASK
+from applywell.config import Settings
+from applywell.db.connection import Database
+from applywell.db.events import HEARTBEAT_CHANNEL, events_after, publish_event
+from applywell.schemas.events import AgentStateChanged
+from applywell.worker.factory import create_celery
+from applywell.worker.runtime import WORKER_APPLICATION_NAME
+from applywell.worker.tasks import HEARTBEAT_TASK, PRUNE_EVENTS_TASK
 from tests.conftest import count_connections, eventually
 from tests.tcp_link import TcpLink
 from tests.worker.redis_client import redis_client
@@ -28,12 +28,12 @@ NODE = "celery@probe"
 HEALTH_PROBE = """
 import sys
 
-from job_agent.worker.health import main
+from applywell.worker.health import main
 
 try:
     main()
 finally:
-    heavy = ("sqlalchemy", "job_agent.worker.tasks", "job_agent.worker.app")
+    heavy = ("sqlalchemy", "applywell.worker.tasks", "applywell.worker.app")
     print([name for name in heavy if name in sys.modules])
 """
 WORKER_ENVIRONMENT = {
@@ -69,7 +69,7 @@ async def celery_process(
             "-m",
             "celery",
             "--app",
-            "job_agent.worker.app",
+            "applywell.worker.app",
             *arguments,
             env=os.environ | WORKER_ENVIRONMENT | environment,
             stdout=output,
@@ -348,7 +348,7 @@ async def test_a_heartbeat_that_cannot_reach_the_database_logs_no_traceback(
         await drained(broker)
 
     output = log.read_text()
-    warning = "WARNING job_agent.worker.tasks Heartbeat not sent, the database is unreachable"
+    warning = "WARNING applywell.worker.tasks Heartbeat not sent, the database is unreachable"
     assert output.count(f"{warning} (OperationalError)") == 3
     assert "Traceback" not in output
     assert "ERROR" not in output

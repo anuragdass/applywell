@@ -2,8 +2,8 @@ from datetime import timedelta
 
 from pydantic import SecretStr
 
-from job_agent.services.passwords import password_matches
-from job_agent.services.sessions import SessionSigner
+from applywell.services.passwords import password_matches
+from applywell.services.sessions import SessionSigner
 
 KEY = SecretStr("a-signing-key-for-these-tests-only")
 PASSWORD = SecretStr("the-password")

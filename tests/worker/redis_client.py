@@ -1,7 +1,7 @@
 from redis import Redis
 
-from job_agent.config import Settings
-from job_agent.worker.broker import broker_url
+from applywell.config import Settings
+from applywell.worker.broker import broker_url
 
 
 def redis_client() -> Redis:

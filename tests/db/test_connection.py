@@ -7,13 +7,13 @@ import pytest
 from sqlalchemy import exc, text
 from sqlalchemy.pool import QueuePool
 
-from job_agent.config import Settings
-from job_agent.db.connection import Database
-from job_agent.db.events import events_after, publish_event
-from job_agent.schemas.events import AgentStateChanged
+from applywell.config import Settings
+from applywell.db.connection import Database
+from applywell.db.events import events_after, publish_event
+from applywell.schemas.events import AgentStateChanged
 from tests.conftest import count_connections, eventually
 
-PROBE_APPLICATION_NAME = "job_agent-connection-tests"
+PROBE_APPLICATION_NAME = "applywell-connection-tests"
 
 type OpenDatabase = Callable[..., contextlib.AbstractAsyncContextManager[Database]]
 

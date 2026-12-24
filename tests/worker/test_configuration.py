@@ -4,10 +4,10 @@ import pytest
 from kombu.exceptions import OperationalError
 from pydantic import SecretStr
 
-from job_agent.config import Settings
-from job_agent.worker.broker import broker_url
-from job_agent.worker.factory import create_celery
-from job_agent.worker.tasks import HEARTBEAT_TASK, PRUNE_EVENTS_TASK
+from applywell.config import Settings
+from applywell.worker.broker import broker_url
+from applywell.worker.factory import create_celery
+from applywell.worker.tasks import HEARTBEAT_TASK, PRUNE_EVENTS_TASK
 
 
 def test_messages_are_json_utc_late_acknowledged_without_results(settings: Settings) -> None:

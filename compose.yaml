@@ -79,7 +79,7 @@ services:
     build:
       context: .
       target: runtime
-    command: ["python", "-m", "job_agent.startup"]
+    command: ["python", "-m", "applywell.startup"]
     mem_limit: 256m
 
   db:
@@ -113,7 +113,7 @@ services:
     <<: *app
     pull_policy: never
     restart: unless-stopped
-    command: ["python", "-m", "job_agent.web"]
+    command: ["python", "-m", "applywell.web"]
     mem_limit: 384m
     ports:
       - "127.0.0.1:${WEB_PORT:-8080}:8000"
@@ -124,7 +124,7 @@ services:
         condition: service_completed_successfully
     healthcheck:
       <<: *healthcheck
-      test: ["CMD", "python", "-m", "job_agent.web.health"]
+      test: ["CMD", "python", "-m", "applywell.web.health"]
 
   redis:
     logging: *logging
@@ -156,7 +156,7 @@ services:
     <<: *app
     pull_policy: never
     restart: unless-stopped
-    command: ["celery", "--app", "job_agent.worker.app", "worker"]
+    command: ["celery", "--app", "applywell.worker.app", "worker"]
     mem_limit: 512m
     stop_grace_period: 30s
     depends_on: &background-dependencies
@@ -168,18 +168,18 @@ services:
         condition: service_completed_successfully
     healthcheck:
       <<: *healthcheck
-      test: ["CMD", "python", "-m", "job_agent.worker.health", "celery"]
+      test: ["CMD", "python", "-m", "applywell.worker.health", "celery"]
 
   beat:
     <<: *app
     pull_policy: never
     restart: unless-stopped
-    command: ["celery", "--app", "job_agent.worker.app", "beat"]
+    command: ["celery", "--app", "applywell.worker.app", "beat"]
     mem_limit: 256m
     depends_on: *background-dependencies
     healthcheck:
       <<: *healthcheck
-      test: ["CMD", "python", "-m", "job_agent.worker.health", "celerybeat"]
+      test: ["CMD", "python", "-m", "applywell.worker.health", "celerybeat"]
 
 volumes:
   pgdata:

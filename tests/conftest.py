@@ -7,11 +7,11 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import text
 
-from job_agent.config import Settings
-from job_agent.db.connection import Database
+from applywell.config import Settings
+from applywell.db.connection import Database
 
 ROOT = Path(__file__).parent.parent
-TEST_APPLICATION_NAME = "job_agent-tests"
+TEST_APPLICATION_NAME = "applywell-tests"
 
 
 async def eventually(condition: Callable[[], Awaitable[bool]], timeout_seconds: float = 20) -> None:

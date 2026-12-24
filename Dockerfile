@@ -38,4 +38,4 @@ COPY migrations ./migrations
 ENV PATH=/app/.venv/bin:$PATH
 USER app
 EXPOSE 8000
-CMD ["python", "-m", "job_agent.web"]
+CMD ["python", "-m", "applywell.web"]
