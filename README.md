@@ -99,11 +99,21 @@ docker compose run --rm --build --no-deps preflight python -m applywell.send_tes
 
 Timeouts, connection pools and limits are listed in [`.env.example`](.env.example) with their defaults.
 
+**AI model** (no feature uses it yet)
+
+| Variable | What it is |
+|---|---|
+| `LLM_MODEL` | `provider:model`, for example `groq:openai/gpt-oss-120b`. Providers: `groq`, `google_genai`, `openai`, `anthropic`, `openrouter`, `ollama` |
+| `LLM_API_KEY` | The provider's key. Empty for `ollama`, or for an OpenAI-compatible server that takes none |
+| `LLM_BASE_URL` | Only for a local or OpenAI-compatible server; for the latter include `/v1` |
+| `LLM_FALLBACK_MODEL`, `LLM_FALLBACK_API_KEY`, `LLM_FALLBACK_BASE_URL` | Optional second model, used when the first one's provider fails |
+
+For Ollama on the same machine, set `LLM_BASE_URL=http://host.docker.internal:11434`. On Linux, Ollama must also listen beyond localhost (`OLLAMA_HOST=0.0.0.0` in Ollama's own settings).
+
 **Planned**
 
 | Variable | What it will choose |
 |---|---|
-| `LLM_MODEL`, `LLM_API_KEY`, `LLM_BASE_URL` | The AI model: Groq, Gemini, OpenAI, Anthropic, OpenRouter, or a local model through Ollama |
 | `BROWSER_PROVIDER` | Where the browser runs: its own container, Browserbase, or any remote browser |
 
 ## Architecture
@@ -130,7 +140,7 @@ Only `web` is reachable from outside Docker, and only from your own machine.
 src/applywell/
   config.py       settings, checked at startup
   schemas/        data models for anything that crosses a boundary
-  clients/        connections to external systems, such as the mail server
+  clients/        connections to external systems, such as the mail server and the AI model
   services/       sign-in sessions, passwords and rate limiting
   db/             tables, connections, events and the notification listener
   web/            dashboard
