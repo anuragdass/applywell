@@ -55,13 +55,19 @@ class SignUpClosedError(Exception):
 
 
 class AccountService:
-    def __init__(self, database: Database, session_lifetime: timedelta) -> None:
+    def __init__(
+        self, database: Database, session_lifetime: timedelta, *, open_sign_up: bool
+    ) -> None:
         self._database = database
         self._session_lifetime = session_lifetime
+        self._open_sign_up = open_sign_up
+
+    async def has_accounts(self) -> bool:
+        async with self._database.unit_of_work() as session:
+            return await any_account_exists(session)
 
     async def sign_up_open(self) -> bool:
-        async with self._database.unit_of_work() as session:
-            return not await any_account_exists(session)
+        return self._open_sign_up or not await self.has_accounts()
 
     async def register(self, credentials: Credentials) -> SignedIn:
         if not await self.sign_up_open():
@@ -71,9 +77,10 @@ class AccountService:
             email=credentials.email, password_hash=await hash_password(credentials.password)
         )
         async with self._database.unit_of_work() as session:
-            await lock_account_creation(session)
-            if await any_account_exists(session):
-                raise SignUpClosedError
+            if not self._open_sign_up:
+                await lock_account_creation(session)
+                if await any_account_exists(session):
+                    raise SignUpClosedError
             account = await create_account(session, new_account)
             return await self._start_session(session, account)
 

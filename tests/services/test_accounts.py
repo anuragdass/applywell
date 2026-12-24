@@ -17,7 +17,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.config import Settings
 from applywell.db.account_sessions import create_session, end_account_sessions
-from applywell.db.accounts import create_account, replace_password_hash
+from applywell.db.accounts import (
+    AccountExistsError,
+    create_account,
+    replace_password_hash,
+)
 from applywell.db.connection import DATABASE_UNAVAILABLE, Database
 from applywell.db.models import AccountRecord, AccountSessionRecord, PasswordCredentialRecord
 from applywell.schemas.accounts import (
@@ -44,7 +48,7 @@ from applywell.services.passwords import (
     verify_password,
 )
 from applywell.services.session_tokens import new_session_token
-from tests.conftest import TEST_APPLICATION_NAME
+from tests.conftest import TEST_APPLICATION_NAME, add_account
 from tests.hashing import watch_hashing
 from tests.tcp_link import TcpLink
 
@@ -60,7 +64,12 @@ def credentials(email: str = EMAIL, password: str = PASSWORD) -> Credentials:
 
 @pytest.fixture
 def service(database: Database) -> AccountService:
-    return AccountService(database, LIFETIME)
+    return AccountService(database, LIFETIME, open_sign_up=False)
+
+
+@pytest.fixture
+def open_service(database: Database) -> AccountService:
+    return AccountService(database, LIFETIME, open_sign_up=True)
 
 
 async def session_count(database: Database) -> int:
@@ -186,7 +195,7 @@ async def test_an_ended_session_is_gone_and_the_others_stay(service: AccountServ
 
 
 async def test_a_session_ends_when_it_expires(database: Database) -> None:
-    brief = AccountService(database, timedelta(seconds=1))
+    brief = AccountService(database, timedelta(seconds=1), open_sign_up=False)
     registered = await brief.register(credentials())
     assert await brief.find_session(registered.token) is not None
 
@@ -256,6 +265,83 @@ async def test_two_registrations_at_once_create_one_account(
     )
     assert await account_count(database) == 1
     assert await session_count(database) == 1
+
+
+@pytest.mark.parametrize("existing", [0, 1, 2])
+@pytest.mark.parametrize("open_sign_up", [False, True], ids=["first_account", "open"])
+async def test_who_may_register_follows_the_setting_and_the_number_of_accounts(
+    database: Database, open_sign_up: bool, existing: int
+) -> None:
+    for number in range(existing):
+        await add_account(database, f"earlier{number}@example.com")
+    service = AccountService(database, LIFETIME, open_sign_up=open_sign_up)
+    allowed = open_sign_up or existing == 0
+
+    assert await service.has_accounts() is (existing > 0)
+    assert await service.sign_up_open() is allowed
+    if allowed:
+        await service.register(credentials())
+    else:
+        with pytest.raises(SignUpClosedError):
+            await service.register(credentials())
+    assert await account_count(database) == existing + allowed
+
+
+async def test_open_sign_up_takes_no_installation_wide_lock(
+    open_service: AccountService, database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def no_lock(_: AsyncSession) -> None:
+        raise AssertionError("the creation lock was taken")
+
+    monkeypatch.setattr(accounts, "lock_account_creation", no_lock)
+
+    await open_service.register(credentials())
+    await open_service.register(credentials("second@example.com"))
+
+    assert await account_count(database) == 2
+
+
+async def test_the_same_address_registered_twice_at_once_creates_one_account(
+    open_service: AccountService, database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    both_creating = asyncio.Event()
+    creating: list[NewAccount] = []
+
+    async def create_when_joined(session: AsyncSession, new_account: NewAccount) -> Account:
+        creating.append(new_account)
+        if len(creating) == 2:
+            both_creating.set()
+        await both_creating.wait()
+        return await create_account(session, new_account)
+
+    monkeypatch.setattr(accounts, "create_account", create_when_joined)
+
+    outcomes = await asyncio.gather(
+        open_service.register(credentials()),
+        open_service.register(credentials(EMAIL.upper(), OTHER_PASSWORD)),
+        return_exceptions=True,
+    )
+
+    assert sorted(type(outcome).__name__ for outcome in outcomes) == sorted(
+        [SignedIn.__name__, AccountExistsError.__name__]
+    )
+    assert EMAIL not in "".join(repr(outcome) for outcome in outcomes)
+    assert await account_count(database) == 1
+    assert await session_count(database) == 1
+
+
+async def test_closing_sign_up_keeps_every_account_that_exists(
+    open_service: AccountService, service: AccountService, database: Database
+) -> None:
+    emails = (EMAIL, "second@example.com")
+    for email in emails:
+        await open_service.register(credentials(email))
+
+    for email in emails:
+        assert (await service.authenticate(credentials(email))).account.email == email
+    with pytest.raises(SignUpClosedError):
+        await service.register(credentials("third@example.com"))
+    assert await account_count(database) == 2
 
 
 async def test_the_rules_for_new_passwords_do_not_apply_at_sign_in(
@@ -633,7 +719,7 @@ async def test_a_database_that_is_away_is_reported_without_secrets(
     linked: tuple[TcpLink, Database],
 ) -> None:
     link, database = linked
-    service = AccountService(database, LIFETIME)
+    service = AccountService(database, LIFETIME, open_sign_up=False)
     token = new_session_token().token
     link.cut()
 

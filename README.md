@@ -45,7 +45,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Open <http://localhost:8080> and create your account with your email address and a password. You sign in with them from then on. For now one account can be created.
+Open <http://localhost:8080> and create your account with your email address and a password. You sign in with them from then on. In local mode, more people can create their own account from the sign-in page; set `SIGN_UP=first_account` to allow only the first. Production mode always allows only the first.
 
 This is local mode (`DEBUG=true`): the passwords in `.env.example` are public, and the app answers only to your own machine. To use your own, edit `.env` before the first start, because the database keeps the password it was created with. Put a value in single quotes if it contains `$` or `#`.
 

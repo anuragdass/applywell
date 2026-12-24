@@ -242,6 +242,29 @@ async def test_a_person_signs_up_signs_out_and_signs_in_again_without_errors(
     assert errors == []
 
 
+async def test_a_second_person_joins_and_each_keeps_their_own_agent(
+    browser: BrowserContext, quiet_app: RunningApp
+) -> None:
+    page = await browser.new_page()
+    await page.goto(f"{quiet_app.url}/")
+    await fill_access_form(page)
+    await page.get_by_role("button", name="Create account").click()
+    await page.get_by_role("button", name="Pause").click()
+    await expect(page.get_by_role("button", name="Resume")).to_be_visible()
+    await page.get_by_role("button", name="Sign out").click()
+
+    await page.get_by_role("link", name="Create an account").press("Enter")
+    await page.get_by_label("Email address").fill("second@example.com")
+    await password_field(page).fill(PASSWORD)
+    await page.get_by_role("button", name="Create account").click()
+
+    await expect(page.get_by_role("button", name="Pause")).to_be_visible()
+    await page.get_by_role("button", name="Sign out").click()
+    await fill_access_form(page)
+    await page.get_by_role("button", name="Sign in").click()
+    await expect(page.get_by_role("button", name="Resume")).to_be_visible()
+
+
 async def test_signing_out_in_one_tab_takes_the_others_to_sign_in(
     browser: BrowserContext, quiet_app: RunningApp
 ) -> None:

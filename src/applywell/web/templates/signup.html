@@ -8,7 +8,7 @@
 {% block panel %}
 {% if closed %}
 <h1>An account already exists</h1>
-<p class="muted">Only one account can be created here for now. If you just created it, sign in with it.</p>
+<p class="muted">New accounts cannot be created here. If you have one, sign in with it.</p>
 <a class="button button--primary" href="/login">Sign in</a>
 {% else %}
 <h1>Create your account</h1>
@@ -20,5 +20,6 @@
   {{ ui.field("password", "Password", type="password", errors=form.password_errors, hint="At least " ~ min_password_length ~ " characters. A few unrelated words work well.", autocomplete="new-password", autofocus=form.password_errors and not form.email_errors, revealable=true) }}
   {{ ui.button("Create account", busy_label="Creating account") }}
 </form>
+{% if form.sign_in_offered %}<a class="button button--secondary" href="/login">Sign in instead</a>{% endif %}
 {% endif %}
 {% endblock %}
