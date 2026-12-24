@@ -10,7 +10,9 @@ from pathlib import Path
 from zipfile import ZIP_BZIP2
 
 import pytest
+from celery import Celery
 
+from applywell.config import Settings
 from applywell.schemas.resumes import (
     MEBIBYTE,
     ResumeFault,
@@ -20,6 +22,7 @@ from applywell.schemas.resumes import (
 )
 from applywell.services.resume_text import ResumeReaderError, ResumeTextError, read_resume, sandbox
 from applywell.services.resume_text import reader as reader_module
+from applywell.worker.factory import create_celery
 from tests.conftest import eventually
 from tests.services.resume_text.checks import assert_refused
 from tests.services.resume_text.files import (
@@ -33,6 +36,7 @@ from tests.services.resume_text.files import (
     part,
     pdf,
 )
+from tests.worker.test_worker_processes import running_worker
 
 SMALL = pdf(Page(lines_down(50, 780, "Asha Testperson")))
 # PDFium needs about ten seconds for this many separately placed characters.
@@ -315,3 +319,23 @@ async def test_the_reader_works_inside_a_daemonic_process() -> None:
     await asyncio.to_thread(process.join, 30)
 
     assert process.exitcode == 0
+
+
+@pytest.fixture
+def celery_app(settings: Settings) -> Celery:
+    return create_celery(settings)
+
+
+async def test_the_reader_works_inside_a_celery_prefork_worker(
+    celery_app: Celery, tmp_path: Path
+) -> None:
+    log = tmp_path / "worker.log"
+    async with running_worker(celery_app, log):
+        celery_app.send_task("probe.read_resume")
+
+        async def logged() -> bool:
+            return "resume read: pdf, 1 page" in log.read_text()
+
+        await eventually(logged)
+
+    assert "Asha" not in log.read_text()
