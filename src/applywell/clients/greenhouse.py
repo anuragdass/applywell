@@ -6,18 +6,18 @@ from pydantic import JsonValue, TypeAdapter, ValidationError
 
 from applywell.clients.html_text import html_to_text
 from applywell.clients.job_feed import (
-    BoardNameInvalidError,
     FeedResponseInvalidError,
     collect_listing,
     fetch_feed,
+    require_board_name,
 )
 from applywell.config import Settings
-from applywell.schemas.greenhouse import GreenhouseBoard, GreenhouseJob
-from applywell.schemas.jobs import BoardListing, BoardName, JobPosting
+from applywell.schemas.greenhouse import GreenhouseBoard, GreenhouseBoardName, GreenhouseJob
+from applywell.schemas.jobs import BoardListing, JobPosting
 
 _JOBS_URL = "https://boards-api.greenhouse.io/v1/boards/{board}/jobs"
 _LOCATION_SEPARATORS = re.compile(r"[;|]")
-_BOARD_NAME: TypeAdapter[str] = TypeAdapter(BoardName)
+_BOARD_NAME: TypeAdapter[str] = TypeAdapter(GreenhouseBoardName)
 
 
 class GreenhouseClient:
@@ -26,12 +26,7 @@ class GreenhouseClient:
         self._settings = settings
 
     async def list_jobs(self, board: str) -> BoardListing:
-        try:
-            _BOARD_NAME.validate_python(board)
-        except ValidationError as error:
-            raise BoardNameInvalidError(
-                "a board name holds up to 100 letters, digits, - or _"
-            ) from error
+        require_board_name(board, rule=_BOARD_NAME, allowed="letters, digits, - or _")
         body = await fetch_feed(
             self._http,
             _JOBS_URL.format(board=board),

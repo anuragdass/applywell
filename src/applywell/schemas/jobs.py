@@ -14,7 +14,12 @@ from pydantic import (
 type Platform = Literal["greenhouse", "ashby", "lever"]
 type Workplace = Literal["remote", "hybrid", "onsite"]
 
-BoardName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]+$", max_length=100)]
+BoardName = Annotated[
+    str,
+    StringConstraints(
+        pattern=r"^\.*[A-Za-z0-9_-]([A-Za-z0-9_. -]*[A-Za-z0-9_.-])?$", max_length=100
+    ),
+]
 NumericId = Annotated[StrictInt, Field(ge=0, lt=2**63)]
 HttpsUrl = Annotated[AnyUrl, UrlConstraints(allowed_schemes=["https"], max_length=2083)]
 

@@ -286,7 +286,7 @@ async def test_a_body_at_the_size_limit_is_read(settings: Settings) -> None:
 
 
 @pytest.mark.parametrize(
-    "board", ["", "a/b", "..", "a?x=1", "a#b", "a b", "name\n", "é", "a" * 101]
+    "board", ["", "a/b", "..", "a?x=1", "a#b", "a b", "Jerry.ai", "name\n", "é", "a" * 101]
 )
 async def test_an_unsafe_board_name_is_refused_before_any_request(
     settings: Settings, board: str
@@ -294,7 +294,7 @@ async def test_an_unsafe_board_name_is_refused_before_any_request(
     def handler(request: httpx2.Request) -> httpx2.Response:
         pytest.fail("a request was sent")
 
-    with pytest.raises(BoardNameInvalidError):
+    with pytest.raises(BoardNameInvalidError, match=r"100 letters, digits, - or _$"):
         await list_jobs(settings, handler, board)
 
 
