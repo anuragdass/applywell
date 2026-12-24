@@ -230,9 +230,7 @@ class Settings(BaseSettings):
         if secret.lower().startswith(PLACEHOLDER_PREFIX):
             raise ValueError("replace the placeholder with your own value")
         if info.data.get("debug") is False and secret.lower().startswith(LOCAL_ONLY_PREFIX):
-            raise ValueError(
-                "the published local-only value works only with DEBUG=true; set your own value"
-            )
+            raise ValueError("a local-only- value works only with DEBUG=true; set your own value")
         return value
 
     @model_validator(mode="after")
