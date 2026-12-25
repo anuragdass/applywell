@@ -42,6 +42,8 @@ class ReadingFailure(StrEnum):
     NO_FACTS_FOUND = "no_facts_found"
     AI_UNUSABLE = "ai_unusable"
     INTERRUPTED_TOO_OFTEN = "interrupted_too_often"
+    READING_TIMED_OUT = "reading_timed_out"
+    INTERNAL_ERROR = "internal_error"
 
 
 type ResumeFailure = ResumeProblem | ReadingFailure
