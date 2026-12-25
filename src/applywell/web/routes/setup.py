@@ -31,6 +31,8 @@ from applywell.web.setup_steps import (
 )
 from applywell.web.templating import templates
 from applywell.web.work_eligibility_form import (
+    LATER,
+    LATER_INSTEAD,
     MARKET_NAMES_IN_A_SENTENCE,
     check_work_eligibility,
     filled_work_eligibility_form,
@@ -85,19 +87,20 @@ def work_eligibility_page(
     form: WorkEligibilityForm,
     refused: RefusedForm | None = None,
 ) -> Response:
-    saved = {market for market in questions.markets if questions.answer_for(market)}
+    unanswered = [market for market in questions.markets if not questions.answer_for(market)]
     return step_page(
         request,
         WORK_ELIGIBILITY,
         refused.errors if refused else {},
         {
-            "markets": questions.markets,
-            "saved": saved,
+            "questions": questions,
             "form": form,
             "market_names": MARKET_NAMES,
             "places": MARKET_NAMES_IN_A_SENTENCE,
+            "later": LATER,
+            "later_instead": LATER_INSTEAD,
         },
-        skip_path=WORK_ELIGIBILITY.skip_path if len(saved) < len(questions.markets) else None,
+        skip_path=WORK_ELIGIBILITY.skip_path if unanswered else None,
     )
 
 

@@ -26,6 +26,7 @@ ANSWERS = {
     "india_authorized": "yes",
     "india_sponsorship": "no",
 }
+US_ANSWERS = {"us_authorized": "no", "us_sponsorship": "no"}
 
 
 async def choose(app: RunningApp, *markets: Market, email: str = EMAIL) -> None:
@@ -83,7 +84,7 @@ async def test_setup_leads_here_after_basics_and_counts_two_steps(app: RunningAp
     assert "step 1 of 2" in first
     assert (start.status_code, start.headers["location"]) == (303, PATH)
     assert "step 2 of 2" in page.text
-    assert inputs(page.text) == list(QUESTIONS)
+    assert set(inputs(page.text)) == {*QUESTIONS, "india_later", "us_later"}
     assert checked(page.text) == {}
     assert offers_to_skip(page.text)
     assert overview.status_code == 200
@@ -226,15 +227,7 @@ async def test_skipping_removes_no_saved_answer_and_skips_only_the_rest(app: Run
     assert await skipped(app) == {"india"}
 
 
-def offered(page: str, question: str) -> list[str | None]:
-    return [
-        item.attributes.get("value")
-        for item in elements(page)
-        if item.tag == "input" and item.attributes.get("name") == question
-    ]
-
-
-async def test_a_skipped_country_stands_at_answer_later_while_another_is_answered(
+async def test_a_skipped_country_stands_at_later_while_another_is_answered(
     app: RunningApp,
 ) -> None:
     await choose(app, "india")
@@ -244,54 +237,148 @@ async def test_a_skipped_country_stands_at_answer_later_while_another_is_answere
         await choose(app, "us", "india")
         start = await client.get("/setup")
         page = (await client.get(PATH)).text
-        half = await send(client, token, {**ANSWERS, "india_sponsorship": "later"})
-        response = await send(
-            client,
-            token,
-            {**ANSWERS, "india_authorized": "later", "india_sponsorship": "later"},
-        )
+        response = await send(client, token, {**US_ANSWERS, "india_later": "yes"})
         landed = await client.get("/setup")
 
     assert start.headers["location"] == PATH
-    assert checked(page) == {"india_authorized": "later", "india_sponsorship": "later"}
-    for question in QUESTIONS:
-        assert offered(page, question) == ["yes", "no", "later"]
-    assert half.status_code == 422
-    assert summary_links(half.text) == ["#india_sponsorship"]
+    assert checked(page) == {"india_later": "yes"}
     assert response.status_code == 303
     assert landed.headers["location"] == "/"
     assert await saved(app) == {"work_eligibility_us": (False, False)}
     assert await skipped(app) == {"india"}
 
 
-async def test_answer_later_on_a_first_visit_saves_the_answers_and_the_skip_together(
+async def test_later_on_a_first_visit_saves_the_answers_and_the_skip_together(
     app: RunningApp,
 ) -> None:
     await choose(app, "us", "india")
-    given = {**ANSWERS, "india_authorized": "later", "india_sponsorship": "later"}
 
     async with app.signed_in_client() as (client, token):
-        response = await send(client, token, given)
+        first = (await client.get(PATH)).text
+        response = await send(client, token, {**US_ANSWERS, "india_later": "yes"})
         landed = await client.get("/setup")
         page = (await client.get(PATH)).text
 
+    assert inputs(first) == [*QUESTIONS[:2], "india_later", *QUESTIONS[2:], "us_later"]
     assert response.status_code == 303
     assert landed.headers["location"] == "/"
     assert await saved(app) == {"work_eligibility_us": (False, False)}
     assert await skipped(app) == {"india"}
-    assert offered(page, "us_authorized") == ["yes", "no"]
-    assert offered(page, "india_authorized") == ["yes", "no", "later"]
+    assert inputs(page) == [*QUESTIONS[:2], "india_later", *QUESTIONS[2:]]
 
 
-async def test_answer_later_cannot_drop_a_saved_answer(app: RunningApp) -> None:
-    await choose(app, "us")
+async def test_an_answer_and_later_together_are_shown_as_chosen_until_one_is_dropped(
+    app: RunningApp,
+) -> None:
+    await choose(app, "us", "india")
+    given = {**ANSWERS, "india_later": "yes"}
+
+    async with app.signed_in_client() as (client, token):
+        refused = await send(client, token, given)
+        kept = checked(refused.text)
+        nothing_saved = await saved(app)
+        response = await send(
+            client, token, {name or "": value or "" for name, value in kept.items()}
+        )
+
+    assert refused.status_code == 422
+    assert summary_links(refused.text) == ["#india_later"]
+    box = element(refused.text, "india_later").attributes
+    assert (box["aria-invalid"], box["aria-describedby"]) == ("true", "india_later-error")
+    assert "Answer the India questions later and remove the answers above" in refused.text
+    assert kept == {**ANSWERS, "india_later": "instead"}
+    assert nothing_saved == {}
+    assert response.status_code == 303
+    assert await saved(app) == {"work_eligibility_us": (False, False)}
+    assert await skipped(app) == {"india"}
+
+
+async def test_dropping_answers_for_later_holds_while_the_other_country_is_corrected(
+    app: RunningApp,
+) -> None:
+    await choose(app, "us", "india")
+    given = {"india_authorized": "yes", "india_later": "instead", "us_authorized": "no"}
+
+    async with app.signed_in_client() as (client, token):
+        refused = await send(client, token, given)
+        response = await send(client, token, {**given, "us_sponsorship": "no"})
+
+    assert summary_links(refused.text) == ["#us_sponsorship"]
+    assert checked(refused.text) == given
+    assert "Answer the India questions later and remove the answers above" in refused.text
+    assert response.status_code == 303
+    assert await skipped(app) == {"india"}
+
+
+@pytest.mark.parametrize("later", ["yes", "instead"])
+async def test_later_cannot_drop_a_saved_answer(app: RunningApp, later: str) -> None:
+    await choose(app, "us", "india")
 
     async with app.signed_in_client() as (client, token):
         await send(client, token, ANSWERS)
-        response = await send(client, token, {"us_authorized": "later", "us_sponsorship": "later"})
+        response = await send(client, token, {**US_ANSWERS, "india_later": later})
 
     assert response.status_code == 422
-    assert await saved(app) == {"work_eligibility_us": (False, False)}
+    assert summary_links(response.text) == ["#india_authorized", "#india_sponsorship"]
+    assert len(await saved(app)) == 2
+    assert await skipped(app) == frozenset()
+
+
+@pytest.mark.parametrize("later", ["yes", "instead"])
+async def test_an_old_later_never_replaces_answers_saved_since_without_asking(
+    app: RunningApp, later: str
+) -> None:
+    await choose(app, "us", "india")
+    newer = {**US_ANSWERS, "india_authorized": "no", "india_sponsorship": "yes"}
+
+    async with app.signed_in_client() as (client, token):
+        await send(client, token, newer)
+        refused = await send(client, token, {**ANSWERS, "india_later": later})
+        untouched = await saved(app)
+        response = await send(client, token, ANSWERS)
+
+    assert refused.status_code == 422
+    assert summary_links(refused.text) == ["#india_authorized", "#india_sponsorship"]
+    assert "Saving replaces your answer No about working in India now." in refused.text
+    assert checked(refused.text) == ANSWERS
+    assert "india_later" not in inputs(refused.text)
+    assert untouched["work_eligibility_india"] == (False, True)
+    assert response.status_code == 303
+    assert (await saved(app))["work_eligibility_india"] == (True, False)
+
+
+@pytest.mark.parametrize("later", ["yes", "instead"])
+async def test_an_old_later_saves_nothing_once_its_country_is_the_only_one(
+    app: RunningApp, later: str
+) -> None:
+    await choose(app, "india")
+
+    async with app.signed_in_client() as (client, token):
+        refused = await send(client, token, {**ANSWERS, "india_later": later})
+
+    assert refused.status_code == 422
+    assert summary_links(refused.text) == ["#india_authorized"]
+    assert "You can no longer leave India for later here." in refused.text
+    assert offers_to_skip(refused.text)
+    assert await saved(app) == {}
+    assert await skipped(app) == frozenset()
+
+
+async def test_a_page_opened_before_the_change_is_answered_in_plain_words(
+    app: RunningApp,
+) -> None:
+    await choose(app, "us", "india")
+    old = {**US_ANSWERS, "india_authorized": "later", "india_sponsorship": "later"}
+
+    async with app.signed_in_client() as (client, token):
+        response = await send(client, token, old)
+
+    assert response.status_code == 422
+    assert summary_links(response.text) == ["#india_authorized", "#india_sponsorship"]
+    assert "Say whether you can work in India now." in response.text
+    assert checked(response.text) == US_ANSWERS
+    assert "india_later" in inputs(response.text)
+    assert await saved(app) == {}
     assert await skipped(app) == frozenset()
 
 

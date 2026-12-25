@@ -205,6 +205,7 @@
   --size-dot: 0.625rem;
   --size-logo: 1.75rem;
 
+  --width-choice: 6rem;
   --width-action: 7.5rem;
   --width-input: 8rem;
   --width-sidebar: 15rem;
@@ -1279,7 +1280,7 @@ html:not(.can-upload) .file[data-view="empty"]:not([data-state]) .file__body {
 }
 
 .choices--side-by-side {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--width-action)), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--width-choice)), 1fr));
 }
 
 .choice {

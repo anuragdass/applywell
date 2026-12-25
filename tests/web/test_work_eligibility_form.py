@@ -1,3 +1,5 @@
+from itertools import product
+
 import pytest
 
 from applywell.schemas.profile import (
@@ -63,20 +65,82 @@ def test_each_answer_is_taken_as_given_and_neither_from_the_other(
 
 
 def test_every_missing_answer_is_named_in_the_order_of_the_screen() -> None:
-    errors = refused(questions())
-
-    assert list(errors) == [
-        "india_authorized",
-        "india_sponsorship",
-        "us_authorized",
-        "us_sponsorship",
+    assert list(refused(questions()).items()) == [
+        ("india_authorized", ("Say whether you can work in India now.",)),
+        ("india_sponsorship", ("Say whether you will need visa sponsorship in India.",)),
+        ("us_authorized", ("Say whether you can work in the United States now.",)),
+        ("us_sponsorship", ("Say whether you will need visa sponsorship in the United States.",)),
     ]
-    assert errors["us_authorized"] == (
-        "Choose Yes, No or Answer later for whether you can work in the United States now.",
+
+
+CHOICES = ("", "yes", "no")
+CONTRADICTION = "You answered about India and also chose later. Untick later to keep your answers."
+
+
+def expected(
+    market: Market, chosen: tuple[str, str, str], *, state: str, may_wait: bool
+) -> WorkEligibility | str | set[str]:
+    authorized, sponsorship, later = chosen
+    given = {f"{market}_authorized": authorized, f"{market}_sponsorship": sponsorship}
+    missing = {field for field, choice in given.items() if not choice}
+    if may_wait and later == "instead":
+        return "later"
+    if may_wait and later == "yes":
+        return f"{market}_later" if authorized or sponsorship else "later"
+    if later and (authorized or sponsorship):
+        replaced = {f"{market}_sponsorship"} if state == "saved" and sponsorship == "no" else set()
+        return {f"{market}_authorized", *missing, *replaced}
+    if authorized and sponsorship:
+        return answer(market, authorized == "yes", sponsorship == "yes")
+    return missing
+
+
+def in_state(markets: tuple[Market, ...], states: tuple[str, ...]) -> WorkEligibilityQuestions:
+    of = dict(zip(markets, states, strict=True))
+    return questions(
+        markets,
+        answers=tuple(answer(market, False, True) for market in markets if of[market] == "saved"),
+        skipped=frozenset(market for market in markets if of[market] == "skipped"),
     )
-    assert errors["india_sponsorship"] == (
-        "Choose Yes, No or Answer later for whether you will need visa sponsorship in India.",
-    )
+
+
+@pytest.mark.parametrize("markets", [("india",), ("us",), BOTH])
+def test_every_combination_of_choices_gives_its_result(markets: tuple[Market, ...]) -> None:
+    each = list(product(CHOICES, CHOICES, ("", "yes", "instead")))
+    for states in product(("new", "saved", "skipped"), repeat=len(markets)):
+        asked = in_state(markets, states)
+        for chosen in product(each, repeat=len(markets)):
+            typed: dict[str, str] = {}
+            answers: list[WorkEligibility] = []
+            later: set[Market] = set()
+            wrong: set[str] = set()
+            for market, state, (authorized, sponsorship, wait) in zip(
+                markets, states, chosen, strict=True
+            ):
+                typed |= {
+                    f"{market}_authorized": authorized,
+                    f"{market}_sponsorship": sponsorship,
+                    f"{market}_later": wait,
+                }
+                may_wait = len(markets) > 1 and state != "saved"
+                choice = (authorized, sponsorship, wait)
+                match expected(market, choice, state=state, may_wait=may_wait):
+                    case WorkEligibility() as given:
+                        answers.append(given)
+                    case "later":
+                        later.add(market)
+                    case str() as contradicted:
+                        wrong.add(contradicted)
+                    case fields:
+                        wrong |= fields
+
+            result = checked(asked, **typed)
+
+            if wrong:
+                assert isinstance(result, RefusedForm), (states, typed)
+                assert set(result.errors) == wrong, (states, typed)
+            else:
+                assert result == taken(*answers, later=frozenset(later)), (states, typed)
 
 
 @pytest.mark.parametrize("tampered", ["", "YES", "true", "1", "maybe", " yes", "Later"])
@@ -91,56 +155,77 @@ def test_a_market_that_was_not_chosen_and_an_unknown_name_are_never_answers() ->
         questions(("us",)),
         us_authorized="yes",
         us_sponsorship="no",
-        india_authorized="later",
-        india_sponsorship="later",
+        india_later="yes",
         uk_authorized="yes",
     )
 
     assert result == taken(answer("us", True, False))
 
 
-def test_one_country_can_be_answered_and_the_other_left_for_later() -> None:
-    result = checked(
-        questions(),
-        us_authorized="yes",
-        us_sponsorship="no",
-        india_authorized="later",
-        india_sponsorship="later",
+@pytest.mark.parametrize("answered", ["india_authorized", "india_sponsorship"])
+def test_an_answer_and_later_for_one_country_contradict_until_one_is_dropped(
+    answered: str,
+) -> None:
+    us = {"us_authorized": "yes", "us_sponsorship": "no"}
+    typed = {**us, answered: "no"}
+
+    assert refused(questions(), **typed, india_later="yes") == {"india_later": (CONTRADICTION,)}
+    assert checked(questions(), **typed, india_later="instead") == taken(
+        answer("us", True, False), later=frozenset({"india"})
     )
 
-    assert result == taken(answer("us", True, False), later=frozenset({"india"}))
+
+NO_LONGER_LATER = "You can no longer leave India for later here. Check both answers, then save."
 
 
-@pytest.mark.parametrize("other", ["later", "yes", "no"])
-@pytest.mark.parametrize(
-    ("chosen", "left_open"),
-    [("india_authorized", "india_sponsorship"), ("india_sponsorship", "india_authorized")],
-)
-def test_one_question_of_a_country_cannot_be_left_open_alone(
-    chosen: str, left_open: str, other: str
-) -> None:
-    asked = questions(("india",))
-    typed = {chosen: other} if other == "later" else {chosen: other, left_open: "later"}
+@pytest.mark.parametrize("later", ["yes", "instead"])
+def test_later_that_is_no_longer_offered_never_turns_into_answers(later: str) -> None:
+    typed = {"india_authorized": "yes", "india_sponsorship": "no", "india_later": later}
+    us = answer("us", True, False)
+    answered_since = questions(answers=(us, answer("india", False, True)))
 
-    errors = refused(asked, **typed)
-
-    assert list(errors) == [left_open]
-    assert errors[left_open][0].startswith("Choose Yes or No for whether ")
-    assert errors[left_open][0].endswith(", or choose Answer later for both India questions.")
-
-
-@pytest.mark.parametrize("tampered", ["later", ""])
-def test_a_saved_answer_cannot_be_left_for_later(tampered: str) -> None:
-    asked = questions(("us",), answers=(answer("us", True, False),))
-
-    errors = refused(asked, us_authorized=tampered, us_sponsorship=tampered)
-
-    assert errors == {
-        "us_authorized": ("Choose Yes or No for whether you can work in the United States now.",),
-        "us_sponsorship": (
-            "Choose Yes or No for whether you will need visa sponsorship in the United States.",
+    assert refused(questions(("india",)), **typed) == {"india_authorized": (NO_LONGER_LATER,)}
+    assert refused(answered_since, **typed, us_authorized="yes", us_sponsorship="no") == {
+        "india_authorized": (
+            NO_LONGER_LATER,
+            "Saving replaces your answer No about working in India now.",
         ),
+        "india_sponsorship": ("Saving replaces your answer Yes about sponsorship in India.",),
     }
+    assert refused(
+        answered_since,
+        us_authorized="yes",
+        us_sponsorship="no",
+        india_authorized="no",
+        india_sponsorship="yes",
+        india_later=later,
+    ) == {"india_authorized": (NO_LONGER_LATER,)}
+    assert refused(questions(("india",)), india_sponsorship="no", india_later=later) == {
+        "india_authorized": (NO_LONGER_LATER, "Say whether you can work in India now."),
+    }
+
+
+@pytest.mark.parametrize(
+    ("typed", "missing"),
+    [
+        (("later", "later"), ["india_authorized", "india_sponsorship"]),
+        (("yes", "later"), ["india_sponsorship"]),
+        (("later", "no"), ["india_authorized"]),
+    ],
+)
+@pytest.mark.parametrize("markets", [("india",), BOTH])
+def test_the_values_of_an_older_page_are_asked_for_again(
+    markets: tuple[Market, ...], typed: tuple[str, str], missing: list[str]
+) -> None:
+    errors = refused(
+        questions(markets),
+        us_authorized="yes",
+        us_sponsorship="no",
+        india_authorized=typed[0],
+        india_sponsorship=typed[1],
+    )
+
+    assert list(errors) == missing
 
 
 def test_the_form_is_filled_with_what_is_saved_or_was_left_for_later() -> None:
@@ -149,9 +234,8 @@ def test_the_form_is_filled_with_what_is_saved_or_was_left_for_later() -> None:
     )
     untouched = filled_work_eligibility_form(questions())
 
-    assert saved.answers_for("us") == ("no", "yes")
-    assert saved.answers_for("india") == ("later", "later")
-    assert untouched.answers_for("us") == untouched.answers_for("india") == ("", "")
+    assert saved == WorkEligibilityForm(us_authorized="no", us_sponsorship="yes", india_later="yes")
+    assert untouched == WorkEligibilityForm()
 
 
 def test_answers_stay_out_of_every_representation() -> None:
@@ -159,7 +243,10 @@ def test_answers_stay_out_of_every_representation() -> None:
     asked = questions(answers=(saved,))
     form = WorkEligibilityForm(us_authorized="yes", us_sponsorship="no")
     choices = taken(saved)
+    replacing = checked(asked, us_authorized="no", us_later="yes")
 
-    for shown in (repr(form), str(form), repr(asked), str(asked), repr(choices)):
+    assert isinstance(replacing, RefusedForm)
+    for shown in (repr(form), str(form), repr(asked), str(asked), repr(choices), repr(replacing)):
         assert "yes" not in shown
+        assert "Yes" not in shown
         assert "True" not in shown

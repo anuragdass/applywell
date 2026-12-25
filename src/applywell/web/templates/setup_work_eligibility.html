@@ -1,16 +1,31 @@
 {% extends "setup_step.html" %}
-{% block reason %}Almost every application asks whether you may work in the country. {{ product_name }} never guesses this, so it needs your own answer.{% endblock %}
-{% block fields %}
-{% for market in markets %}
-  {% set choices = {"yes": "Yes", "no": "No"} if market in saved else {"yes": "Yes", "no": "No", "later": "Answer later"} %}
-  {% set place = places[market] %}
-  {% set authorized_value, sponsorship_value = form.answers_for(market) %}
-  {% call forms.field_group(market, market_names[market]) %}
-    {% set authorized = market ~ "_authorized" %}
-    {% set sponsorship = market ~ "_sponsorship" %}
-    {{ forms.radios(authorized, "Are you legally allowed to work in " ~ place ~ " now?", choices, value=authorized_value, errors=errors.get(authorized, ()), side_by_side=true, hint="Yes if you are a citizen or permanent resident, or have a visa or permit that lets you work there today.") }}
-    {{ forms.radios(sponsorship, "Will you need an employer to sponsor a visa for you to work in " ~ place ~ ", now or in the future?", choices, value=sponsorship_value, errors=errors.get(sponsorship, ()), side_by_side=true, hint="Yes if you will ever need one to get, move or extend a work visa, even if you can work there today.") }}
-  {% endcall %}
-{% endfor %}
+{% block head %}
+{{ super() }}
+<script src="/static/js/later.js" defer></script>
 {% endblock %}
-{% block skip_note %}You can skip this. Skipping does not save anything you chose on this page. {{ product_name }} will need your answer before it can apply to a job that asks.{% endblock %}
+{% macro country_questions(market) %}
+{% set place = places[market] %}
+{% set authorized, sponsorship = market ~ "_authorized", market ~ "_sponsorship" %}
+{% set authorized_value, sponsorship_value = form.answers_for(market) %}
+{{ forms.yes_no(authorized, "Are you legally allowed to work in " ~ place ~ " now?", value=authorized_value, errors=errors.get(authorized, ()), hint="Yes if you are a citizen or permanent resident, or have a visa or permit that lets you work there today.") }}
+{{ forms.yes_no(sponsorship, "Will you need visa sponsorship in " ~ place ~ ", now or in the future?", value=sponsorship_value, errors=errors.get(sponsorship, ()), hint="Yes if an employer will ever need to get, move or extend your work visa, even if you can work there today.") }}
+{% endmacro %}
+{% block reason %}Most applications ask this. {{ product_name }} never guesses it.{% endblock %}
+{% block fields %}
+{% if questions.markets|length == 1 %}
+{{ country_questions(questions.markets[0]) }}
+{% else %}
+{% for market in questions.markets %}
+{% call forms.field_group(market, market_names[market]) %}
+  {{ country_questions(market) }}
+  {% if questions.can_leave_for_later(market) %}
+  {% set name = market ~ "_later" %}
+  {% set choice = form.later_for(market) %}
+  {% set replaces_answers = name in errors or choice == later_instead %}
+  {{ forms.checkbox(name, "Answer the " ~ market_names[market] ~ " questions later" ~ (" and remove the answers above" if replaces_answers else ""), value=later_instead if replaces_answers else later, checked=choice in (later, later_instead), errors=errors.get(name, ()), attributes={"data-instead-of": market ~ "_authorized " ~ market ~ "_sponsorship"}) }}
+  {% endif %}
+{% endcall %}
+{% endfor %}
+{% endif %}
+{% endblock %}
+{% block skip_note %}Skipping saves nothing from this page. {{ product_name }} needs your answer before it can apply to a job that asks.{% endblock %}
