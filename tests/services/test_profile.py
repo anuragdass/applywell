@@ -1,0 +1,442 @@
+import asyncio
+import logging
+from uuid import UUID, uuid4
+
+import pytest
+
+from applywell.db.accounts import AccountNotFoundError
+from applywell.db.connection import Database
+from applywell.db.profile_facts import FactKindMismatchError, FactNotFoundError
+from applywell.schemas.profile import (
+    BasicFact,
+    ConfirmedFact,
+    Fact,
+    FactValue,
+    FullName,
+    Markets,
+    Phone,
+    ProposedFact,
+    Residence,
+)
+from applywell.services.profile import (
+    confirm_fact,
+    find_missing_basics,
+    propose_resume_facts,
+    read_confirmed_facts,
+    read_facts_including_unconfirmed,
+    remove_fact,
+    save_user_fact,
+)
+from tests.conftest import add_account
+
+NAME = FullName(name="Jane Secretsmith")
+OTHER_NAME = FullName(name="Janet Otherperson")
+PHONE = Phone(number="+14155552671")
+RESIDENCE = Residence(city="Secretville", country="IN")
+MARKETS = Markets(markets=frozenset({"us", "india"}))
+VALUES: tuple[FactValue, ...] = (NAME, PHONE, RESIDENCE, MARKETS)
+
+
+@pytest.fixture
+async def other_id(database: Database) -> UUID:
+    return await add_account(database, "other@example.com")
+
+
+def proposal(value: FactValue, evidence: str = "Secret quote") -> ProposedFact:
+    return ProposedFact(value=value, evidence=evidence)
+
+
+async def propose(database: Database, account_id: UUID, value: FactValue) -> Fact:
+    [fact] = await propose_resume_facts(account_id, [proposal(value)], database=database)
+    return fact
+
+
+async def stored(database: Database, account_id: UUID) -> tuple[Fact, ...]:
+    return await read_facts_including_unconfirmed(account_id, database=database)
+
+
+@pytest.mark.parametrize("value", VALUES)
+async def test_a_value_the_person_typed_is_confirmed_and_read_back_as_saved(
+    database: Database, account_id: UUID, value: FactValue
+) -> None:
+    saved = await save_user_fact(account_id, value, database=database)
+
+    assert (saved.value, saved.source, saved.evidence) == (value, "user", None)
+    assert await stored(database, account_id) == (Fact.model_validate(saved.model_dump()),)
+    assert await read_confirmed_facts(account_id, database=database) == (saved,)
+
+
+@pytest.mark.parametrize("value", VALUES)
+async def test_a_proposal_is_read_back_unconfirmed_and_never_as_confirmed(
+    database: Database, account_id: UUID, value: FactValue
+) -> None:
+    proposed = await propose(database, account_id, value)
+
+    assert (proposed.value, proposed.source, proposed.confirmed_at) == (value, "resume", None)
+    assert proposed.evidence == "Secret quote"
+    assert await stored(database, account_id) == (proposed,)
+    assert await read_confirmed_facts(account_id, database=database) == ()
+
+
+async def test_typing_again_replaces_the_fact_under_a_new_id(
+    database: Database, account_id: UUID
+) -> None:
+    first = await save_user_fact(account_id, NAME, database=database)
+
+    second = await save_user_fact(account_id, OTHER_NAME, database=database)
+
+    assert second.id != first.id
+    assert second.created_at == first.created_at
+    assert second.updated_at > first.updated_at
+    assert [fact.value for fact in await stored(database, account_id)] == [OTHER_NAME]
+
+
+@pytest.mark.parametrize("value", VALUES)
+async def test_typing_the_same_value_again_changes_nothing(
+    database: Database, account_id: UUID, value: FactValue
+) -> None:
+    first = await save_user_fact(account_id, value, database=database)
+
+    second = await save_user_fact(account_id, value, database=database)
+
+    assert second == first
+    assert await read_confirmed_facts(account_id, database=database) == (first,)
+
+
+@pytest.mark.parametrize("value", VALUES)
+async def test_proposing_the_same_fact_again_changes_nothing(
+    database: Database, account_id: UUID, value: FactValue
+) -> None:
+    first = await propose(database, account_id, value)
+
+    second = await propose(database, account_id, value)
+
+    assert second == first
+    assert await stored(database, account_id) == (first,)
+    assert (await confirm_fact(account_id, first.id, database=database)).id == first.id
+
+
+async def test_the_same_value_with_other_evidence_is_a_new_proposal(
+    database: Database, account_id: UUID
+) -> None:
+    first = await propose(database, account_id, NAME)
+
+    [second] = await propose_resume_facts(
+        account_id, [proposal(NAME, "another quote")], database=database
+    )
+
+    assert second.id != first.id
+    assert await stored(database, account_id) == (second,)
+
+
+async def test_typing_what_was_proposed_confirms_it_with_its_evidence(
+    database: Database, account_id: UUID
+) -> None:
+    proposed = await propose(database, account_id, NAME)
+
+    saved = await save_user_fact(account_id, NAME, database=database)
+
+    assert (saved.id, saved.source, saved.evidence) == (proposed.id, "resume", "Secret quote")
+    assert await read_confirmed_facts(account_id, database=database) == (saved,)
+
+
+async def test_typing_what_was_confirmed_from_the_resume_leaves_it_as_it_is(
+    database: Database, account_id: UUID
+) -> None:
+    proposed = await propose(database, account_id, NAME)
+    confirmed = await confirm_fact(account_id, proposed.id, database=database)
+
+    assert await save_user_fact(account_id, NAME, database=database) == confirmed
+
+
+@pytest.mark.parametrize("confirmed_from", ["user", "resume"])
+async def test_correcting_a_confirmed_fact_makes_a_new_one_confirmed_now(
+    database: Database, account_id: UUID, confirmed_from: str
+) -> None:
+    if confirmed_from == "user":
+        old = await save_user_fact(account_id, NAME, database=database)
+    else:
+        proposed = await propose(database, account_id, NAME)
+        old = await confirm_fact(account_id, proposed.id, database=database)
+
+    new = await confirm_fact(account_id, old.id, correction=OTHER_NAME, database=database)
+
+    assert (new.value, new.source, new.evidence) == (OTHER_NAME, "user", None)
+    assert new.id != old.id
+    assert new.confirmed_at > old.confirmed_at
+    assert new.confirmed_at == new.updated_at
+    assert await read_confirmed_facts(account_id, database=database) == (new,)
+    with pytest.raises(FactNotFoundError):
+        await confirm_fact(account_id, old.id, database=database)
+
+
+async def test_what_the_person_types_replaces_a_proposal(
+    database: Database, account_id: UUID
+) -> None:
+    proposed = await propose(database, account_id, NAME)
+
+    saved = await save_user_fact(account_id, OTHER_NAME, database=database)
+
+    assert (saved.source, saved.evidence) == ("user", None)
+    assert [fact.id for fact in await stored(database, account_id)] == [saved.id]
+    with pytest.raises(FactNotFoundError):
+        await confirm_fact(account_id, proposed.id, database=database)
+
+
+@pytest.mark.parametrize("confirmed_from", ["user", "resume"])
+async def test_a_proposal_never_changes_what_the_person_confirmed(
+    database: Database, account_id: UUID, confirmed_from: str
+) -> None:
+    if confirmed_from == "user":
+        kept = await save_user_fact(account_id, NAME, database=database)
+    else:
+        proposed = await propose(database, account_id, NAME)
+        kept = await confirm_fact(account_id, proposed.id, database=database)
+
+    offered = await propose_resume_facts(account_id, [proposal(OTHER_NAME)], database=database)
+
+    assert offered == ()
+    assert await read_confirmed_facts(account_id, database=database) == (kept,)
+    assert len(await stored(database, account_id)) == 1
+
+
+async def test_a_newer_proposal_replaces_an_unconfirmed_one_under_a_new_id(
+    database: Database, account_id: UUID
+) -> None:
+    first = await propose(database, account_id, NAME)
+
+    second = await propose(database, account_id, OTHER_NAME)
+
+    assert second.id != first.id
+    assert await stored(database, account_id) == (second,)
+    with pytest.raises(FactNotFoundError):
+        await confirm_fact(account_id, first.id, database=database)
+
+
+async def test_the_first_of_two_proposals_for_one_fact_is_kept(
+    database: Database, account_id: UUID
+) -> None:
+    offered = await propose_resume_facts(
+        account_id,
+        [proposal(NAME, "first"), proposal(PHONE), proposal(OTHER_NAME, "second")],
+        database=database,
+    )
+
+    assert [fact.value for fact in offered] == [NAME, PHONE]
+    assert offered == await stored(database, account_id)
+
+
+async def test_no_proposals_change_nothing(database: Database, account_id: UUID) -> None:
+    assert await propose_resume_facts(account_id, [], database=database) == ()
+    assert await stored(database, account_id) == ()
+
+
+async def test_confirming_a_proposal_as_it_is_keeps_its_source_and_evidence(
+    database: Database, account_id: UUID
+) -> None:
+    proposed = await propose(database, account_id, NAME)
+
+    confirmed = await confirm_fact(account_id, proposed.id, database=database)
+    again = await confirm_fact(account_id, proposed.id, database=database)
+
+    assert (confirmed.id, confirmed.source) == (proposed.id, "resume")
+    assert confirmed.evidence == "Secret quote"
+    assert again == confirmed
+    assert await read_confirmed_facts(account_id, database=database) == (confirmed,)
+
+
+async def test_a_correction_that_changes_nothing_is_a_plain_confirmation(
+    database: Database, account_id: UUID
+) -> None:
+    proposed = await propose(database, account_id, NAME)
+
+    confirmed = await confirm_fact(account_id, proposed.id, correction=NAME, database=database)
+
+    assert (confirmed.id, confirmed.source, confirmed.evidence) == (
+        proposed.id,
+        "resume",
+        "Secret quote",
+    )
+
+
+async def test_a_corrected_proposal_becomes_the_persons_own(
+    database: Database, account_id: UUID
+) -> None:
+    proposed = await propose(database, account_id, NAME)
+
+    confirmed = await confirm_fact(
+        account_id, proposed.id, correction=OTHER_NAME, database=database
+    )
+
+    assert (confirmed.value, confirmed.source, confirmed.evidence) == (OTHER_NAME, "user", None)
+    assert confirmed.id != proposed.id
+    assert await read_confirmed_facts(account_id, database=database) == (confirmed,)
+    assert len(await stored(database, account_id)) == 1
+
+
+async def test_a_correction_cannot_change_the_kind_of_a_fact(
+    database: Database, account_id: UUID
+) -> None:
+    proposed = await propose(database, account_id, NAME)
+
+    with pytest.raises(FactKindMismatchError):
+        await confirm_fact(account_id, proposed.id, correction=PHONE, database=database)
+
+    assert await stored(database, account_id) == (proposed,)
+
+
+async def test_a_removed_fact_is_gone(database: Database, account_id: UUID) -> None:
+    saved = await save_user_fact(account_id, NAME, database=database)
+    await save_user_fact(account_id, PHONE, database=database)
+
+    await remove_fact(account_id, saved.id, database=database)
+
+    assert [fact.value for fact in await stored(database, account_id)] == [PHONE]
+    with pytest.raises(FactNotFoundError):
+        await remove_fact(account_id, saved.id, database=database)
+
+
+async def test_each_account_sees_and_changes_only_its_own_facts(
+    database: Database, account_id: UUID, other_id: UUID
+) -> None:
+    mine = await save_user_fact(account_id, NAME, database=database)
+    theirs = await propose(database, other_id, OTHER_NAME)
+
+    assert [fact.id for fact in await stored(database, account_id)] == [mine.id]
+    assert await read_confirmed_facts(other_id, database=database) == ()
+    for attempt in (
+        confirm_fact(account_id, theirs.id, database=database),
+        confirm_fact(account_id, theirs.id, correction=NAME, database=database),
+        confirm_fact(account_id, theirs.id, correction=PHONE, database=database),
+        remove_fact(account_id, theirs.id, database=database),
+        remove_fact(account_id, uuid4(), database=database),
+    ):
+        with pytest.raises(FactNotFoundError):
+            await attempt
+    assert await stored(database, other_id) == (theirs,)
+
+
+# The newer account repeats, so that a read across accounts would meet the older one's row first.
+async def test_repeating_a_save_reads_back_only_the_accounts_own_fact(
+    database: Database, account_id: UUID, other_id: UUID
+) -> None:
+    theirs = await save_user_fact(account_id, NAME, database=database)
+    mine = await save_user_fact(other_id, OTHER_NAME, database=database)
+
+    repeated = await save_user_fact(other_id, OTHER_NAME, database=database)
+
+    assert repeated == mine
+    assert await read_confirmed_facts(account_id, database=database) == (theirs,)
+
+
+async def test_repeating_a_proposal_reads_back_only_the_accounts_own_fact(
+    database: Database, account_id: UUID, other_id: UUID
+) -> None:
+    [theirs] = await propose_resume_facts(
+        account_id, [proposal(NAME, "their quote")], database=database
+    )
+    mine = await propose(database, other_id, OTHER_NAME)
+
+    repeated = await propose(database, other_id, OTHER_NAME)
+
+    assert repeated == mine
+    assert await stored(database, account_id) == (theirs,)
+
+
+async def test_missing_basics_count_only_confirmed_facts(
+    database: Database, account_id: UUID, other_id: UUID
+) -> None:
+    for value in VALUES:
+        await save_user_fact(other_id, value, database=database)
+    everything = (BasicFact.FULL_NAME, BasicFact.PHONE, BasicFact.RESIDENCE, BasicFact.MARKETS)
+
+    proposed = await propose(database, account_id, NAME)
+    assert (await find_missing_basics(account_id, database=database)).missing == everything
+
+    await confirm_fact(account_id, proposed.id, database=database)
+    await save_user_fact(account_id, RESIDENCE, database=database)
+    assert (await find_missing_basics(account_id, database=database)).missing == (
+        BasicFact.PHONE,
+        BasicFact.MARKETS,
+    )
+
+    assert (await find_missing_basics(other_id, database=database)).missing == ()
+
+
+async def test_saves_of_one_fact_at_the_same_time_leave_one(
+    database: Database, account_id: UUID
+) -> None:
+    names = [FullName(name=f"Person {letter}") for letter in "abcdefgh"]
+
+    saved = await asyncio.gather(
+        *(save_user_fact(account_id, name, database=database) for name in names)
+    )
+
+    [kept] = await stored(database, account_id)
+    assert kept.value in names
+    assert kept.id in {fact.id for fact in saved}
+
+
+async def test_a_proposal_racing_the_persons_entry_always_loses(
+    database: Database, account_id: UUID
+) -> None:
+    for _ in range(10):
+        await asyncio.gather(
+            propose_resume_facts(account_id, [proposal(NAME)], database=database),
+            save_user_fact(account_id, OTHER_NAME, database=database),
+            propose_resume_facts(account_id, [proposal(NAME)], database=database),
+        )
+
+        [kept] = await stored(database, account_id)
+        assert (kept.value, kept.source) == (OTHER_NAME, "user")
+        assert isinstance(
+            (await read_confirmed_facts(account_id, database=database))[0], ConfirmedFact
+        )
+        await remove_fact(account_id, kept.id, database=database)
+
+
+async def test_batches_in_opposite_orders_do_not_deadlock(
+    database: Database, account_id: UUID
+) -> None:
+    batch = [proposal(value) for value in VALUES]
+
+    await asyncio.gather(
+        *(
+            propose_resume_facts(account_id, offered, database=database)
+            for offered in [batch, batch[::-1]] * 8
+        )
+    )
+
+    assert len(await stored(database, account_id)) == len(VALUES)
+
+
+async def test_nothing_is_saved_for_an_account_that_does_not_exist(database: Database) -> None:
+    gone = uuid4()
+
+    for attempt in (
+        save_user_fact(gone, NAME, database=database),
+        propose_resume_facts(gone, [proposal(NAME)], database=database),
+        confirm_fact(gone, uuid4(), database=database),
+        remove_fact(gone, uuid4(), database=database),
+    ):
+        with pytest.raises(AccountNotFoundError):
+            await attempt
+    assert await stored(database, gone) == ()
+
+
+async def test_personal_data_stays_out_of_logs_and_errors(
+    database: Database, account_id: UUID, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="sqlalchemy.engine")
+
+    for value in VALUES:
+        proposed = await propose(database, account_id, value)
+        await confirm_fact(account_id, proposed.id, database=database)
+        await save_user_fact(account_id, value, database=database)
+    facts = await stored(database, account_id)
+    await find_missing_basics(account_id, database=database)
+
+    assert "INSERT INTO profile_facts" in caplog.text
+    for shown in (caplog.text, repr(facts), str(facts)):
+        for secret in ("Secretsmith", "Secretville", "4155552671", "Secret quote"):
+            assert secret not in shown

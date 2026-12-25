@@ -1,0 +1,63 @@
+from collections.abc import Sequence
+from uuid import UUID
+
+from applywell.db import profile_facts
+from applywell.db.connection import Database
+from applywell.schemas.profile import (
+    BasicFact,
+    ConfirmedFact,
+    Fact,
+    FactValue,
+    MissingBasics,
+    ProposedFact,
+)
+
+
+async def read_facts_including_unconfirmed(
+    account_id: UUID, *, database: Database
+) -> tuple[Fact, ...]:
+    async with database.unit_of_work() as session:
+        return await profile_facts.list_facts_including_unconfirmed(session, account_id)
+
+
+async def read_confirmed_facts(
+    account_id: UUID, *, database: Database
+) -> tuple[ConfirmedFact, ...]:
+    async with database.unit_of_work() as session:
+        return await profile_facts.list_confirmed_facts(session, account_id)
+
+
+async def save_user_fact(
+    account_id: UUID, value: FactValue, *, database: Database
+) -> ConfirmedFact:
+    async with database.unit_of_work() as session:
+        return await profile_facts.save_user_fact(session, account_id, value)
+
+
+async def propose_resume_facts(
+    account_id: UUID, proposals: Sequence[ProposedFact], *, database: Database
+) -> tuple[Fact, ...]:
+    async with database.unit_of_work() as session:
+        return await profile_facts.add_proposed_facts(session, account_id, proposals)
+
+
+async def confirm_fact(
+    account_id: UUID,
+    fact_id: UUID,
+    *,
+    correction: FactValue | None = None,
+    database: Database,
+) -> ConfirmedFact:
+    async with database.unit_of_work() as session:
+        return await profile_facts.confirm_fact(session, account_id, fact_id, correction)
+
+
+async def remove_fact(account_id: UUID, fact_id: UUID, *, database: Database) -> None:
+    async with database.unit_of_work() as session:
+        await profile_facts.delete_fact(session, account_id, fact_id)
+
+
+async def find_missing_basics(account_id: UUID, *, database: Database) -> MissingBasics:
+    confirmed = await read_confirmed_facts(account_id, database=database)
+    known = {fact.value.kind for fact in confirmed}
+    return MissingBasics(missing=tuple(basic for basic in BasicFact if basic not in known))
