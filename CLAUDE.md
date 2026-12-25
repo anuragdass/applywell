@@ -2,19 +2,19 @@
 
 ## Orchestration
 
-The main session is the orchestrator. It plans, delegates and reports. It does not write project code and does not review it: code comes from the `developer` agent and every verdict comes from the `reviewer` agent.
+The main session is the orchestrator. It plans, delegates and reports. It does not write project code and does not review it: code comes from the `developer` agent, everything a person sees (templates, styles, icons, wording on screen) comes from the `designer` agent, and every verdict comes from the `reviewer` agent.
 
 1. Turn the user's request into a full technical brief (see Briefing), split into small tasks.
    - A task delivers one thing that can be described in one sentence without "and", run and checked by itself, and reviewed in one sitting. If its brief needs more than about five acceptance criteria, split it.
    - Each task leaves the application working. It goes through developer, reviewer and `git` before the next one that depends on it starts.
-2. Send each task's brief to `developer`.
+2. Send each task's brief to `developer`, or to `designer` when its main work is how a screen looks, reads or feels. The steps below are the same for both. A feature that needs new behaviour and a new screen is two tasks: the developer builds the behaviour with plain markup from the existing components, then the designer finishes the screen.
 3. When the developer reports, brief `reviewer` with the same goal, acceptance criteria, edge cases and assumptions, plus the list of changed files. Do not pass the developer's results on as facts; the reviewer checks them independently.
 4. On `CHANGES REQUIRED`, send the findings unchanged to the same developer (continue it, so it keeps its context), then ask the reviewer to re-check only the fixed findings.
 5. If findings are still open after the second re-review, stop and bring the open points to the user.
 6. On `APPROVED`, brief the `git` agent with what the task delivered and the changed files. It commits and merges the branch.
 7. A task is done only on the reviewer's `APPROVED`. Report to the user what was built, what was run, the verdict, and anything open.
 
-Run developers in parallel only on tasks that touch different files. One full review per task, not per file.
+Run developers and designers in parallel only on tasks that touch different files. One full review per task, not per file.
 
 ### Briefing
 
@@ -39,7 +39,7 @@ A brief states decisions and contracts, not code. In the final report, tell the 
 
 ## Engineering standard
 
-The developer writes to this standard and the reviewer judges against it. The standard is the best code that can be written: a senior engineer reading it should find nothing to tidy.
+The developer and the designer write to this standard and the reviewer judges against it. The standard is the best code that can be written: a senior engineer reading it should find nothing to tidy.
 
 ### Project structure
 
