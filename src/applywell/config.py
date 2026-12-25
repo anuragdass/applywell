@@ -140,6 +140,8 @@ class Settings(BaseSettings):
     resume_facts_max_bytes: int = Field(default=10_000, ge=1_000, le=40_000)
     resume_reading_lease_seconds: int = Field(default=300, ge=2, le=86_400)
     resume_reading_max_attempts: int = Field(default=3, ge=1, le=20)
+    resume_reading_retry_seconds: int = Field(default=60, ge=1, le=86_400)
+    resume_reading_wait_seconds: int = Field(default=3600, ge=1, le=86_400)
 
     llm_model: str | None = None
     llm_api_key: SecretStr | None = None
@@ -331,6 +333,10 @@ class Settings(BaseSettings):
         if self.resume_reading_lease_seconds <= self.slow_task_time_limit_seconds:
             raise ValueError(
                 "RESUME_READING_LEASE_SECONDS must exceed SLOW_TASK_TIME_LIMIT_SECONDS"
+            )
+        if self.resume_reading_retry_seconds > self.resume_reading_wait_seconds:
+            raise ValueError(
+                "RESUME_READING_RETRY_SECONDS must not exceed RESUME_READING_WAIT_SECONDS"
             )
         if self.feed_timeout_seconds >= self.slow_task_deadline_seconds:
             raise ValueError("FEED_TIMEOUT_SECONDS must be below SLOW_TASK_DEADLINE_SECONDS")

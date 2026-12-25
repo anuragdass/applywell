@@ -7,7 +7,7 @@ from applywell.schemas.resumes import ResumeText
 from applywell.services.resume_facts.checking import check_answer
 from applywell.services.resume_facts.errors import NoFactsFoundError, ResumeTooLongError
 from applywell.services.resume_facts.numbering import numbered
-from applywell.services.resume_facts.private import without_personal_details
+from applywell.services.resume_facts.private import without_personal_details, without_statements
 
 
 async def extract_resume_facts(resume: ResumeText, settings: Settings) -> CheckedResume:
@@ -21,3 +21,8 @@ async def extract_resume_facts(resume: ResumeText, settings: Settings) -> Checke
     if not checked.has_facts:
         raise NoFactsFoundError(checked.dropped, checked.instructions_found)
     return checked
+
+
+def text_behind_evidence(resume: ResumeText) -> str:
+    """The text that the facts' evidence is cut from, position by position."""
+    return without_statements(without_personal_details(resume.text))
