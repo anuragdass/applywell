@@ -21,13 +21,16 @@ from applywell.db.connection import Database
 from applywell.db.events import send_heartbeat
 from applywell.db.models import AccountRecord, AccountSessionRecord
 from applywell.schemas.accounts import Credentials, SignedIn
-from applywell.schemas.agent import AgentState
+from applywell.schemas.agent import AgentState, WorkerStatus
 from applywell.web.routes import overview
 from tests.conftest import eventually
 from tests.tcp_link import TcpLink
 from tests.web.conftest import EMAIL, PASSWORD, RunningApp, running_app
 
 CONNECTIONS_PER_HOST = 6
+RECORD_A_SWAP = (
+    """document.addEventListener("htmx:afterSettle", () => { window.swapped = true; });"""
+)
 SET_HIDDEN = """hidden => {
   Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
   document.dispatchEvent(new Event("visibilitychange"));
@@ -325,12 +328,17 @@ async def press_enter_twice(page: Page) -> None:
 
 
 # Playwright cannot read a page whose navigation is pending, so the page reports each submit.
-REPORT_SUBMITS = """window.addEventListener("submit", (event) => console.log(JSON.stringify([
-  event.defaultPrevented,
-  getComputedStyle(event.target.querySelector(".button__busy")).visibility,
-  event.target.querySelector(".button__busy").textContent.trim(),
-  event.target.querySelector("button[type=submit]").ariaDisabled,
-])))"""
+SUBMIT_REPORT = "submit-report "
+REPORT_SUBMITS = f"""window.addEventListener("submit", (event) => {{
+  const button = event.target.querySelector("button[type=submit]");
+  const busy = event.target.querySelector(".button__busy");
+  console.log("{SUBMIT_REPORT}" + JSON.stringify([
+    event.defaultPrevented,
+    getComputedStyle(busy).visibility,
+    busy.textContent.trim(),
+    button.ariaDisabled,
+  ]));
+}})"""
 # A submit that leads nowhere, as when the person stops the page from loading.
 STAY_ON_THE_PAGE = """window.addEventListener("submit", (event) => event.preventDefault())"""
 BUSY_STATE = """() => [
@@ -358,7 +366,13 @@ async def test_submitting_sign_up_twice_still_signs_the_person_in(
     monkeypatch.setattr(quiet_app.context.accounts, "register", held)
     page = await browser.new_page()
     submits: list[str] = []
-    page.on("console", lambda message: submits.append(message.text))
+
+    def record(message: ConsoleMessage) -> None:
+        # Chromium writes messages of its own here, such as one about autofocus when it is busy.
+        if message.text.startswith(SUBMIT_REPORT):
+            submits.append(message.text.removeprefix(SUBMIT_REPORT))
+
+    page.on("console", record)
     await page.add_init_script(REPORT_SUBMITS)
     await page.goto(f"{quiet_app.url}/signup")
     await fill_access_form(page)
@@ -446,8 +460,20 @@ async def test_the_restart_command_can_be_copied_with_the_keyboard(
     browser: BrowserContext, app_settings: Callable[..., Settings], database: Database
 ) -> None:
     async with running_app(app_settings(heartbeat_timeout_seconds=0.5)) as app:
+
+        async def offline() -> bool:
+            return app.context.presence.status is WorkerStatus.OFFLINE
+
+        await eventually(offline)
         await browser.grant_permissions(["clipboard-read", "clipboard-write"], origin=app.url)
+        await browser.add_init_script(RECORD_A_SWAP)
         page = await open_dashboard(browser, app)
+
+        async def refreshed() -> bool:
+            return bool(await page.evaluate("window.swapped === true"))
+
+        # Opening the stream replaces the status once, and the button with it.
+        await eventually(refreshed)
         copy = page.get_by_role("button", name="Copy command")
 
         await copy.press("Enter")

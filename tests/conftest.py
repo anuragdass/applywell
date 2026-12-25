@@ -1,4 +1,5 @@
 import asyncio
+import os
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from pathlib import Path
 from uuid import UUID
@@ -13,6 +14,7 @@ from applywell.config import Settings
 from applywell.db.accounts import create_account
 from applywell.db.connection import Database
 from applywell.schemas.accounts import NewAccount
+from tests.parallel import keep_heavy_and_shared_tests_together, use_a_database_of_its_own
 
 ROOT = Path(__file__).parent.parent
 TEST_APPLICATION_NAME = "applywell-tests"
@@ -27,6 +29,16 @@ REQUIRED_VARIABLES = {
 }
 
 
+def pytest_configure() -> None:
+    if worker := os.environ.get("PYTEST_XDIST_WORKER"):
+        use_a_database_of_its_own(worker)
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    keep_heavy_and_shared_tests_together(items)
+
+
 async def eventually(condition: Callable[[], Awaitable[bool]], timeout_seconds: float = 20) -> None:
     async with asyncio.timeout(timeout_seconds):
         while True:
@@ -38,7 +50,10 @@ async def eventually(condition: Callable[[], Awaitable[bool]], timeout_seconds: 
 async def count_connections(database: Database, application_name: str) -> int:
     async with database.unit_of_work() as session:
         count = await session.scalar(
-            text("SELECT count(*) FROM pg_stat_activity WHERE application_name = :name"),
+            text(
+                "SELECT count(*) FROM pg_stat_activity "
+                "WHERE datname = current_database() AND application_name = :name"
+            ),
             {"name": application_name},
         )
     return int(count or 0)
@@ -60,7 +75,8 @@ async def is_blocked_on_a_lock(database: Database) -> bool:
             await session.scalar(
                 text(
                     "SELECT count(*) FROM pg_stat_activity "
-                    "WHERE application_name = :name AND wait_event_type = 'Lock'"
+                    "WHERE datname = current_database() "
+                    "AND application_name = :name AND wait_event_type = 'Lock'"
                 ),
                 {"name": TEST_APPLICATION_NAME},
             )

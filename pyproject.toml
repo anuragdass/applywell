@@ -42,6 +42,7 @@ dev = [
   "pypdf[crypto]>=7.4.2",
   "pytest>=9.2.0",
   "pytest-asyncio>=1.5.0",
+  "pytest-xdist>=3.9.0",
   "ruff>=0.17.8",
   "trustme>=1.2.1",
   "types-defusedxml>=0.7.0.20260504",
@@ -78,6 +79,7 @@ reportDeprecated = "error"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = ["--dist=loadgroup"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"

@@ -51,7 +51,7 @@ async def terminate_listener(database: Database) -> None:
         await session.execute(
             text(
                 "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                "WHERE application_name = :name"
+                "WHERE datname = current_database() AND application_name = :name"
             ),
             {"name": LISTENER_APPLICATION_NAME},
         )

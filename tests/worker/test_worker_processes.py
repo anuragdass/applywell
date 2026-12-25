@@ -139,7 +139,8 @@ async def busy_worker_connections(database: Database) -> int:
         count = await session.scalar(
             text(
                 "SELECT count(*) FROM pg_stat_activity "
-                "WHERE application_name = :name AND state <> 'idle'"
+                "WHERE datname = current_database() "
+                "AND application_name = :name AND state <> 'idle'"
             ),
             {"name": WORKER_APPLICATION_NAME},
         )

@@ -6,6 +6,7 @@ import struct
 import sys
 import time
 import traceback
+from collections.abc import Iterator
 from pathlib import Path
 from zipfile import ZIP_BZIP2
 
@@ -52,9 +53,11 @@ def sandbox_processes() -> list[int]:
             continue
         try:
             command = (entry / "cmdline").read_bytes()
+            status = (entry / "stat").read_text()
         except OSError:
             continue
-        if reader_module.SANDBOX_MODULE.encode() in command:
+        parent = int(status.rpartition(")")[2].split()[1])
+        if parent == os.getpid() and reader_module.SANDBOX_MODULE.encode() in command:
             found.append(int(entry.name))
     return found
 
@@ -97,8 +100,17 @@ def understating_the_document_size(document: bytes) -> bytes:
     return bytes(forged)
 
 
+def huge_document(mebibytes: int) -> Iterator[bytes]:
+    before, after = part("document", f"<w:body>{paragraph('|')}</w:body>").split("|")
+    yield before.encode()
+    for _ in range(mebibytes):
+        yield b"a" * MEBIBYTE
+    yield after.encode()
+
+
 async def test_an_understated_unpacked_size_cannot_get_past_the_limit() -> None:
-    document = understating_the_document_size(docx(paragraph("a" * (300 * MEBIBYTE))))
+    parts = {"word/document.xml": huge_document(300)}
+    document = understating_the_document_size(docx("", parts=parts))
 
     # Inflating the whole part would hit the memory cap and be reported as too large.
     await assert_refused(document, ResumeProblem.DAMAGED, ResumeLimits(memory_bytes=192 * MEBIBYTE))
