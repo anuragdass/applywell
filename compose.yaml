@@ -32,12 +32,19 @@ x-app: &app
     - REDIS_PORT
     - REDIS_DATABASE
     - REDIS_TIMEOUT_SECONDS
+    - REDIS_POOL_SIZE
     - SECRET_KEY
     - ALLOWED_HOSTS
     - SESSION_COOKIE_SECURE
     - SESSION_LIFETIME_SECONDS
     - LOGIN_MAX_ATTEMPTS
     - LOGIN_WINDOW_SECONDS
+    - LOGIN_ACCOUNT_MAX_ATTEMPTS
+    - LOGIN_ACCOUNT_WINDOW_SECONDS
+    - LOGIN_ADDRESS_MAX_ATTEMPTS
+    - LOGIN_ADDRESS_WINDOW_SECONDS
+    - SIGN_UP_MAX_ATTEMPTS
+    - SIGN_UP_WINDOW_SECONDS
     - SIGN_UP
     - SMTP_HOST
     - SMTP_PORT
@@ -152,6 +159,8 @@ services:
       - "127.0.0.1:${WEB_PORT:-8080}:8000"
     depends_on:
       db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully

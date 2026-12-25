@@ -70,6 +70,7 @@ class Settings(BaseSettings):
     redis_port: int = Field(default=6379, ge=1, le=65535)
     redis_database: int = Field(default=0, ge=0, le=1023)
     redis_timeout_seconds: float = Field(default=3, ge=0.1, le=60)
+    redis_pool_size: int = Field(default=10, ge=1, le=100)
 
     secret_key: SecretStr = Field(min_length=MIN_SECRET_KEY_LENGTH)
 
@@ -78,6 +79,12 @@ class Settings(BaseSettings):
     session_lifetime_seconds: int = Field(default=43_200, ge=1, le=2_592_000)
     login_max_attempts: int = Field(default=5, ge=1, le=100)
     login_window_seconds: int = Field(default=300, ge=1, le=86_400)
+    login_account_max_attempts: int = Field(default=50, ge=1, le=1000)
+    login_account_window_seconds: int = Field(default=900, ge=1, le=86_400)
+    login_address_max_attempts: int = Field(default=30, ge=1, le=1000)
+    login_address_window_seconds: int = Field(default=300, ge=1, le=86_400)
+    sign_up_max_attempts: int = Field(default=10, ge=1, le=1000)
+    sign_up_window_seconds: int = Field(default=3600, ge=1, le=86_400)
     sign_up: SignUpPolicy | None = None
 
     smtp_host: str | None = None
@@ -320,6 +327,17 @@ class Settings(BaseSettings):
             raise ValueError("BOARD_REFRESH_LEASE_SECONDS must exceed SLOW_TASK_TIME_LIMIT_SECONDS")
         if self.feed_timeout_seconds >= self.slow_task_deadline_seconds:
             raise ValueError("FEED_TIMEOUT_SECONDS must be below SLOW_TASK_DEADLINE_SECONDS")
+        return self
+
+    @model_validator(mode="after")
+    def require_looser_sign_in_limits(self) -> Self:
+        if self.login_max_attempts > min(
+            self.login_account_max_attempts, self.login_address_max_attempts
+        ):
+            raise ValueError(
+                "LOGIN_ACCOUNT_MAX_ATTEMPTS and LOGIN_ADDRESS_MAX_ATTEMPTS must not be below "
+                "LOGIN_MAX_ATTEMPTS"
+            )
         return self
 
     @model_validator(mode="after")

@@ -29,6 +29,10 @@ def _stored_form(email: str) -> Function[str]:
     return func.normalize(func.lower(email), literal_column("NFC"))
 
 
+async def stored_email(session: AsyncSession, sought: AccountEmail) -> str:
+    return (await session.execute(select(_stored_form(sought.email)))).scalar_one()
+
+
 async def lock_account_creation(session: AsyncSession) -> None:
     await session.execute(select(func.pg_advisory_xact_lock(ACCOUNT_CREATION_LOCK)))
 

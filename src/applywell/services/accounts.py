@@ -13,10 +13,12 @@ from applywell.db.accounts import (
     lock_account_creation,
     lock_password_credential,
     renew_password_hash,
+    stored_email,
 )
 from applywell.db.connection import DATABASE_UNAVAILABLE, Database
 from applywell.schemas.accounts import (
     Account,
+    AccountEmail,
     Credentials,
     LiveSession,
     NewAccount,
@@ -68,6 +70,10 @@ class AccountService:
 
     async def sign_up_open(self) -> bool:
         return self._open_sign_up or not await self.has_accounts()
+
+    async def stored_email(self, sought: AccountEmail) -> str:
+        async with self._database.unit_of_work() as session:
+            return await stored_email(session, sought)
 
     async def register(self, credentials: Credentials) -> SignedIn:
         if not await self.sign_up_open():

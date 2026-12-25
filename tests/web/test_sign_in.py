@@ -23,19 +23,12 @@ from tests.web.conftest import (
     RunningApp,
     csrf_token,
     running_app,
+    submit,
     submit_access_form,
 )
 from tests.web.markup import element, elements
 
 WRONG = "That email address or password is not right"
-
-
-async def submit(
-    app: RunningApp, path: str = "/login", email: str = EMAIL, password: str = PASSWORD
-) -> httpx2.Response:
-    async with app.client() as client:
-        page = await client.get(path)
-        return await submit_access_form(client, csrf_token(page.text), path, email, password)
 
 
 async def form_token(client: httpx2.AsyncClient) -> str:
@@ -179,7 +172,7 @@ async def test_sign_in_never_says_whether_an_account_exists(app: RunningApp) -> 
 async def test_probing_for_taken_addresses_is_limited_before_anything_is_hashed(
     app_settings: Callable[..., Settings], database: Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async with running_app(app_settings(login_max_attempts=1)) as app:
+    async with running_app(app_settings(sign_up_max_attempts=1)) as app:
         await app.create_account()
         taken = await submit(app, "/signup")
         work: list[str] = []
@@ -407,15 +400,20 @@ async def test_attempts_are_limited_before_anything_is_hashed(
 ) -> None:
     if path == "/login":
         await app.create_account()
-    for _ in range(app.settings.login_max_attempts):
-        assert app.context.attempt_limiter.acquire() is None
+        allowed, minutes = app.settings.login_max_attempts, 5
+    else:
+        allowed, minutes = app.settings.sign_up_max_attempts, 60
+        await app.create_account()
+    for _ in range(allowed):
+        counted = await submit(app, path, password="not the password")
+        assert counted.status_code == 422
     work: list[str] = []
     watch_hashing(monkeypatch, work.append)
 
     response = await submit(app, path)
 
     assert response.status_code == 429
-    assert "Too many attempts. Try again in 5 minutes." in response.text
+    assert f"Too many attempts. Try again in {minutes} minutes." in response.text
     assert int(response.headers["retry-after"]) > 0
     assert element(response.text, "email").attributes["value"] == EMAIL
     assert work == []
@@ -424,7 +422,7 @@ async def test_attempts_are_limited_before_anything_is_hashed(
 async def test_a_refused_new_password_does_not_use_up_an_attempt(
     app_settings: Callable[..., Settings], database: Database
 ) -> None:
-    async with running_app(app_settings(login_max_attempts=1)) as app:
+    async with running_app(app_settings(sign_up_max_attempts=1)) as app:
         weak = await submit(app, "/signup", password="short")
         accepted = await submit(app, "/signup")
 

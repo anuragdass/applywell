@@ -573,3 +573,17 @@ def test_a_model_key_that_cannot_be_sent_is_refused(
         load_settings()
 
     assert "sk-" not in str(raised.value)
+
+
+@pytest.mark.parametrize("name", ["LOGIN_ACCOUNT_MAX_ATTEMPTS", "LOGIN_ADDRESS_MAX_ATTEMPTS"])
+def test_a_looser_sign_in_limit_cannot_be_below_the_strict_one(
+    required_environment: None, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    monkeypatch.setenv("LOGIN_MAX_ATTEMPTS", "8")
+    monkeypatch.setenv(name, "7")
+
+    with pytest.raises(ConfigurationError, match="must not be below LOGIN_MAX_ATTEMPTS"):
+        load_settings()
+
+    monkeypatch.setenv(name, "8")
+    assert load_settings().login_max_attempts == 8

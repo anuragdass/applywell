@@ -29,6 +29,11 @@ from applywell.services.passwords import (
     PasswordHashingUnavailableError,
     UnreadablePasswordHashError,
 )
+from applywell.services.rate_limit import (
+    Attempt,
+    AttemptLimitsUnavailableError,
+    TooManyAttemptsError,
+)
 from applywell.web.context import AppContext, find_user_session
 from applywell.web.cookies import LOGIN_COOKIE, SESSION_COOKIE, clear_cookie, set_cookie
 from applywell.web.dependencies import Context, CurrentSession
@@ -131,6 +136,14 @@ def too_many_attempts(
     return response
 
 
+def wrong_credentials(email: str) -> FormState:
+    return FormState(email, password_errors=(WRONG_CREDENTIALS,))
+
+
+def client_host(request: Request) -> str | None:
+    return request.client.host if request.client else None
+
+
 def signed_in_response(context: AppContext, signed_in: SignedIn) -> Response:
     response = RedirectResponse("/setup", status_code=303)
     set_cookie(
@@ -185,7 +198,35 @@ async def register_and_sign_in(
     except PasswordHashingUnavailableError:
         logger.warning("Sign-up failed: a password could not be hashed")
         return refused(FormState(new.email, notice=ACCOUNT_NOT_CREATED), 503)
-    context.attempt_limiter.reset()
+    return signed_in_response(context, signed_in)
+
+
+async def authenticate_and_sign_in(
+    context: AppContext,
+    form: AccessForm,
+    credentials: Credentials,
+    attempt: Attempt,
+    refused: Callable[[FormState, int], Response],
+) -> Response:
+    try:
+        signed_in = await context.accounts.authenticate(credentials)
+    except InvalidCredentialsError:
+        return refused(wrong_credentials(form.email), 422)
+    except UnreadablePasswordHashError:
+        logger.error("Sign-in failed: a stored password hash is not readable")
+        return refused(FormState(form.email, notice=UNREADABLE_PASSWORD), 500)
+    except PasswordHashingUnavailableError:
+        logger.warning("Sign-in failed: a password could not be checked")
+        try:
+            await context.attempt_limits.withdraw(attempt)
+        except AttemptLimitsUnavailableError as error:
+            logger.warning("An unchecked sign-in stays counted (%s)", error)
+        return refused(FormState(form.email, notice=PASSWORD_NOT_CHECKED), 503)
+    try:
+        await context.attempt_limits.forgive(attempt)
+    except AttemptLimitsUnavailableError as error:
+        # The session exists by now, and a count that stays only limits sooner.
+        logger.warning("A successful sign-in stays counted (%s)", error)
     return signed_in_response(context, signed_in)
 
 
@@ -216,21 +257,19 @@ async def sign_in(
     password_errors = () if form.password.get_secret_value() else ("Enter your password.",)
     if email_errors or password_errors:
         return refused(FormState(form.email, email_errors, password_errors))
-    retry_after = context.attempt_limiter.acquire()
-    if retry_after is not None:
-        return too_many_attempts(refused, form.email, retry_after)
     try:
-        signed_in = await context.accounts.authenticate(parse_credentials(form))
+        credentials = parse_credentials(form)
+        attempt = await context.attempt_limits.count_sign_in(
+            await context.accounts.stored_email(credentials), client_host(request)
+        )
     except InvalidCredentialsError:
-        return refused(FormState(form.email, password_errors=(WRONG_CREDENTIALS,)))
-    except UnreadablePasswordHashError:
-        logger.error("Sign-in failed: a stored password hash is not readable")
-        return refused(FormState(form.email, notice=UNREADABLE_PASSWORD), 500)
-    except PasswordHashingUnavailableError:
-        logger.warning("Sign-in failed: a password could not be checked")
+        return refused(wrong_credentials(form.email))
+    except TooManyAttemptsError as limit:
+        return too_many_attempts(refused, form.email, limit.retry_after_seconds)
+    except AttemptLimitsUnavailableError as error:
+        logger.warning("Sign-in refused: the attempt could not be counted (%s)", error)
         return refused(FormState(form.email, notice=PASSWORD_NOT_CHECKED), 503)
-    context.attempt_limiter.reset()
-    return signed_in_response(context, signed_in)
+    return await authenticate_and_sign_in(context, form, credentials, attempt, refused)
 
 
 @router.get(SIGN_UP_PATH)
@@ -248,13 +287,14 @@ async def show_sign_up(request: Request, context: Context, retry: str = "") -> R
 async def sign_up(
     request: Request, context: Context, form: Annotated[AccessForm, Form()]
 ) -> Response:
+    if not await context.accounts.sign_up_open():
+        return closed_sign_up_page(request, 409)
+    has_accounts = await context.accounts.has_accounts()
+
     def refused(state: FormState, status_code: int = 422) -> Response:
         offered = replace(state, sign_in_offered=state.sign_in_offered or has_accounts)
         return form_page(request, context, "signup.html", offered, status_code)
 
-    if not await context.accounts.sign_up_open():
-        return closed_sign_up_page(request, 409)
-    has_accounts = await context.accounts.has_accounts()
     new = parse_sign_up(form)
     email_errors: tuple[str, ...] = ()
     if not form.email.strip():
@@ -264,9 +304,13 @@ async def sign_up(
     password_errors = new_password_errors(new.email if new else form.email.strip(), form.password)
     if new is None or password_errors:
         return refused(FormState(form.email, email_errors, password_errors))
-    retry_after = context.attempt_limiter.acquire()
-    if retry_after is not None:
-        return too_many_attempts(refused, form.email, retry_after)
+    try:
+        await context.attempt_limits.count_sign_up(client_host(request))
+    except TooManyAttemptsError as limit:
+        return too_many_attempts(refused, form.email, limit.retry_after_seconds)
+    except AttemptLimitsUnavailableError as error:
+        logger.warning("Sign-up refused: the attempt could not be counted (%s)", error)
+        return refused(FormState(form.email, notice=ACCOUNT_NOT_CREATED), 503)
     return await register_and_sign_in(request, context, new, refused)
 
 
