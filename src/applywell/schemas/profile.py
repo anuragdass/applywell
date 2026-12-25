@@ -1,0 +1,199 @@
+import unicodedata
+from enum import StrEnum
+from typing import Annotated, Final, Literal, Self
+from uuid import UUID
+
+import phonenumbers
+import pycountry
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationInfo,
+    field_serializer,
+)
+
+NAME_MAX_LENGTH = 200
+CITY_MAX_LENGTH = 100
+PHONE_MAX_LENGTH = 32
+EVIDENCE_MAX_LENGTH = 2000
+# Cleaning costs time, so what is far too long is refused before it, with room for what it removes.
+_UNCLEANED_FACTOR = 4
+
+# Zero-width joiners change how Indic and Arabic-script names are written, so they stay.
+_JOINERS = "\u200c\u200d"
+_INVISIBLE_LETTERS = "\u115f\u1160\u3164\uffa0"
+_UNSTORABLE_CATEGORIES = frozenset({"Cc", "Cs", "Co", "Cn"})
+_PHONE_PUNCTUATION = " +()./-"
+
+
+def _refuse_unstorable(text: str) -> None:
+    if any(unicodedata.category(character) in _UNSTORABLE_CATEGORIES for character in text):
+        raise ValueError("has characters that cannot be stored")
+
+
+def _is_invisible(character: str) -> bool:
+    if character in _JOINERS:
+        return False
+    return character in _INVISIBLE_LETTERS or unicodedata.category(character) == "Cf"
+
+
+def _clean_line(text: str) -> str:
+    visible = "".join(character for character in text if not _is_invisible(character))
+    line = unicodedata.normalize("NFC", " ".join(visible.split()))
+    _refuse_unstorable(line)
+    return line
+
+
+def _require_letter(text: str) -> str:
+    if not any(unicodedata.category(character).startswith("L") for character in text):
+        raise ValueError("needs at least one letter")
+    return text
+
+
+def _shows(character: str) -> bool:
+    return (
+        unicodedata.category(character).startswith(("L", "N", "P", "S"))
+        and character not in _INVISIBLE_LETTERS
+    )
+
+
+def _clean_quote(text: str) -> str:
+    # A quote has to stay as the resume text has it, icon-font characters included.
+    quote = unicodedata.normalize("NFC", text.strip())
+    if any(
+        unicodedata.category(character) in ("Cc", "Cs") and character not in "\n\t"
+        for character in quote
+    ):
+        raise ValueError("has characters that cannot be stored")
+    if not any(_shows(character) for character in quote):
+        raise ValueError("has nothing to read")
+    return quote
+
+
+def _to_e164(text: str, info: ValidationInfo[str | None]) -> str:
+    written = _clean_line(text)
+    if not all(
+        character.isdecimal()
+        or character in _PHONE_PUNCTUATION
+        or unicodedata.category(character) == "Pd"
+        for character in written
+    ):
+        raise ValueError("has characters that are not part of a phone number")
+    try:
+        number = phonenumbers.parse(written, info.context)
+    except phonenumbers.NumberParseException:
+        raise ValueError("is not a phone number, or needs a country code") from None
+    if not phonenumbers.is_valid_number(number):
+        raise ValueError("is not a valid phone number")
+    return phonenumbers.format_number(number, phonenumbers.PhoneNumberFormat.E164)
+
+
+def _assigned_country(code: str) -> str:
+    if pycountry.countries.get(alpha_2=code) is None:
+        raise ValueError("is not an ISO 3166-1 alpha-2 country code")
+    return code
+
+
+type PersonName = Annotated[
+    str,
+    StringConstraints(max_length=NAME_MAX_LENGTH * _UNCLEANED_FACTOR),
+    AfterValidator(_clean_line),
+    AfterValidator(_require_letter),
+    Field(max_length=NAME_MAX_LENGTH),
+]
+type CityName = Annotated[
+    str,
+    StringConstraints(max_length=CITY_MAX_LENGTH * _UNCLEANED_FACTOR),
+    AfterValidator(_clean_line),
+    AfterValidator(_require_letter),
+    Field(max_length=CITY_MAX_LENGTH),
+]
+type CountryCode = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, to_upper=True),
+    AfterValidator(_assigned_country),
+]
+type PhoneNumber = Annotated[
+    str, StringConstraints(max_length=PHONE_MAX_LENGTH), AfterValidator(_to_e164)
+]
+type Evidence = Annotated[
+    str,
+    StringConstraints(max_length=EVIDENCE_MAX_LENGTH * _UNCLEANED_FACTOR),
+    AfterValidator(_clean_quote),
+    Field(max_length=EVIDENCE_MAX_LENGTH),
+]
+type Market = Literal["us", "india"]
+type FactSource = Literal["user", "resume"]
+
+
+class ProfileModel(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+
+class FullName(ProfileModel):
+    kind: Literal["full_name"] = "full_name"
+    name: PersonName = Field(repr=False)
+
+
+class Phone(ProfileModel):
+    kind: Literal["phone"] = "phone"
+    number: PhoneNumber = Field(repr=False)
+
+    @classmethod
+    def in_country(cls, number: str, country: str) -> Self:
+        return cls.model_validate({"number": number}, context=country)
+
+
+class Residence(ProfileModel):
+    kind: Literal["residence"] = "residence"
+    city: CityName = Field(repr=False)
+    country: CountryCode = Field(repr=False)
+
+
+class Markets(ProfileModel):
+    kind: Literal["markets"] = "markets"
+    markets: frozenset[Market] = Field(repr=False, min_length=1)
+
+    # One stored form for one set, so that the database can tell an unchanged value.
+    @field_serializer("markets")
+    def _in_order(self, markets: frozenset[Market]) -> list[Market]:
+        return sorted(markets)
+
+
+type FactValue = Annotated[FullName | Phone | Residence | Markets, Field(discriminator="kind")]
+
+SINGLE_VALUE_KINDS: Final = ("full_name", "phone", "residence", "markets")
+
+
+class Fact(ProfileModel):
+    id: UUID
+    value: FactValue
+    source: FactSource
+    evidence: str | None = Field(repr=False)
+    confirmed_at: AwareDatetime | None
+    created_at: AwareDatetime
+    updated_at: AwareDatetime
+
+
+class ConfirmedFact(Fact):
+    confirmed_at: AwareDatetime
+
+
+class ProposedFact(ProfileModel):
+    value: FactValue
+    evidence: Evidence = Field(repr=False)
+
+
+class BasicFact(StrEnum):
+    FULL_NAME = "full_name"
+    PHONE = "phone"
+    RESIDENCE = "residence"
+    MARKETS = "markets"
+
+
+class MissingBasics(ProfileModel):
+    missing: tuple[BasicFact, ...]
