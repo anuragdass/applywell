@@ -1,0 +1,53 @@
+<p class="gallery__intro">Instrument Sans, served from this app. If it cannot load, a system font takes the same space.</p>
+<ul class="specimens">
+  {% for role, size, sample in (
+    ("title", "2xl", "3 new jobs for you"),
+    ("headline", "xl", "Halden Systems"),
+    ("heading", "lg", "Applied so far"),
+    ("subheading", "md", "Senior Backend Engineer"),
+    ("body", "base", "This is a legal question, so it is never guessed. Your answer is remembered for next time."),
+    ("label", "base", "Email address"),
+    ("small", "sm", "Contact details, resume and answers"),
+    ("caption", "xs", "Yesterday, 9:12 am"),
+    ("code", "sm", "docker compose restart worker"),
+  ) %}
+  <li class="specimen">
+    <p class="specimen__token">{{ role }}<span>text-{{ size }} {{ tokens["text-" ~ size] }}</span></p>
+    <p class="type type--{{ role }}">{{ sample }}</p>
+  </li>
+  {% endfor %}
+</ul>
+<h3>Weights</h3>
+<ul class="weights">
+  {% for weight in ("regular", "medium", "semibold", "bold") %}
+  <li class="weight weight--{{ weight }}"><span class="weight__sample">Aa</span><span class="gallery__token">weight-{{ weight }} {{ tokens["weight-" ~ weight] }}</span></li>
+  {% endfor %}
+</ul>
+<h3>Line heights</h3>
+<ul class="specimens">
+  {% for leading in ("tight", "snug", "normal") %}
+  <li class="specimen">
+    <p class="specimen__token">leading-{{ leading }}<span>{{ tokens["leading-" ~ leading] }}</span></p>
+    <p class="leading leading--{{ leading }}">Compared the job with your profile, answered eleven questions, filled in the form and sent the application on the company’s own career page.</p>
+  </li>
+  {% endfor %}
+</ul>
+<h3>Letter spacing in headings</h3>
+<ul class="specimens">
+  {% for tracking in ("tight", "snug") %}
+  <li class="specimen">
+    <p class="specimen__token">tracking-{{ tracking }}<span>{{ tokens["tracking-" ~ tracking] }}</span></p>
+    <p class="tracking tracking--{{ tracking }}">Applying to Halden Systems</p>
+  </li>
+  {% endfor %}
+</ul>
+<h3>Exact characters</h3>
+<p class="gallery__intro">Numbers, email addresses and links use wider spacing, so that no full stop is missed.</p>
+<div class="panel stack">
+  <p class="exact">2.5 days a week, 92.4% match, person.name@mail.example.com</p>
+</div>
+<h3>Long names and other alphabets</h3>
+<div class="panel stack">
+  <p>Zażółć Gödel, Łukasz Șerban-Nguyễn, Señora Ağaoğlu</p>
+  <p class="exact">a-very-long-first-name.and-an-even-longer-family-name@subdomain.of-a-company-with-a-long-name.example.com</p>
+</div>

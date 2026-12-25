@@ -1,0 +1,17 @@
+<p class="gallery__intro">Three levels of height. In the dark, a lighter surface and a fine edge do the work of the shadow.</p>
+{% for theme, theme_name in (("light", "Light"), ("dark", "Dark")) %}
+<div class="theme theme--{{ theme }}">
+  <h3>{{ theme_name }}</h3>
+  <ul class="tiles">
+    {% for level, use in (("low", "Panels"), ("raised", "Menus and messages"), ("overlay", "Dialogs")) %}
+    <li class="tile tile--shadow-{{ level }}"><span class="gallery__token">shadow-{{ level }}</span><span class="gallery__value">{{ use }}</span></li>
+    {% endfor %}
+  </ul>
+</div>
+{% endfor %}
+<h3>What sits on top</h3>
+<ul class="spaces">
+  {% for layer, use in (("skip-link", "Skip to content, above everything"), ("toast", "Short messages"), ("overlay", "Panels over the page"), ("nav", "The menu")) %}
+  <li class="space"><span class="gallery__token">layer-{{ layer }}</span><span class="gallery__value">{{ tokens["layer-" ~ layer] }}</span><span>{{ use }}</span></li>
+  {% endfor %}
+</ul>

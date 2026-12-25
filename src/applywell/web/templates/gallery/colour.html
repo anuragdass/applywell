@@ -1,0 +1,22 @@
+<p class="gallery__intro">Cobalt means work in progress. Yellow is kept for the moments that need you. Each line of text shows its contrast with the colour behind it: text needs at least <span class="exact">{{ readable_text }}</span>, and the edges of controls at least {{ visible_edge }}.</p>
+{% for theme, theme_name in (("light", "Light"), ("dark", "Dark")) %}
+<div class="theme theme--{{ theme }}">
+  <h3>{{ theme_name }}</h3>
+  <ul class="grounds">
+    {% for ground in grounds %}
+    <li class="ground ground--{{ ground.token }}">
+      <p class="ground__name">{{ ground.name }}</p>
+      <p class="ground__value">{{ ground.token }} {{ colours[ground.token][theme] }}</p>
+      <ul class="ground__inks">
+        {% for ink in ground.inks %}
+        <li class="ink ink--{{ ink }}"><span>{{ ink }}</span><span>{{ "%.1f"|format(contrast[(ground.token, ink)][theme]) }}</span></li>
+        {% endfor %}
+        {% for edge in ground.edges if edge not in ground.inks %}
+        <li class="ink edge edge--{{ edge }}"><span>{{ edge }}</span><span>{{ "%.1f"|format(contrast[(ground.token, edge)][theme]) }}</span></li>
+        {% endfor %}
+      </ul>
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+{% endfor %}

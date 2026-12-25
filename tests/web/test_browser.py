@@ -555,3 +555,88 @@ async def test_try_again_fetches_the_status_when_no_event_will_follow(
 
     await expect(page.get_by_text("Checking", exact=True)).to_be_visible()
     await expect(retry).to_be_hidden()
+
+
+@pytest.mark.parametrize("width", [320, 768, 1440])
+async def test_pages_fit_their_screen_and_use_the_product_font(
+    browser: BrowserContext, quiet_app: RunningApp, width: int
+) -> None:
+    page = await open_dashboard(browser, quiet_app)
+    await page.set_viewport_size({"width": width, "height": 800})
+    problems: list[str] = []
+    page.on("console", lambda message: problems.append(message.text))
+
+    for path in ("/", "/gallery", "/nowhere"):
+        await page.goto(f"{quiet_app.url}{path}")
+        assert await page.evaluate(
+            """async () => {
+              await document.fonts.ready;
+              return [
+                document.documentElement.scrollWidth - innerWidth,
+                [...document.fonts].some(
+                  (font) => font.family.includes("Instrument Sans") && font.status === "loaded"
+                ),
+              ];
+            }"""
+        ) == [0, True]
+
+    missing_page = "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    assert problems == [missing_page]
+
+
+# Large text keeps the rounding of glyph widths out of the measurement.
+MEASURE_TEXT = """async () => {
+  const lines = ["400", "650"].map((weight) => {
+    const line = document.createElement("p");
+    line.style.cssText = `position: absolute; white-space: nowrap; line-height: 2;
+      letter-spacing: 0; font-size: 200px; font-weight: ${weight}`;
+    const words = document.createElement("span");
+    words.textContent = "Applying now to Halden Systems, step 3 of 6. Answer 2 questions";
+    const baseline = document.createElement("span");
+    baseline.style.cssText = "display: inline-block";
+    line.append(words, baseline);
+    document.body.append(line);
+    return { line, words, baseline };
+  });
+  lines.forEach(({ line }) => line.offsetWidth);
+  await document.fonts.ready;
+  return lines.map(({ line, words, baseline }) => {
+    const box = words.getBoundingClientRect();
+    return [
+      box.width,
+      box.height,
+      baseline.getBoundingClientRect().bottom - line.getBoundingClientRect().top,
+    ];
+  });
+}"""
+
+
+async def test_a_font_that_fails_to_load_leaves_text_the_same_size(
+    browser: BrowserContext, quiet_app: RunningApp
+) -> None:
+    await quiet_app.create_account()
+    page = await browser.new_page()
+    await page.goto(f"{quiet_app.url}/login")
+    with_the_font = await page.evaluate(MEASURE_TEXT)
+
+    await page.route("**/*.woff2", lambda route: route.abort())
+    await page.reload()
+    without_it = await page.evaluate(MEASURE_TEXT)
+
+    for (width, height, baseline), fallback in zip(with_the_font, without_it, strict=True):
+        assert fallback[0] != width
+        assert fallback == [
+            pytest.approx(width, rel=0.02),
+            pytest.approx(height, abs=2),
+            pytest.approx(baseline, abs=2),
+        ]
+
+
+async def test_addresses_and_figures_are_set_without_kerning(
+    browser: BrowserContext, quiet_app: RunningApp
+) -> None:
+    page = await browser.new_page()
+    await page.goto(f"{quiet_app.url}/gallery")
+
+    for selector in (".field__input", ".exact", ".gallery__value", ".specimen__token", ".ink"):
+        await expect(page.locator(selector).first).to_have_css("font-kerning", "none")

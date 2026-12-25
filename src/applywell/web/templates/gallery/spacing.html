@@ -1,0 +1,12 @@
+<p class="gallery__intro">Every gap on every screen is one of these steps.</p>
+<ul class="spaces">
+  {% for step in range(1, 10) %}
+  <li class="space"><span class="gallery__token">space-{{ step }}</span><span class="gallery__value">{{ tokens["space-" ~ step] }}</span><span class="space__bar space__bar--{{ step }}"></span></li>
+  {% endfor %}
+</ul>
+<h3>Where the layout changes</h3>
+<ul class="spaces">
+  {% for name, use in (("md", "The menu moves to the side"), ("lg", "Room for a second column")) %}
+  <li class="space"><span class="gallery__token">breakpoint-{{ name }}</span><span class="gallery__value">{{ tokens["breakpoint-" ~ name] }}</span><span>{{ use }}</span></li>
+  {% endfor %}
+</ul>
