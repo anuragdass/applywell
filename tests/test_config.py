@@ -400,6 +400,10 @@ def test_missing_hosts_also_points_to_local_mode(monkeypatch: pytest.MonkeyPatch
         ("DB_STATEMENT_TIMEOUT_SECONDS", "inf"),
         ("DB_STATEMENT_TIMEOUT_SECONDS", "9999999999"),
         ("BROKER_VISIBILITY_TIMEOUT_SECONDS", "40"),
+        ("SLOW_TASK_DEADLINE_SECONDS", "135"),
+        ("SLOW_TASK_SOFT_TIME_LIMIT_SECONDS", "150"),
+        ("SLOW_TASK_TIME_LIMIT_SECONDS", "3600"),
+        ("FEED_TIMEOUT_SECONDS", "120"),
     ],
 )
 def test_inconsistent_setting_is_refused(

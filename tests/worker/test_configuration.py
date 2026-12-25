@@ -8,6 +8,7 @@ from pydantic import SecretStr
 from applywell.config import Settings
 from applywell.worker.broker import broker_url
 from applywell.worker.factory import create_celery
+from applywell.worker.runtime import WorkerRuntime
 from applywell.worker.tasks import HEARTBEAT_TASK, PRUNE_EVENTS_TASK, PRUNE_SESSIONS_TASK
 
 
@@ -60,6 +61,15 @@ def test_beat_schedules_each_task_at_its_interval_and_lets_it_expire(settings: S
         PRUNE_EVENTS_TASK: (timedelta(seconds=30), {"expires": 30}),
         PRUNE_SESSIONS_TASK: (timedelta(seconds=90), {"expires": 90}),
     }
+
+
+def test_a_worker_process_keeps_one_http_client_until_it_closes(settings: Settings) -> None:
+    runtime = WorkerRuntime(settings)
+    http = runtime.http
+
+    assert not http.is_closed
+    runtime.close()
+    assert http.is_closed
 
 
 def test_retry_limits_come_from_the_settings(settings: Settings) -> None:

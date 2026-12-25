@@ -120,6 +120,9 @@ class Settings(BaseSettings):
     feed_timeout_seconds: float = Field(default=20, ge=0.1, le=300)
     feed_max_response_bytes: int = Field(default=25_000_000, ge=1, le=200_000_000)
     feed_max_postings: int = Field(default=20_000, ge=1, le=100_000)
+    slow_task_deadline_seconds: float = Field(default=120, ge=0.1, le=3600)
+    slow_task_soft_time_limit_seconds: int = Field(default=135, ge=1, le=3600)
+    slow_task_time_limit_seconds: int = Field(default=150, ge=2, le=7200)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
     llm_model: str | None = None
@@ -292,6 +295,19 @@ class Settings(BaseSettings):
                 "TASK_DEADLINE_SECONDS, TASK_SOFT_TIME_LIMIT_SECONDS, TASK_TIME_LIMIT_SECONDS "
                 "and BROKER_VISIBILITY_TIMEOUT_SECONDS must increase in that order"
             )
+        if not (
+            self.slow_task_deadline_seconds
+            < self.slow_task_soft_time_limit_seconds
+            < self.slow_task_time_limit_seconds
+            < self.broker_visibility_timeout_seconds
+        ):
+            raise ValueError(
+                "SLOW_TASK_DEADLINE_SECONDS, SLOW_TASK_SOFT_TIME_LIMIT_SECONDS, "
+                "SLOW_TASK_TIME_LIMIT_SECONDS and BROKER_VISIBILITY_TIMEOUT_SECONDS must "
+                "increase in that order"
+            )
+        if self.feed_timeout_seconds >= self.slow_task_deadline_seconds:
+            raise ValueError("FEED_TIMEOUT_SECONDS must be below SLOW_TASK_DEADLINE_SECONDS")
         return self
 
     @model_validator(mode="after")
