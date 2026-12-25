@@ -40,6 +40,7 @@ from applywell.services.profile import (
     propose_resume_facts,
     read_confirmed_facts,
     read_facts_including_unconfirmed,
+    read_work_eligibility_questions,
     remove_fact,
     save_basics,
     save_user_fact,
@@ -900,6 +901,20 @@ async def test_what_to_ask_is_read_from_one_state_of_the_database(
 
     assert seen == ("us",)
     assert await to_ask(database, account_id) == ()
+
+
+async def test_the_questions_say_what_is_chosen_answered_and_skipped(
+    database: Database, account_id: UUID
+) -> None:
+    await save_user_fact(account_id, choose("us", "india"), database=database)
+    await save_work_eligibility(account_id, (US_ANSWER,), database=database)
+    await skip(database, account_id, "us", "india")
+
+    questions = await read_work_eligibility_questions(account_id, database=database)
+
+    assert questions.markets == ("india", "us")
+    assert questions.answers == (US_ANSWER,)
+    assert questions.skipped == {"india"}
 
 
 async def test_answers_and_skips_of_one_save_are_written_together(

@@ -17,6 +17,7 @@ from applywell.schemas.profile import (
     ProposedFact,
     SkippableKind,
     WorkEligibility,
+    WorkEligibilityQuestions,
     WorkEligibilityToAsk,
     work_eligibility_kind,
 )
@@ -113,27 +114,51 @@ async def find_missing_work_eligibility(
     return MissingWorkEligibility(missing=_unanswered_markets(confirmed))
 
 
-async def find_work_eligibility_to_ask(
+async def read_work_eligibility_questions(
     account_id: UUID, *, database: Database
-) -> WorkEligibilityToAsk:
+) -> WorkEligibilityQuestions:
     async with database.consistent_reads() as session:
         confirmed = await profile_facts.list_confirmed_facts(session, account_id)
         skipped = await skipped_questions.list_skipped_questions(session, account_id)
+    return WorkEligibilityQuestions(
+        markets=_chosen_markets(confirmed),
+        answers=tuple(fact.value for fact in confirmed if isinstance(fact.value, WorkEligibility)),
+        skipped=frozenset(
+            market
+            for market in _unanswered_markets(confirmed)
+            if work_eligibility_kind(market) in skipped.kinds
+        ),
+    )
+
+
+async def find_work_eligibility_to_ask(
+    account_id: UUID, *, database: Database
+) -> WorkEligibilityToAsk:
+    questions = await read_work_eligibility_questions(account_id, database=database)
     return WorkEligibilityToAsk(
         markets=tuple(
             market
-            for market in _unanswered_markets(confirmed)
-            if work_eligibility_kind(market) not in skipped.kinds
+            for market in questions.markets
+            if questions.answer_for(market) is None and market not in questions.skipped
+        )
+    )
+
+
+def _chosen_markets(confirmed: Sequence[ConfirmedFact]) -> tuple[Market, ...]:
+    return tuple(
+        sorted(
+            market
+            for fact in confirmed
+            if isinstance(fact.value, Markets)
+            for market in fact.value.markets
         )
     )
 
 
 def _unanswered_markets(confirmed: Sequence[ConfirmedFact]) -> tuple[Market, ...]:
     known = {fact.value.kind for fact in confirmed}
-    chosen = (
+    return tuple(
         market
-        for fact in confirmed
-        if isinstance(fact.value, Markets)
-        for market in fact.value.markets
+        for market in _chosen_markets(confirmed)
+        if work_eligibility_kind(market) not in known
     )
-    return tuple(market for market in sorted(chosen) if work_eligibility_kind(market) not in known)

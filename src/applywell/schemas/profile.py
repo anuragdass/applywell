@@ -263,3 +263,13 @@ class SkippedQuestions(ProfileModel):
 
 class WorkEligibilityToAsk(ProfileModel):
     markets: tuple[Market, ...]
+
+
+class WorkEligibilityQuestions(ProfileModel):
+    markets: tuple[Market, ...] = Field(repr=False)
+    answers: tuple[WorkEligibility, ...] = Field(repr=False)
+    skipped: frozenset[Market]
+
+    def answer_for(self, market: Market) -> WorkEligibility | None:
+        kind = work_eligibility_kind(market)
+        return next((answer for answer in self.answers if answer.kind == kind), None)
