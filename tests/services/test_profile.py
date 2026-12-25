@@ -1,14 +1,18 @@
 import asyncio
 import logging
+from collections.abc import Callable, Coroutine
 from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from applywell.db import profile_facts
 from applywell.db.accounts import AccountNotFoundError
 from applywell.db.connection import Database
 from applywell.db.profile_facts import FactKindMismatchError, FactNotFoundError
 from applywell.schemas.profile import (
     BasicFact,
+    Basics,
     ConfirmedFact,
     Fact,
     FactValue,
@@ -25,9 +29,10 @@ from applywell.services.profile import (
     read_confirmed_facts,
     read_facts_including_unconfirmed,
     remove_fact,
+    save_basics,
     save_user_fact,
 )
-from tests.conftest import add_account
+from tests.conftest import add_account, count_blocked_on_a_lock, eventually
 
 NAME = FullName(name="Jane Secretsmith")
 OTHER_NAME = FullName(name="Janet Otherperson")
@@ -440,3 +445,71 @@ async def test_personal_data_stays_out_of_logs_and_errors(
     for shown in (caplog.text, repr(facts), str(facts)):
         for secret in ("Secretsmith", "Secretville", "4155552671", "Secret quote"):
             assert secret not in shown
+
+
+BASICS = Basics(full_name=NAME, residence=RESIDENCE, phone=PHONE, markets=MARKETS)
+
+
+async def test_the_basics_are_saved_together_or_not_at_all(
+    database: Database, account_id: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    save = profile_facts.save_user_fact
+    saved: list[str] = []
+
+    async def fail_on_the_last(
+        session: AsyncSession, account_id: UUID, value: FactValue
+    ) -> ConfirmedFact:
+        if len(saved) == 3:
+            raise RuntimeError("stopped part of the way")
+        saved.append(value.kind)
+        return await save(session, account_id, value)
+
+    monkeypatch.setattr(profile_facts, "save_user_fact", fail_on_the_last)
+    with pytest.raises(RuntimeError):
+        await save_basics(account_id, BASICS, database=database)
+
+    assert await stored(database, account_id) == ()
+
+
+async def test_saving_basics_keeps_the_quote_of_an_equal_proposal(
+    database: Database, account_id: UUID
+) -> None:
+    await propose(database, account_id, NAME)
+
+    await save_basics(account_id, BASICS, database=database)
+
+    [name] = [fact for fact in await stored(database, account_id) if fact.value == NAME]
+    assert (name.source, name.evidence) == ("resume", "Secret quote")
+    assert name.confirmed_at
+    assert not (await find_missing_basics(account_id, database=database)).missing
+
+
+async def test_basics_for_a_deleted_account_are_refused(database: Database) -> None:
+    with pytest.raises(AccountNotFoundError):
+        await save_basics(uuid4(), BASICS, database=database)
+
+
+@pytest.mark.parametrize("first", ["save", "proposal"])
+async def test_a_save_and_a_resume_proposal_at_once_do_not_deadlock(
+    database: Database, account_id: UUID, first: str
+) -> None:
+    async def both_waiting(count: int) -> bool:
+        return await count_blocked_on_a_lock(database) == count
+
+    proposals = [proposal(value) for value in VALUES]
+    writers: dict[str, Callable[[], Coroutine[None, None, object]]] = {
+        "save": lambda: save_basics(account_id, BASICS, database=database),
+        "proposal": lambda: propose_resume_facts(account_id, proposals, database=database),
+    }
+    second = next(name for name in writers if name != first)
+    # Holding a fact from the middle of the order stops the first writer after its first rows.
+    async with database.unit_of_work() as holder:
+        await profile_facts.add_proposed_facts(holder, account_id, [proposal(PHONE)])
+        started = [asyncio.create_task(writers[first]())]
+        await eventually(lambda: both_waiting(1))
+        started.append(asyncio.create_task(writers[second]()))
+        await eventually(lambda: both_waiting(2))
+
+    await asyncio.gather(*started)
+
+    assert not (await find_missing_basics(account_id, database=database)).missing

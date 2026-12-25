@@ -5,6 +5,7 @@ from applywell.db import profile_facts
 from applywell.db.connection import Database
 from applywell.schemas.profile import (
     BasicFact,
+    Basics,
     ConfirmedFact,
     Fact,
     FactValue,
@@ -32,6 +33,12 @@ async def save_user_fact(
 ) -> ConfirmedFact:
     async with database.unit_of_work() as session:
         return await profile_facts.save_user_fact(session, account_id, value)
+
+
+async def save_basics(account_id: UUID, basics: Basics, *, database: Database) -> None:
+    values = (basics.full_name, basics.residence, basics.phone, basics.markets)
+    async with database.unit_of_work() as session:
+        await profile_facts.save_user_facts(session, account_id, values)
 
 
 async def propose_resume_facts(

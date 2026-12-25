@@ -174,6 +174,13 @@ type FactValue = Annotated[FullName | Phone | Residence | Markets, Field(discrim
 SINGLE_VALUE_KINDS: Final = ("full_name", "phone", "residence", "markets")
 
 
+class Basics(ProfileModel):
+    full_name: FullName
+    residence: Residence
+    phone: Phone
+    markets: Markets
+
+
 class Fact(ProfileModel):
     id: UUID
     value: FactValue

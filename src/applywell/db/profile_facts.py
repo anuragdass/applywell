@@ -77,6 +77,14 @@ async def save_user_fact(
     return await _confirm_as_stored(session, stored.one())
 
 
+async def save_user_facts(
+    session: AsyncSession, account_id: UUID, values: Sequence[FactValue]
+) -> None:
+    # The order proposals are written in, so that a save and a proposal cannot deadlock.
+    for value in sorted(values, key=lambda value: value.kind):
+        await save_user_fact(session, account_id, value)
+
+
 async def add_proposed_facts(
     session: AsyncSession, account_id: UUID, proposals: Sequence[ProposedFact]
 ) -> tuple[Fact, ...]:
