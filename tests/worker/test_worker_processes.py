@@ -12,6 +12,7 @@ from uuid import UUID
 import psycopg
 import pytest
 from celery import Celery
+from pydantic import BaseModel, TypeAdapter
 from redis import Redis
 from sqlalchemy import text
 
@@ -46,6 +47,13 @@ WORKER_ENVIRONMENT = {
     "EVENTS_RETENTION_COUNT": "2",
     "REMAP_SIGTERM": "SIGQUIT",
 }
+
+
+class RedisClientInfo(BaseModel):
+    db: int
+
+
+REDIS_CLIENTS = TypeAdapter(list[RedisClientInfo])
 
 
 @asynccontextmanager
@@ -134,6 +142,12 @@ async def busy_worker_connections(database: Database) -> int:
     return int(count or 0)
 
 
+def own_redis_clients(broker: Redis, settings: Settings) -> int:
+    # The server lists the clients of every database, those of other test workers too.
+    clients = REDIS_CLIENTS.validate_python(broker.client_list())
+    return sum(client.db == settings.redis_database for client in clients)
+
+
 async def test_a_worker_on_another_redis_database_is_out_of_reach(
     settings: Settings, broker: Redis, celery_app: Celery, tmp_path: Path
 ) -> None:
@@ -183,7 +197,7 @@ async def test_many_tasks_failures_and_time_limits_leak_no_connections(
             celery_app.send_task("probe.sleep", args=[0.05])
         await drained(broker)
         postgres_baseline = await count_connections(database, WORKER_APPLICATION_NAME)
-        redis_baseline = int(broker.info("clients")["connected_clients"])
+        redis_baseline = own_redis_clients(broker, settings)
 
         for number in range(400):
             celery_app.send_task((HEARTBEAT_TASK, PRUNE_EVENTS_TASK)[number % 2])
@@ -199,7 +213,7 @@ async def test_many_tasks_failures_and_time_limits_leak_no_connections(
             return (
                 await busy_worker_connections(database) == 0
                 and await count_connections(database, WORKER_APPLICATION_NAME) <= postgres_baseline
-                and int(broker.info("clients")["connected_clients"]) <= redis_baseline
+                and own_redis_clients(broker, settings) <= redis_baseline
             )
 
         await eventually(back_to_baseline)

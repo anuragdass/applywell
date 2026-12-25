@@ -1,6 +1,9 @@
 import ast
 
+import pytest
+
 from tests.conftest import ROOT
+from tests.parallel import refuse_more_workers_than_redis_databases
 
 SERVER_WIDE_VIEWS = ("pg_stat_activity", "pg_locks")
 OWN_DATABASE = "current_database()"
@@ -19,3 +22,10 @@ def test_queries_on_server_wide_views_stay_inside_the_workers_database() -> None
     ]
 
     assert unscoped == []
+
+
+def test_more_workers_than_redis_databases_are_refused() -> None:
+    refuse_more_workers_than_redis_databases(1)
+
+    with pytest.raises(pytest.UsageError, match=r"Run with -n \d+ or fewer"):
+        refuse_more_workers_than_redis_databases(10_000)
