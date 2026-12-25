@@ -252,6 +252,20 @@ async def test_many_tasks_failures_and_time_limits_leak_no_connections(
     assert settings.redis_password.get_secret_value() not in output
 
 
+async def test_a_task_the_database_refuses_logs_the_constraint_and_not_the_row(
+    database: Database, broker: Redis, celery_app: Celery, tmp_path: Path
+) -> None:
+    log = tmp_path / "worker.log"
+    async with running_worker(celery_app, log):
+        celery_app.send_task("probe.refused_row")
+        await drained(broker, log, 1)
+
+    output = log.read_text()
+    assert "raised unexpected: IntegrityError" in output
+    assert "uq_accounts_email" in output
+    assert "secretsmith" not in output.lower()
+
+
 async def test_timed_out_tasks_leave_the_children_able_to_run_the_next_one(
     database: Database, broker: Redis, celery_app: Celery, tmp_path: Path
 ) -> None:
