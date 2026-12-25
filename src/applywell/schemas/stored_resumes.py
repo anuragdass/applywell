@@ -65,17 +65,9 @@ class NewResume(StoredResumeModel):
     @field_validator("file_name")
     @classmethod
     def keep_only_a_safe_name(cls, name: str, info: ValidationInfo) -> str:
-        last_part = _PATH_SEPARATOR.split(name)[-1]
-        kept = "".join(
-            character
-            for character in last_part
-            if character not in _DIRECTION_CONTROLS
-            and unicodedata.category(character) not in _UNSTORABLE_CATEGORIES
-        ).strip()
-        if any(character.isprintable() and character not in " ." for character in kept):
-            return _shortened(kept)
         kind = info.data.get("format")
-        return DEFAULT_FILE_STEM if kind is None else f"{DEFAULT_FILE_STEM}.{kind}"
+        fallback = DEFAULT_FILE_STEM if kind is None else f"{DEFAULT_FILE_STEM}.{kind}"
+        return safe_file_name(name) or fallback
 
 
 class ResumeSummary(StoredResumeModel):
@@ -125,6 +117,19 @@ class ResumeClaim(StoredResumeModel):
     resume_id: UUID
     leased_until: AwareDatetime
     attempt: int = Field(ge=1)
+
+
+def safe_file_name(name: str) -> str:
+    last_part = _PATH_SEPARATOR.split(name)[-1]
+    kept = "".join(
+        character
+        for character in last_part
+        if character not in _DIRECTION_CONTROLS
+        and unicodedata.category(character) not in _UNSTORABLE_CATEGORIES
+    ).strip()
+    if any(character.isprintable() and character not in " ." for character in kept):
+        return _shortened(kept)
+    return ""
 
 
 def _strings(value: object) -> Iterator[str]:

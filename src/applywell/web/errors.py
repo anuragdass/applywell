@@ -47,7 +47,7 @@ def error_response(request: Request, status_code: int) -> Response:
         )
     target, template = "#notices", "partials/request_error.html"
     # While the database is away the status panel would be stale, so the error replaces it.
-    if status_code == HTTPStatus.SERVICE_UNAVAILABLE:
+    if status_code == HTTPStatus.SERVICE_UNAVAILABLE and request.url.path.startswith("/agent/"):
         target, template = "#agent-status", "partials/status_unavailable.html"
     return templates.TemplateResponse(
         request,

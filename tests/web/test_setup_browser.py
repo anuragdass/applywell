@@ -51,6 +51,11 @@ async def answer_work_questions(
         await work_question(page, country, question).get_by_label(choice, exact=True).check()
 
 
+async def skip_the_resume(page: Page, app: RunningApp) -> None:
+    await expect(page).to_have_url(f"{app.url}/setup/resume")
+    await page.get_by_role("button", name="Skip for now").click()
+
+
 async def test_a_new_person_sets_up_on_a_narrow_phone_and_finds_it_saved(app: RunningApp) -> None:
     async with async_playwright() as playwright:
         chromium = await playwright.chromium.launch()
@@ -64,6 +69,7 @@ async def test_a_new_person_sets_up_on_a_narrow_phone_and_finds_it_saved(app: Ru
         await fill_basics(page)
         await page.get_by_role("button", name="Save and continue").click()
 
+        await skip_the_resume(page, app)
         await expect(page).to_have_url(f"{app.url}/setup/work-eligibility")
         await assert_no_sideways_scroll(page)
         await answer_work_questions(page, "India", authorized="Yes", sponsorship="No")
@@ -121,6 +127,9 @@ async def test_without_javascript_and_by_keyboard_mistakes_are_shown_and_correct
         await page.keyboard.press("Tab")
         await page.keyboard.press("Enter")
 
+        await expect(page).to_have_url(f"{app.url}/setup/resume")
+        await assert_no_sideways_scroll(page)
+        await page.get_by_role("button", name="Skip for now").press("Enter")
         await expect(page).to_have_url(f"{app.url}/setup/work-eligibility")
         await page.get_by_role("button", name="Save and continue").press("Enter")
         await expect(page.get_by_role("group", name="2 things to correct")).to_be_focused()
@@ -155,6 +164,7 @@ async def test_a_skipped_step_does_not_come_back_after_signing_in_again(app: Run
         await fill_basics(page)
         await page.get_by_label("United States", exact=True).check()
         await page.get_by_role("button", name="Save and continue").click()
+        await skip_the_resume(page, app)
         await expect(page.get_by_role("radiogroup")).to_have_count(4)
         await assert_no_sideways_scroll(page)
 
@@ -180,6 +190,7 @@ async def test_each_question_stores_the_answer_given_to_it(app: RunningApp) -> N
         await fill_basics(page)
         await page.get_by_label("United States", exact=True).check()
         await page.get_by_role("button", name="Save and continue").click()
+        await skip_the_resume(page, app)
 
         await answer_work_questions(page, "India", authorized="Yes", sponsorship="No")
         await answer_work_questions(page, "United States", authorized="No", sponsorship="Yes")
@@ -249,6 +260,7 @@ async def test_choosing_later_or_an_answer_takes_back_the_other_and_its_errors(
     app: RunningApp,
 ) -> None:
     await app.complete_basics()
+    await app.skip_resume()
     account_id = await app.create_account()
     both = Markets(markets=frozenset({"india", "us"}))
     await save_user_fact(account_id, both, database=app.context.database)
@@ -283,6 +295,7 @@ async def test_yes_and_no_share_a_line_until_large_text_needs_the_room(app: Runn
         await sign_up_to_basics(page, app)
         await fill_basics(page)
         await page.get_by_role("button", name="Save and continue").click()
+        await skip_the_resume(page, app)
         choices = page.get_by_role("radiogroup").first.locator(".choice")
 
         for text_size, lines in (("100%", 1), ("200%", 2)):
@@ -316,7 +329,7 @@ async def test_the_code_follows_the_country_until_the_person_chooses_one(app: Ru
         await fill_basics(page)
         await page.get_by_label("Phone number").fill("90123 45678")
         await page.get_by_role("button", name="Save and continue").click()
-        await expect(page).to_have_url(f"{app.url}/setup/work-eligibility")
+        await expect(page).to_have_url(f"{app.url}/setup/resume")
 
         await page.goto(f"{app.url}/setup/basics")
         await country.select_option("US")
@@ -366,7 +379,7 @@ async def test_a_double_press_on_save_sends_the_form_once(
         finally:
             release.set()
 
-        await expect(page).to_have_url(f"{app.url}/setup/work-eligibility")
+        await expect(page).to_have_url(f"{app.url}/setup/resume")
         await chromium.close()
 
     account_id = await app.create_account()

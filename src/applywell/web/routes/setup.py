@@ -41,6 +41,22 @@ from applywell.web.work_eligibility_form import (
 router = APIRouter()
 
 
+def step_context(
+    step: SetupStep,
+    errors: dict[str, tuple[str, ...]],
+    fields: dict[str, object],
+    skip_path: str | None = None,
+) -> dict[str, object]:
+    return {
+        **fields,
+        "step": step,
+        "step_number": SETUP_STEPS.index(step) + 1,
+        "step_count": len(SETUP_STEPS),
+        "errors": errors,
+        "skip_path": skip_path,
+    }
+
+
 def step_page(
     request: Request,
     step: SetupStep,
@@ -52,14 +68,7 @@ def step_page(
     return templates.TemplateResponse(
         request,
         step.template,
-        {
-            **fields,
-            "step": step,
-            "step_number": SETUP_STEPS.index(step) + 1,
-            "step_count": len(SETUP_STEPS),
-            "errors": errors,
-            "skip_path": skip_path,
-        },
+        step_context(step, errors, fields, skip_path),
         status_code=422 if errors else 200,
     )
 
@@ -105,7 +114,7 @@ def work_eligibility_page(
 
 
 @router.get(SETUP_PATH)
-async def resume_setup(context: Context, user: CurrentSession) -> Response:
+async def continue_setup(context: Context, user: CurrentSession) -> Response:
     step = await next_step(user.account.id, context.database)
     return RedirectResponse(step.path if step else "/", status_code=303)
 

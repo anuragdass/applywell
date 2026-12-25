@@ -300,11 +300,11 @@ def test_a_proposal_cannot_hold_an_eligibility_answer(market: Market, as_data: b
     assert "Secret" not in str(refused.value)
 
 
-def test_the_work_eligibility_kinds_are_the_ones_that_can_be_skipped() -> None:
+def test_work_eligibility_and_the_resume_are_what_can_be_skipped() -> None:
     kind = TypeAdapter[SkippableKind](SkippableKind)
 
     assert [kind.validate_python(value) for value in SKIPPABLE_KINDS] == list(SKIPPABLE_KINDS)
-    assert set(SKIPPABLE_KINDS) == set(get_args(WorkEligibilityKind.__value__))
+    assert set(SKIPPABLE_KINDS) == {*get_args(WorkEligibilityKind.__value__), "resume"}
 
 
 @pytest.mark.parametrize("kind", [*BasicFact, "work_eligibility_uk"])

@@ -4,6 +4,7 @@ from uuid import UUID
 
 from applywell.db.connection import Database
 from applywell.services.profile import find_missing_basics, find_work_eligibility_to_ask
+from applywell.services.resumes import has_resume_or_skipped_it
 
 SETUP_PATH = "/setup"
 
@@ -14,6 +15,7 @@ class SetupStep:
     title: str
     template: str
     is_complete: Callable[[UUID, Database], Awaitable[bool]]
+    holds_setup_open: bool = True
 
     @property
     def path(self) -> str:
@@ -32,8 +34,19 @@ async def _has_nothing_to_ask_about_work(account_id: UUID, database: Database) -
     return not (await find_work_eligibility_to_ask(account_id, database=database)).markets
 
 
+async def _has_dealt_with_the_resume(account_id: UUID, database: Database) -> bool:
+    return await has_resume_or_skipped_it(account_id, database=database)
+
+
 BASICS = SetupStep(
     key="basics", title="Basics", template="setup_basics.html", is_complete=_has_basics
+)
+RESUME = SetupStep(
+    key="resume",
+    title="Resume",
+    template="setup_resume.html",
+    is_complete=_has_dealt_with_the_resume,
+    holds_setup_open=False,
 )
 WORK_ELIGIBILITY = SetupStep(
     key="work-eligibility",
@@ -41,11 +54,17 @@ WORK_ELIGIBILITY = SetupStep(
     template="setup_work_eligibility.html",
     is_complete=_has_nothing_to_ask_about_work,
 )
-SETUP_STEPS = (BASICS, WORK_ELIGIBILITY)
+SETUP_STEPS = (BASICS, RESUME, WORK_ELIGIBILITY)
 
 
 async def next_step(account_id: UUID, database: Database) -> SetupStep | None:
+    # A step that does not hold setup open is offered only on the way to a later one that does,
+    # so an account that finished setup before such a step existed is not led back into it.
+    on_the_way = None
     for step in SETUP_STEPS:
-        if not await step.is_complete(account_id, database):
-            return step
+        if await step.is_complete(account_id, database):
+            continue
+        if step.holds_setup_open:
+            return on_the_way or step
+        on_the_way = on_the_way or step
     return None

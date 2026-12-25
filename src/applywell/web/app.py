@@ -4,7 +4,6 @@ import logging
 from collections.abc import AsyncGenerator, Callable
 
 from fastapi import Depends, FastAPI
-from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.staticfiles import StaticFiles
 
@@ -13,12 +12,16 @@ from applywell.db.accounts import AccountNotFoundError
 from applywell.web.context import AppContext
 from applywell.web.dependencies import verify_csrf_token
 from applywell.web.errors import register_error_handlers
+from applywell.web.file_rules import RESUME_FILE
 from applywell.web.middleware.access import AccessMiddleware, handle_missing_account
+from applywell.web.middleware.body_limit import BodyLimitMiddleware
 from applywell.web.middleware.headers import SecurityHeadersMiddleware
-from applywell.web.routes import auth, events, gallery, health, overview, setup
+from applywell.web.routes import auth, events, gallery, health, overview, resume, setup
+from applywell.web.setup_steps import RESUME
 from applywell.web.templating import STATIC_DIRECTORY
 
 MAX_BODY_BYTES = 16 * 1024
+MAX_UPLOAD_BYTES = RESUME_FILE.max_bytes + MAX_BODY_BYTES
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +59,12 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
         openapi_url=None,
     )
     app.state.context = context
-    app.add_middleware(RequestBodyLimitMiddleware, max_body_size=MAX_BODY_BYTES)
+    app.add_middleware(
+        BodyLimitMiddleware,
+        max_body_bytes=MAX_BODY_BYTES,
+        upload_path=RESUME.path,
+        max_upload_bytes=MAX_UPLOAD_BYTES,
+    )
     app.add_middleware(AccessMiddleware)
     app.add_middleware(
         TrustedHostMiddleware,
@@ -67,8 +75,9 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
     register_error_handlers(app)
     app.add_exception_handler(AccountNotFoundError, handle_missing_account)
     app.mount("/static", StaticFiles(directory=STATIC_DIRECTORY), name="static")
-    for module in (auth, overview, setup, events, health):
+    for module in (auth, overview, setup, resume, events, health):
         app.include_router(module.router)
+    app.include_router(resume.uploads)
     if context.settings.debug:
         app.include_router(gallery.router)
     return app

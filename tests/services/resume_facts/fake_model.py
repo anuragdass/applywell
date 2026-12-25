@@ -1,7 +1,10 @@
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from typing import override
 
-from langchain_core.callbacks import CallbackManagerForLLMRun
+from langchain_core.callbacks import (
+    AsyncCallbackManagerForLLMRun,
+    CallbackManagerForLLMRun,
+)
 from langchain_core.language_models import LanguageModelInput
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, BaseMessage
@@ -13,6 +16,19 @@ from pydantic import Field
 class FakeModel(GenericFakeChatModel):
     prompts: list[list[BaseMessage]] = Field(default_factory=list)
     failure: Exception | None = None
+    meanwhile: Callable[[], Awaitable[object]] | None = None
+
+    @override
+    async def _agenerate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: AsyncCallbackManagerForLLMRun | None = None,
+        **kwargs: object,
+    ) -> ChatResult:
+        if self.meanwhile:
+            await self.meanwhile()
+        return await super()._agenerate(messages, stop, run_manager, **kwargs)
 
     @override
     def bind_tools(

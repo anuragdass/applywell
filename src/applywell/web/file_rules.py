@@ -6,11 +6,19 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from applywell.schemas.resumes import MEBIBYTE, ResumeLimits
 from applywell.web.hidden_characters import CONTROLS, TURNS_THE_DIRECTION
 
+KIBIBYTE = 1024
 INVISIBLE = re.compile(f"[{CONTROLS}{TURNS_THE_DIRECTION}]")
 
 type AcceptedKind = Annotated[
     str, StringConstraints(pattern=r"^(?:\.[a-z0-9]+|[a-z]+/[a-z0-9][a-z0-9.+-]*)$")
 ]
+
+
+def shown_size(size_bytes: int) -> str:
+    kilobytes = max(1, round(size_bytes / KIBIBYTE))
+    if kilobytes < KIBIBYTE:
+        return f"{kilobytes} KB"
+    return f"{round(size_bytes / MEBIBYTE, 1):g} MB"
 
 
 def shown_name(name: str) -> str:

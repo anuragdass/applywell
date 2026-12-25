@@ -12,12 +12,14 @@
 </div>
 {% endblock %}
 {% block content %}
+{% block answers %}
 {% set save = "Save and continue" %}
 {% if errors %}{{ forms.error_summary(errors, save, "Nothing from this page has been saved.") }}{% endif %}
 {% call forms.form(step.key ~ "-form", step.path, session_csrf_token, class="panel form", attributes={"novalidate": ""}) %}
 {% block fields scoped %}{% endblock %}
 {{ ui.button(save, busy_label="Saving") }}
 {% endcall %}
+{% endblock %}
 {% if skip_path %}
 {% call forms.form(step.key ~ "-skip-form", skip_path, session_csrf_token, class="stack") %}
 <p class="muted">{% block skip_note %}{% endblock %}</p>

@@ -7,20 +7,25 @@ from uuid import UUID, uuid4
 import pytest
 from alembic import command
 from alembic.config import Config
+from langchain_core.messages import AIMessage
 from pydantic import SecretStr
 from sqlalchemy import delete, text
 
+from applywell.clients import chat_model
+from applywell.clients.chat_model import CandidateModel
 from applywell.config import Settings
 from applywell.db.accounts import create_account
 from applywell.db.connection import Database
 from applywell.db.models import AccountRecord
 from applywell.schemas.accounts import NewAccount
+from applywell.schemas.llm import ModelChoice, Provider
 from applywell.services import rate_limit
 from tests.parallel import (
     keep_browser_tests_together,
     refuse_more_workers_than_redis_databases,
     use_databases_of_its_own,
 )
+from tests.services.resume_facts.fake_model import FakeModel, UseModel
 
 ROOT = Path(__file__).parent.parent
 TEST_APPLICATION_NAME = "applywell-tests"
@@ -139,3 +144,23 @@ async def database(settings: Settings, migrated: None) -> AsyncGenerator[Databas
 @pytest.fixture
 async def account_id(database: Database) -> UUID:
     return await add_account(database)
+
+
+@pytest.fixture
+def use_model(monkeypatch: pytest.MonkeyPatch) -> UseModel:
+    def use(
+        *replies: AIMessage,
+        failure: Exception | None = None,
+        meanwhile: Callable[[], Awaitable[object]] | None = None,
+    ) -> FakeModel:
+        model = FakeModel(messages=iter(replies), failure=failure, meanwhile=meanwhile)
+
+        def build(
+            settings: Settings, choice: ModelChoice, default_temperature: float | None
+        ) -> CandidateModel:
+            return CandidateModel(model, Provider.GROQ)
+
+        monkeypatch.setattr(chat_model, "build_chat_model", build)
+        return model
+
+    return use

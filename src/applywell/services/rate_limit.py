@@ -6,6 +6,7 @@ import time
 from collections.abc import AsyncGenerator, Callable
 from dataclasses import dataclass
 from ipaddress import IPv4Address, IPv6Address, ip_address
+from uuid import UUID
 
 from itsdangerous import Signer
 from pydantic import NonNegativeInt, TypeAdapter
@@ -125,6 +126,15 @@ class AttemptLimits:
                 self._key("sign-up:address", client_network(host)),
                 self._settings.sign_up_max_attempts,
                 self._settings.sign_up_window_seconds,
+            )
+        )
+
+    async def count_resume_upload(self, account_id: UUID) -> None:
+        await self._acquire(
+            _Limit(
+                self._key("resume-upload:account", str(account_id)),
+                self._settings.resume_upload_max_attempts,
+                self._settings.resume_upload_window_seconds,
             )
         )
 

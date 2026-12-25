@@ -135,7 +135,8 @@ type Evidence = Annotated[
 type Market = Literal["us", "india"]
 type FactSource = Literal["user", "resume"]
 type WorkEligibilityKind = Literal["work_eligibility_us", "work_eligibility_india"]
-type SkippableKind = WorkEligibilityKind
+type ResumeQuestion = Literal["resume"]
+type SkippableKind = WorkEligibilityKind | ResumeQuestion
 
 
 def work_eligibility_kind(market: Market) -> WorkEligibilityKind:
@@ -202,7 +203,8 @@ type FactValue = Annotated[_ResumeReadable | WorkEligibility, Field(discriminato
 
 WORK_ELIGIBILITY_KINDS: Final = tuple(map(work_eligibility_kind, get_args(Market.__value__)))
 SINGLE_VALUE_KINDS: Final = ("full_name", "phone", "residence", "markets", *WORK_ELIGIBILITY_KINDS)
-SKIPPABLE_KINDS: Final = WORK_ELIGIBILITY_KINDS
+RESUME_QUESTION: Final[ResumeQuestion] = "resume"
+SKIPPABLE_KINDS: Final = (*WORK_ELIGIBILITY_KINDS, RESUME_QUESTION)
 
 
 class BasicsForm(BaseModel):

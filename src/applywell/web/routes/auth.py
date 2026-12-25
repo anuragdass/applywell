@@ -39,6 +39,7 @@ from applywell.web.cookies import LOGIN_COOKIE, SESSION_COOKIE, clear_cookie, se
 from applywell.web.dependencies import Context, CurrentSession
 from applywell.web.middleware.access import LOGIN_PATH, SIGN_UP_PATH
 from applywell.web.templating import templates
+from applywell.web.waiting import in_minutes
 
 LOGIN_FORM_SECONDS = 3600
 # The browser keeps an expired session this long, so that signing in again can be explained.
@@ -126,10 +127,9 @@ def closed_sign_up_page(request: Request, status_code: int = 200) -> Response:
 def too_many_attempts(
     refused: Callable[[FormState, int], Response], email: str, retry_after: float
 ) -> Response:
-    minutes = math.ceil(retry_after / 60)
-    unit = "minute" if minutes == 1 else "minutes"
     state = FormState(
-        email=email, password_errors=(f"Too many attempts. Try again in {minutes} {unit}.",)
+        email=email,
+        password_errors=(f"Too many attempts. Try again in {in_minutes(retry_after)}.",),
     )
     response = refused(state, 429)
     response.headers["Retry-After"] = str(math.ceil(retry_after))

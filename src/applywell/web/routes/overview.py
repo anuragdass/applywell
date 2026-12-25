@@ -5,9 +5,10 @@ from applywell.db.agent_state import get_agent_state, set_paused
 from applywell.schemas.accounts import LiveSession
 from applywell.schemas.agent import AgentState
 from applywell.services.profile import read_work_eligibility_questions
+from applywell.services.resumes import find_resume
 from applywell.web.context import AppContext
 from applywell.web.dependencies import Context, CurrentSession, DatabaseSession
-from applywell.web.setup_steps import BASICS, WORK_ELIGIBILITY
+from applywell.web.setup_steps import BASICS, RESUME, WORK_ELIGIBILITY
 from applywell.web.templating import templates
 from applywell.web.work_eligibility_form import MARKET_NAMES_IN_A_SENTENCE
 
@@ -26,6 +27,7 @@ def agent_status_fragment(request: Request, context: AppContext, agent: AgentSta
 async def show_overview(request: Request, context: Context, user: CurrentSession) -> Response:
     basics_done = await BASICS.is_complete(user.account.id, context.database)
     questions = await read_work_eligibility_questions(user.account.id, database=context.database)
+    resume = await find_resume(user.account.id, database=context.database)
     async with context.database.unit_of_work() as session:
         agent = await get_agent_state(session, user.account.id)
     return templates.TemplateResponse(
@@ -35,6 +37,7 @@ async def show_overview(request: Request, context: Context, user: CurrentSession
             "agent": agent,
             "worker": context.presence.status,
             "unfinished_step": None if basics_done else BASICS,
+            "missing_resume_step": RESUME if basics_done and resume is None else None,
             "skipped_step": WORK_ELIGIBILITY,
             "skipped_places": [
                 MARKET_NAMES_IN_A_SENTENCE[market]
