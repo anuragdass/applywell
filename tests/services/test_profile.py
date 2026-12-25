@@ -1,13 +1,16 @@
 import asyncio
 import logging
 from collections.abc import Callable, Coroutine
+from dataclasses import dataclass
 from uuid import UUID, uuid4
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy import exc
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from applywell.db import profile_facts
+from applywell.config import Settings
+from applywell.db import profile_facts, skipped_questions
 from applywell.db.accounts import AccountNotFoundError
 from applywell.db.connection import Database
 from applywell.db.profile_facts import FactKindMismatchError, FactNotFoundError
@@ -24,13 +27,16 @@ from applywell.schemas.profile import (
     ProposableValue,
     ProposedFact,
     Residence,
+    SkippableKind,
     WorkEligibility,
+    work_eligibility_kind,
 )
 from applywell.services.profile import (
     RepeatedMarketError,
     confirm_fact,
     find_missing_basics,
     find_missing_work_eligibility,
+    find_work_eligibility_to_ask,
     propose_resume_facts,
     read_confirmed_facts,
     read_facts_including_unconfirmed,
@@ -38,8 +44,14 @@ from applywell.services.profile import (
     save_basics,
     save_user_fact,
     save_work_eligibility,
+    skip_questions,
 )
-from tests.conftest import add_account, count_blocked_on_a_lock, eventually
+from tests.conftest import (
+    TEST_APPLICATION_NAME,
+    add_account,
+    count_blocked_on_a_lock,
+    eventually,
+)
 
 NAME = FullName(name="Jane Secretsmith")
 OTHER_NAME = FullName(name="Janet Otherperson")
@@ -758,3 +770,133 @@ async def test_answers_stay_out_of_logs_and_reprs(
     for shown in (repr(facts), str(facts)):
         assert "authorized" not in shown
         assert "needs_sponsorship" not in shown
+
+
+async def to_ask(database: Database, account_id: UUID) -> tuple[Market, ...]:
+    return (await find_work_eligibility_to_ask(account_id, database=database)).markets
+
+
+async def skip(database: Database, account_id: UUID, *markets: Market) -> None:
+    kinds: set[SkippableKind] = {work_eligibility_kind(market) for market in markets}
+    await skip_questions(account_id, kinds, database=database)
+
+
+@dataclass(frozen=True)
+class Setup:
+    chosen: tuple[Market, ...] = ("us", "india")
+    answered: tuple[WorkEligibility, ...] = ()
+    skipped: tuple[Market, ...] = ()
+    asked: tuple[Market, ...] = ()
+    unanswered: tuple[Market, ...] = ()
+
+
+@pytest.mark.parametrize(
+    "setup",
+    [
+        Setup(chosen=(), skipped=("us",)),
+        Setup(asked=("india", "us"), unanswered=("india", "us")),
+        Setup(skipped=("india",), asked=("us",), unanswered=("india", "us")),
+        Setup(skipped=("us", "india"), unanswered=("india", "us")),
+        Setup(answered=(US_ANSWER,), skipped=("india",), unanswered=("india",)),
+        Setup(answered=(US_ANSWER,), skipped=("us",), asked=("india",), unanswered=("india",)),
+        Setup(chosen=("us",), skipped=("india",), asked=("us",), unanswered=("us",)),
+    ],
+)
+async def test_setup_asks_only_what_is_neither_answered_nor_skipped(
+    database: Database, account_id: UUID, setup: Setup
+) -> None:
+    if setup.chosen:
+        await save_user_fact(account_id, choose(*setup.chosen), database=database)
+    await save_work_eligibility(account_id, setup.answered, database=database)
+    facts = await stored(database, account_id)
+
+    await skip(database, account_id, *setup.skipped)
+
+    assert await to_ask(database, account_id) == setup.asked
+    assert await missing(database, account_id) == setup.unanswered
+    assert await stored(database, account_id) == facts
+
+
+async def test_a_market_added_after_a_skip_is_asked_about_on_its_own(
+    database: Database, account_id: UUID
+) -> None:
+    await save_user_fact(account_id, choose("india"), database=database)
+    await skip(database, account_id, "india")
+
+    await save_user_fact(account_id, MARKETS, database=database)
+
+    assert await to_ask(database, account_id) == ("us",)
+
+
+async def test_an_answer_wins_over_a_skip_and_the_skip_outlives_the_answer(
+    database: Database, account_id: UUID
+) -> None:
+    await save_user_fact(account_id, choose("us"), database=database)
+    await skip(database, account_id, "us")
+
+    saved = await save_user_fact(account_id, US_ANSWER, database=database)
+
+    assert US_ANSWER in await confirmed_values(database, account_id)
+    assert await missing(database, account_id) == ()
+    await remove_fact(account_id, saved.id, database=database)
+    assert await to_ask(database, account_id) == ()
+    assert await missing(database, account_id) == ("us",)
+
+
+async def test_another_accounts_skips_do_not_count(
+    database: Database, account_id: UUID, other_id: UUID
+) -> None:
+    for owner in (account_id, other_id):
+        await save_user_fact(owner, MARKETS, database=database)
+
+    await skip(database, other_id, "us", "india")
+
+    assert await to_ask(database, account_id) == ("india", "us")
+    assert await to_ask(database, other_id) == ()
+
+
+async def test_nothing_is_skipped_for_a_deleted_account(database: Database) -> None:
+    with pytest.raises(AccountNotFoundError):
+        await skip(database, uuid4(), "us")
+
+
+async def test_the_skips_are_saved_together_or_not_at_all(
+    database: Database, account_id: UUID, settings: Settings
+) -> None:
+    hurried = settings.model_copy(update={"db_statement_timeout_seconds": 0.5})
+    skipper = Database(hurried, TEST_APPLICATION_NAME, pool_size=1, max_overflow=0)
+    # India is given first and written first; a keys view is a set that keeps that order.
+    given: tuple[SkippableKind, ...] = ("work_eligibility_india", "work_eligibility_us")
+    try:
+        async with database.unit_of_work() as holder:
+            await skipped_questions.add_skipped_questions(
+                holder, account_id, {"work_eligibility_us"}
+            )
+            with pytest.raises(exc.OperationalError):
+                await skip_questions(account_id, dict.fromkeys(given).keys(), database=skipper)
+    finally:
+        await skipper.dispose()
+
+    async with database.unit_of_work() as session:
+        kept = await skipped_questions.list_skipped_questions(session, account_id)
+    assert kept.kinds == {"work_eligibility_us"}
+
+
+async def test_what_to_ask_is_read_from_one_state_of_the_database(
+    database: Database, account_id: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await save_user_fact(account_id, choose("us"), database=database)
+    read = profile_facts.list_confirmed_facts
+
+    async def read_then_skip(session: AsyncSession, owner: UUID) -> tuple[ConfirmedFact, ...]:
+        facts = await read(session, owner)
+        async with database.unit_of_work() as other:
+            await skipped_questions.add_skipped_questions(other, owner, {"work_eligibility_us"})
+        return facts
+
+    monkeypatch.setattr(profile_facts, "list_confirmed_facts", read_then_skip)
+    seen = await to_ask(database, account_id)
+    monkeypatch.undo()
+
+    assert seen == ("us",)
+    assert await to_ask(database, account_id) == ()

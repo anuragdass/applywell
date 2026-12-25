@@ -1,7 +1,8 @@
 from collections.abc import Sequence
+from collections.abc import Set as AbstractSet
 from uuid import UUID
 
-from applywell.db import profile_facts
+from applywell.db import profile_facts, skipped_questions
 from applywell.db.connection import Database
 from applywell.schemas.profile import (
     BasicFact,
@@ -9,11 +10,14 @@ from applywell.schemas.profile import (
     ConfirmedFact,
     Fact,
     FactValue,
+    Market,
     Markets,
     MissingBasics,
     MissingWorkEligibility,
     ProposedFact,
+    SkippableKind,
     WorkEligibility,
+    WorkEligibilityToAsk,
     work_eligibility_kind,
 )
 
@@ -88,10 +92,36 @@ async def find_missing_basics(account_id: UUID, *, database: Database) -> Missin
     return MissingBasics(missing=tuple(basic for basic in BasicFact if basic not in known))
 
 
+async def skip_questions(
+    account_id: UUID, kinds: AbstractSet[SkippableKind], *, database: Database
+) -> None:
+    async with database.unit_of_work() as session:
+        await skipped_questions.add_skipped_questions(session, account_id, kinds)
+
+
 async def find_missing_work_eligibility(
     account_id: UUID, *, database: Database
 ) -> MissingWorkEligibility:
     confirmed = await read_confirmed_facts(account_id, database=database)
+    return MissingWorkEligibility(missing=_unanswered_markets(confirmed))
+
+
+async def find_work_eligibility_to_ask(
+    account_id: UUID, *, database: Database
+) -> WorkEligibilityToAsk:
+    async with database.consistent_reads() as session:
+        confirmed = await profile_facts.list_confirmed_facts(session, account_id)
+        skipped = await skipped_questions.list_skipped_questions(session, account_id)
+    return WorkEligibilityToAsk(
+        markets=tuple(
+            market
+            for market in _unanswered_markets(confirmed)
+            if work_eligibility_kind(market) not in skipped.kinds
+        )
+    )
+
+
+def _unanswered_markets(confirmed: Sequence[ConfirmedFact]) -> tuple[Market, ...]:
     known = {fact.value.kind for fact in confirmed}
     chosen = (
         market
@@ -99,8 +129,4 @@ async def find_missing_work_eligibility(
         if isinstance(fact.value, Markets)
         for market in fact.value.markets
     )
-    return MissingWorkEligibility(
-        missing=tuple(
-            market for market in sorted(chosen) if work_eligibility_kind(market) not in known
-        )
-    )
+    return tuple(market for market in sorted(chosen) if work_eligibility_kind(market) not in known)

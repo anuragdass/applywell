@@ -2,13 +2,14 @@ import unicodedata
 from typing import get_args
 
 import pytest
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from applywell.schemas.profile import (
     CITY_MAX_LENGTH,
     EVIDENCE_MAX_LENGTH,
     NAME_MAX_LENGTH,
     SINGLE_VALUE_KINDS,
+    SKIPPABLE_KINDS,
     BasicFact,
     FullName,
     Market,
@@ -17,6 +18,8 @@ from applywell.schemas.profile import (
     ProposableValue,
     ProposedFact,
     Residence,
+    SkippableKind,
+    SkippedQuestions,
     WorkEligibility,
     WorkEligibilityKind,
     work_eligibility_kind,
@@ -295,3 +298,16 @@ def test_a_proposal_cannot_hold_an_eligibility_answer(market: Market, as_data: b
         ProposedFact.model_validate({"value": value, "evidence": "Secret quote"})
 
     assert "Secret" not in str(refused.value)
+
+
+def test_the_work_eligibility_kinds_are_the_ones_that_can_be_skipped() -> None:
+    kind = TypeAdapter[SkippableKind](SkippableKind)
+
+    assert [kind.validate_python(value) for value in SKIPPABLE_KINDS] == list(SKIPPABLE_KINDS)
+    assert set(SKIPPABLE_KINDS) == set(get_args(WorkEligibilityKind.__value__))
+
+
+@pytest.mark.parametrize("kind", [*BasicFact, "work_eligibility_uk"])
+def test_a_question_of_basics_cannot_be_skipped(kind: str) -> None:
+    with pytest.raises(ValidationError):
+        SkippedQuestions.model_validate({"kinds": {kind}})

@@ -54,6 +54,13 @@ class Database:
         async with self._sessions() as session, session.begin():
             yield session
 
+    @asynccontextmanager
+    async def consistent_reads(self) -> AsyncGenerator[AsyncSession]:
+        async with self.unit_of_work() as session:
+            # Otherwise each statement sees what was committed just before it.
+            await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+            yield session
+
     async def ping(self) -> None:
         async with self.unit_of_work() as session:
             await session.execute(text("SELECT 1"))
