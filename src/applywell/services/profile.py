@@ -11,7 +11,13 @@ from applywell.schemas.profile import (
     FactValue,
     MissingBasics,
     ProposedFact,
+    WorkEligibility,
 )
+
+
+class RepeatedMarketError(Exception):
+    def __init__(self) -> None:
+        super().__init__("there is more than one answer for a market")
 
 
 async def read_facts_including_unconfirmed(
@@ -39,6 +45,15 @@ async def save_basics(account_id: UUID, basics: Basics, *, database: Database) -
     values = (basics.full_name, basics.residence, basics.phone, basics.markets)
     async with database.unit_of_work() as session:
         await profile_facts.save_user_facts(session, account_id, values)
+
+
+async def save_work_eligibility(
+    account_id: UUID, answers: Sequence[WorkEligibility], *, database: Database
+) -> None:
+    if len({answer.kind for answer in answers}) < len(answers):
+        raise RepeatedMarketError
+    async with database.unit_of_work() as session:
+        await profile_facts.save_user_facts(session, account_id, answers)
 
 
 async def propose_resume_facts(

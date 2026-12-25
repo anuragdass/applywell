@@ -4,6 +4,7 @@ from collections.abc import Callable, Coroutine
 from uuid import UUID, uuid4
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.db import profile_facts
@@ -17,12 +18,16 @@ from applywell.schemas.profile import (
     Fact,
     FactValue,
     FullName,
+    Market,
     Markets,
     Phone,
+    ProposableValue,
     ProposedFact,
     Residence,
+    WorkEligibility,
 )
 from applywell.services.profile import (
+    RepeatedMarketError,
     confirm_fact,
     find_missing_basics,
     propose_resume_facts,
@@ -31,6 +36,7 @@ from applywell.services.profile import (
     remove_fact,
     save_basics,
     save_user_fact,
+    save_work_eligibility,
 )
 from tests.conftest import add_account, count_blocked_on_a_lock, eventually
 
@@ -39,7 +45,11 @@ OTHER_NAME = FullName(name="Janet Otherperson")
 PHONE = Phone(number="+14155552671")
 RESIDENCE = Residence(city="Secretville", country="IN")
 MARKETS = Markets(markets=frozenset({"us", "india"}))
-VALUES: tuple[FactValue, ...] = (NAME, PHONE, RESIDENCE, MARKETS)
+VALUES: tuple[ProposableValue, ...] = (NAME, PHONE, RESIDENCE, MARKETS)
+US_ANSWER = WorkEligibility.for_market("us", authorized=False, needs_sponsorship=True)
+INDIA_ANSWER = WorkEligibility.for_market("india", authorized=True, needs_sponsorship=False)
+ANSWERS = (US_ANSWER, INDIA_ANSWER)
+TYPED_VALUES: tuple[FactValue, ...] = (*VALUES, *ANSWERS)
 
 
 @pytest.fixture
@@ -47,11 +57,11 @@ async def other_id(database: Database) -> UUID:
     return await add_account(database, "other@example.com")
 
 
-def proposal(value: FactValue, evidence: str = "Secret quote") -> ProposedFact:
+def proposal(value: ProposableValue, evidence: str = "Secret quote") -> ProposedFact:
     return ProposedFact(value=value, evidence=evidence)
 
 
-async def propose(database: Database, account_id: UUID, value: FactValue) -> Fact:
+async def propose(database: Database, account_id: UUID, value: ProposableValue) -> Fact:
     [fact] = await propose_resume_facts(account_id, [proposal(value)], database=database)
     return fact
 
@@ -60,7 +70,7 @@ async def stored(database: Database, account_id: UUID) -> tuple[Fact, ...]:
     return await read_facts_including_unconfirmed(account_id, database=database)
 
 
-@pytest.mark.parametrize("value", VALUES)
+@pytest.mark.parametrize("value", TYPED_VALUES)
 async def test_a_value_the_person_typed_is_confirmed_and_read_back_as_saved(
     database: Database, account_id: UUID, value: FactValue
 ) -> None:
@@ -73,7 +83,7 @@ async def test_a_value_the_person_typed_is_confirmed_and_read_back_as_saved(
 
 @pytest.mark.parametrize("value", VALUES)
 async def test_a_proposal_is_read_back_unconfirmed_and_never_as_confirmed(
-    database: Database, account_id: UUID, value: FactValue
+    database: Database, account_id: UUID, value: ProposableValue
 ) -> None:
     proposed = await propose(database, account_id, value)
 
@@ -96,7 +106,7 @@ async def test_typing_again_replaces_the_fact_under_a_new_id(
     assert [fact.value for fact in await stored(database, account_id)] == [OTHER_NAME]
 
 
-@pytest.mark.parametrize("value", VALUES)
+@pytest.mark.parametrize("value", TYPED_VALUES)
 async def test_typing_the_same_value_again_changes_nothing(
     database: Database, account_id: UUID, value: FactValue
 ) -> None:
@@ -110,7 +120,7 @@ async def test_typing_the_same_value_again_changes_nothing(
 
 @pytest.mark.parametrize("value", VALUES)
 async def test_proposing_the_same_fact_again_changes_nothing(
-    database: Database, account_id: UUID, value: FactValue
+    database: Database, account_id: UUID, value: ProposableValue
 ) -> None:
     first = await propose(database, account_id, value)
 
@@ -513,3 +523,165 @@ async def test_a_save_and_a_resume_proposal_at_once_do_not_deadlock(
     await asyncio.gather(*started)
 
     assert not (await find_missing_basics(account_id, database=database)).missing
+
+
+def answer(market: Market, *, authorized: bool, needs_sponsorship: bool) -> WorkEligibility:
+    return WorkEligibility.for_market(
+        market, authorized=authorized, needs_sponsorship=needs_sponsorship
+    )
+
+
+async def confirmed_values(database: Database, account_id: UUID) -> list[FactValue]:
+    return [fact.value for fact in await read_confirmed_facts(account_id, database=database)]
+
+
+@pytest.mark.parametrize("answers", [(US_ANSWER,), (INDIA_ANSWER,), ANSWERS])
+async def test_answers_are_saved_as_the_persons_confirmed_facts(
+    database: Database, account_id: UUID, answers: tuple[WorkEligibility, ...]
+) -> None:
+    await save_work_eligibility(account_id, answers, database=database)
+
+    facts = await read_confirmed_facts(account_id, database=database)
+    assert {fact.value for fact in facts} == set(answers)
+    assert [(fact.source, fact.evidence) for fact in facts] == [("user", None)] * len(answers)
+
+
+async def test_a_changed_answer_replaces_only_its_own_market(
+    database: Database, account_id: UUID
+) -> None:
+    await save_work_eligibility(account_id, ANSWERS, database=database)
+    india, us = await read_confirmed_facts(account_id, database=database)
+    changed = answer("us", authorized=False, needs_sponsorship=False)
+
+    await save_work_eligibility(account_id, (changed, INDIA_ANSWER), database=database)
+
+    kept, replaced = await read_confirmed_facts(account_id, database=database)
+    assert kept == india
+    assert replaced.value == changed
+    assert replaced.id != us.id
+    assert replaced.updated_at > us.updated_at
+
+
+async def test_saving_the_same_answers_again_changes_nothing(
+    database: Database, account_id: UUID
+) -> None:
+    await save_work_eligibility(account_id, ANSWERS, database=database)
+    first = await stored(database, account_id)
+
+    await save_work_eligibility(account_id, ANSWERS[::-1], database=database)
+
+    assert await stored(database, account_id) == first
+
+
+async def test_two_answers_for_one_market_save_nothing(
+    database: Database, account_id: UUID
+) -> None:
+    other = answer("us", authorized=True, needs_sponsorship=False)
+
+    with pytest.raises(RepeatedMarketError):
+        await save_work_eligibility(account_id, (INDIA_ANSWER, US_ANSWER, other), database=database)
+
+    assert await stored(database, account_id) == ()
+
+
+async def test_the_answers_are_saved_together_or_not_at_all(
+    database: Database, account_id: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    save = profile_facts.save_user_fact
+    saved: list[str] = []
+
+    async def fail_on_the_last(
+        session: AsyncSession, account_id: UUID, value: FactValue
+    ) -> ConfirmedFact:
+        if saved:
+            raise RuntimeError("stopped part of the way")
+        saved.append(value.kind)
+        return await save(session, account_id, value)
+
+    monkeypatch.setattr(profile_facts, "save_user_fact", fail_on_the_last)
+    with pytest.raises(RuntimeError):
+        await save_work_eligibility(account_id, ANSWERS, database=database)
+
+    assert saved
+    assert await stored(database, account_id) == ()
+
+
+async def test_a_proposal_cannot_create_an_answer(database: Database, account_id: UUID) -> None:
+    with pytest.raises(ValidationError):
+        await propose_resume_facts(
+            account_id,
+            [ProposedFact.model_validate({"value": US_ANSWER, "evidence": "Secret quote"})],
+            database=database,
+        )
+
+    assert await stored(database, account_id) == ()
+
+
+@pytest.mark.parametrize("first", [0, 1])
+async def test_two_saves_at_once_neither_deadlock_nor_mix_answers(
+    database: Database, account_id: UUID, first: int
+) -> None:
+    async def both_waiting(count: int) -> bool:
+        return await count_blocked_on_a_lock(database) == count
+
+    orders: tuple[tuple[bool, tuple[Market, Market]], ...] = (
+        (True, ("us", "india")),
+        (False, ("india", "us")),
+    )
+    pairs = [
+        tuple(answer(market, authorized=given, needs_sponsorship=given) for market in order)
+        for given, order in orders
+    ]
+    # Holding the later of the two facts stops the first save with the earlier one written.
+    async with database.unit_of_work() as holder:
+        await profile_facts.save_user_fact(holder, account_id, US_ANSWER)
+        started = [
+            asyncio.create_task(save_work_eligibility(account_id, pairs[first], database=database))
+        ]
+        await eventually(lambda: both_waiting(1))
+        started.append(
+            asyncio.create_task(
+                save_work_eligibility(account_id, pairs[1 - first], database=database)
+            )
+        )
+        await eventually(lambda: both_waiting(2))
+
+    await asyncio.gather(*started)
+
+    assert set(await confirmed_values(database, account_id)) == set(pairs[1 - first])
+
+
+@pytest.mark.parametrize("first", ["save", "proposal"])
+async def test_answers_saved_next_to_a_resume_proposal_do_not_deadlock(
+    database: Database, account_id: UUID, first: str
+) -> None:
+    async def proposing() -> None:
+        await propose_resume_facts(
+            account_id, [proposal(value) for value in VALUES], database=database
+        )
+
+    async def saving() -> None:
+        await save_work_eligibility(account_id, ANSWERS, database=database)
+
+    writers = [saving, proposing] if first == "save" else [proposing, saving]
+    for _ in range(10):
+        await asyncio.gather(*(write() for write in writers))
+
+    assert set(await confirmed_values(database, account_id)) == set(ANSWERS)
+    assert len(await stored(database, account_id)) == len(TYPED_VALUES)
+
+
+async def test_answers_stay_out_of_logs_and_reprs(
+    database: Database, account_id: UUID, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="sqlalchemy.engine")
+
+    await save_work_eligibility(account_id, ANSWERS, database=database)
+    facts = await stored(database, account_id)
+
+    assert "INSERT INTO profile_facts" in caplog.text
+    assert '"authorized"' not in caplog.text
+    assert "'authorized'" not in caplog.text
+    for shown in (repr(facts), str(facts)):
+        assert "authorized" not in shown
+        assert "needs_sponsorship" not in shown

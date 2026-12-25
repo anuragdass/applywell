@@ -1,4 +1,5 @@
 import unicodedata
+from typing import get_args
 
 import pytest
 from pydantic import ValidationError
@@ -9,12 +10,16 @@ from applywell.schemas.profile import (
     NAME_MAX_LENGTH,
     SINGLE_VALUE_KINDS,
     BasicFact,
-    FactValue,
     FullName,
+    Market,
     Markets,
     Phone,
+    ProposableValue,
     ProposedFact,
     Residence,
+    WorkEligibility,
+    WorkEligibilityKind,
+    work_eligibility_kind,
 )
 from applywell.services.resume_text.cleaning import clean_text
 
@@ -182,7 +187,7 @@ def test_a_proposal_needs_a_storable_quote(evidence: str) -> None:
         Markets(markets=frozenset({"india"})),
     ],
 )
-def test_a_value_does_not_show_in_its_repr(value: FactValue) -> None:
+def test_a_value_does_not_show_in_its_repr(value: ProposableValue) -> None:
     proposed = ProposedFact(value=value, evidence="Secret quote")
 
     for shown in (repr(value), str(value), repr(proposed), str(proposed)):
@@ -214,7 +219,7 @@ def test_every_declared_kind_belongs_to_a_model() -> None:
     models = (FullName, Phone, Residence, Markets)
     kinds = {model.model_fields["kind"].default for model in models}
 
-    assert set(SINGLE_VALUE_KINDS) <= kinds
+    assert set(SINGLE_VALUE_KINDS) <= kinds | set(get_args(WorkEligibilityKind.__value__))
     assert set(BasicFact) <= kinds
 
 
@@ -228,3 +233,65 @@ def test_a_refused_phone_number_says_what_kind_of_problem_it_has(number: str, ki
 
     [error] = refused.value.errors()
     assert error["type"] == kind
+
+
+def test_every_market_has_its_own_single_value_eligibility_kind() -> None:
+    kinds = [work_eligibility_kind(market) for market in get_args(Market.__value__)]
+
+    assert sorted(kinds) == sorted(get_args(WorkEligibilityKind.__value__))
+    assert set(kinds) <= set(SINGLE_VALUE_KINDS)
+
+
+@pytest.mark.parametrize("authorized", [True, False])
+@pytest.mark.parametrize("needs_sponsorship", [True, False])
+def test_every_pair_of_answers_is_accepted(authorized: bool, needs_sponsorship: bool) -> None:
+    answer = WorkEligibility.for_market(
+        "india", authorized=authorized, needs_sponsorship=needs_sponsorship
+    )
+
+    assert (answer.kind, answer.authorized, answer.needs_sponsorship) == (
+        "work_eligibility_india",
+        authorized,
+        needs_sponsorship,
+    )
+
+
+@pytest.mark.parametrize("field", ["authorized", "needs_sponsorship"])
+@pytest.mark.parametrize("given", [None, "Secret", "yes", "false", 0, 1, "missing"])
+def test_an_answer_is_never_assumed_or_read_from_something_else(field: str, given: object) -> None:
+    written: dict[str, object] = {
+        "kind": "work_eligibility_us",
+        "authorized": True,
+        "needs_sponsorship": False,
+    }
+    if given == "missing":
+        del written[field]
+    else:
+        written[field] = given
+
+    with pytest.raises(ValidationError) as refused:
+        WorkEligibility.model_validate(written)
+
+    assert "Secret" not in str(refused.value)
+
+
+def test_an_answer_does_not_show_in_its_repr() -> None:
+    answer = WorkEligibility.for_market("us", authorized=True, needs_sponsorship=False)
+
+    for shown in (repr(answer), str(answer)):
+        assert "authorized" not in shown
+        assert "needs_sponsorship" not in shown
+        assert "True" not in shown
+        assert "False" not in shown
+
+
+@pytest.mark.parametrize("market", get_args(Market.__value__))
+@pytest.mark.parametrize("as_data", [False, True])
+def test_a_proposal_cannot_hold_an_eligibility_answer(market: Market, as_data: bool) -> None:
+    answer = WorkEligibility.for_market(market, authorized=True, needs_sponsorship=False)
+    value = answer.model_dump() if as_data else answer
+
+    with pytest.raises(ValidationError, match="union_tag_invalid") as refused:
+        ProposedFact.model_validate({"value": value, "evidence": "Secret quote"})
+
+    assert "Secret" not in str(refused.value)

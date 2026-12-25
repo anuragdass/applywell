@@ -11,6 +11,8 @@ from tests.conftest import ROOT, add_account
 
 # The last revision in which every account shared the agent state and the events.
 SHARED_STATE_REVISION = "bd24539338ec"
+# The last revision without work eligibility answers.
+BEFORE_ELIGIBILITY_REVISION = "bcd98a5c5385"
 
 
 async def test_models_and_migrations_agree(migrated: None) -> None:
@@ -42,6 +44,31 @@ async def test_a_database_with_shared_rows_can_be_upgraded_and_downgraded(
         await asyncio.to_thread(command.check, config)
         await add_account(database)
         await asyncio.to_thread(command.downgrade, config, SHARED_STATE_REVISION)
+    finally:
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+
+async def test_a_database_that_holds_facts_can_be_upgraded(database: Database) -> None:
+    config = Config(ROOT / "alembic.ini")
+    await asyncio.to_thread(command.downgrade, config, BEFORE_ELIGIBILITY_REVISION)
+    try:
+        account_id = await add_account(database)
+        async with database.unit_of_work() as session:
+            await session.execute(
+                text(
+                    "INSERT INTO profile_facts "
+                    "(account_id, kind, value, source, evidence, confirmed_at) VALUES "
+                    "(:account_id, 'full_name', '{}', 'resume', 'quote', NULL), "
+                    "(:account_id, 'phone', '{}', 'user', NULL, now())"
+                ),
+                {"account_id": account_id},
+            )
+
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+        await asyncio.to_thread(command.check, config)
+        async with database.unit_of_work() as session:
+            assert await session.scalar(text("SELECT count(*) FROM profile_facts")) == 2
     finally:
         await asyncio.to_thread(command.upgrade, config, "head")
 
