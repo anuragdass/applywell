@@ -53,6 +53,17 @@ async def find_live_session(session: AsyncSession, token_hash: SecretBytes) -> L
     )
 
 
+async def is_live_session(session: AsyncSession, sought: AccountSession) -> bool:
+    found = await session.scalar(
+        select(AccountSessionRecord.id).where(
+            AccountSessionRecord.id == sought.id,
+            AccountSessionRecord.account_id == sought.account_id,
+            AccountSessionRecord.expires_at > func.now(),
+        )
+    )
+    return found is not None
+
+
 async def end_session(session: AsyncSession, session_id: UUID) -> None:
     await session.execute(delete(AccountSessionRecord).where(AccountSessionRecord.id == session_id))
 

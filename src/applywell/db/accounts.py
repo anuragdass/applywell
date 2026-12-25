@@ -100,6 +100,15 @@ async def lock_password_credential(
     return locked is not None
 
 
+async def lock_out_sign_ins(session: AsyncSession, account_id: UUID) -> None:
+    await lock_account(session, account_id)
+    await session.execute(
+        select(PasswordCredentialRecord.account_id)
+        .where(PasswordCredentialRecord.account_id == account_id)
+        .with_for_update(key_share=True)
+    )
+
+
 async def replace_password_hash(
     session: AsyncSession, account_id: UUID, *, verified_hash: SecretStr, new_hash: SecretStr
 ) -> bool:

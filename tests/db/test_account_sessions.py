@@ -14,6 +14,7 @@ from applywell.db.account_sessions import (
     end_account_sessions,
     end_session,
     find_live_session,
+    is_live_session,
 )
 from applywell.db.accounts import create_account
 from applywell.db.connection import Database
@@ -87,6 +88,18 @@ async def test_an_expired_session_is_never_returned(database: Database) -> None:
 
     assert not await is_live(database, expired)
     assert not await is_live(database, expiring_now)
+
+
+async def test_a_session_is_live_only_for_its_own_account(database: Database) -> None:
+    account = await register(database)
+    other = await register(database, "other@example.com")
+    _, created = await sign_in(database, account)
+
+    async with database.unit_of_work() as session:
+        assert await is_live_session(session, created)
+        assert not await is_live_session(
+            session, created.model_copy(update={"account_id": other.id})
+        )
 
 
 async def test_ending_one_session_leaves_the_others(database: Database) -> None:
