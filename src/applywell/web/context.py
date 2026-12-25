@@ -1,8 +1,10 @@
 from dataclasses import dataclass
 from datetime import timedelta
 
+from redis.asyncio import Redis
 from starlette.requests import HTTPConnection
 
+from applywell.clients.redis_client import create_redis
 from applywell.config import Settings
 from applywell.db.connection import Database
 from applywell.db.events import EVENTS_CHANNEL, HEARTBEAT_CHANNEL
@@ -10,7 +12,7 @@ from applywell.db.listener import Listener
 from applywell.schemas.accounts import LiveSession
 from applywell.services.accounts import AccountService
 from applywell.services.csrf import CsrfSigner
-from applywell.services.rate_limit import AttemptLimiter
+from applywell.services.rate_limit import AttemptLimits
 from applywell.web.live.broker import Broker
 from applywell.web.live.feed import EventFeed
 from applywell.web.live.presence import WorkerPresence
@@ -25,7 +27,8 @@ class AppContext:
     database: Database
     accounts: AccountService
     csrf: CsrfSigner
-    attempt_limiter: AttemptLimiter
+    redis: Redis
+    attempt_limits: AttemptLimits
     broker: Broker
     presence: WorkerPresence
     listener: Listener
@@ -35,6 +38,7 @@ def build_context(settings: Settings) -> AppContext:
     database = Database(
         settings, WEB_APPLICATION_NAME, settings.db_pool_size, settings.db_max_overflow
     )
+    redis = create_redis(settings, WEB_APPLICATION_NAME)
     broker = Broker(settings.live_queue_size)
     presence = WorkerPresence(
         settings.heartbeat_timeout_seconds,
@@ -49,7 +53,8 @@ def build_context(settings: Settings) -> AppContext:
             open_sign_up=settings.open_sign_up,
         ),
         csrf=CsrfSigner(settings.secret_key),
-        attempt_limiter=AttemptLimiter(settings.login_max_attempts, settings.login_window_seconds),
+        redis=redis,
+        attempt_limits=AttemptLimits(redis, settings),
         broker=broker,
         presence=presence,
         listener=Listener(

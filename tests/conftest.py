@@ -2,7 +2,7 @@ import asyncio
 import os
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from alembic import command
@@ -14,6 +14,7 @@ from applywell.config import Settings
 from applywell.db.accounts import create_account
 from applywell.db.connection import Database
 from applywell.schemas.accounts import NewAccount
+from applywell.services import rate_limit
 from tests.parallel import (
     keep_browser_tests_together,
     refuse_more_workers_than_redis_databases,
@@ -43,6 +44,11 @@ def pytest_configure(config: pytest.Config) -> None:
 @pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     keep_browser_tests_together(items)
+
+
+@pytest.fixture(autouse=True)
+def attempt_counts_of_its_own(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(rate_limit, "KEY_PREFIX", f"{rate_limit.KEY_PREFIX}{uuid4().hex}:")
 
 
 async def eventually(condition: Callable[[], Awaitable[bool]], timeout_seconds: float = 20) -> None:

@@ -4,8 +4,9 @@ from typing import Self
 
 
 class TcpLink:
-    def __init__(self, host: str, port: int) -> None:
+    def __init__(self, host: str, port: int, reply_delay_seconds: float = 0) -> None:
         self._target = (host, port)
+        self._reply_delay = reply_delay_seconds
         self._writers: set[asyncio.StreamWriter] = set()
         self.port = 0
 
@@ -31,12 +32,16 @@ class TcpLink:
         upstream_reader, upstream_writer = await asyncio.open_connection(*self._target)
         self._writers |= {writer, upstream_writer}
         await asyncio.gather(
-            self._copy(reader, upstream_writer), self._copy(upstream_reader, writer)
+            self._copy(reader, upstream_writer),
+            self._copy(upstream_reader, writer, self._reply_delay),
         )
 
-    async def _copy(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    async def _copy(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, delay: float = 0
+    ) -> None:
         with contextlib.suppress(ConnectionError):
             while data := await reader.read(65536):
+                await asyncio.sleep(delay)
                 writer.write(data)
                 await writer.drain()
         writer.close()

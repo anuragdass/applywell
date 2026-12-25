@@ -44,6 +44,7 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
             context.presence.stop()
             listening.cancel()
             await asyncio.wait([listening])
+            await context.redis.aclose()
             await context.database.dispose()
 
     app = FastAPI(

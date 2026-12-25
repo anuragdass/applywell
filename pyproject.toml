@@ -30,6 +30,7 @@ dependencies = [
   "pydantic-settings>=2.16.4",
   "pypdfium2>=5.16.0",
   "python-multipart>=0.0.37",
+  "redis>=8.2.1",
   "sqlalchemy[asyncio]>=2.1.10",
   "uvicorn[standard]>=0.58.0",
 ]

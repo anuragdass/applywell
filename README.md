@@ -130,7 +130,7 @@ docker compose run --rm --build --no-deps preflight python -m applywell.check_ai
 | `worker` | Celery worker for quick background jobs |
 | `slow-worker` | Celery worker for slow background jobs, such as reading job boards |
 | `beat` | Celery scheduler |
-| `redis` | Carries messages to the worker |
+| `redis` | Carries messages to the worker and counts sign-in attempts |
 | `db` | PostgreSQL, which holds all application state |
 | `preflight` | Checks the settings before anything else starts, then exits |
 | `migrate` | Applies database migrations at startup, then exits |
