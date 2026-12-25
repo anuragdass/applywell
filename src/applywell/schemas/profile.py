@@ -259,3 +259,7 @@ class MissingWorkEligibility(ProfileModel):
 
 class SkippedQuestions(ProfileModel):
     kinds: frozenset[SkippableKind]
+
+
+class WorkEligibilityToAsk(ProfileModel):
+    markets: tuple[Market, ...]
