@@ -45,6 +45,12 @@ UNFINISHED_ANSWER_ERROR_NAMES = frozenset(
 )
 TIMEOUT_ERRORS = (TimeoutError, httpx.TimeoutException, httpx2.TimeoutException)
 NETWORK_ERRORS = (ConnectionError, TimeoutError, httpx.TransportError, httpx2.TransportError)
+# Models that can be asked to hold to a schema. The answer can still be refused as malformed.
+STRICT_SCHEMA_MODELS = {
+    Provider.GROQ: frozenset({"openai/gpt-oss-20b", "openai/gpt-oss-120b"}),
+}
+# Others have models that refuse the parameter, so they get one only from LLM_TEMPERATURE.
+PROVIDERS_THAT_TAKE_A_TEMPERATURE = frozenset({Provider.GROQ, Provider.OLLAMA})
 RETRY_WAIT = ExponentialJitterParams(initial=1, exp_base=2, jitter=1)
 
 
@@ -98,17 +104,18 @@ class ProviderErrorBody(RejectedGeneration):
 class CandidateModel:
     model: BaseChatModel
     provider: Provider
+    strict_schema: bool = False
 
 
 def structured_model[AnswerT: BaseModel](
-    settings: Settings, schema: type[AnswerT]
+    settings: Settings, schema: type[AnswerT], *, default_temperature: float | None = None
 ) -> Runnable[LanguageModelInput, AnswerT]:
     """Build the configured model for one schema. The runnable is asynchronous only."""
     choices = settings.chat_models()
     if not choices:
         raise AiNotConfiguredError("Set LLM_MODEL to use the AI features")
     return structured_chain(
-        [build_chat_model(settings, choice) for choice in choices],
+        [build_chat_model(settings, choice, default_temperature) for choice in choices],
         schema,
         method=settings.llm_structured_output_method,
         max_retries=settings.llm_max_retries,
@@ -145,14 +152,19 @@ def longest_wait_seconds(max_retries: int, timeout_seconds: float) -> int:
     return math.ceil((max_retries + 1) * timeout_seconds + waits)
 
 
-def build_chat_model(settings: Settings, choice: ModelChoice) -> CandidateModel:
+def build_chat_model(
+    settings: Settings, choice: ModelChoice, default_temperature: float | None = None
+) -> CandidateModel:
     _keep_prompts_out_of_the_logs()
     key = choice.api_key.get_secret_value() if choice.api_key else None
     options: dict[str, object] = {}
     if choice.base_url:
         options["base_url"] = choice.base_url
-    if settings.llm_temperature is not None:
-        options["temperature"] = settings.llm_temperature
+    temperature = settings.llm_temperature
+    if temperature is None and choice.provider in PROVIDERS_THAT_TAKE_A_TEMPERATURE:
+        temperature = default_temperature
+    if temperature is not None:
+        options["temperature"] = temperature
     timeout = settings.llm_timeout_seconds
     match choice.provider:
         case Provider.GROQ | Provider.ANTHROPIC:
@@ -182,7 +194,8 @@ def build_chat_model(settings: Settings, choice: ModelChoice) -> CandidateModel:
         config_prefix=None,
         **options,
     )
-    return CandidateModel(model, choice.provider)
+    strict_schema = choice.name in STRICT_SCHEMA_MODELS.get(choice.provider, frozenset())
+    return CandidateModel(model, choice.provider, strict_schema)
 
 
 def _as_messages(prompt: LanguageModelInput) -> list[BaseMessage]:
@@ -211,7 +224,9 @@ def _answering_step[AnswerT: BaseModel](
     max_retries: int,
     timeout_seconds: float,
 ) -> Runnable[list[BaseMessage], AnswerT]:
-    arguments = {} if method is None else {"method": method}
+    arguments: dict[str, object] = {} if method is None else {"method": method}
+    if candidate.strict_schema and method in (None, "json_schema"):
+        arguments = {"method": "json_schema", "strict": True}
     structured: Runnable[LanguageModelInput, object] = candidate.model.with_structured_output(
         schema, include_raw=True, **arguments
     )

@@ -137,6 +137,7 @@ class Settings(BaseSettings):
     slow_task_soft_time_limit_seconds: int = Field(default=135, ge=1, le=3600)
     slow_task_time_limit_seconds: int = Field(default=150, ge=2, le=7200)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    resume_facts_max_bytes: int = Field(default=10_000, ge=1_000, le=40_000)
 
     llm_model: str | None = None
     llm_api_key: SecretStr | None = None
