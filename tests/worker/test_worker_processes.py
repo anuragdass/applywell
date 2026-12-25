@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import os
+import re
 import signal
 import sys
 from collections.abc import AsyncGenerator
@@ -28,6 +29,7 @@ from tests.db.test_account_sessions import register, sign_in, stored_session_ids
 from tests.tcp_link import TcpLink
 
 NODE = "celery@probe"
+FINISHED_TASK = r"\] (?:succeeded in|raised (?:un)?expected:)"
 HEALTH_PROBE = """
 import sys
 
@@ -107,12 +109,34 @@ async def running_worker(
         yield process
 
 
-async def drained(broker: Redis) -> None:
-    async def empty() -> bool:
-        queued = broker.llen("celery") or broker.llen("slow")
-        return not queued and not broker.hlen("unacked")
+def nothing_waits(broker: Redis) -> bool:
+    queued = broker.llen("celery") or broker.llen("slow")
+    return not queued and not broker.hlen("unacked")
 
-    await eventually(empty, 90)
+
+def outcomes(log: Path, outcome: str) -> int:
+    return len(re.findall(outcome, log.read_text()))
+
+
+async def drained(broker: Redis, log: Path, finished: int, outcome: str = FINISHED_TASK) -> None:
+    # A message is in neither place between being taken and being recorded as unacknowledged,
+    # so the outcomes come first and only then is an empty broker proof of anything.
+    async def done() -> bool:
+        return outcomes(log, outcome) >= finished and nothing_waits(broker)
+
+    await eventually(done, 90)
+
+
+async def quiet(broker: Redis, looks: int = 20) -> None:
+    # For stopping a worker whose tasks are not counted: one empty look can miss a taken message.
+    empty_looks = 0
+
+    async def stayed_empty() -> bool:
+        nonlocal empty_looks
+        empty_looks = empty_looks + 1 if nothing_waits(broker) else 0
+        return empty_looks >= looks
+
+    await eventually(stayed_empty, 90)
 
 
 async def run_health_probe(node: str) -> tuple[int | None, str]:
@@ -195,7 +219,7 @@ async def test_many_tasks_failures_and_time_limits_leak_no_connections(
         for _ in range(20):
             celery_app.send_task(HEARTBEAT_TASK)
             celery_app.send_task("probe.sleep", args=[0.05])
-        await drained(broker)
+        await drained(broker, log, 40)
         postgres_baseline = await count_connections(database, WORKER_APPLICATION_NAME)
         redis_baseline = own_redis_clients(broker, settings)
 
@@ -205,9 +229,9 @@ async def test_many_tasks_failures_and_time_limits_leak_no_connections(
             celery_app.send_task("probe.fail")
         for _ in range(4):
             celery_app.send_task("probe.sleep", args=[30])
-        await drained(broker)
+        await drained(broker, log, 494)
         celery_app.send_task(HEARTBEAT_TASK)
-        await drained(broker)
+        await drained(broker, log, 495)
 
         async def back_to_baseline() -> bool:
             return (
@@ -237,7 +261,7 @@ async def test_timed_out_tasks_leave_the_children_able_to_run_the_next_one(
             celery_app.send_task("probe.many_queries")
         for _ in range(4):
             celery_app.send_task("probe.sleep", args=[0.01])
-        await drained(broker)
+        await drained(broker, log, 24)
 
         async def idle() -> bool:
             return await busy_worker_connections(database) == 0
@@ -260,7 +284,7 @@ async def test_the_soft_limit_stops_a_task_that_blocks_the_loop(
             celery_app.send_task("probe.block")
         for _ in range(4):
             celery_app.send_task("probe.sleep", args=[0.01])
-        await drained(broker)
+        await drained(broker, log, 6)
 
     output = log.read_text()
     assert output.count("raised unexpected: SoftTimeLimitExceeded") == 2
@@ -270,7 +294,8 @@ async def test_the_soft_limit_stops_a_task_that_blocks_the_loop(
 async def test_a_killed_child_has_its_task_delivered_again(
     broker: Redis, celery_app: Celery, tmp_path: Path
 ) -> None:
-    async with running_worker(celery_app, tmp_path / "worker.log"):
+    log = tmp_path / "worker.log"
+    async with running_worker(celery_app, log):
         celery_app.send_task("probe.attempt", args=["killed", 1.5])
 
         async def started() -> bool:
@@ -283,7 +308,7 @@ async def test_a_killed_child_has_its_task_delivered_again(
             return broker.get("killed:completed") == "2"
 
         await eventually(completed)
-        await drained(broker)
+        await drained(broker, log, 1)
 
 
 async def test_stopping_a_worker_puts_its_unfinished_task_back(
@@ -357,10 +382,11 @@ async def test_pruning_applies_the_retention_setting(
                 session, account_id, "agent_state_changed", AgentStateChanged(paused=True)
             )
 
-    async with running_worker(celery_app, tmp_path / "worker.log"):
+    log = tmp_path / "worker.log"
+    async with running_worker(celery_app, log):
         celery_app.send_task(PRUNE_EVENTS_TASK)
         celery_app.send_task(PRUNE_EVENTS_TASK)
-        await drained(broker)
+        await drained(broker, log, 2)
 
     async with database.unit_of_work() as session:
         assert [event.id for event in await events_of_all_accounts_after(session, 0)] == [4, 5]
@@ -381,7 +407,7 @@ async def test_pruning_in_a_worker_removes_only_expired_sessions(
     async with running_worker(celery_app, log):
         celery_app.send_task(PRUNE_SESSIONS_TASK)
         celery_app.send_task(PRUNE_SESSIONS_TASK)
-        await drained(broker)
+        await drained(broker, log, 2)
 
     assert await stored_session_ids(database) == kept
     assert "raised unexpected" not in log.read_text()
@@ -422,7 +448,7 @@ async def test_a_cleanup_that_cannot_reach_the_database_is_retried_then_recorded
             return "raised unexpected: OperationalError" in log.read_text()
 
         await eventually(gave_up, 40)
-        await drained(broker)
+        await drained(broker, log, 1)
 
     output = log.read_text()
     assert output.count("retry: Retry in") == 2
@@ -451,7 +477,7 @@ async def test_a_heartbeat_that_cannot_reach_the_database_logs_no_traceback(
     async with running_worker(celery_app, log, POSTGRES_PORT="1", LOG_LEVEL="WARNING"):
         for _ in range(3):
             celery_app.send_task(HEARTBEAT_TASK)
-        await drained(broker)
+        await drained(broker, log, 3, "Heartbeat not sent")
 
     output = log.read_text()
     warning = "WARNING applywell.worker.tasks Heartbeat not sent, the database is unreachable"
