@@ -12,7 +12,6 @@ from applywell.db.accounts import AccountNotFoundError
 from applywell.db.connection import Database
 from applywell.db.models import AccountRecord, ResumeRecord
 from applywell.db.resumes import (
-    ResumeWriteError,
     UnreadableResumeError,
     claim_resume_reading,
     due_resume_ids,
@@ -39,6 +38,7 @@ from applywell.schemas.stored_resumes import (
     ResumeSummary,
 )
 from tests.conftest import add_account, delete_account, eventually, is_blocked_on_a_lock
+from tests.error_text import assert_says_nothing_of
 
 LEASE_SECONDS = 60
 FIRST = b"%PDF-first made-up resume"
@@ -672,23 +672,16 @@ async def test_only_the_current_claim_can_wait(database: Database, account_id: U
     assert (await claimed(database, kept.id)).attempt == 3
 
 
-def assert_quotes_nothing(error: ResumeWriteError, database_error: str) -> None:
-    assert database_error in str(error)
-    assert "Secretsmith" not in str(error)
-    assert error.__cause__ is None
-    assert error.__suppress_context__
-
-
 async def test_a_row_that_a_check_refuses_is_not_quoted(
     database: Database, account_id: UUID
 ) -> None:
     resume = new_resume(b"%PDF-Secretsmith", "Secretsmith.pdf")
 
-    with pytest.raises(ResumeWriteError) as failed:
+    with pytest.raises(exc.IntegrityError, match="ck_resumes_sha256_length") as failed:
         async with database.unit_of_work() as session:
             await keep_resume(session, account_id, resume, b"not a hash")
 
-    assert_quotes_nothing(failed.value, "CheckViolation")
+    assert_says_nothing_of(failed.value, "Secretsmith")
 
 
 async def test_facts_that_the_database_refuses_are_not_quoted(
@@ -700,11 +693,11 @@ async def test_facts_that_the_database_refuses_are_not_quoted(
     )
     unchecked = ResumeReading.model_construct(text="Secretsmith", facts=facts)
 
-    with pytest.raises(ResumeWriteError) as failed:
+    with pytest.raises(exc.DataError, match="SQLSTATE 22P05") as failed:
         async with database.unit_of_work() as session:
             await finish_resume_reading(session, held, unchecked)
 
-    assert_quotes_nothing(failed.value, "UntranslatableCharacter")
+    assert_says_nothing_of(failed.value, "Secretsmith")
 
 
 async def test_a_claim_that_the_database_refuses_is_named(
@@ -714,10 +707,10 @@ async def test_a_claim_that_the_database_refuses_is_named(
     async with database.unit_of_work() as session:
         await session.execute(update(ResumeRecord).values(unfinished_claims=2**31 - 1))
 
-    with pytest.raises(ResumeWriteError) as failed:
+    with pytest.raises(exc.DataError, match="NumericValueOutOfRange") as failed:
         await claim(database, kept.id)
 
-    assert_quotes_nothing(failed.value, "NumericValueOutOfRange")
+    assert_says_nothing_of(failed.value, "Secretsmith")
 
 
 @pytest.mark.parametrize("read", ["summary", "file", "claimed file", "same file again"])

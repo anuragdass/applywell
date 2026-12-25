@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from applywell.db import models
 from applywell.db.connection import database_url
+from applywell.db.error_privacy import withhold_data_from_errors
 from applywell.startup import settings_or_exit
 
 
@@ -26,11 +27,13 @@ async def migrate() -> None:
     engine = create_async_engine(
         database_url(settings),
         poolclass=pool.NullPool,
+        hide_parameters=True,
         connect_args={
             "connect_timeout": settings.db_connect_timeout_seconds,
             "options": f"-c lock_timeout={int(settings.db_migration_lock_timeout_seconds * 1000)}",
         },
     )
+    withhold_data_from_errors(engine.sync_engine)
     async with engine.connect() as connection:
         await connection.run_sync(run_migrations)
     await engine.dispose()

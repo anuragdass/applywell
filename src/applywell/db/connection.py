@@ -6,6 +6,7 @@ from sqlalchemy import URL, exc, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from applywell.config import Settings
+from applywell.db.error_privacy import withhold_data_from_errors
 
 DATABASE_UNAVAILABLE: tuple[type[Exception], ...] = (
     psycopg.OperationalError,
@@ -47,6 +48,7 @@ class Database:
                 ),
             },
         )
+        withhold_data_from_errors(self.engine.sync_engine)
         self._sessions = async_sessionmaker(self.engine, expire_on_commit=False)
 
     @asynccontextmanager

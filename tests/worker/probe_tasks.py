@@ -6,11 +6,13 @@ from celery import shared_task
 from redis import Redis
 from sqlalchemy import text
 
+from applywell.db.models import AccountRecord
 from applywell.services.resume_text import read_resume
 from applywell.worker.runtime import WorkerRuntime, run_in_worker
 from tests.services.resume_text.files import Page, lines_down, pdf
 from tests.worker.redis_client import redis_client
 
+PRIVATE_EMAIL = "secretsmith@example.com"
 logger = logging.getLogger(__name__)
 
 
@@ -32,6 +34,16 @@ async def fail_in_database(runtime: WorkerRuntime) -> None:
 @shared_task(name="probe.fail")
 def fail() -> None:
     run_in_worker(fail_in_database)
+
+
+async def store_an_email_twice(runtime: WorkerRuntime) -> None:
+    async with runtime.database.unit_of_work() as session:
+        session.add_all([AccountRecord(email=PRIVATE_EMAIL) for _ in range(2)])
+
+
+@shared_task(name="probe.refused_row")
+def refused_row() -> None:
+    run_in_worker(store_an_email_twice)
 
 
 @shared_task(name="probe.attempt")

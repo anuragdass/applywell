@@ -24,7 +24,7 @@ from tests.worker.redis_client import redis_client
 from tests.worker.test_worker_processes import (
     NODE,
     celery_process,
-    drained,
+    quiet,
     run_health_probe,
 )
 
@@ -93,7 +93,7 @@ async def worker(
         yield
         # A worker stopped before it has settled its tasks can hang in its soft shutdown.
         with redis_client() as client:
-            await drained(client)
+            await quiet(client)
 
 
 async def add_named(database: Database, name: str) -> UUID:
