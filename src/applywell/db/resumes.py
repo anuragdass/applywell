@@ -1,10 +1,9 @@
-from collections.abc import Generator, Sequence
-from contextlib import contextmanager
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from uuid import UUID
 
 from pydantic import BaseModel, ValidationError
-from sqlalchemy import ColumnElement, DateTime, case, delete, exc, func, select, update
+from sqlalchemy import ColumnElement, DateTime, case, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -43,11 +42,6 @@ class UnreadableResumeError(Exception):
         super().__init__(f"the stored resume found by id {sought_id} does not fit its model")
 
 
-class ResumeWriteError(Exception):
-    def __init__(self, database_error: str) -> None:
-        super().__init__(f"the database refused a write to the resumes table: {database_error}")
-
-
 async def keep_resume(
     session: AsyncSession, account_id: UUID, resume: NewResume, sha256: bytes
 ) -> ResumeSummary:
@@ -67,25 +61,24 @@ async def keep_resume(
         for column in ResumeRecord.__table__.columns
         if column.name != ResumeRecord.account_id.key
     }
-    with _quoting_no_row():
-        result = await session.execute(
-            statement.on_conflict_do_update(
-                index_elements=[ResumeRecord.account_id],
-                set_=replacement,
-                where=(ResumeRecord.sha256 != statement.excluded.sha256)
-                | ResumeRecord.failure.is_not(None),
-            ).returning(*_SUMMARY)
+    result = await session.execute(
+        statement.on_conflict_do_update(
+            index_elements=[ResumeRecord.account_id],
+            set_=replacement,
+            where=(ResumeRecord.sha256 != statement.excluded.sha256)
+            | ResumeRecord.failure.is_not(None),
+        ).returning(*_SUMMARY)
+    )
+    row = result.one_or_none()
+    if row is None:
+        # The same file: the conflict has locked its row, and only the name can be news.
+        renamed = await session.execute(
+            update(ResumeRecord)
+            .where(ResumeRecord.account_id == account_id)
+            .values(file_name=resume.file_name)
+            .returning(*_SUMMARY)
         )
-        row = result.one_or_none()
-        if row is None:
-            # The same file: the conflict has locked its row, and only the name can be news.
-            renamed = await session.execute(
-                update(ResumeRecord)
-                .where(ResumeRecord.account_id == account_id)
-                .values(file_name=resume.file_name)
-                .returning(*_SUMMARY)
-            )
-            row = renamed.one()
+        row = renamed.one()
     return _stored(ResumeSummary, row, account_id)
 
 
@@ -131,20 +124,19 @@ async def claim_resume_reading(
 ) -> ResumeClaim | None:
     # now() and not clock_timestamp(): both columns have to get the very same time.
     lease_end = func.now(type_=DateTime(timezone=True)) + timedelta(seconds=lease_seconds)
-    with _quoting_no_row():
-        result = await session.execute(
-            update(ResumeRecord)
-            .where(
-                ResumeRecord.id == resume_id,
-                ResumeRecord.next_reading_at <= func.clock_timestamp(),
-            )
-            .values(
-                next_reading_at=lease_end,
-                leased_until=lease_end,
-                unfinished_claims=ResumeRecord.unfinished_claims + 1,
-            )
-            .returning(ResumeRecord.leased_until, ResumeRecord.unfinished_claims)
+    result = await session.execute(
+        update(ResumeRecord)
+        .where(
+            ResumeRecord.id == resume_id,
+            ResumeRecord.next_reading_at <= func.clock_timestamp(),
         )
+        .values(
+            next_reading_at=lease_end,
+            leased_until=lease_end,
+            unfinished_claims=ResumeRecord.unfinished_claims + 1,
+        )
+        .returning(ResumeRecord.leased_until, ResumeRecord.unfinished_claims)
+    )
     row = result.one_or_none()
     if row is None:
         return None
@@ -215,23 +207,13 @@ def _held_by(claim: ResumeClaim) -> tuple[ColumnElement[bool], ...]:
 async def _write_claimed(
     session: AsyncSession, claim: ResumeClaim, changes: dict[str, object]
 ) -> bool:
-    with _quoting_no_row():
-        written = await session.scalar(
-            update(ResumeRecord)
-            .where(*_held_by(claim))
-            .values(**changes, leased_until=None)
-            .returning(ResumeRecord.id)
-        )
+    written = await session.scalar(
+        update(ResumeRecord)
+        .where(*_held_by(claim))
+        .values(**changes, leased_until=None)
+        .returning(ResumeRecord.id)
+    )
     return written is not None
-
-
-@contextmanager
-def _quoting_no_row() -> Generator[None]:
-    # Postgres puts the refused row or JSON into its message, which hide_parameters leaves in.
-    try:
-        yield
-    except (exc.IntegrityError, exc.DataError) as error:
-        raise ResumeWriteError(type(error.orig).__name__) from None
 
 
 def _stored[ModelT: BaseModel](model: type[ModelT], row: object, sought_id: UUID) -> ModelT:
