@@ -1,18 +1,18 @@
 {% import "macros/ui.html" as ui %}
 <p class="gallery__intro">Press Tab to move through these. The ring is always shown in the first row so it can be judged on a phone.</p>
 <div class="focus-grounds">
-  {% for ground, name in (("canvas", "On the page"), ("accent", "On cobalt"), ("attention", "On yellow")) %}
-  <div class="focus-ground ground--{{ ground }}">
+  {% for ground, name in (("page", "On the page"), ("on-accent", "On cobalt"), ("on-attention", "On yellow")) %}
+  <div class="focus-ground{% if ground != "page" %} {{ ground }}{% endif %}">
     <p>{{ name }}</p>
-    <span class="focus-sample" aria-hidden="true">Focus ring</span>
-    <a href="#focus">A link</a>
+    <span class="focus-sample" data-state="focus" aria-hidden="true">Focus ring</span>
+    {{ ui.link("A link", "#focus") }}
   </div>
   {% endfor %}
 </div>
 <p class="gallery__value">focus-width {{ tokens["focus-width"] }}, focus-offset {{ tokens["focus-offset"] }}</p>
 <div class="gallery__controls">
-  {{ ui.button("Primary") }}
-  {{ ui.button("Secondary", variant="secondary", icon_name="pause") }}
-  {{ ui.button("Quiet", variant="quiet") }}
+  {{ ui.button("Primary", type="button") }}
+  {{ ui.button("Secondary", variant="secondary", icon_name="pause", type="button") }}
+  {{ ui.button("Quiet", variant="quiet", type="button") }}
 </div>
 {{ ui.field("gallery-field", "Email address", hint="Focus shows on fields too.") }}

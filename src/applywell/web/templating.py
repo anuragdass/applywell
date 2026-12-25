@@ -1,7 +1,8 @@
 from pathlib import Path
+from typing import NoReturn
 
 from fastapi.templating import Jinja2Templates
-from jinja2 import Environment, FileSystemLoader, StrictUndefined
+from jinja2 import Environment, FileSystemLoader, StrictUndefined, TemplateRuntimeError
 from starlette.requests import Request
 
 from applywell import PRODUCT_NAME
@@ -17,6 +18,10 @@ def session_context(request: Request) -> dict[str, str | None]:
     return {"session_csrf_token": token}
 
 
+def reject(message: str) -> NoReturn:
+    raise TemplateRuntimeError(message)
+
+
 environment = Environment(
     loader=FileSystemLoader(WEB_DIRECTORY / "templates"),
     autoescape=True,
@@ -25,4 +30,5 @@ environment = Environment(
     lstrip_blocks=True,
 )
 environment.globals["product_name"] = PRODUCT_NAME
+environment.globals["reject"] = reject
 templates = Jinja2Templates(env=environment, context_processors=[session_context])

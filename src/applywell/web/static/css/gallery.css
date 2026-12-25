@@ -176,14 +176,6 @@
   background: var(--color-danger-subtle);
 }
 
-.ground--accent,
-.ground--accent-hover,
-.ground--accent-pressed {
-  --color-accent-text: var(--color-on-accent);
-  --color-focus: var(--color-on-accent);
-  color: var(--color-on-accent);
-}
-
 .ground--accent {
   background: var(--color-accent);
 }
@@ -196,19 +188,80 @@
   background: var(--color-accent-pressed);
 }
 
-.ground--attention,
-.ground--attention-hover {
-  --color-accent-text: var(--color-on-attention);
-  --color-focus: var(--color-on-attention);
-  color: var(--color-on-attention);
-}
-
 .ground--attention {
   background: var(--color-attention);
 }
 
 .ground--attention-hover {
   background: var(--color-attention-hover);
+}
+
+.ground--fill-pressed {
+  background: var(--color-fill-pressed);
+}
+
+.ground--accent-deep {
+  background: var(--color-accent-deep);
+}
+
+.ground--accent-deep-hover {
+  background: var(--color-accent-deep-hover);
+}
+
+.ground--accent-deep-pressed {
+  background: var(--color-accent-deep-pressed);
+}
+
+.ground--on-accent {
+  background: var(--color-on-accent);
+}
+
+.ground--on-accent-hover {
+  background: var(--color-on-accent-hover);
+}
+
+.ground--on-accent-muted {
+  background: var(--color-on-accent-muted);
+}
+
+.ground--attention-pressed {
+  background: var(--color-attention-pressed);
+}
+
+.ground--attention-control {
+  background: var(--color-attention-control);
+}
+
+.ground--attention-control-hover {
+  background: var(--color-attention-control-hover);
+}
+
+.ground--attention-control-pressed {
+  background: var(--color-attention-control-pressed);
+}
+
+.ground--on-attention {
+  background: var(--color-on-attention);
+}
+
+.ground--on-attention-hover {
+  background: var(--color-on-attention-hover);
+}
+
+.ground--on-attention-muted {
+  background: var(--color-on-attention-muted);
+}
+
+.ground--danger-solid {
+  background: var(--color-danger-solid);
+}
+
+.ground--danger-solid-hover {
+  background: var(--color-danger-solid-hover);
+}
+
+.ground--danger-solid-pressed {
+  background: var(--color-danger-solid-pressed);
 }
 
 .ink--text {
@@ -257,6 +310,22 @@
 
 .ink--danger {
   color: var(--color-danger);
+}
+
+.ink--visited {
+  color: var(--color-visited);
+}
+
+.ink--accent-pressed {
+  color: var(--color-accent-pressed);
+}
+
+.ink--attention-control {
+  color: var(--color-attention-control);
+}
+
+.ink--on-danger {
+  color: var(--color-on-danger);
 }
 
 .specimen {
@@ -511,17 +580,9 @@
   border-radius: var(--radius-lg);
 }
 
-.focus-ground a {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--size-target);
-}
-
 .focus-sample {
   padding: var(--space-2) var(--space-4);
   border-radius: var(--radius-md);
-  outline: var(--focus-width) solid var(--color-focus);
-  outline-offset: var(--focus-offset);
 }
 
 .motion__sample {

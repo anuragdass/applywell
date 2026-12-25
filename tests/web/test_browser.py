@@ -1,6 +1,8 @@
 import asyncio
 import json
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
+from dataclasses import dataclass, field
+from typing import Literal
 
 import pytest
 from playwright.async_api import (
@@ -23,6 +25,7 @@ from applywell.db.models import AccountRecord, AccountSessionRecord
 from applywell.schemas.accounts import Credentials, SignedIn
 from applywell.schemas.agent import AgentState, WorkerStatus
 from applywell.web.routes import overview
+from applywell.web.templating import environment
 from tests.conftest import eventually
 from tests.tcp_link import TcpLink
 from tests.web.conftest import EMAIL, PASSWORD, RunningApp, running_app
@@ -83,6 +86,14 @@ async def fill_basics(page: Page) -> None:
     await page.get_by_label("City you live in").fill("Pune")
     await page.get_by_label("Phone number").fill("98765 43210")
     await page.get_by_label("India", exact=True).check()
+
+
+async def settled(page: Page) -> None:
+    async def swapped() -> bool:
+        return bool(await page.evaluate("window.swapped === true"))
+
+    await eventually(swapped)
+    await page.evaluate("window.swapped = false")
 
 
 async def set_hidden(page: Page, hidden: bool) -> None:
@@ -196,14 +207,271 @@ async def test_only_the_submitted_form_shows_that_it_is_busy(
     await pause(quiet_app)
     await eventually(holding)
     await expect(page.locator("#agent-status.htmx-request")).to_be_visible()
-    await expect(page.locator(".button__busy")).to_be_hidden()
+    await expect(page.locator("#agent-status .button__busy")).to_be_hidden()
     await held.pop().continue_()
 
     await page.get_by_role("button", name="Resume").click()
     await eventually(holding)
 
-    await expect(page.locator(".button__busy")).to_be_visible()
+    await expect(page.locator("#agent-status .button__busy")).to_be_visible()
     await held.pop().continue_()
+
+
+async def test_pressing_pause_twice_asks_once_and_says_so(
+    browser: BrowserContext, quiet_app: RunningApp
+) -> None:
+    await browser.add_init_script(RECORD_A_SWAP)
+    page = await open_dashboard(browser, quiet_app)
+    await settled(page)
+    held: list[Route] = []
+
+    async def hold(route: Route) -> None:
+        held.append(route)
+
+    async def holding() -> bool:
+        return bool(held)
+
+    await page.route("**/agent/pause", hold)
+    button = page.locator("#agent-toggle")
+    width = await button.evaluate("item => item.offsetWidth")
+    await button.press("Enter")
+    await eventually(holding)
+
+    await expect(button).to_have_accessible_name("Pausing")
+    await expect(button).to_have_attribute("aria-disabled", "true")
+    await expect(button).to_be_focused()
+    await expect(page.get_by_role("status")).to_have_text("Pausing")
+    assert await button.evaluate("item => item.offsetWidth") == width
+    await button.press("Enter")
+    await button.click(force=True)
+    await page.wait_for_timeout(200)
+    assert len(held) == 1
+
+    await held.pop().continue_()
+    await expect(button).to_have_accessible_name("Resume")
+    await expect(button).to_be_focused()
+    assert held == []
+
+
+async def test_a_live_refresh_during_a_request_keeps_the_button_busy(
+    browser: BrowserContext, quiet_app: RunningApp
+) -> None:
+    await browser.add_init_script(RECORD_A_SWAP)
+    page = await open_dashboard(browser, quiet_app)
+    await settled(page)
+    held: list[Route] = []
+
+    async def hold(route: Route) -> None:
+        held.append(route)
+
+    async def holding() -> bool:
+        return bool(held)
+
+    await page.route("**/agent/pause", hold)
+    button = page.locator("#agent-toggle")
+    await button.click()
+    await eventually(holding)
+    quiet_app.context.broker.publish_to_everyone("refresh")
+    await settled(page)
+
+    await expect(button).to_have_accessible_name("Pausing")
+    await expect(button).to_have_attribute("aria-disabled", "true")
+    await button.click(force=True)
+    await page.evaluate("document.querySelector('#agent-status form').requestSubmit()")
+    await page.wait_for_timeout(200)
+    assert len(held) == 1
+
+    await held.pop().abort()
+    await expect(button).to_have_accessible_name("Pause")
+    await expect(button).not_to_have_attribute("aria-disabled", "true")
+
+
+FORMS = environment.from_string("""
+{% import "macros/ui.html" as ui %}
+{% for name in forms %}
+<form id="{{ name }}" method="post" action="/apply"{% if live %} hx-post="/apply"{% endif %}>
+  <label>Note for {{ name }} <input name="note"></label>
+  {% if apply == "unavailable" %}
+  {{ ui.button("Apply", disabled_reason="Add a resume first.", id="apply-" ~ name) }}
+  {% elif apply == "available" %}
+  {{ ui.button("Apply", busy_label="Applying") }}
+  {% endif %}
+  {% if skip %}{{ ui.button("Skip", variant="secondary", busy_label="Skipping") }}{% endif %}
+</form>
+{% endfor %}
+""")
+
+
+@dataclass
+class FormPage:
+    page: Page
+    app: RunningApp
+    held: list[Route] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+    markup: str = ""
+    shows: int = 0
+
+    async def show(
+        self,
+        forms: Sequence[str] = ("first",),
+        apply: Literal["available", "unavailable", "absent"] = "available",
+        skip: bool = False,
+        live: bool = True,
+    ) -> None:
+        self.markup = FORMS.render(forms=forms, apply=apply, skip=skip, live=live)
+        self.shows += 1
+        self.markup += f'<span id="shown-{self.shows}">Shown</span>'
+        self.app.context.broker.publish_to_everyone("refresh")
+        await expect(self.page.locator(f"#shown-{self.shows}")).to_be_visible()
+        await expect(self.page.locator(".htmx-settling")).to_have_count(0)
+
+    async def state(self) -> dict[str, list[str]]:
+        states: dict[str, list[str]] = await self.page.evaluate(
+            """() => Object.fromEntries([...document.querySelectorAll("#agent-status form")].map(
+              (form) => [form.id, [...form.querySelectorAll(".button")].map((button) => {
+                if (button.classList.contains("button--busy")) return "busy";
+                return button.ariaDisabled ? "off" : "on";
+              })],
+            ))"""
+        )
+        return states
+
+    async def sent(self, count: int) -> None:
+        async def reached() -> bool:
+            return len(self.held) == count
+
+        await eventually(reached)
+        await asyncio.sleep(0.2)
+        assert len(self.held) == count
+
+
+@pytest.fixture
+async def form_page(browser: BrowserContext, quiet_app: RunningApp) -> FormPage:
+    await browser.add_init_script(RECORD_A_SWAP)
+    page = await open_dashboard(browser, quiet_app)
+    await settled(page)
+    shown = FormPage(page, quiet_app)
+
+    async def answer(route: Route) -> None:
+        await route.fulfill(content_type="text/html", body=shown.markup)
+
+    async def hold(route: Route) -> None:
+        shown.held.append(route)
+
+    page.on("pageerror", lambda error: shown.errors.append(str(error)))
+    await page.route("**/agent/status", answer)
+    await page.route("**/apply", hold)
+    return shown
+
+
+RECORD_IDLE_BUTTONS = """() => window.addEventListener("htmx:afterSwap", () => {
+  window.idle = [...document.querySelectorAll("#agent-status .button:not([aria-disabled])")]
+    .map((button) => button.form.id);
+}, { once: true })"""
+
+
+async def test_forms_with_the_same_address_do_not_answer_for_each_other(
+    form_page: FormPage,
+) -> None:
+    page = form_page.page
+    await form_page.show(forms=("first", "second"))
+
+    await page.locator("#first .button").click()
+    await form_page.sent(1)
+    assert await form_page.state() == {"first": ["busy"], "second": ["on"]}
+
+    await page.evaluate(RECORD_IDLE_BUTTONS)
+    await form_page.show(forms=("second", "first"))
+    assert await page.evaluate("window.idle") == ["second"]
+    assert await form_page.state() == {"second": ["on"], "first": ["busy"]}
+
+    await page.locator("#second .button").click()
+    await form_page.sent(2)
+    assert await form_page.state() == {"second": ["busy"], "first": ["busy"]}
+
+    await form_page.held[0].abort()
+    await expect(page.locator("#first .button")).not_to_have_attribute("aria-disabled", "true")
+    assert await form_page.state() == {"second": ["busy"], "first": ["on"]}
+    assert form_page.errors == []
+
+
+async def test_a_form_replaced_while_busy_shows_the_button_that_was_pressed(
+    form_page: FormPage,
+) -> None:
+    await form_page.show(skip=True)
+    await form_page.page.get_by_role("button", name="Skip").click()
+    await form_page.sent(1)
+    assert await form_page.state() == {"first": ["off", "busy"]}
+
+    await form_page.show(skip=True)
+    assert await form_page.state() == {"first": ["off", "busy"]}
+
+    await form_page.show(skip=True, apply="unavailable")
+    assert await form_page.state() == {"first": ["off", "busy"]}
+
+    await form_page.show(apply="unavailable")
+    assert await form_page.state() == {"first": ["off"]}
+
+    await form_page.held[0].abort()
+    await form_page.show(skip=True)
+    assert await form_page.state() == {"first": ["on", "on"]}
+    assert form_page.errors == []
+
+
+@pytest.mark.parametrize("live", [True, False])
+@pytest.mark.parametrize("skip", [True, False])
+async def test_enter_does_not_send_an_unavailable_action(
+    form_page: FormPage, live: bool, skip: bool
+) -> None:
+    await form_page.show(apply="unavailable", skip=skip, live=live)
+    page = form_page.page
+
+    await page.get_by_label("Note for first").press("Enter")
+    await page.evaluate("document.getElementById('first').requestSubmit()")
+    await page.locator("#apply-first").press("Enter")
+    await form_page.sent(0)
+
+    assert await form_page.state() == {"first": ["off", "on"] if skip else ["off"]}
+    if skip:
+        await page.get_by_role("button", name="Skip").click(no_wait_after=True)
+        await form_page.sent(1)
+    assert form_page.errors == []
+
+
+@pytest.mark.parametrize("skip", [True, False])
+async def test_enter_does_not_send_an_unavailable_action_without_javascript(
+    quiet_app: RunningApp, skip: bool
+) -> None:
+    sent: list[str] = []
+    async with async_playwright() as playwright:
+        chromium = await playwright.chromium.launch()
+        page = await chromium.new_page(java_script_enabled=False)
+        page.on("request", lambda request: sent.append(request.method))
+        await page.goto(f"{quiet_app.url}/gallery")
+        await page.set_content(
+            FORMS.render(forms=["first"], apply="unavailable", skip=skip, live=False)
+        )
+        sent.clear()
+
+        await page.get_by_label("Note for first").press("Enter")
+        await page.wait_for_timeout(300)
+
+        await chromium.close()
+    assert sent == []
+
+
+async def test_the_end_of_loading_does_not_free_a_button_already_pressed(
+    form_page: FormPage,
+) -> None:
+    await form_page.show()
+    await form_page.page.get_by_role("button", name="Apply").click()
+    await form_page.sent(1)
+
+    await form_page.page.evaluate(
+        "() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: false }))"
+    )
+
+    assert await form_page.state() == {"first": ["busy"]}
 
 
 async def test_the_email_field_has_focus_first_and_the_password_after_a_wrong_one(
@@ -343,24 +611,42 @@ async def press_enter_twice(page: Page) -> None:
     await page.keyboard.press("Enter")
 
 
-# Playwright cannot read a page whose navigation is pending, so the page reports each submit.
-SUBMIT_REPORT = "submit-report "
-REPORT_SUBMITS = f"""window.addEventListener("submit", (event) => {{
-  const button = event.target.querySelector("button[type=submit]");
-  const busy = event.target.querySelector(".button__busy");
-  console.log("{SUBMIT_REPORT}" + JSON.stringify([
-    event.defaultPrevented,
-    getComputedStyle(busy).visibility,
-    busy.textContent.trim(),
-    button.ariaDisabled,
-  ]));
-}})"""
+# Playwright cannot read a page whose navigation is pending, so the page reports each press.
+# Enter in a field presses the submit button too.
+PRESS_REPORT = "press-report "
+REPORT_PRESSES = f"""window.addEventListener("click", (event) => {{
+  const button = event.target.closest("button[type=submit]");
+  if (!button) return;
+  setTimeout(() => {{
+    const busy = button.querySelector(".button__busy");
+    console.log("{PRESS_REPORT}" + JSON.stringify([
+      event.defaultPrevented,
+      getComputedStyle(busy).visibility,
+      busy.textContent.trim(),
+      button.ariaDisabled,
+      document.getElementById("announcer").textContent,
+    ]));
+  }});
+}}, true)"""
 # A submit that leads nowhere, as when the person stops the page from loading.
 STAY_ON_THE_PAGE = """window.addEventListener("submit", (event) => event.preventDefault())"""
 BUSY_STATE = """() => [
   getComputedStyle(document.querySelector(".button__busy")).visibility,
   document.querySelector("form button[type=submit]").ariaDisabled,
 ]"""
+
+
+async def reported_presses(page: Page) -> list[str]:
+    presses: list[str] = []
+
+    def record(message: ConsoleMessage) -> None:
+        # Chromium writes messages of its own here, such as one about autofocus when it is busy.
+        if message.text.startswith(PRESS_REPORT):
+            presses.append(message.text.removeprefix(PRESS_REPORT))
+
+    page.on("console", record)
+    await page.add_init_script(REPORT_PRESSES)
+    return presses
 
 
 @pytest.mark.parametrize("submit_twice", [click_twice, press_enter_twice])
@@ -381,20 +667,12 @@ async def test_submitting_sign_up_twice_still_signs_the_person_in(
 
     monkeypatch.setattr(quiet_app.context.accounts, "register", held)
     page = await browser.new_page()
-    submits: list[str] = []
-
-    def record(message: ConsoleMessage) -> None:
-        # Chromium writes messages of its own here, such as one about autofocus when it is busy.
-        if message.text.startswith(SUBMIT_REPORT):
-            submits.append(message.text.removeprefix(SUBMIT_REPORT))
-
-    page.on("console", record)
-    await page.add_init_script(REPORT_SUBMITS)
+    presses = await reported_presses(page)
     await page.goto(f"{quiet_app.url}/signup")
     await fill_access_form(page)
 
     async def both_reported() -> bool:
-        return len(submits) == 2
+        return len(presses) == 2
 
     try:
         await submit_twice(page)
@@ -402,8 +680,8 @@ async def test_submitting_sign_up_twice_still_signs_the_person_in(
     finally:
         release.set()
 
-    busy = ["visible", "Creating account", "true"]
-    assert [json.loads(submit) for submit in submits] == [[False, *busy], [True, *busy]]
+    busy = ["visible", "Creating account", "true", "Creating account"]
+    assert [json.loads(press) for press in presses] == [[False, *busy], [True, *busy]]
     await expect(page.get_by_role("heading", name="Basics")).to_be_visible()
     async with database.unit_of_work() as session:
         assert await session.scalar(select(func.count(AccountRecord.id))) == 1
@@ -429,6 +707,93 @@ async def test_the_form_works_again_after_a_failed_connection_and_back(
         await page.get_by_role("button", name="Sign in").click()
 
         await expect(page.get_by_role("heading", name="Overview")).to_be_visible()
+
+
+# Each submit that is not blocked is counted, and the page stays.
+COUNT_SUBMITS = """window.submits = 0;
+window.addEventListener("submit", (event) => {
+  window.submits += 1;
+  event.preventDefault();
+});"""
+ADD_A_SECOND_BUTTON = """() => {
+  const first = document.querySelector("form button[type=submit]");
+  const second = first.cloneNode(true);
+  second.id = "second";
+  first.after(second);
+}"""
+
+
+@pytest.mark.parametrize(
+    "presses",
+    [
+        ["form.requestSubmit()", "form.requestSubmit()"],
+        ["first.click()", "form.requestSubmit(first)"],
+        ["second.click()", "first.click()"],
+        ["second.click()", "form.requestSubmit()"],
+    ],
+)
+async def test_a_busy_form_is_not_submitted_again(
+    browser: BrowserContext, quiet_app: RunningApp, presses: list[str]
+) -> None:
+    await quiet_app.create_account()
+    page = await browser.new_page()
+    await page.add_init_script(COUNT_SUBMITS)
+    await page.goto(f"{quiet_app.url}/login")
+    await fill_access_form(page)
+    await page.evaluate(ADD_A_SECOND_BUTTON)
+
+    states = await page.evaluate(
+        f"""() => {{
+          const [first, second] = document.querySelectorAll("form button[type=submit]");
+          const form = first.form;
+          {"; ".join(presses)};
+          return [first, second].map((button) => [
+            button.classList.contains("button--busy"), button.ariaDisabled,
+          ]);
+        }}"""
+    )
+
+    pressed_second = presses[0].startswith("second")
+    assert await page.evaluate("window.submits") == 1
+    assert states == [[not pressed_second, "true"], [pressed_second, "true"]]
+
+
+async def test_signing_out_twice_asks_once_and_says_so(
+    browser: BrowserContext, quiet_app: RunningApp
+) -> None:
+    page = await open_dashboard(browser, quiet_app)
+    await page.evaluate(COUNT_SUBMITS)
+    button = page.locator(".sidebar__account button")
+
+    await button.press("Enter")
+    await button.press("Enter")
+
+    await expect(button).to_have_accessible_name("Signing out")
+    await expect(page.get_by_role("status")).to_have_text("Signing out")
+    assert await page.evaluate("window.submits") == 1
+
+
+async def test_a_button_sent_as_busy_stays_busy(
+    browser: BrowserContext, quiet_app: RunningApp
+) -> None:
+    async def send_busy(route: Route) -> None:
+        response = await route.fetch()
+        page = (await response.text()).replace(
+            'class="button button--primary"',
+            'class="button button--primary button--busy" aria-disabled="true"',
+        )
+        await route.fulfill(response=response, body=page)
+
+    await quiet_app.create_account()
+    page = await browser.new_page()
+    await page.route("**/login", send_busy)
+    await page.add_init_script(COUNT_SUBMITS)
+    await page.goto(f"{quiet_app.url}/login")
+    await fill_access_form(page)
+    await page.evaluate("document.querySelector('form').requestSubmit()")
+
+    assert await page.evaluate(BUSY_STATE) == ["visible", "true"]
+    assert await page.evaluate("window.submits") == 0
 
 
 @pytest.mark.parametrize("freed_by", ["pageshow", "time"])
@@ -485,19 +850,70 @@ async def test_the_restart_command_can_be_copied_with_the_keyboard(
         await browser.add_init_script(RECORD_A_SWAP)
         page = await open_dashboard(browser, app)
 
-        async def refreshed() -> bool:
-            return bool(await page.evaluate("window.swapped === true"))
-
         # Opening the stream replaces the status once, and the button with it.
-        await eventually(refreshed)
+        await settled(page)
+        await page.clock.install()
         copy = page.get_by_role("button", name="Copy command")
+        done = page.get_by_role("button", name="Copied")
 
         await copy.press("Enter")
 
-        await expect(page.get_by_role("button", name="Copied")).to_be_visible()
+        await expect(done).to_be_visible()
+        await expect(page.get_by_role("status")).to_have_text("Copied")
         copied = await page.evaluate("navigator.clipboard.readText()")
 
+        app.context.broker.publish_to_everyone("refresh")
+        await settled(page)
+        await expect(done).to_be_visible()
+        await expect(done).to_be_focused()
+
+        await page.clock.fast_forward(4_000)
+        await expect(copy).to_be_visible()
+        await expect(copy).to_be_focused()
+
     assert copied == "docker compose restart redis worker beat"
+
+
+async def test_a_command_that_cannot_be_copied_says_what_to_do(
+    browser: BrowserContext, app_settings: Callable[..., Settings], database: Database
+) -> None:
+    async with running_app(app_settings(heartbeat_timeout_seconds=0.5)) as app:
+        await browser.add_init_script(
+            "navigator.clipboard.writeText = () => Promise.reject(new Error('refused'))"
+        )
+        page = await open_dashboard(browser, app)
+
+        await page.get_by_role("button", name="Copy command").click()
+
+        hint = "Select it above and copy it yourself."
+        await expect(page.locator(".command__hint")).to_contain_text(hint)
+        await expect(page.locator(".command__hint")).to_be_visible()
+        await expect(page.get_by_role("status")).to_contain_text(hint)
+        await expect(page.get_by_role("button", name="Copy command")).to_be_visible()
+
+
+async def test_without_javascript_pausing_works_and_nothing_offers_to_copy(
+    app_settings: Callable[..., Settings], database: Database
+) -> None:
+    async with (
+        running_app(app_settings(heartbeat_timeout_seconds=2)) as app,
+        async_playwright() as playwright,
+    ):
+        chromium = await playwright.chromium.launch()
+        context = await chromium.new_context(java_script_enabled=False)
+        page = await open_dashboard(context, app)
+        await page.get_by_role("button", name="Pause").click()
+        await expect(page.get_by_role("button", name="Resume")).to_be_visible()
+
+        async def offline() -> bool:
+            return app.context.presence.status is WorkerStatus.OFFLINE
+
+        await eventually(offline)
+        await page.reload()
+
+        await expect(page.get_by_text("docker compose restart")).to_be_visible()
+        await expect(page.get_by_role("button", name="Copy command")).to_be_hidden()
+        await chromium.close()
 
 
 @pytest.mark.parametrize("web_restarts", [False, True])
@@ -559,18 +975,43 @@ async def test_try_again_fetches_the_status_when_no_event_will_follow(
     async def exhausted(*_: object) -> AgentState:
         raise exc.TimeoutError("QueuePool limit reached")
 
+    await browser.add_init_script(RECORD_A_SWAP)
     page = await open_dashboard(browser, quiet_app)
-    await open_streams(quiet_app, 1)
+    await settled(page)
     with monkeypatch.context() as patched:
         patched.setattr(overview, "get_agent_state", exhausted)
         quiet_app.context.broker.publish_to_everyone("refresh")
         retry = page.get_by_role("button", name="Try again")
         await expect(retry).to_be_visible()
+        await settled(page)
 
     await retry.press("Enter")
 
-    await expect(page.get_by_text("Checking", exact=True)).to_be_visible()
+    heading = page.get_by_role("heading", name="Checking")
+    await expect(heading).to_be_visible()
     await expect(retry).to_be_hidden()
+    await expect(heading).to_be_focused()
+
+
+@pytest.mark.parametrize("focused", [".sidebar__account button", "body"])
+async def test_a_replaced_status_leaves_focus_that_was_elsewhere_alone(
+    browser: BrowserContext, quiet_app: RunningApp, monkeypatch: pytest.MonkeyPatch, focused: str
+) -> None:
+    async def exhausted(*_: object) -> AgentState:
+        raise exc.TimeoutError("QueuePool limit reached")
+
+    page = await open_dashboard(browser, quiet_app)
+    await open_streams(quiet_app, 1)
+    with monkeypatch.context() as patched:
+        patched.setattr(overview, "get_agent_state", exhausted)
+        quiet_app.context.broker.publish_to_everyone("refresh")
+        await expect(page.get_by_role("button", name="Try again")).to_be_visible()
+    await page.locator(focused).focus()
+
+    quiet_app.context.broker.publish_to_everyone("refresh")
+
+    await expect(page.get_by_role("heading", name="Checking")).to_be_visible()
+    assert await page.locator(focused).evaluate("item => item === document.activeElement")
 
 
 @pytest.mark.parametrize("width", [320, 768, 1440])
@@ -656,3 +1097,16 @@ async def test_addresses_and_figures_are_set_without_kerning(
 
     for selector in (".field__input", ".exact", ".gallery__value", ".specimen__token", ".ink"):
         await expect(page.locator(selector).first).to_have_css("font-kerning", "none")
+
+
+@pytest.mark.parametrize("path", ["/", "/login"])
+async def test_a_short_page_does_not_scroll(
+    browser: BrowserContext, quiet_app: RunningApp, path: str
+) -> None:
+    page = await open_dashboard(browser, quiet_app)
+    if path == "/login":
+        await browser.clear_cookies()
+    await page.set_viewport_size({"width": 1440, "height": 720})
+    await page.goto(f"{quiet_app.url}{path}")
+
+    assert await page.evaluate("document.documentElement.scrollHeight") == 720

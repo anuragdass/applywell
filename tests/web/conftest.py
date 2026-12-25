@@ -19,6 +19,7 @@ from applywell.services.profile import save_basics
 from applywell.web.context import AppContext
 from applywell.web.server import LiveAwareServer
 from tests.conftest import add_account, eventually
+from tests.web.markup import assert_forms_can_be_told_apart
 
 EMAIL = "person@example.com"
 PASSWORD = "plum orbit seventeen lanterns"
@@ -30,6 +31,12 @@ BASICS = Basics(
     phone=Phone(number="+919876543210"),
     markets=Markets(markets=frozenset({"india"})),
 )
+
+
+async def check_page(response: httpx2.Response) -> None:
+    if response.headers.get("content-type", "").startswith("text/html"):
+        await response.aread()
+        assert_forms_can_be_told_apart(response.text)
 
 
 def csrf_token(page: str) -> str:
@@ -81,6 +88,7 @@ class RunningApp:
             headers={"Origin": self.url},
             timeout=10,
             transport=httpx2.AsyncHTTPTransport(local_address=address),
+            event_hooks={"response": [check_page]},
         )
 
     async def create_account(self, email: str = EMAIL) -> UUID:

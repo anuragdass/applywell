@@ -23,6 +23,12 @@ def elements(page: str) -> list[Element]:
     return collector.elements
 
 
+def assert_forms_can_be_told_apart(page: str) -> None:
+    identifiers = [item.attributes.get("id") for item in elements(page) if item.tag == "form"]
+    assert all(identifiers), "a form has no id"
+    assert len(identifiers) == len(set(identifiers)), "two forms share an id"
+
+
 def element(page: str, identifier: str) -> Element:
     [found] = [item for item in elements(page) if item.attributes.get("id") == identifier]
     return found
