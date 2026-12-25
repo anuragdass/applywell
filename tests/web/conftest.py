@@ -48,6 +48,18 @@ async def submit_access_form(
     return await client.post(path, data={"email": email, "password": password, "csrf_token": token})
 
 
+async def submit(
+    app: RunningApp,
+    path: str = "/login",
+    email: str = EMAIL,
+    password: str = PASSWORD,
+    address: str = "127.0.0.1",
+) -> httpx2.Response:
+    async with app.client(address) as client:
+        page = await client.get(path)
+        return await submit_access_form(client, csrf_token(page.text), path, email, password)
+
+
 @dataclass(frozen=True)
 class RunningApp:
     server: LiveAwareServer
@@ -63,8 +75,13 @@ class RunningApp:
     def url(self) -> str:
         return f"http://127.0.0.1:{self.port}"
 
-    def client(self) -> httpx2.AsyncClient:
-        return httpx2.AsyncClient(base_url=self.url, headers={"Origin": self.url}, timeout=10)
+    def client(self, address: str = "127.0.0.1") -> httpx2.AsyncClient:
+        return httpx2.AsyncClient(
+            base_url=self.url,
+            headers={"Origin": self.url},
+            timeout=10,
+            transport=httpx2.AsyncHTTPTransport(local_address=address),
+        )
 
     async def create_account(self, email: str = EMAIL) -> UUID:
         async with self.context.database.unit_of_work() as session:

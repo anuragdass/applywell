@@ -23,19 +23,12 @@ from tests.web.conftest import (
     RunningApp,
     csrf_token,
     running_app,
+    submit,
     submit_access_form,
 )
 from tests.web.markup import element, elements
 
 WRONG = "That email address or password is not right"
-
-
-async def submit(
-    app: RunningApp, path: str = "/login", email: str = EMAIL, password: str = PASSWORD
-) -> httpx2.Response:
-    async with app.client() as client:
-        page = await client.get(path)
-        return await submit_access_form(client, csrf_token(page.text), path, email, password)
 
 
 async def form_token(client: httpx2.AsyncClient) -> str:
