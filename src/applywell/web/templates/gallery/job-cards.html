@@ -1,0 +1,43 @@
+{% import "macros/jobs.html" as jobs %}
+<div class="gallery__intro stack">
+  <p>One job, and the choice to apply or to skip. Reasons are words, never a score. A tick stands for what fits, a dash for what may not, and each group says so.</p>
+  <p>A choice changes only the last line of the card. The rest stays where it is, so a second tap cannot land on another job. Undo stays for as long as the job is in the list.</p>
+</div>
+{% for theme, theme_name in (("light", "Light"), ("dark", "Dark")) %}
+<div class="theme theme--{{ theme }}">
+  <h3>{{ theme_name }}</h3>
+  <div class="job-samples">
+    {{ jobs.job_list(job_lists[theme].list, "sample", id=theme ~ "-list", level=4) }}
+    {{ jobs.job_list(job_lists[theme].one, "sample", id=theme ~ "-one", level=4) }}
+    {{ jobs.job_list(job_lists[theme].none, "sample", id=theme ~ "-none", level=4) }}
+    {% for name, sample, options in (
+      ("Reasons for and against", "both", {}),
+      ("Only reasons for", "for", {}),
+      ("Only reasons against", "against", {}),
+      ("No reasons", "unmatched", {}),
+      ("Saving: apply", "saving_apply", {"saving": "apply"}),
+      ("Saving: skip", "saving_skip", {"saving": "skip"}),
+      ("Choice not saved", "not_saved", {"not_saved": true}),
+      ("Will apply", "will_apply", {}),
+      ("Skipped", "skipped", {}),
+      ("Saving: undo", "saving_undo", {"saving": "undo"}),
+      ("No longer open", "closed", {}),
+      ("No company", "no_company", {}),
+      ("Many places", "many_places", {}),
+      ("No place", "no_place", {}),
+      ("Remote, no place", "remote", {}),
+      ("No date", "undated", {}),
+      ("Long words", "long", {}),
+      ("Many reasons", "many_reasons", {}),
+      ("Markup and reversed text from outside", "hostile", {}),
+    ) %}
+    <div class="job-sample">
+      <h4>{{ name }}</h4>
+      {% call jobs.job_items() %}
+        {{ jobs.job_card(job_cards[theme][sample], "sample", level=5, **options) }}
+      {% endcall %}
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endfor %}

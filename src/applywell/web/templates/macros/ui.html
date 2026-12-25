@@ -6,7 +6,7 @@
 <span class="brand"><img class="brand__logo" src="/static/logo.svg" alt="" width="28" height="28"><span>{{ product_name }}</span></span>
 {% endmacro %}
 
-{% macro button(label, variant="primary", icon_name=none, icon_only=false, href=none, type="submit", busy_label=none, done_label=none, busy=false, done=false, disabled_reason=none, id=none, attributes={}) %}
+{% macro button(label, variant="primary", icon_name=none, icon_only=false, href=none, type="submit", busy_label=none, done_label=none, busy=false, done=false, disabled_reason=none, id=none, about=none, attributes={}) %}
 {% if not label or not label|trim %}{{ reject("A button needs a label, also when only its icon is shown") }}{% endif %}
 {% if variant not in ("primary", "secondary", "quiet", "muted", "destructive", "confirm") %}{{ reject("Unknown button variant: " ~ variant) }}{% endif %}
 {% if icon_only and not icon_name %}{{ reject("A button without visible words needs an icon") }}{% endif %}
@@ -15,6 +15,7 @@
 {% if done and not done_label %}{{ reject("A button that is done needs a done label") }}{% endif %}
 {% if disabled_reason is not none and not (id and disabled_reason|trim) %}{{ reject("An unavailable button needs a reason, and an id to tie the reason to it") }}{% endif %}
 {% if href and (busy_label or done_label or disabled_reason) %}{{ reject("A link has no busy, done or unavailable state") }}{% endif %}
+{% if about is not none and not about|trim %}{{ reject("What a button is about needs words") }}{% endif %}
 {% set tag = "a" if href else "button" %}
 {% if disabled_reason %}
 <div class="button-reason">
@@ -30,19 +31,19 @@
     "aria-describedby": id ~ "-reason" if disabled_reason else none,
     "aria-live": "off" if busy_label or done_label else none,
   }|xmlattr }}{{ attributes|xmlattr }}>
-  <span class="button__content">{% if icon_name %}{{ icon(icon_name) }}{% endif %}{{ _button_label(label, icon_only) }}</span>
+  <span class="button__content">{% if icon_name %}{{ icon(icon_name) }}{% endif %}{{ _button_label(label, icon_only, about) }}</span>
   {% if busy_label %}
-  <span class="button__busy">{{ icon("loader-circle") }}{{ _button_label(busy_label, icon_only) }}</span>
+  <span class="button__busy">{{ icon("loader-circle") }}{{ _button_label(busy_label, icon_only, about) }}</span>
   {% endif %}
   {% if done_label %}
-  <span class="button__done">{{ icon("check") }}{{ _button_label(done_label, icon_only) }}</span>
+  <span class="button__done">{{ icon("check") }}{{ _button_label(done_label, icon_only, about) }}</span>
   {% endif %}
 </{{ tag }}>
 {% if disabled_reason %}<p class="button-reason__text" id="{{ id }}-reason">{{ disabled_reason }}</p></div>{% endif %}
 {% endmacro %}
 
-{% macro _button_label(label, icon_only) %}
-<span{% if icon_only %} class="visually-hidden"{% endif %}>{{ label }}</span>
+{% macro _button_label(label, icon_only, about) %}
+<span{% if icon_only %} class="visually-hidden"{% endif %}>{{ label }}{% if about %}<span class="visually-hidden"> {{ about }}</span>{% endif %}</span>
 {% endmacro %}
 
 {% macro button_row(stacked=false) %}
@@ -54,6 +55,12 @@
 {% macro link(label, href, icon_name=none, attributes={}) %}
 {%- if not label or not label|trim %}{{ reject("A link needs words that say where it goes") }}{% endif -%}
 <a class="link{% if icon_name %} link--standalone{% endif %}" href="{{ href }}"{{ attributes|xmlattr }}>{{ label }}{% if icon_name %}{{ icon(icon_name) }}{% endif %}</a>
+{%- endmacro %}
+
+{% macro external_link(label, href, notice) %}
+{%- if not label or not label|trim %}{{ reject("A link needs words that say where it goes") }}{% endif -%}
+{%- if not notice or not notice|trim %}{{ reject("A link that leaves the app says so") }}{% endif -%}
+<a class="link link--external" href="{{ href }}" target="_blank" rel="noopener noreferrer"><span class="link__label"><bdi>{{ label }}</bdi>{{ icon("external-link", size="sm")|trim }}</span><span class="visually-hidden"> ({{ notice }})</span></a>
 {%- endmacro %}
 
 {% macro nav_link(label, href, icon_name=none, current=false) %}
@@ -96,4 +103,22 @@
   <p class="empty__title">{{ title }}</p>
   <p class="empty__message">{{ message }}</p>
 </div>
+{% endmacro %}
+
+{% macro badge(label) %}
+{% if not label or not label|trim %}{{ reject("A badge needs words") }}{% endif %}
+<span class="badge">{{ label }}</span>
+{% endmacro %}
+
+{% macro company_mark(company) %}
+{% set initial = company|company_initial if company else none %}
+<span class="company-mark{% if initial %} company-mark--{{ company|company_colour }}{% endif %}" aria-hidden="true">{% if initial %}{{ initial }}{% else %}{{ icon("building-2") }}{% endif %}</span>
+{% endmacro %}
+
+{% macro disclosure(summary, outside=none) %}
+{% if not summary or not summary|trim %}{{ reject("Hidden details need words that say what they are") }}{% endif %}
+<details class="disclosure">
+  <summary class="disclosure__summary"><span class="disclosure__label"><span>{% if outside %}<bdi>{{ outside }}</bdi>{% endif %}{{ summary }}</span>{{ icon("chevron-down", size="sm") }}</span></summary>
+  {{ caller() }}
+</details>
 {% endmacro %}

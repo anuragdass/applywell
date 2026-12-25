@@ -711,6 +711,53 @@
   gap: var(--space-6) var(--space-4);
 }
 
+.ground--company-clay {
+  background: var(--color-company-clay);
+}
+
+.ink--on-company-clay {
+  color: var(--color-on-company-clay);
+}
+
+.ground--company-moss {
+  background: var(--color-company-moss);
+}
+
+.ink--on-company-moss {
+  color: var(--color-on-company-moss);
+}
+
+.ground--company-plum {
+  background: var(--color-company-plum);
+}
+
+.ink--on-company-plum {
+  color: var(--color-on-company-plum);
+}
+
+.ground--company-lagoon {
+  background: var(--color-company-lagoon);
+}
+
+.ink--on-company-lagoon {
+  color: var(--color-on-company-lagoon);
+}
+
+.ground--company-sand {
+  background: var(--color-company-sand);
+}
+
+.ink--on-company-sand {
+  color: var(--color-on-company-sand);
+}
+
+.job-samples {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  max-width: var(--width-content);
+}
+
 @media (min-width: 48rem) {
   .theme,
   .button-ground:is(.on-accent, .on-attention),
