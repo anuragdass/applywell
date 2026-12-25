@@ -7,6 +7,7 @@ from uuid import UUID
 
 import httpx2
 import pytest
+from playwright.async_api import BrowserContext, async_playwright
 from pydantic import SecretStr
 
 from applywell.config import Settings
@@ -179,3 +180,21 @@ async def first_account_app(
 ) -> AsyncGenerator[RunningApp]:
     async with running_app(app_settings(sign_up="first_account")) as running:
         yield running
+
+
+@pytest.fixture
+async def quiet_app(
+    app_settings: Callable[..., Settings], database: Database
+) -> AsyncGenerator[RunningApp]:
+    async with running_app(app_settings(heartbeat_timeout_seconds=600)) as app:
+        yield app
+
+
+@pytest.fixture
+async def browser() -> AsyncGenerator[BrowserContext]:
+    async with async_playwright() as playwright:
+        chromium = await playwright.chromium.launch()
+        context = await chromium.new_context()
+        context.set_default_timeout(10_000)
+        yield context
+        await chromium.close()

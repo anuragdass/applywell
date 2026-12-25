@@ -1,6 +1,6 @@
 import asyncio
 import json
-from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -39,24 +39,6 @@ SET_HIDDEN = """hidden => {
   Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
   document.dispatchEvent(new Event("visibilitychange"));
 }"""
-
-
-@pytest.fixture
-async def quiet_app(
-    app_settings: Callable[..., Settings], database: Database
-) -> AsyncGenerator[RunningApp]:
-    async with running_app(app_settings(heartbeat_timeout_seconds=600)) as app:
-        yield app
-
-
-@pytest.fixture
-async def browser() -> AsyncGenerator[BrowserContext]:
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        context = await chromium.new_context()
-        context.set_default_timeout(10_000)
-        yield context
-        await chromium.close()
 
 
 async def open_dashboard(context: BrowserContext, app: RunningApp) -> Page:
