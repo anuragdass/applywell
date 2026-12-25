@@ -69,6 +69,12 @@ async def end_account_sessions(
 
 
 async def delete_expired_sessions(session: AsyncSession) -> None:
+    # Waiting for a locked row here can deadlock with the ending of an account's sessions.
+    unlocked_expired = (
+        select(AccountSessionRecord.id)
+        .where(AccountSessionRecord.expires_at <= func.now())
+        .with_for_update(skip_locked=True)
+    )
     await session.execute(
-        delete_backlog(AccountSessionRecord).where(AccountSessionRecord.expires_at <= func.now())
+        delete_backlog(AccountSessionRecord).where(AccountSessionRecord.id.in_(unlocked_expired))
     )
