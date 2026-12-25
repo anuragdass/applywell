@@ -104,6 +104,7 @@ x-app: &app
     - LLM_TIMEOUT_SECONDS
     - LLM_MAX_RETRIES
     - LLM_TEMPERATURE
+    - RESUME_FACTS_MAX_BYTES
     - REMAP_SIGTERM=SIGQUIT
 
 x-healthcheck: &healthcheck

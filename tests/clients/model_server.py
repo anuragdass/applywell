@@ -18,6 +18,8 @@ DRIP_INTERVAL_SECONDS = 0.1
 class SentRequest(BaseModel):
     path: str
     credentials: dict[str, str]
+    response_format: object = None
+    temperature: float | None = None
 
 
 @dataclass
@@ -145,6 +147,15 @@ class QuietServer(ThreadingHTTPServer):
             super().handle_error(request, client_address)
 
 
+def _temperature(body: dict[str, object]) -> float | None:
+    # Gemini and Ollama nest their parameters.
+    for source in (body, body.get("generationConfig"), body.get("options")):
+        match source:
+            case {"temperature": float() | int() as temperature}:
+                return float(temperature)
+    return None
+
+
 BODY = TypeAdapter(dict[str, object])
 CREDENTIAL_HEADERS = ("authorization", "x-api-key", "x-goog-api-key")
 
@@ -159,7 +170,14 @@ def model_server() -> Generator[ModelServer]:
             credentials = {
                 name: self.headers[name] for name in CREDENTIAL_HEADERS if name in self.headers
             }
-            server.requests.append(SentRequest(path=self.path, credentials=credentials))
+            server.requests.append(
+                SentRequest(
+                    path=self.path,
+                    credentials=credentials,
+                    response_format=body.get("response_format"),
+                    temperature=_temperature(body),
+                )
+            )
             if server.behaviour == "hang_up":
                 self.close_connection = True
                 return
