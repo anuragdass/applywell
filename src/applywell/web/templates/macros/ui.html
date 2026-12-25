@@ -110,6 +110,11 @@
 <span class="badge">{{ label }}</span>
 {% endmacro %}
 
+{% macro company_mark(company) %}
+{% set initial = company|company_initial if company else none %}
+<span class="company-mark{% if initial %} company-mark--{{ company|company_colour }}{% endif %}" aria-hidden="true">{% if initial %}{{ initial }}{% else %}{{ icon("building-2") }}{% endif %}</span>
+{% endmacro %}
+
 {% macro disclosure(summary, outside=none) %}
 {% if not summary or not summary|trim %}{{ reject("Hidden details need words that say what they are") }}{% endif %}
 <details class="disclosure">

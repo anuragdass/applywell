@@ -78,6 +78,11 @@ GROUNDS = (
     Ground("danger-solid", "Confirms deleting", ("on-danger",)),
     Ground("danger-solid-hover", "Confirms deleting, hover", ("on-danger",)),
     Ground("danger-solid-pressed", "Confirms deleting, pressed", ("on-danger",)),
+    Ground("company-clay", "Company initial, clay", ("on-company-clay",)),
+    Ground("company-moss", "Company initial, moss", ("on-company-moss",)),
+    Ground("company-plum", "Company initial, plum", ("on-company-plum",)),
+    Ground("company-lagoon", "Company initial, lagoon", ("on-company-lagoon",)),
+    Ground("company-sand", "Company initial, sand", ("on-company-sand",)),
 )
 
 

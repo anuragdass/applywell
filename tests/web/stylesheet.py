@@ -81,7 +81,7 @@ LITERALS: Mapping[str, frozenset[str]] = {
     "border-bottom": frozenset({"0"}),
     "clip-path": frozenset({"50%"}),
     "display": frozenset({"!important"}),
-    "flex": frozenset({"1"}),
+    "flex": frozenset({"1", "999"}),
     "grid-area": frozenset({"1"}),
     "grid-template-columns": frozenset({"0", "1fr", "100%"}),
     "height": frozenset({"100%", "100dvh"}),

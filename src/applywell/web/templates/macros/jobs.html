@@ -1,0 +1,161 @@
+{% import "macros/ui.html" as ui %}
+{% import "macros/forms.html" as forms %}
+
+{% macro job_list(list, csrf_token, id="jobs", level=2) %}
+<section class="job-list" aria-labelledby="{{ id }}-heading">
+  {% if not list.jobs %}
+  <h{{ level }} class="job-list__heading" id="{{ id }}-heading">New jobs</h{{ level }}>
+  {{ ui.empty_state("inbox", "No new jobs right now", product_name ~ " keeps looking. New jobs appear here by themselves, so there is nothing you need to do.") }}
+  {% else %}
+  <h{{ level }} class="job-list__heading" id="{{ id }}-heading">{{ list.total }} new job{{ "s" if list.total != 1 }} for you</h{{ level }}>
+  <p class="job-list__lead">A title opens the job on the employer’s own page.</p>
+  {% call job_items() %}
+    {% for job in list.jobs %}
+    {{ job_card(job, csrf_token, level=level + 1) }}
+    {% endfor %}
+  {% endcall %}
+  {% if list.more_path %}
+  <div class="job-list__more">
+    {{ ui.button("Show more jobs", variant="secondary", href=list.more_path) }}
+    <p class="muted">You are seeing {{ list.jobs|length }} of {{ list.total }}.</p>
+  </div>
+  {% endif %}
+  {% endif %}
+</section>
+{% endmacro %}
+
+{% macro job_items() %}
+<ul class="jobs" role="list">
+  {{ caller() }}
+</ul>
+{% endmacro %}
+
+{% macro job_card(job, csrf_token, level=3, saving=none, not_saved=false) %}
+{% set possible = {"undecided": ("apply", "skip"), "will_apply": ("undo",), "skipped": ("undo",), "closed": ()}[job.state] %}
+{% if saving is not none and saving not in possible %}{{ reject("A job that is " ~ job.state ~ " cannot be saving: " ~ saving) }}{% endif %}
+{% if not_saved and (saving or job.state == "closed") %}{{ reject("Only a choice that has ended can have failed") }}{% endif %}
+<li class="job job--{{ job.state|replace("_", "-") }}" id="{{ job.element_id }}">
+  <div class="job__head">
+    {{ ui.company_mark(job.company) }}
+    <div class="job__about">
+      <h{{ level }} class="job__title">
+        {%- if job.state == "closed" %}<bdi>{{ job.shown_title }}</bdi>{% else %}{{ ui.external_link(job.shown_title, job.url, "opens the employer’s page in a new tab") }}{% endif -%}
+      </h{{ level }}>
+      <p>{% if job.company %}<bdi>{{ job.company }}</bdi>{% else %}<span class="muted">Company not given</span>{% endif %}</p>
+      {{ _place(job) }}
+      {% if job.published %}
+      <p class="job__published">Published {{ job.published.age_words ~ "," if job.published.age_words else "on" }} <time datetime="{{ job.published.day.isoformat() }}">{{ job.published.date_words }}</time></p>
+      {% endif %}
+    </div>
+  </div>
+  {% if job.state != "closed" %}
+  <div class="job__reasons">
+    {{ _reasons(job.element_id ~ "-for", "Why it fits", "it fits", "check", job.reasons_for) }}
+    {{ _reasons(job.element_id ~ "-against", "Why it may not fit", "it may not fit", "minus", job.reasons_against) }}
+    {% if not (job.reasons_for or job.reasons_against) %}
+    <p class="muted">{{ product_name }} found no reasons for or against. Read the job to decide.</p>
+    {% endif %}
+  </div>
+  {% endif %}
+  <div class="job__decision">
+    {% if not_saved %}
+    {{ ui.notice("Nothing has changed. Try again in a moment.", tone="danger", title="Your choice was not saved", announce=true) }}
+    {% endif %}
+    {% if job.state == "closed" %}
+    {{ _closed(job) }}
+    {% else %}
+    {% call forms.form(job.element_id ~ "-form", job.decision_path, csrf_token, attributes={
+      "hx-post": job.decision_path, "hx-target": "#" ~ job.element_id, "hx-swap": "outerHTML", "hx-sync": "this:drop"
+    }) %}
+      {% if job.state == "undecided" %}
+      <div class="job__actions">
+        {{ _choice(job, "apply", "Apply for me", "Applying", "as " ~ job.spoken_name, "primary", saving) }}
+        {{ _choice(job, "skip", "Skip", "Skipping", job.spoken_name, "secondary", saving) }}
+      </div>
+      {% elif job.state == "will_apply" %}
+      {{ _outcome(job, "check", product_name ~ " will apply", _undo(job, "apply", saving)) }}
+      {% else %}
+      {{ _outcome(job, "x", "Skipped", _undo(job, "skip", saving)) }}
+      {% endif %}
+    {% endcall %}
+    {% endif %}
+  </div>
+</li>
+{% endmacro %}
+
+{% macro _place(job) %}
+{% if job.workplace_words or job.places %}
+<div class="job__place">
+  {% if job.workplace_words %}{{ ui.badge(job.workplace_words) }}{% endif %}
+  {% if job.places|length == 1 %}
+  <p><bdi>{{ job.places[0] }}</bdi></p>
+  {% elif job.places|length == 2 %}
+  <p><bdi>{{ job.places[0] }}</bdi> or <bdi>{{ job.places[1] }}</bdi></p>
+  {% elif job.places %}
+  {% call ui.disclosure(" and " ~ (job.places|length - 1) ~ " more places", outside=job.places[0]) %}
+    <ul class="job__places" role="list" tabindex="0" aria-label="More places">
+      {% for place in job.places[1:] %}
+      <li><bdi>{{ place }}</bdi></li>
+      {% endfor %}
+    </ul>
+  {% endcall %}
+  {% elif job.workplace != "remote" %}
+  <p class="muted">Place not given</p>
+  {% endif %}
+</div>
+{% else %}
+<p class="muted">Place not given</p>
+{% endif %}
+{% endmacro %}
+
+{% macro _reasons(id, heading, claim, icon_name, reasons) %}
+{% if reasons %}
+{% set shown = reasons if reasons|length <= 4 else reasons[:3] %}
+<div class="reasons">
+  <p class="reasons__heading" id="{{ id }}">{{ heading }}</p>
+  <ul class="reasons__list" role="list" aria-labelledby="{{ id }}">
+    {% for reason in shown %}{{ _reason(icon_name, reason) }}{% endfor %}
+  </ul>
+  {% if shown|length < reasons|length %}
+  {% call ui.disclosure((reasons|length - shown|length) ~ " more reasons " ~ claim) %}
+    <ul class="reasons__list" role="list" aria-labelledby="{{ id }}">
+      {% for reason in reasons[shown|length:] %}{{ _reason(icon_name, reason) }}{% endfor %}
+    </ul>
+  {% endcall %}
+  {% endif %}
+</div>
+{% endif %}
+{% endmacro %}
+
+{% macro _reason(icon_name, reason) %}
+<li class="reason reason--{{ icon_name }}">{{ ui.icon(icon_name, size="sm") }}<bdi class="reason__text">{{ reason }}</bdi></li>
+{% endmacro %}
+
+{% macro _choice(job, choice, label, busy_label, about, variant, saving) %}
+{{ ui.button(label, variant=variant, busy_label=busy_label, busy=saving == choice, about=about, id=job.element_id ~ "-" ~ choice, attributes={
+  "name": "decision", "value": choice, "aria-disabled": "true" if saving and saving != choice else none
+}) }}
+{% endmacro %}
+
+{# Undo takes the id of the button it answers, so that htmx moves the focus from one to the other. #}
+{% macro _undo(job, choice, saving) %}
+{{ ui.button("Undo", variant="quiet", busy_label="Undoing", busy=saving == "undo", about="for " ~ job.spoken_name, id=job.element_id ~ "-" ~ choice, attributes={
+  "name": "decision", "value": "undo", "aria-describedby": job.element_id ~ "-outcome"
+}) }}
+{% endmacro %}
+
+{# It answers to the ids of both buttons, so that htmx finds a place for the focus whichever was pressed. #}
+{% macro _closed(job) %}
+<div class="job__outcome">
+  {{ ui.icon("circle-slash") }}
+  <p class="job__outcome-words" id="{{ job.element_id }}-apply" tabindex="-1"><span id="{{ job.element_id }}-skip" tabindex="-1">No longer open</span></p>
+</div>
+{% endmacro %}
+
+{% macro _outcome(job, icon_name, words, undo="") %}
+<div class="job__outcome">
+  {{ ui.icon(icon_name) }}
+  <p class="job__outcome-words" id="{{ job.element_id }}-outcome">{{ words }}</p>
+  {{ undo }}
+</div>
+{% endmacro %}
