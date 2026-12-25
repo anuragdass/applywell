@@ -40,6 +40,13 @@ def test_the_broker_password_is_escaped_and_masked(settings: Settings) -> None:
         assert "ss" not in connection.as_uri().split("@")[0].removeprefix("redis://")
 
 
+@pytest.mark.parametrize("database", [0, 7])
+def test_the_broker_uses_the_configured_redis_database(settings: Settings, database: int) -> None:
+    changed = settings.model_copy(update={"redis_database": database})
+
+    assert broker_url(changed).endswith(f":{changed.redis_port}/{database}")
+
+
 def test_publishing_fails_quickly_when_the_broker_is_down(settings: Settings) -> None:
     app = create_celery(settings.model_copy(update={"redis_port": 1, "redis_timeout_seconds": 1}))
     started = time.monotonic()

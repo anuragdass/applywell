@@ -43,6 +43,14 @@ PATIENT_LIMITS = {
     "SLOW_TASK_TIME_LIMIT_SECONDS": "18",
     "BOARD_REFRESH_LEASE_SECONDS": "19",
 }
+# A killed read is made again only once its lease has ended, so these keep the lease short.
+KILLED_READ_LIMITS = {
+    "FEED_TIMEOUT_SECONDS": "6",
+    "SLOW_TASK_DEADLINE_SECONDS": "7",
+    "SLOW_TASK_SOFT_TIME_LIMIT_SECONDS": "8",
+    "SLOW_TASK_TIME_LIMIT_SECONDS": "9",
+    "BOARD_REFRESH_LEASE_SECONDS": "10",
+}
 
 
 class MessageHeaders(BaseModel):
@@ -242,7 +250,7 @@ async def test_a_read_that_was_killed_is_made_again_after_the_lease(
     board_id = await add_named(database, "stalls-once")
     async with (
         worker(celery_app, tmp_path / "quick.log", NODE, "celery"),
-        worker(celery_app, tmp_path / "slow.log", SLOW_NODE, "slow", **PATIENT_LIMITS),
+        worker(celery_app, tmp_path / "slow.log", SLOW_NODE, "slow", **KILLED_READ_LIMITS),
     ):
         celery_app.send_task(REFRESH_BOARD_TASK, args=[str(board_id)])
 
@@ -289,7 +297,7 @@ async def test_a_read_that_is_killed_every_time_is_recorded_and_left_alone(
 
     async with (
         worker(celery_app, tmp_path / "quick.log", NODE, "celery"),
-        worker(celery_app, log, SLOW_NODE, "slow", **PATIENT_LIMITS),
+        worker(celery_app, log, SLOW_NODE, "slow", **KILLED_READ_LIMITS),
     ):
 
         async def swept_until(condition: Callable[[], bool]) -> None:

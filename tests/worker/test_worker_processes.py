@@ -12,6 +12,7 @@ from uuid import UUID
 import psycopg
 import pytest
 from celery import Celery
+from pydantic import BaseModel, TypeAdapter
 from redis import Redis
 from sqlalchemy import text
 
@@ -19,6 +20,7 @@ from applywell.config import Settings
 from applywell.db.connection import Database
 from applywell.db.events import HEARTBEAT_CHANNEL, events_of_all_accounts_after, publish_event
 from applywell.schemas.events import AgentStateChanged
+from applywell.worker.factory import create_celery
 from applywell.worker.runtime import WORKER_APPLICATION_NAME
 from applywell.worker.tasks import HEARTBEAT_TASK, PRUNE_EVENTS_TASK, PRUNE_SESSIONS_TASK
 from tests.conftest import count_connections, eventually
@@ -45,6 +47,13 @@ WORKER_ENVIRONMENT = {
     "EVENTS_RETENTION_COUNT": "2",
     "REMAP_SIGTERM": "SIGQUIT",
 }
+
+
+class RedisClientInfo(BaseModel):
+    db: int
+
+
+REDIS_CLIENTS = TypeAdapter(list[RedisClientInfo])
 
 
 @asynccontextmanager
@@ -133,6 +142,47 @@ async def busy_worker_connections(database: Database) -> int:
     return int(count or 0)
 
 
+def own_redis_clients(broker: Redis, settings: Settings) -> int:
+    # The server lists the clients of every database, those of other test workers too.
+    clients = REDIS_CLIENTS.validate_python(broker.client_list())
+    return sum(client.db == settings.redis_database for client in clients)
+
+
+async def test_a_worker_on_another_redis_database_is_out_of_reach(
+    settings: Settings, broker: Redis, celery_app: Celery, tmp_path: Path
+) -> None:
+    other = 1 if settings.redis_database == 0 else 0
+    other_app = create_celery(settings.model_copy(update={"redis_database": other}))
+    node = "twin@probe"
+    workers = [(celery_app, tmp_path / "own.log"), (other_app, tmp_path / "other.log")]
+
+    async def answers(app: Celery) -> int:
+        replies = await asyncio.to_thread(app.control.ping, timeout=1)
+        return len(replies or [])
+
+    async with (
+        celery_process(workers[0][1], "worker", "--hostname", node),
+        celery_process(workers[1][1], "worker", "--hostname", node, REDIS_DATABASE=str(other)),
+    ):
+        for app, _ in workers:
+
+            async def alone(app: Celery = app) -> bool:
+                return await answers(app) == 1
+
+            await eventually(alone)
+        for (app, _), task_id in zip(workers, ("revoked-here", "revoked-there"), strict=True):
+            await asyncio.to_thread(app.control.revoke, task_id)
+        # A worker answers in order, so what was broadcast before has reached it by now.
+        for app, _ in workers:
+            assert await answers(app) == 1
+
+    own, others = (log.read_text() for _, log in workers)
+    assert "revoked-here" in own
+    assert "revoked-there" not in own
+    assert "revoked-there" in others
+    assert "revoked-here" not in others
+
+
 async def test_many_tasks_failures_and_time_limits_leak_no_connections(
     database: Database,
     settings: Settings,
@@ -147,7 +197,7 @@ async def test_many_tasks_failures_and_time_limits_leak_no_connections(
             celery_app.send_task("probe.sleep", args=[0.05])
         await drained(broker)
         postgres_baseline = await count_connections(database, WORKER_APPLICATION_NAME)
-        redis_baseline = int(broker.info("clients")["connected_clients"])
+        redis_baseline = own_redis_clients(broker, settings)
 
         for number in range(400):
             celery_app.send_task((HEARTBEAT_TASK, PRUNE_EVENTS_TASK)[number % 2])
@@ -163,7 +213,7 @@ async def test_many_tasks_failures_and_time_limits_leak_no_connections(
             return (
                 await busy_worker_connections(database) == 0
                 and await count_connections(database, WORKER_APPLICATION_NAME) <= postgres_baseline
-                and int(broker.info("clients")["connected_clients"]) <= redis_baseline
+                and own_redis_clients(broker, settings) <= redis_baseline
             )
 
         await eventually(back_to_baseline)

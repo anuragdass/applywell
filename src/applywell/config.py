@@ -68,6 +68,7 @@ class Settings(BaseSettings):
     redis_password: SecretStr = Field(min_length=MIN_PASSWORD_LENGTH)
     redis_host: str = "redis"
     redis_port: int = Field(default=6379, ge=1, le=65535)
+    redis_database: int = Field(default=0, ge=0, le=1023)
     redis_timeout_seconds: float = Field(default=3, ge=0.1, le=60)
 
     secret_key: SecretStr = Field(min_length=MIN_SECRET_KEY_LENGTH)

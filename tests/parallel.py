@@ -3,13 +3,34 @@ import os
 import psycopg
 import pytest
 from psycopg import sql
+from pydantic import BaseModel, PositiveInt
+from redis import Redis
 
 from applywell.config import Settings
+from applywell.worker.broker import broker_url
 
-SHARED_REDIS_FIXTURES = frozenset({"broker", "celery_app"})
+
+class RedisServer(BaseModel):
+    databases: PositiveInt
 
 
-def use_a_database_of_its_own(worker: str) -> None:
+def refuse_more_workers_than_redis_databases(workers: int) -> None:
+    settings = Settings()
+    with Redis.from_url(
+        broker_url(settings),
+        decode_responses=True,
+        socket_connect_timeout=settings.redis_timeout_seconds,
+        socket_timeout=settings.redis_timeout_seconds,
+    ) as client:
+        server = RedisServer.model_validate(client.config_get("databases"))
+    if workers >= server.databases:
+        raise pytest.UsageError(
+            f"{workers} test workers need {workers + 1} Redis databases, one each and a spare one, "
+            f"but the server has {server.databases}. Run with -n {server.databases - 1} or fewer."
+        )
+
+
+def use_databases_of_its_own(worker: str) -> None:
     settings = Settings()
     name = f"{settings.postgres_db}_{worker}"
     database = sql.Identifier(name)
@@ -25,18 +46,11 @@ def use_a_database_of_its_own(worker: str) -> None:
         connection.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(database))
         connection.execute(sql.SQL("CREATE DATABASE {}").format(database))
     os.environ["POSTGRES_DB"] = name
+    # Database 0 stays free for the test that runs a second worker beside its own.
+    os.environ["REDIS_DATABASE"] = str(int(worker.removeprefix("gw")) + 1)
 
 
-def group_of(test: pytest.Function) -> str | None:
-    # One group only: xdist joins two marks into a third group, which may get its own worker.
-    if SHARED_REDIS_FIXTURES & set(test.fixturenames):
-        return "redis"
-    if hasattr(test.module, "async_playwright"):
-        return "browser"
-    return None
-
-
-def keep_heavy_and_shared_tests_together(items: list[pytest.Item]) -> None:
+def keep_browser_tests_together(items: list[pytest.Item]) -> None:
     for item in items:
-        if isinstance(item, pytest.Function) and (group := group_of(item)):
-            item.add_marker(pytest.mark.xdist_group(group))
+        if isinstance(item, pytest.Function) and hasattr(item.module, "async_playwright"):
+            item.add_marker(pytest.mark.xdist_group("browser"))

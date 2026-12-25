@@ -14,7 +14,11 @@ from applywell.config import Settings
 from applywell.db.accounts import create_account
 from applywell.db.connection import Database
 from applywell.schemas.accounts import NewAccount
-from tests.parallel import keep_heavy_and_shared_tests_together, use_a_database_of_its_own
+from tests.parallel import (
+    keep_browser_tests_together,
+    refuse_more_workers_than_redis_databases,
+    use_databases_of_its_own,
+)
 
 ROOT = Path(__file__).parent.parent
 TEST_APPLICATION_NAME = "applywell-tests"
@@ -29,14 +33,16 @@ REQUIRED_VARIABLES = {
 }
 
 
-def pytest_configure() -> None:
+def pytest_configure(config: pytest.Config) -> None:
     if worker := os.environ.get("PYTEST_XDIST_WORKER"):
-        use_a_database_of_its_own(worker)
+        use_databases_of_its_own(worker)
+    elif workers := config.getoption("numprocesses", default=None):
+        refuse_more_workers_than_redis_databases(workers)
 
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    keep_heavy_and_shared_tests_together(items)
+    keep_browser_tests_together(items)
 
 
 async def eventually(condition: Callable[[], Awaitable[bool]], timeout_seconds: float = 20) -> None:
