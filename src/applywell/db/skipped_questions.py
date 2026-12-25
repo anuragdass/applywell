@@ -1,7 +1,7 @@
 from collections.abc import Set as AbstractSet
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,6 +19,16 @@ async def add_skipped_questions(
     # One order for every batch, so two of them cannot each hold the row the other waits for.
     rows = [{"account_id": account_id, "kind": kind} for kind in sorted(kinds)]
     await session.execute(insert(SkippedQuestionRecord).values(rows).on_conflict_do_nothing())
+
+
+async def remove_skipped_question(
+    session: AsyncSession, account_id: UUID, kind: SkippableKind
+) -> None:
+    await session.execute(
+        delete(SkippedQuestionRecord).where(
+            SkippedQuestionRecord.account_id == account_id, SkippedQuestionRecord.kind == kind
+        )
+    )
 
 
 async def list_skipped_questions(session: AsyncSession, account_id: UUID) -> SkippedQuestions:

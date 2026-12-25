@@ -3,8 +3,9 @@ import hashlib
 from uuid import UUID
 
 from applywell.config import Settings
-from applywell.db import resumes
+from applywell.db import resumes, skipped_questions
 from applywell.db.connection import Database
+from applywell.schemas.profile import RESUME_QUESTION
 from applywell.schemas.resumes import ResumeLimits, ResumeProblem
 from applywell.schemas.stored_resumes import (
     NewResume,
@@ -33,7 +34,28 @@ async def keep_resume(
     resume = NewResume(format=recognise_format(content), file_name=file_name, content=content)
     digest = await asyncio.to_thread(hashlib.sha256, content)
     async with database.unit_of_work() as session:
-        return await resumes.keep_resume(session, account_id, resume, digest.digest())
+        summary = await resumes.keep_resume(session, account_id, resume, digest.digest())
+        await skipped_questions.remove_skipped_question(session, account_id, RESUME_QUESTION)
+        return summary
+
+
+async def skip_resume_unless_stored(account_id: UUID, *, database: Database) -> None:
+    async with database.unit_of_work() as session:
+        if await resumes.find_resume_summary(session, account_id) is None:
+            await skipped_questions.add_skipped_questions(session, account_id, {RESUME_QUESTION})
+
+
+async def find_resume(account_id: UUID, *, database: Database) -> ResumeSummary | None:
+    async with database.unit_of_work() as session:
+        return await resumes.find_resume_summary(session, account_id)
+
+
+async def has_resume_or_skipped_it(account_id: UUID, *, database: Database) -> bool:
+    async with database.unit_of_work() as session:
+        if await resumes.find_resume_summary(session, account_id):
+            return True
+        skipped = await skipped_questions.list_skipped_questions(session, account_id)
+    return RESUME_QUESTION in skipped.kinds
 
 
 async def give_up_if_interrupted(
