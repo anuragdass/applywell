@@ -21,13 +21,16 @@ from applywell.db.connection import Database
 from applywell.db.events import send_heartbeat
 from applywell.db.models import AccountRecord, AccountSessionRecord
 from applywell.schemas.accounts import Credentials, SignedIn
-from applywell.schemas.agent import AgentState
+from applywell.schemas.agent import AgentState, WorkerStatus
 from applywell.web.routes import overview
 from tests.conftest import eventually
 from tests.tcp_link import TcpLink
 from tests.web.conftest import EMAIL, PASSWORD, RunningApp, running_app
 
 CONNECTIONS_PER_HOST = 6
+RECORD_A_SWAP = (
+    """document.addEventListener("htmx:afterSettle", () => { window.swapped = true; });"""
+)
 SET_HIDDEN = """hidden => {
   Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
   document.dispatchEvent(new Event("visibilitychange"));
@@ -457,8 +460,20 @@ async def test_the_restart_command_can_be_copied_with_the_keyboard(
     browser: BrowserContext, app_settings: Callable[..., Settings], database: Database
 ) -> None:
     async with running_app(app_settings(heartbeat_timeout_seconds=0.5)) as app:
+
+        async def offline() -> bool:
+            return app.context.presence.status is WorkerStatus.OFFLINE
+
+        await eventually(offline)
         await browser.grant_permissions(["clipboard-read", "clipboard-write"], origin=app.url)
+        await browser.add_init_script(RECORD_A_SWAP)
         page = await open_dashboard(browser, app)
+
+        async def refreshed() -> bool:
+            return bool(await page.evaluate("window.swapped === true"))
+
+        # Opening the stream replaces the status once, and the button with it.
+        await eventually(refreshed)
         copy = page.get_by_role("button", name="Copy command")
 
         await copy.press("Enter")
