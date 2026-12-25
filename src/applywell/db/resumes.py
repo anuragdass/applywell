@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 from uuid import UUID
 
 from pydantic import BaseModel, ValidationError
-from sqlalchemy import ColumnElement, DateTime, case, delete, func, select, update
+from sqlalchemy import ColumnElement, DateTime, Interval, case, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,6 +11,7 @@ from applywell.db.accounts import require_account
 from applywell.db.models import ResumeRecord
 from applywell.schemas.stored_resumes import (
     NewResume,
+    ReadingWait,
     ResumeClaim,
     ResumeFailure,
     ResumeFile,
@@ -176,14 +177,21 @@ async def fail_resume_reading(
     )
 
 
-async def wait_to_read_resume(
-    session: AsyncSession, claim: ResumeClaim, delay_seconds: float
-) -> bool:
+async def wait_to_read_resume(session: AsyncSession, claim: ResumeClaim, wait: ReadingWait) -> bool:
+    now = func.clock_timestamp(type_=DateTime(timezone=True))
+    age = now - ResumeRecord.uploaded_at
+    grown = func.least(
+        func.greatest(age, timedelta(seconds=wait.shortest_seconds)),
+        timedelta(seconds=wait.longest_seconds),
+        type_=Interval(),
+    )
+    delay = func.greatest(grown, timedelta(seconds=wait.stated_seconds), type_=Interval())
     return await _write_claimed(
         session,
         claim,
         {
-            "next_reading_at": _from_now(delay_seconds),
+            # Interval states no multiplication of its own, though Postgres has one.
+            "next_reading_at": now + delay.op("*", return_type=Interval())(wait.stretch),
             "unfinished_claims": ResumeRecord.unfinished_claims - 1,
         },
     )

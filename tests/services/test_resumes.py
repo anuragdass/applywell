@@ -18,6 +18,7 @@ from applywell.db.resumes import (
 from applywell.schemas.resumes import ResumeLimits, ResumeProblem
 from applywell.schemas.stored_resumes import (
     ReadingFailure,
+    ReadingWait,
     ResumeClaim,
     ResumeFile,
     ResumeState,
@@ -60,7 +61,7 @@ async def stored_file(database: Database, account_id: UUID) -> ResumeFile | None
 
 async def wait(database: Database, claim: ResumeClaim) -> None:
     async with database.unit_of_work() as session:
-        assert await wait_to_read_resume(session, claim, 0)
+        assert await wait_to_read_resume(session, claim, ReadingWait())
 
 
 async def claimed(database: Database, resume_id: UUID) -> ResumeClaim:
