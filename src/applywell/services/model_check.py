@@ -1,3 +1,4 @@
+import math
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -7,9 +8,11 @@ import httpx
 
 from applywell.chains.model_check import answers_correctly
 from applywell.clients.chat_model import (
+    AccountLimitError,
     InvalidModelAnswerError,
     ModelProviderError,
     NetworkFailure,
+    QuotaUsedUpError,
     UnreportedFinishError,
     longest_wait_seconds,
 )
@@ -25,6 +28,7 @@ NO_MODEL = (
     "No AI model is set up. Set LLM_MODEL to provider:model, for example "
     "groq:openai/gpt-oss-120b, and LLM_API_KEY to your key, then run this again."
 )
+WAITS_TOLD_IN_HOURS_FROM_MINUTES = 120
 SEE_README = 'see the Ollama note under "AI model" in README.md'
 
 
@@ -117,6 +121,8 @@ def _other_methods(settings: Settings) -> str:
 
 
 def _describe_failure(settings: Settings, model: CheckedModel, error: ModelProviderError) -> str:
+    if isinstance(error, QuotaUsedUpError | AccountLimitError):
+        return _describe_limit(model, error)
     if error.network_failure is NetworkFailure.TIMED_OUT:
         return _describe_timeout(
             model, f"did not answer within {settings.llm_timeout_seconds:g} seconds"
@@ -162,12 +168,6 @@ def _describe_refusal(settings: Settings, model: CheckedModel, status: int) -> s
             return _describe_refused_access(model, status)
         case httpx.codes.NOT_FOUND:
             return _describe_unknown_model(model)
-        case httpx.codes.PAYMENT_REQUIRED | httpx.codes.TOO_MANY_REQUESTS:
-            return (
-                "Its provider says a limit is reached: too many requests, or the quota or credit "
-                "of your plan is used up. Try again later, or change "
-                f"{_listed(model.settings_to_check, 'or')}."
-            )
         case _ if status >= httpx.codes.INTERNAL_SERVER_ERROR:
             return (
                 f"Its provider has a fault of its own (HTTP {status}). Try again later, or use "
@@ -179,6 +179,31 @@ def _describe_refusal(settings: Settings, model: CheckedModel, status: int) -> s
                 f"{_listed(model.settings_to_check, 'and')}. If they are right, set "
                 f"LLM_STRUCTURED_OUTPUT_METHOD to {_other_methods(settings)}, or use another model."
             )
+
+
+def _describe_limit(model: CheckedModel, error: QuotaUsedUpError | AccountLimitError) -> str:
+    variables = _listed(model.settings_to_check, "or")
+    if isinstance(error, AccountLimitError):
+        return (
+            "Its provider says a limit is reached: the account has no credit left or has hit a "
+            "spending limit, so waiting will not help. Add credit or raise the limit with the "
+            f"provider, or change {variables}."
+        )
+    return (
+        "Its provider says a limit is reached: your plan's requests or tokens are used up for "
+        f"now. Try again {_when(error.wait_seconds)}, or change {variables}."
+    )
+
+
+def _when(wait_seconds: float | None) -> str:
+    if not wait_seconds:
+        return "later"
+    minutes = math.ceil(wait_seconds / 60)
+    if minutes == 1:
+        return "in about a minute"
+    if minutes < WAITS_TOLD_IN_HOURS_FROM_MINUTES:
+        return f"in about {minutes} minutes"
+    return f"in about {round(minutes / 60)} hours"
 
 
 def _describe_refused_access(model: CheckedModel, status: int) -> str:
