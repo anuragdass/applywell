@@ -382,6 +382,27 @@ async def test_a_page_opened_before_the_change_is_answered_in_plain_words(
     assert await skipped(app) == frozenset()
 
 
+async def test_the_overview_leads_back_to_what_was_skipped_until_it_is_answered(
+    app: RunningApp,
+) -> None:
+    await choose(app, "us", "india")
+
+    async with app.signed_in_client() as (client, token):
+        untouched = (await client.get("/")).text
+        await send(client, token, {}, SKIP_PATH)
+        both = (await client.get("/")).text
+        await send(client, token, {**US_ANSWERS, "india_later": "yes"})
+        one = (await client.get("/")).text
+        await send(client, token, ANSWERS)
+        answered = (await client.get("/")).text
+
+    assert "You skipped work permission for India and the United States." in both
+    assert "You skipped work permission for India." in one
+    for page, ways_back in ((untouched, 0), (both, 1), (one, 1), (answered, 0)):
+        links = [item for item in elements(page) if item.attributes.get("href") == PATH]
+        assert len(links) == ways_back
+
+
 async def test_without_chosen_countries_every_way_in_leads_to_setup(app: RunningApp) -> None:
     async with app.signed_in_client() as (client, token):
         responses = [

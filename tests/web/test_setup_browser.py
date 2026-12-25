@@ -166,7 +166,8 @@ async def test_a_skipped_step_does_not_come_back_after_signing_in_again(app: Run
         await page.get_by_label("Password", exact=True).fill(PASSWORD)
         await page.get_by_role("button", name="Sign in").click()
         await expect(page).to_have_url(f"{app.url}/")
-        await page.goto(f"{app.url}/setup/work-eligibility")
+        await page.get_by_role("link", name="Answer now").click()
+        await expect(page).to_have_url(f"{app.url}/setup/work-eligibility")
         await expect(page.get_by_role("radiogroup")).to_have_count(4)
         await chromium.close()
 
