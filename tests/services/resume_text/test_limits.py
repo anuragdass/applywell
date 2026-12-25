@@ -53,9 +53,11 @@ def sandbox_processes() -> list[int]:
             continue
         try:
             command = (entry / "cmdline").read_bytes()
+            status = (entry / "stat").read_text()
         except OSError:
             continue
-        if reader_module.SANDBOX_MODULE.encode() in command:
+        parent = int(status.rpartition(")")[2].split()[1])
+        if parent == os.getpid() and reader_module.SANDBOX_MODULE.encode() in command:
             found.append(int(entry.name))
     return found
 

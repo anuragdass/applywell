@@ -547,7 +547,8 @@ async def saver_is_waiting_for_a_lock(database: Database) -> bool:
         waiting = await session.scalar(
             text(
                 "SELECT count(*) FROM pg_stat_activity "
-                "WHERE application_name = :name AND wait_event_type = 'Lock'"
+                "WHERE datname = current_database() "
+                "AND application_name = :name AND wait_event_type = 'Lock'"
             ),
             {"name": SAVER_NAME},
         )
@@ -581,7 +582,7 @@ async def test_a_save_that_fails_part_way_saves_nothing(
             await blocker.execute(
                 text(
                     "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                    "WHERE application_name = :name"
+                    "WHERE datname = current_database() AND application_name = :name"
                 ),
                 {"name": SAVER_NAME},
             )

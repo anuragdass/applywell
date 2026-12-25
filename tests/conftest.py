@@ -38,7 +38,10 @@ async def eventually(condition: Callable[[], Awaitable[bool]], timeout_seconds: 
 async def count_connections(database: Database, application_name: str) -> int:
     async with database.unit_of_work() as session:
         count = await session.scalar(
-            text("SELECT count(*) FROM pg_stat_activity WHERE application_name = :name"),
+            text(
+                "SELECT count(*) FROM pg_stat_activity "
+                "WHERE datname = current_database() AND application_name = :name"
+            ),
             {"name": application_name},
         )
     return int(count or 0)
@@ -60,7 +63,8 @@ async def is_blocked_on_a_lock(database: Database) -> bool:
             await session.scalar(
                 text(
                     "SELECT count(*) FROM pg_stat_activity "
-                    "WHERE application_name = :name AND wait_event_type = 'Lock'"
+                    "WHERE datname = current_database() "
+                    "AND application_name = :name AND wait_event_type = 'Lock'"
                 ),
                 {"name": TEST_APPLICATION_NAME},
             )
