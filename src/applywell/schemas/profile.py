@@ -15,6 +15,7 @@ from pydantic import (
     ValidationInfo,
     field_serializer,
 )
+from pydantic_core import PydanticCustomError
 
 NAME_MAX_LENGTH = 200
 CITY_MAX_LENGTH = 100
@@ -82,13 +83,17 @@ def _to_e164(text: str, info: ValidationInfo[str | None]) -> str:
         or unicodedata.category(character) == "Pd"
         for character in written
     ):
-        raise ValueError("has characters that are not part of a phone number")
+        raise PydanticCustomError(
+            "phone_characters", "has characters that are not part of a phone number"
+        )
     try:
         number = phonenumbers.parse(written, info.context)
     except phonenumbers.NumberParseException:
-        raise ValueError("is not a phone number, or needs a country code") from None
+        raise PydanticCustomError(
+            "phone_unreadable", "is not a phone number, or needs a country code"
+        ) from None
     if not phonenumbers.is_valid_number(number):
-        raise ValueError("is not a valid phone number")
+        raise PydanticCustomError("phone_invalid", "is not a valid phone number")
     return phonenumbers.format_number(number, phonenumbers.PhoneNumberFormat.E164)
 
 
