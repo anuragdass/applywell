@@ -16,7 +16,7 @@ from applywell.db.connection import Database
 from applywell.schemas.accounts import AccountEmail, Credentials, SignedIn
 from applywell.schemas.profile import Basics, FullName, Markets, Phone, Residence
 from applywell.services.passwords import hash_password
-from applywell.services.profile import save_basics
+from applywell.services.profile import save_basics, skip_questions
 from applywell.web.context import AppContext
 from applywell.web.server import LiveAwareServer
 from tests.conftest import add_account, eventually
@@ -113,6 +113,12 @@ class RunningApp:
     async def complete_basics(self, email: str = EMAIL) -> None:
         account_id = await self.create_account(email)
         await save_basics(account_id, BASICS, database=self.context.database)
+
+    async def complete_setup(self, email: str = EMAIL) -> None:
+        await self.complete_basics(email)
+        account_id = await self.create_account(email)
+        database = self.context.database
+        await skip_questions(account_id, {"work_eligibility_india"}, database=database)
 
     async def new_session(self, email: str = EMAIL) -> SignedIn:
         await self.create_account(email)

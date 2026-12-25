@@ -99,7 +99,7 @@ async def test_saving_stores_the_four_facts_and_leads_to_the_overview(app: Runni
         form = (await client.get(PATH)).text
 
     assert (saved.status_code, saved.headers["location"]) == (303, "/setup")
-    assert landed.headers["location"] == "/"
+    assert landed.headers["location"] == "/setup/work-eligibility"
     assert NOTICE not in overview.text
     assert element(form, "full_name").attributes["value"] == "Meera Inventedson"
     assert element(form, "city").attributes["value"] == "Nashik"

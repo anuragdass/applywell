@@ -216,6 +216,24 @@ class BasicsForm(BaseModel):
     markets: tuple[str, ...] = Field(default=(), repr=False)
 
 
+class WorkEligibilityForm(BaseModel):
+    model_config = ConfigDict(frozen=True, hide_input_in_errors=True)
+
+    us_authorized: str = Field(default="", repr=False)
+    us_sponsorship: str = Field(default="", repr=False)
+    india_authorized: str = Field(default="", repr=False)
+    india_sponsorship: str = Field(default="", repr=False)
+
+    def answers_for(self, market: Market) -> tuple[str, str]:
+        match market:
+            case "us":
+                return self.us_authorized, self.us_sponsorship
+            case "india":
+                return self.india_authorized, self.india_sponsorship
+            case _:
+                assert_never(market)
+
+
 class Basics(ProfileModel):
     full_name: FullName
     residence: Residence
