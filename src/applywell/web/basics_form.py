@@ -1,5 +1,4 @@
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 from typing import Final
 
 import phonenumbers
@@ -18,6 +17,7 @@ from applywell.schemas.profile import (
     Residence,
 )
 from applywell.services.countries import dialing_codes
+from applywell.web.refused_form import RefusedForm
 
 MARKET_NAMES: Final[dict[Market, str]] = {"us": "United States", "india": "India"}
 
@@ -48,12 +48,7 @@ _TOO_LONG_TYPES = ("string_too_long", "too_long")
 _FORM_FIELDS = {"name": "full_name", "number": "phone"}
 
 
-@dataclass(frozen=True)
-class RefusedBasics:
-    errors: dict[str, tuple[str, ...]]
-
-
-def check_basics(form: BasicsForm) -> Basics | RefusedBasics:
+def check_basics(form: BasicsForm) -> Basics | RefusedForm:
     errors: dict[str, tuple[str, ...]] = {}
     full_name = _checked(form, errors, lambda: FullName(name=form.full_name))
     residence = _checked(form, errors, lambda: Residence(city=form.city, country=form.country))
@@ -64,7 +59,7 @@ def check_basics(form: BasicsForm) -> Basics | RefusedBasics:
     if not errors and full_name and residence and phone and markets:
         return Basics(full_name=full_name, residence=residence, phone=phone, markets=markets)
     in_screen_order = [name for name in BasicsForm.model_fields if name in errors]
-    return RefusedBasics({name: errors[name] for name in in_screen_order})
+    return RefusedForm({name: errors[name] for name in in_screen_order})
 
 
 def filled_form(facts: Sequence[ConfirmedFact]) -> BasicsForm:

@@ -239,7 +239,7 @@ async def test_an_error_about_two_fields_goes_when_either_is_changed(
     await expect(page.get_by_label("Phone number")).not_to_have_attribute("aria-invalid", "true")
     await expect(page.locator("#error-summary")).to_have_class("notice summary")
     await save.click()
-    await expect(page).to_have_url(f"{quiet_app.url}/")
+    await expect(page).to_have_url(f"{quiet_app.url}/setup/work-eligibility")
 
 
 async def test_an_error_about_two_fields_goes_when_the_code_follows_the_country(

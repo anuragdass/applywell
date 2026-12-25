@@ -1,0 +1,16 @@
+{% extends "setup_step.html" %}
+{% block reason %}Almost every application asks whether you may work in the country. {{ product_name }} never guesses this, so it needs your own answer.{% endblock %}
+{% block fields %}
+{% for market in markets %}
+  {% set choices = {"yes": "Yes", "no": "No"} if market in saved else {"yes": "Yes", "no": "No", "later": "Answer later"} %}
+  {% set place = places[market] %}
+  {% set authorized_value, sponsorship_value = form.answers_for(market) %}
+  {% call forms.field_group(market, market_names[market]) %}
+    {% set authorized = market ~ "_authorized" %}
+    {% set sponsorship = market ~ "_sponsorship" %}
+    {{ forms.radios(authorized, "Are you legally allowed to work in " ~ place ~ " now?", choices, value=authorized_value, errors=errors.get(authorized, ()), side_by_side=true, hint="Yes if you are a citizen or permanent resident, or have a visa or permit that lets you work there today.") }}
+    {{ forms.radios(sponsorship, "Will you need an employer to sponsor a visa for you to work in " ~ place ~ ", now or in the future?", choices, value=sponsorship_value, errors=errors.get(sponsorship, ()), side_by_side=true, hint="Yes if you will ever need one to get, move or extend a work visa, even if you can work there today.") }}
+  {% endcall %}
+{% endfor %}
+{% endblock %}
+{% block skip_note %}You can skip this. Skipping does not save anything you chose on this page. {{ product_name }} will need your answer before it can apply to a job that asks.{% endblock %}

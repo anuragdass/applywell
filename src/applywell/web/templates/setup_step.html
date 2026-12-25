@@ -6,7 +6,7 @@
 {% endblock %}
 {% block heading %}
 <div class="page-heading">
-  <p class="page-heading__place">Your setup, {{ "one step" if step_count == 1 else "step " ~ step_number ~ " of " ~ step_count }}</p>
+  <p class="page-heading__place">Your setup, step {{ step_number }} of {{ step_count }}</p>
   <h1>{{ step.title }}</h1>
   <p class="page-heading__reason">{% block reason %}{% endblock %}</p>
 </div>
@@ -18,4 +18,10 @@
 {% block fields scoped %}{% endblock %}
 {{ ui.button(save, busy_label="Saving") }}
 {% endcall %}
+{% if skip_path %}
+{% call forms.form(step.key ~ "-skip-form", skip_path, session_csrf_token, class="stack") %}
+<p class="muted">{% block skip_note %}{% endblock %}</p>
+{{ ui.button("Skip for now", variant="secondary", busy_label="Skipping") }}
+{% endcall %}
+{% endif %}
 {% endblock %}

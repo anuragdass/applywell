@@ -40,6 +40,7 @@ from applywell.services.profile import (
     propose_resume_facts,
     read_confirmed_facts,
     read_facts_including_unconfirmed,
+    read_work_eligibility_questions,
     remove_fact,
     save_basics,
     save_user_fact,
@@ -899,4 +900,40 @@ async def test_what_to_ask_is_read_from_one_state_of_the_database(
     monkeypatch.undo()
 
     assert seen == ("us",)
+    assert await to_ask(database, account_id) == ()
+
+
+async def test_the_questions_say_what_is_chosen_answered_and_skipped(
+    database: Database, account_id: UUID
+) -> None:
+    await save_user_fact(account_id, choose("us", "india"), database=database)
+    await save_work_eligibility(account_id, (US_ANSWER,), database=database)
+    await skip(database, account_id, "us", "india")
+
+    questions = await read_work_eligibility_questions(account_id, database=database)
+
+    assert questions.markets == ("india", "us")
+    assert questions.answers == (US_ANSWER,)
+    assert questions.skipped == {"india"}
+
+
+async def test_answers_and_skips_of_one_save_are_written_together(
+    database: Database, account_id: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def failing(*_: object) -> None:
+        raise RuntimeError("the skip could not be written")
+
+    await save_user_fact(account_id, choose("us", "india"), database=database)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(skipped_questions, "add_skipped_questions", failing)
+        with pytest.raises(RuntimeError):
+            await save_work_eligibility(
+                account_id, (US_ANSWER,), skipped={"india"}, database=database
+            )
+    rolled_back = await missing(database, account_id)
+    await save_work_eligibility(account_id, (US_ANSWER,), skipped={"india"}, database=database)
+
+    assert rolled_back == ("india", "us")
+    assert await missing(database, account_id) == ("india",)
     assert await to_ask(database, account_id) == ()

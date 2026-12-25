@@ -3,35 +3,101 @@ from typing import Annotated
 from fastapi import APIRouter, Form, Request
 from starlette.responses import RedirectResponse, Response
 
-from applywell.schemas.profile import BasicsForm
+from applywell.schemas.profile import (
+    BasicsForm,
+    WorkEligibilityForm,
+    WorkEligibilityQuestions,
+    work_eligibility_kind,
+)
 from applywell.services.countries import country_names, dialing_codes
-from applywell.services.profile import read_confirmed_facts, save_basics
-from applywell.web.basics_form import MARKET_NAMES, RefusedBasics, check_basics, filled_form
+from applywell.services.profile import (
+    find_missing_work_eligibility,
+    read_confirmed_facts,
+    read_work_eligibility_questions,
+    save_basics,
+    save_work_eligibility,
+    skip_questions,
+)
+from applywell.web.basics_form import MARKET_NAMES, check_basics, filled_form
 from applywell.web.dependencies import Context, CurrentSession
-from applywell.web.setup_steps import BASICS, SETUP_PATH, SETUP_STEPS, next_step
+from applywell.web.refused_form import RefusedForm
+from applywell.web.setup_steps import (
+    BASICS,
+    SETUP_PATH,
+    SETUP_STEPS,
+    WORK_ELIGIBILITY,
+    SetupStep,
+    next_step,
+)
 from applywell.web.templating import templates
+from applywell.web.work_eligibility_form import (
+    MARKET_NAMES_IN_A_SENTENCE,
+    check_work_eligibility,
+    filled_work_eligibility_form,
+)
 
 router = APIRouter()
 
 
-def basics_page(
-    request: Request, email: str, form: BasicsForm, refused: RefusedBasics | None = None
+def step_page(
+    request: Request,
+    step: SetupStep,
+    errors: dict[str, tuple[str, ...]],
+    fields: dict[str, object],
+    *,
+    skip_path: str | None = None,
 ) -> Response:
     return templates.TemplateResponse(
         request,
-        "setup_basics.html",
+        step.template,
         {
-            "step": BASICS,
-            "step_number": SETUP_STEPS.index(BASICS) + 1,
+            **fields,
+            "step": step,
+            "step_number": SETUP_STEPS.index(step) + 1,
             "step_count": len(SETUP_STEPS),
+            "errors": errors,
+            "skip_path": skip_path,
+        },
+        status_code=422 if errors else 200,
+    )
+
+
+def basics_page(
+    request: Request, email: str, form: BasicsForm, refused: RefusedForm | None = None
+) -> Response:
+    return step_page(
+        request,
+        BASICS,
+        refused.errors if refused else {},
+        {
             "email": email,
             "form": form,
-            "errors": refused.errors if refused else {},
             "countries": country_names(),
             "dialing_codes": dialing_codes(),
             "markets": MARKET_NAMES,
         },
-        status_code=422 if refused else 200,
+    )
+
+
+def work_eligibility_page(
+    request: Request,
+    questions: WorkEligibilityQuestions,
+    form: WorkEligibilityForm,
+    refused: RefusedForm | None = None,
+) -> Response:
+    saved = {market for market in questions.markets if questions.answer_for(market)}
+    return step_page(
+        request,
+        WORK_ELIGIBILITY,
+        refused.errors if refused else {},
+        {
+            "markets": questions.markets,
+            "saved": saved,
+            "form": form,
+            "market_names": MARKET_NAMES,
+            "places": MARKET_NAMES_IN_A_SENTENCE,
+        },
+        skip_path=WORK_ELIGIBILITY.skip_path if len(saved) < len(questions.markets) else None,
     )
 
 
@@ -55,7 +121,42 @@ async def submit_basics(
     form: Annotated[BasicsForm, Form()],
 ) -> Response:
     checked = check_basics(form)
-    if isinstance(checked, RefusedBasics):
+    if isinstance(checked, RefusedForm):
         return basics_page(request, user.account.email, form, checked)
     await save_basics(user.account.id, checked, database=context.database)
+    return RedirectResponse(SETUP_PATH, status_code=303)
+
+
+@router.get(WORK_ELIGIBILITY.path)
+async def show_work_eligibility(
+    request: Request, context: Context, user: CurrentSession
+) -> Response:
+    questions = await read_work_eligibility_questions(user.account.id, database=context.database)
+    if not questions.markets:
+        return RedirectResponse(SETUP_PATH, status_code=303)
+    return work_eligibility_page(request, questions, filled_work_eligibility_form(questions))
+
+
+@router.post(WORK_ELIGIBILITY.path)
+async def submit_work_eligibility(
+    request: Request,
+    context: Context,
+    user: CurrentSession,
+    form: Annotated[WorkEligibilityForm, Form()],
+) -> Response:
+    questions = await read_work_eligibility_questions(user.account.id, database=context.database)
+    checked = check_work_eligibility(form, questions)
+    if isinstance(checked, RefusedForm):
+        return work_eligibility_page(request, questions, form, checked)
+    await save_work_eligibility(
+        user.account.id, checked.answers, skipped=checked.later, database=context.database
+    )
+    return RedirectResponse(SETUP_PATH, status_code=303)
+
+
+@router.post(WORK_ELIGIBILITY.skip_path)
+async def skip_work_eligibility(context: Context, user: CurrentSession) -> Response:
+    missing = await find_missing_work_eligibility(user.account.id, database=context.database)
+    kinds = {work_eligibility_kind(market) for market in missing.missing}
+    await skip_questions(user.account.id, kinds, database=context.database)
     return RedirectResponse(SETUP_PATH, status_code=303)

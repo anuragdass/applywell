@@ -15,10 +15,10 @@ from applywell.web.basics_form import (
     UNREADABLE_PHONE,
     UNUSABLE,
     WRONG_INTERNATIONAL_PHONE,
-    RefusedBasics,
     check_basics,
     filled_form,
 )
+from applywell.web.refused_form import RefusedForm
 
 VALID = {
     "full_name": "Asha Testwell",
@@ -30,13 +30,13 @@ VALID = {
 }
 
 
-def check(**changes: object) -> Basics | RefusedBasics:
+def check(**changes: object) -> Basics | RefusedForm:
     return check_basics(BasicsForm.model_validate(VALID | changes))
 
 
 def errors(**changes: object) -> dict[str, tuple[str, ...]]:
     checked = check(**changes)
-    assert isinstance(checked, RefusedBasics)
+    assert isinstance(checked, RefusedForm)
     return checked.errors
 
 
@@ -127,7 +127,7 @@ def test_a_number_that_belongs_to_no_country_is_shown_whole() -> None:
 def test_every_problem_is_reported_at_once_in_screen_order() -> None:
     checked = check_basics(BasicsForm())
 
-    assert isinstance(checked, RefusedBasics)
+    assert isinstance(checked, RefusedForm)
     assert list(checked.errors) == list(BasicsForm.model_fields)
     assert checked.errors == {
         "full_name": (MISSING["full_name"],),

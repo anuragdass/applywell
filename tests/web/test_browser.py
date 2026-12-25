@@ -42,7 +42,7 @@ SET_HIDDEN = """hidden => {
 
 
 async def open_dashboard(context: BrowserContext, app: RunningApp) -> Page:
-    await app.complete_basics()
+    await app.complete_setup()
     page = await context.new_page()
     await page.goto(f"{app.url}/")
     if page.url.endswith("/login"):
@@ -610,6 +610,7 @@ async def test_a_person_signs_up_signs_out_and_signs_in_again_without_errors(
     await expect(page.get_by_role("heading", name="Basics")).to_be_visible()
     await fill_basics(page)
     await page.get_by_role("button", name="Save and continue").press("Enter")
+    await page.get_by_role("button", name="Skip for now").press("Enter")
     await expect(page.get_by_role("heading", name="Overview")).to_be_visible()
     for _ in range(3):
         await open_streams(quiet_app, 1)
@@ -792,7 +793,7 @@ async def test_submitting_sign_up_twice_still_signs_the_person_in(
 async def test_the_form_works_again_after_a_failed_connection_and_back(
     browser: BrowserContext, quiet_app: RunningApp
 ) -> None:
-    await quiet_app.complete_basics()
+    await quiet_app.complete_setup()
     page = await browser.new_page()
     async with TcpLink("127.0.0.1", quiet_app.port) as link:
         url = f"http://127.0.0.1:{link.port}"
