@@ -1,0 +1,197 @@
+{% import "macros/ui.html" as ui %}
+
+{% macro form(id, action, csrf_token, class=none, attributes={}) %}
+{% if not id %}{{ reject("A form needs an id, so that it can be told apart") }}{% endif %}
+{% if not csrf_token %}{{ reject("A form that changes something needs its token") }}{% endif %}
+<form{{ {"id": id, "class": class, "method": "post", "action": action}|xmlattr }}{{ attributes|xmlattr }}>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  {{ caller()|distinct_ids }}
+</form>
+{% endmacro %}
+
+{% macro text_field(name, label) %}
+{{ _line(name, label, {"type": "text"}, **kwargs) }}
+{% endmacro %}
+
+{% macro name_field(name, label) %}
+{{ _line(name, label, {"type": "text", "autocapitalize": "words", "spellcheck": "false"}, **kwargs) }}
+{% endmacro %}
+
+{% macro email_field(name, label) %}
+{{ _line(name, label, {"type": "text", "inputmode": "email", "autocapitalize": "none", "spellcheck": "false"}, **kwargs) }}
+{% endmacro %}
+
+{% macro phone_field(name, label) %}
+{{ _line(name, label, {"type": "tel", "inputmode": "tel"}, **kwargs) }}
+{% endmacro %}
+
+{% macro password_field(name, label, autocomplete, shown=false) %}
+{% if autocomplete not in ("current-password", "new-password") %}{{ reject("A password field says whether the password is the current or a new one") }}{% endif %}
+{{ _line(name, label, {"type": "text" if shown else "password", "autocapitalize": "none", "spellcheck": "false"}, autocomplete=autocomplete, password=true, **kwargs) }}
+{% endmacro %}
+
+{% macro long_text(name, label, value="", rows=5, errors=(), hint=none, optional=false, autofocus=false, readonly=false, disabled_reason=none, id=none, state=none) %}
+{% set id = id or name %}
+{% call _field(id, label, errors, hint, optional, disabled_reason, readonly) %}
+<div class="control"{{ {"data-state": state}|xmlattr }}>
+  {# The parser drops the first line break of a textarea, so one is always added. #}
+  <textarea class="control__input" rows="{{ rows }}"{{ _shared(id, name, errors, hint, optional, autofocus, readonly, disabled_reason) }}>{{ "\n" ~ value }}</textarea>
+</div>
+{% endcall %}
+{% endmacro %}
+
+{% macro select(name, label, options, placeholder, value="", errors=(), hint=none, optional=false, autocomplete=none, autofocus=false, follows=none, disabled_reason=none, id=none, state=none) %}
+{% if not placeholder or not placeholder|trim %}{{ reject("A list needs words that ask for a choice") }}{% endif %}
+{% set id = id or name %}
+{% call _field(id, label, errors, hint, optional, disabled_reason) %}
+<div class="control control--select"{{ {"data-state": state}|xmlattr }}>
+  <select class="control__input"{{ _shared(id, name, errors, hint, optional, autofocus, false, disabled_reason) }}{{ {"autocomplete": autocomplete, "data-follows": follows}|xmlattr }}>
+    <option value="">{{ placeholder }}</option>
+    {% for code, text in options.items() %}
+    <option value="{{ code }}"{% if code == value %} selected{% endif %}>{{ text }}</option>
+    {% endfor %}
+  </select>
+  {{ ui.icon("chevron-down") }}
+</div>
+{% endcall %}
+{% endmacro %}
+
+{% macro checkboxes(name, legend, options, selected=()) %}
+{% if selected is string %}{{ reject("Checkboxes take a list of what is ticked") }}{% endif %}
+{{ _choices("checkbox", name, legend, options, selected, **kwargs) }}
+{% endmacro %}
+
+{% macro radios(name, legend, options, value=none) %}
+{{ _choices("radio", name, legend, options, (value,), **kwargs) }}
+{% endmacro %}
+
+{% macro yes_no(name, legend, value=none) %}
+{{ _choices("radio", name, legend, {"yes": "Yes", "no": "No"}, (value,), side_by_side=true, **kwargs) }}
+{% endmacro %}
+
+{% macro field_group(id, legend, hint=none, side_by_side=false) %}
+{% if not legend or not legend|trim %}{{ reject("A group of fields needs a legend") }}{% endif %}
+<fieldset class="field-group"{{ {"aria-describedby": id ~ "-hint" if hint else none}|xmlattr }}>
+  <legend class="field-group__legend">{{ legend }}</legend>
+  {% if hint %}<p class="field__hint field-group__hint" id="{{ id }}-hint">{{ hint }}</p>{% endif %}
+  <div class="field-group__fields{% if side_by_side %} field-group__fields--side-by-side{% endif %}">
+    {{ caller() }}
+  </div>
+</fieldset>
+{% endmacro %}
+
+{% macro error_summary(errors, button, message=none, autofocus=true, id="error-summary") %}
+{% set wrong = errors.values()|select|list|length %}
+{% if wrong == 0 %}{{ reject("An error summary needs something to correct") }}{% endif %}
+<div class="notice notice--danger summary" id="{{ id }}" role="group" tabindex="-1" aria-labelledby="{{ id }}-title"{{ {"aria-describedby": id ~ "-message" if message else none, "autofocus": "" if autofocus else none}|xmlattr }}>
+  {{ ui.icon("circle-alert") }}
+  <div class="notice__body">
+    <h2 class="notice__title" id="{{ id }}-title" data-all-changed="Choose “{{ button }}” to check your changes">{{ wrong }} thing{{ "s" if wrong > 1 }} to correct</h2>
+    {% if message %}<p id="{{ id }}-message">{{ message }}</p>{% endif %}
+    <ul class="summary__list">
+      {% for field, messages in errors.items() if messages %}
+      <li>{{ ui.link(messages|join(" "), "#" ~ field) }}<span class="visually-hidden" hidden> (changed)</span></li>
+      {% endfor %}
+    </ul>
+  </div>
+</div>
+{% endmacro %}
+
+{% macro _line(name, label, kind, value="", errors=(), hint=none, optional=false, autocomplete=none, autofocus=false, readonly=false, disabled_reason=none, id=none, state=none, password=false, checked_with=none) %}
+{% set id = id or name %}
+{% call _field(id, label, errors, hint, optional, disabled_reason, readonly) %}
+<div class="control"{{ {"data-state": state}|xmlattr }}>
+  <input class="control__input"{{ kind|xmlattr }}{{ _shared(id, name, errors, hint, optional, autofocus, readonly, disabled_reason) }}{{ {"autocomplete": autocomplete, "value": value or none, "data-checked-with": checked_with}|xmlattr }}>
+  {% if password and not disabled_reason %}
+  {% set verb = "Show" if kind.type == "password" else "Hide" %}
+  {{ ui.button(verb, variant="quiet", type="button", attributes={"aria-label": verb ~ " password", "aria-controls": id, "data-reveal": ""}) }}
+  {% endif %}
+</div>
+{% endcall %}
+{% endmacro %}
+
+{% macro _field(id, label, errors, hint, optional, disabled_reason, readonly=false) %}
+{% if not label or not label|trim %}{{ reject("A field needs a label") }}{% endif %}
+{% if disabled_reason is not none and not disabled_reason|trim %}{{ reject("An unavailable field needs a reason") }}{% endif %}
+{% if readonly and (errors or optional or disabled_reason) %}{{ reject("A read-only field is not filled in, so it has no error, no optional mark and no reason") }}{% endif %}
+<div class="field">
+  <label class="field__label" for="{{ id }}">{{ label }}{{ _optional_mark(optional) }}</label>
+  {{ _notes(id, errors, hint, disabled_reason) }}
+  {{ caller() }}
+</div>
+{% endmacro %}
+
+{% macro _choices(type, name, legend, options, selected, errors=(), hint=none, optional=false, autofocus=false, disabled_reason=none, id=none, state=none, side_by_side=false) %}
+{% if not legend or not legend|trim %}{{ reject("A group of choices needs a legend") }}{% endif %}
+{% if options|length < (2 if type == "radio" else 1) %}{{ reject("A group of choices needs something to choose from") }}{% endif %}
+{% if disabled_reason is not none and not disabled_reason|trim %}{{ reject("An unavailable field needs a reason") }}{% endif %}
+{% set id = id or name %}
+{% set radio = type == "radio" %}
+<fieldset class="field"{{ {
+    "role": "radiogroup" if radio else none,
+    "aria-invalid": "true" if radio and errors else none,
+    "aria-labelledby": id ~ "-legend",
+    "aria-describedby": _described_by(id, errors, hint, disabled_reason)|trim or none,
+  }|xmlattr }}>
+  <legend class="field__label" id="{{ id }}-legend">{{ legend }}{{ _optional_mark(optional) }}</legend>
+  {{ _notes(id, errors, hint, disabled_reason) }}
+  <div class="choices{% if side_by_side %} choices--side-by-side{% endif %}">
+    {% for value, text in options.items() %}
+    <label class="choice"{{ {"data-state": state if loop.first else none}|xmlattr }}>
+      <span class="choice__box"><input class="choice__input"{{ {
+          "type": type,
+          "id": id if loop.first else id ~ "-option-" ~ loop.index,
+          "name": name,
+          "value": value,
+          "checked": "" if value in selected else none,
+          "required": "" if radio and not optional else none,
+          "disabled": "" if disabled_reason else none,
+          "autofocus": "" if autofocus and loop.first else none,
+          "aria-invalid": "true" if errors and not radio else none,
+        }|xmlattr }}>{% if not radio %}{{ ui.icon("check", size="sm") }}{% endif %}</span>
+      <span class="choice__text">{{ text }}</span>
+    </label>
+    {% endfor %}
+  </div>
+</fieldset>
+{% endmacro %}
+
+{% macro _shared(id, name, errors, hint, optional, autofocus, readonly, disabled_reason) %}
+{{- {
+  "id": id,
+  "name": name,
+  "required": none if optional or readonly else "",
+  "readonly": "" if readonly else none,
+  "disabled": "" if disabled_reason else none,
+  "autofocus": "" if autofocus else none,
+  "aria-invalid": "true" if errors else none,
+  "aria-describedby": _described_by(id, errors, hint, disabled_reason)|trim or none,
+}|xmlattr -}}
+{% endmacro %}
+
+{% macro _described_by(id, errors, hint, disabled_reason) %}
+{% if hint %}{{ id }}-hint {% endif %}{% if disabled_reason %}{{ id }}-reason {% endif %}{% if errors %}{{ id }}-error{% endif %}
+{% endmacro %}
+
+{% macro _optional_mark(optional) %}
+{%- if optional %} <span class="field__optional">(optional)</span>{% endif -%}
+{% endmacro %}
+
+{% macro _notes(id, errors, hint, disabled_reason) %}
+{% if hint %}
+<p class="field__hint" id="{{ id }}-hint">{{ hint }}</p>
+{% endif %}
+{% if disabled_reason %}
+<p class="field__hint" id="{{ id }}-reason">{{ disabled_reason }}</p>
+{% endif %}
+{% if errors %}
+<div class="field__error" id="{{ id }}-error">
+  {{ ui.icon("circle-alert", size="sm") }}
+  <div>
+    {% for error in errors %}
+    <p>{{ error }}</p>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+{% endmacro %}

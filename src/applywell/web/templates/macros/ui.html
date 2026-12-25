@@ -71,30 +71,6 @@
 </div>
 {% endmacro %}
 
-{% macro field_note(name, errors=(), hint=none) %}
-{% if errors %}
-<p class="field__error" id="{{ name }}-error">{{ icon("circle-alert", size="sm") }}<span class="field__messages">
-  {% for error in errors %}
-  <span>{{ error }}</span>
-  {% endfor %}
-</span></p>
-{% elif hint %}
-<p class="field__hint" id="{{ name }}-hint">{{ hint }}</p>
-{% endif %}
-{% endmacro %}
-
-{% macro field(name, label, type="text", value="", errors=(), hint=none, autocomplete="off", autofocus=false, email=false, revealable=false) %}
-<div class="field">
-  <label class="field__label" for="{{ name }}">{{ label }}</label>
-  <input class="field__input" id="{{ name }}" name="{{ name }}" type="{{ type }}"
-    autocomplete="{{ autocomplete }}" required{% if value %} value="{{ value }}"{% endif %}{% if email %} inputmode="email"{% elif type == "tel" %} inputmode="tel"{% endif %}{% if email or revealable %} autocapitalize="none" spellcheck="false"{% endif %}{% if autofocus %} autofocus{% endif %}{% if errors %} aria-invalid="true" aria-describedby="{{ name }}-error"{% elif hint %} aria-describedby="{{ name }}-hint"{% endif %}>
-  {{ field_note(name, errors, hint) }}
-  {% if revealable %}
-  <label class="field__reveal" data-reveal="{{ name }}" hidden><input type="checkbox" aria-controls="{{ name }}">Show password</label>
-  {% endif %}
-</div>
-{% endmacro %}
-
 {% macro command(line, id) %}
 <div class="command" id="{{ id }}">
   <code class="command__line">{{ line }}</code>
@@ -103,10 +79,14 @@
 </div>
 {% endmacro %}
 
-{% macro notice(message, tone="info", title=none) %}
-<div class="notice notice--{{ tone }}">
+{% macro notice(message, tone="info", title=none, announce=false) %}
+{% if tone not in ("info", "warning", "danger") %}{{ reject("Unknown notice tone: " ~ tone) }}{% endif %}
+<div class="notice notice--{{ tone }}"{% if announce %} role="{{ "status" if tone == "info" else "alert" }}"{% endif %}>
   {{ icon("info" if tone == "info" else "circle-alert") }}
-  <p>{% if title %}<strong>{{ title }}.</strong> {% endif %}{{ message }}</p>
+  <div class="notice__body">
+    {% if title %}<p class="notice__title">{{ title }}</p>{% endif %}
+    <p>{{ message }}</p>
+  </div>
 </div>
 {% endmacro %}
 
@@ -116,28 +96,4 @@
   <p class="empty__title">{{ title }}</p>
   <p class="empty__message">{{ message }}</p>
 </div>
-{% endmacro %}
-
-{% macro select(name, label, options, placeholder, value="", errors=(), autocomplete="off", autofocus=false, follows=none) %}
-<div class="field">
-  <label class="field__label" for="{{ name }}">{{ label }}</label>
-  <select class="field__input" id="{{ name }}" name="{{ name }}" autocomplete="{{ autocomplete }}" required{% if follows %} data-follows="{{ follows }}"{% endif %}{% if autofocus %} autofocus{% endif %}{% if errors %} aria-invalid="true" aria-describedby="{{ name }}-error"{% endif %}>
-    <option value="">{{ placeholder }}</option>
-    {% for code, text in options.items() %}
-    <option value="{{ code }}"{% if code == value %} selected{% endif %}>{{ text }}</option>
-    {% endfor %}
-  </select>
-  {{ field_note(name, errors) }}
-</div>
-{% endmacro %}
-
-{% macro checkboxes(name, legend, options, selected=(), errors=(), hint=none, autofocus=false) %}
-<fieldset class="field group">
-  <legend class="field__label">{{ legend }}</legend>
-  {% for value, text in options.items() %}
-  <label class="choice">
-    <input type="checkbox" id="{{ name }}-{{ value }}" name="{{ name }}" value="{{ value }}"{% if value in selected %} checked{% endif %}{% if autofocus and loop.first %} autofocus{% endif %}{% if errors %} aria-invalid="true" aria-describedby="{{ name }}-error"{% elif hint %} aria-describedby="{{ name }}-hint"{% endif %}>{{ text }}</label>
-  {% endfor %}
-  {{ field_note(name, errors, hint) }}
-</fieldset>
 {% endmacro %}

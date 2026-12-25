@@ -670,11 +670,15 @@ async def test_the_password_can_be_shown_while_it_is_chosen(
     await field.fill(PASSWORD)
     await expect(field).to_have_attribute("type", "password")
 
-    await page.get_by_role("checkbox", name="Show password").press("Space")
+    await page.get_by_role("button", name="Show password").press("Space")
     await expect(field).to_have_attribute("type", "text")
-    await page.get_by_role("checkbox", name="Show password").press("Space")
+    await expect(page.locator("#announcer")).to_have_text("The password is shown.")
+    hide = page.get_by_role("button", name="Hide password")
+    await expect(hide).to_be_focused()
+    await hide.press("Enter")
 
     await expect(field).to_have_attribute("type", "password")
+    await expect(page).to_have_url(f"{quiet_app.url}/signup")
 
 
 async def test_without_javascript_there_is_no_show_password_control_and_sign_up_works(
@@ -684,7 +688,7 @@ async def test_without_javascript_there_is_no_show_password_control_and_sign_up_
         chromium = await playwright.chromium.launch()
         page = await chromium.new_page(java_script_enabled=False)
         await page.goto(f"{quiet_app.url}/signup")
-        await expect(page.get_by_text("Show password")).to_be_hidden()
+        await expect(page.locator("[data-reveal]")).to_be_hidden()
 
         await fill_access_form(page)
         await page.get_by_role("button", name="Create account").click()
@@ -1192,7 +1196,7 @@ async def test_addresses_and_figures_are_set_without_kerning(
     page = await browser.new_page()
     await page.goto(f"{quiet_app.url}/gallery")
 
-    for selector in (".field__input", ".exact", ".gallery__value", ".specimen__token", ".ink"):
+    for selector in (".control__input", ".exact", ".gallery__value", ".specimen__token", ".ink"):
         await expect(page.locator(selector).first).to_have_css("font-kerning", "none")
 
 

@@ -287,7 +287,7 @@ async def test_a_refused_password_is_explained_next_to_its_field(
         assert (PASSWORD_PROBLEM_MESSAGES[problem] in response.text) is (problem in problems)
     field = element(response.text, "password").attributes
     assert field["aria-invalid"] == "true"
-    assert field["aria-describedby"] == "password-error"
+    assert field["aria-describedby"] == "password-hint password-error"
     assert "value" not in field
     assert element(response.text, "email").attributes["value"] == EMAIL
     assert password not in response.text
@@ -585,7 +585,7 @@ async def test_the_fields_are_marked_up_for_a_password_manager(app: RunningApp) 
         returning = (await client.get("/login")).text
 
     email = {
-        "class": "field__input",
+        "class": "control__input",
         "id": "email",
         "name": "email",
         "type": "text",
@@ -593,24 +593,29 @@ async def test_the_fields_are_marked_up_for_a_password_manager(app: RunningApp) 
         "autocapitalize": "none",
         "spellcheck": "false",
         "autocomplete": "username",
-        "required": None,
-        "autofocus": None,
+        "required": "",
+        "autofocus": "",
     }
     assert element(new, "email").attributes == email
     assert element(returning, "email").attributes == email
     assert element(new, "password").attributes["autocomplete"] == "new-password"
     assert element(new, "password").attributes["aria-describedby"] == "password-hint"
     assert element(returning, "password").attributes == {
-        "class": "field__input",
+        "class": "control__input",
         "id": "password",
         "name": "password",
         "type": "password",
+        "autocapitalize": "none",
+        "spellcheck": "false",
         "autocomplete": "current-password",
-        "required": None,
+        "required": "",
     }
-    [reveal] = [item for item in elements(new) if "data-reveal" in item.attributes]
-    assert "hidden" in reveal.attributes
-    assert not [item for item in elements(returning) if "data-reveal" in item.attributes]
+    for page in (new, returning):
+        [reveal] = [item for item in elements(page) if "data-reveal" in item.attributes]
+        assert (reveal.attributes["type"], reveal.attributes["aria-controls"]) == (
+            "button",
+            "password",
+        )
 
 
 async def assert_refused_with_a_fresh_form(

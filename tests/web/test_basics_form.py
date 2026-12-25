@@ -128,7 +128,7 @@ def test_every_problem_is_reported_at_once_in_screen_order() -> None:
     checked = check_basics(BasicsForm())
 
     assert isinstance(checked, RefusedBasics)
-    assert checked.first_field == "full_name"
+    assert list(checked.errors) == list(BasicsForm.model_fields)
     assert checked.errors == {
         "full_name": (MISSING["full_name"],),
         "country": (CHOOSE_COUNTRY,),

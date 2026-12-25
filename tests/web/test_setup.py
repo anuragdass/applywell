@@ -57,6 +57,14 @@ def chosen(page: str, select: str) -> list[str | None]:
     return found
 
 
+def summary_links(page: str) -> list[str | None]:
+    return [
+        item.attributes["href"]
+        for item in elements(page)
+        if item.tag == "a" and (item.attributes.get("href") or "").startswith("#")
+    ][1:]
+
+
 async def test_a_new_person_is_led_to_an_empty_form(app: RunningApp) -> None:
     async with app.signed_in_client() as (client, _):
         overview = await client.get("/")
@@ -68,7 +76,7 @@ async def test_a_new_person_is_led_to_an_empty_form(app: RunningApp) -> None:
     assert page.status_code == 200
     assert EMAIL in page.text
     assert chosen(page.text, "country") == chosen(page.text, "phone_code") == []
-    assert element(page.text, "phone").attributes["aria-describedby"] == "phone-hint"
+    assert element(page.text, "contact-hint").tag == "p"
     assert element(page.text, "phone_code").attributes["data-follows"] == "country"
     assert marked(page.text, "checked") == []
     assert marked(page.text, "autofocus") == []
@@ -97,7 +105,7 @@ async def test_saving_stores_the_four_facts_and_leads_to_the_overview(app: Runni
     assert element(form, "city").attributes["value"] == "Nashik"
     assert element(form, "phone").attributes["value"] == "098765 43210"
     assert chosen(form, "country") == chosen(form, "phone_code") == ["IN"]
-    assert marked(form, "checked") == ["markets-us", "markets-india"]
+    assert marked(form, "checked") == ["markets", "markets-option-2"]
     stored = await facts(app)
     assert len(stored) == 4
     assert all(fact.source == "user" and fact.confirmed_at for fact in stored)
@@ -183,34 +191,47 @@ async def test_every_mistake_is_shown_with_what_was_typed_and_nothing_is_saved(
     assert refused.status_code == empty.status_code == 422
     assert element(refused.text, "city").attributes["value"] == "Nashik"
     assert element(refused.text, "phone").attributes["value"] == "98765 43210"
-    assert marked(refused.text, "checked") == ["markets-us", "markets-india"]
-    assert marked(refused.text, "autofocus") == ["full_name"]
+    assert marked(refused.text, "checked") == ["markets", "markets-option-2"]
+    assert marked(refused.text, "autofocus") == ["error-summary"]
     assert element(refused.text, "full_name").attributes["aria-describedby"] == "full_name-error"
     assert element(refused.text, "country").attributes["aria-invalid"] == "true"
     for message in (*MISSING.values(), CHOOSE_COUNTRY, CHOOSE_PHONE_CODE, CHOOSE_MARKET):
         assert message in empty.text
-    assert element(empty.text, "markets-us").attributes["aria-describedby"] == "markets-error"
-    assert [item for item in elements(empty.text) if item.attributes.get("role") == "alert"]
+    assert element(empty.text, "markets").attributes["aria-invalid"] == "true"
+    described = [item.attributes.get("aria-describedby") for item in elements(empty.text)]
+    assert "markets-hint markets-error" in described
+    assert "Nothing has been saved yet." in empty.text
+    assert summary_links(empty.text) == [
+        "#full_name",
+        "#country",
+        "#city",
+        "#phone_code",
+        "#phone",
+        "#markets",
+    ]
     assert "Input should" not in empty.text
     assert await facts(app) == ()
 
 
 @pytest.mark.parametrize(
-    ("changes", "first"),
+    ("changes", "field"),
     [
         ({"country": ""}, "country"),
         ({"phone_code": ""}, "phone_code"),
         ({"phone": ""}, "phone"),
-        ({"markets": []}, "markets-us"),
+        ({"markets": []}, "markets"),
     ],
 )
-async def test_focus_goes_to_the_first_problem(
-    app: RunningApp, changes: dict[str, object], first: str
+async def test_a_single_problem_is_counted_and_linked(
+    app: RunningApp, changes: dict[str, object], field: str
 ) -> None:
     async with app.signed_in_client() as (client, token):
         refused = await submit(client, token, **changes)
 
-    assert marked(refused.text, "autofocus") == [first]
+    assert marked(refused.text, "autofocus") == ["error-summary"]
+    assert "1 thing to correct" in refused.text
+    assert summary_links(refused.text) == [f"#{field}"]
+    assert element(refused.text, field).attributes["aria-invalid"] == "true"
 
 
 async def test_facts_saved_earlier_are_kept_and_setup_resumes(app: RunningApp) -> None:

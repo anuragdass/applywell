@@ -300,6 +300,10 @@
   color: var(--color-on-attention-muted);
 }
 
+.ink--on-attention-danger {
+  color: var(--color-on-attention-danger);
+}
+
 .ink--success {
   color: var(--color-success);
 }
@@ -583,6 +587,10 @@
 .focus-sample {
   padding: var(--space-2) var(--space-4);
   border-radius: var(--radius-md);
+}
+
+.motion .spaces {
+  margin-top: var(--space-5);
 }
 
 .motion__sample {

@@ -1,7 +1,8 @@
 {% import "macros/ui.html" as ui %}
+{% import "macros/forms.html" as forms %}
 <p class="gallery__intro">Movement only shows what changed. If your device is set to reduce motion, the change is instant.</p>
 <div class="motion">
-  <label class="field__reveal"><input type="checkbox">Move to the other side</label>
+  {{ forms.checkboxes("motion-sample", "Try it", {"move": "Move to the other side"}) }}
   <ul class="spaces">
     {% for speed, ease, use in (("fast", "move", "Colour and hover"), ("base", "enter", "Something arrives"), ("base", "exit", "Something leaves"), ("slow", "enter", "A panel opens")) %}
     <li class="motion__sample">

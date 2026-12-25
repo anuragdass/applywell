@@ -52,10 +52,6 @@ _FORM_FIELDS = {"name": "full_name", "number": "phone"}
 class RefusedBasics:
     errors: dict[str, tuple[str, ...]]
 
-    @property
-    def first_field(self) -> str:
-        return next(name for name in BasicsForm.model_fields if name in self.errors)
-
 
 def check_basics(form: BasicsForm) -> Basics | RefusedBasics:
     errors: dict[str, tuple[str, ...]] = {}
@@ -67,7 +63,8 @@ def check_basics(form: BasicsForm) -> Basics | RefusedBasics:
         errors["phone_code"] = (CHOOSE_PHONE_CODE,)
     if not errors and full_name and residence and phone and markets:
         return Basics(full_name=full_name, residence=residence, phone=phone, markets=markets)
-    return RefusedBasics(errors)
+    in_screen_order = [name for name in BasicsForm.model_fields if name in errors]
+    return RefusedBasics({name: errors[name] for name in in_screen_order})
 
 
 def filled_form(facts: Sequence[ConfirmedFact]) -> BasicsForm:

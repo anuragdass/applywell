@@ -1,4 +1,5 @@
 {% import "macros/ui.html" as ui %}
+{% import "macros/forms.html" as forms %}
 <p class="gallery__intro">Press Tab to move through these. The ring is always shown in the first row so it can be judged on a phone.</p>
 <div class="focus-grounds">
   {% for ground, name in (("page", "On the page"), ("on-accent", "On cobalt"), ("on-attention", "On yellow")) %}
@@ -15,4 +16,4 @@
   {{ ui.button("Secondary", variant="secondary", icon_name="pause", type="button") }}
   {{ ui.button("Quiet", variant="quiet", type="button") }}
 </div>
-{{ ui.field("gallery-field", "Email address", hint="Focus shows on fields too.") }}
+{{ forms.email_field("gallery-field", "Email address", hint="Focus shows on fields too.") }}
