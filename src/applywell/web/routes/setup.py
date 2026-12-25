@@ -6,8 +6,9 @@ from starlette.responses import RedirectResponse, Response
 from applywell.schemas.profile import BasicsForm
 from applywell.services.countries import country_names, dialing_codes
 from applywell.services.profile import read_confirmed_facts, save_basics
-from applywell.web.basics_form import MARKET_NAMES, RefusedBasics, check_basics, filled_form
+from applywell.web.basics_form import MARKET_NAMES, check_basics, filled_form
 from applywell.web.dependencies import Context, CurrentSession
+from applywell.web.refused_form import RefusedForm
 from applywell.web.setup_steps import BASICS, SETUP_PATH, SETUP_STEPS, next_step
 from applywell.web.templating import templates
 
@@ -15,7 +16,7 @@ router = APIRouter()
 
 
 def basics_page(
-    request: Request, email: str, form: BasicsForm, refused: RefusedBasics | None = None
+    request: Request, email: str, form: BasicsForm, refused: RefusedForm | None = None
 ) -> Response:
     return templates.TemplateResponse(
         request,
@@ -55,7 +56,7 @@ async def submit_basics(
     form: Annotated[BasicsForm, Form()],
 ) -> Response:
     checked = check_basics(form)
-    if isinstance(checked, RefusedBasics):
+    if isinstance(checked, RefusedForm):
         return basics_page(request, user.account.email, form, checked)
     await save_basics(user.account.id, checked, database=context.database)
     return RedirectResponse(SETUP_PATH, status_code=303)
