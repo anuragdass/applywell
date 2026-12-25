@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from io import BytesIO
 from typing import NamedTuple
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -193,11 +193,19 @@ def content_types(main_type: str = DOCUMENT_TYPE) -> str:
     )
 
 
-def archive(parts: dict[str, str | bytes], compression: int = ZIP_DEFLATED) -> bytes:
+type Content = str | bytes | Iterable[bytes]
+
+
+def archive(parts: Mapping[str, Content], compression: int = ZIP_DEFLATED) -> bytes:
     output = BytesIO()
     with ZipFile(output, "w", compression) as package:
         for name, content in parts.items():
-            package.writestr(name, content)
+            if isinstance(content, str | bytes):
+                package.writestr(name, content)
+                continue
+            with package.open(name, "w") as entry:
+                for chunk in content:
+                    entry.write(chunk)
     return output.getvalue()
 
 
@@ -206,7 +214,7 @@ def docx(
     *,
     main_type: str = DOCUMENT_TYPE,
     links: Sequence[tuple[str, str, str]] = (),
-    parts: dict[str, str | bytes] | None = None,
+    parts: Mapping[str, Content] | None = None,
 ) -> bytes:
     return archive(
         {
