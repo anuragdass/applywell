@@ -77,6 +77,14 @@ x-app: &app
     - FEED_TIMEOUT_SECONDS
     - FEED_MAX_RESPONSE_BYTES
     - FEED_MAX_POSTINGS
+    - BOARD_SWEEP_INTERVAL_SECONDS
+    - BOARD_SWEEP_LIMIT
+    - BOARD_REFRESH_INTERVAL_SECONDS
+    - BOARD_RETRY_INTERVAL_SECONDS
+    - BOARD_REFRESH_LEASE_SECONDS
+    - SLOW_TASK_DEADLINE_SECONDS
+    - SLOW_TASK_SOFT_TIME_LIMIT_SECONDS
+    - SLOW_TASK_TIME_LIMIT_SECONDS
     - LOG_LEVEL
     - LLM_MODEL
     - LLM_API_KEY
@@ -180,7 +188,7 @@ services:
     <<: *app
     pull_policy: never
     restart: unless-stopped
-    command: ["celery", "--app", "applywell.worker.app", "worker"]
+    command: ["celery", "--app", "applywell.worker.app", "worker", "--queues", "celery"]
     mem_limit: 512m
     stop_grace_period: 30s
     depends_on: &background-dependencies
@@ -193,6 +201,30 @@ services:
     healthcheck:
       <<: *healthcheck
       test: ["CMD", "python", "-m", "applywell.worker.health", "celery"]
+
+  slow-worker:
+    <<: *app
+    pull_policy: never
+    restart: unless-stopped
+    command:
+      - celery
+      - --app
+      - applywell.worker.app
+      - worker
+      - --queues
+      - slow
+      - --hostname
+      - slow@%h
+      - --concurrency
+      - "1"
+      - --max-memory-per-child
+      - "204800"
+    mem_limit: 512m
+    stop_grace_period: 30s
+    depends_on: *background-dependencies
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "python", "-m", "applywell.worker.health", "slow"]
 
   beat:
     <<: *app

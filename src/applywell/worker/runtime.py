@@ -2,6 +2,8 @@ import asyncio
 import contextlib
 from collections.abc import Callable, Coroutine
 
+import httpx2
+
 from applywell.config import Settings
 from applywell.db.connection import Database
 
@@ -18,9 +20,10 @@ class WorkerRuntime:
             settings.worker_db_max_overflow,
         )
         self._loop = asyncio.new_event_loop()
+        self.http = self.run(open_http_client(), settings.task_deadline_seconds)
 
-    def run[T](self, coroutine: Coroutine[object, None, T]) -> T:
-        task = self._loop.create_task(self._within_deadline(coroutine))
+    def run[T](self, coroutine: Coroutine[object, None, T], deadline_seconds: float) -> T:
+        task = self._loop.create_task(_within(deadline_seconds, coroutine))
         try:
             return self._loop.run_until_complete(task)
         except BaseException:
@@ -31,14 +34,20 @@ class WorkerRuntime:
                     self._loop.run_until_complete(task)
             raise
 
-    async def _within_deadline[T](self, coroutine: Coroutine[object, None, T]) -> T:
-        # Cancelling inside the loop is safe; the signal behind the soft time limit is not.
-        async with asyncio.timeout(self.settings.task_deadline_seconds):
-            return await coroutine
-
     def close(self) -> None:
-        self.run(self.database.dispose())
+        self.run(self.http.aclose(), self.settings.task_deadline_seconds)
+        self.run(self.database.dispose(), self.settings.task_deadline_seconds)
         self._loop.close()
+
+
+async def _within[T](deadline_seconds: float, coroutine: Coroutine[object, None, T]) -> T:
+    # Cancelling inside the loop is safe; the signal behind the soft time limit is not.
+    async with asyncio.timeout(deadline_seconds):
+        return await coroutine
+
+
+async def open_http_client() -> httpx2.AsyncClient:
+    return httpx2.AsyncClient()
 
 
 _runtimes: list[WorkerRuntime] = []
@@ -54,7 +63,16 @@ def close_runtime() -> None:
 
 
 def run_in_worker[T](job: Callable[[WorkerRuntime], Coroutine[object, None, T]]) -> T:
+    runtime = _process_runtime()
+    return runtime.run(job(runtime), runtime.settings.task_deadline_seconds)
+
+
+def run_slow_in_worker[T](job: Callable[[WorkerRuntime], Coroutine[object, None, T]]) -> T:
+    runtime = _process_runtime()
+    return runtime.run(job(runtime), runtime.settings.slow_task_deadline_seconds)
+
+
+def _process_runtime() -> WorkerRuntime:
     if not _runtimes:
         raise RuntimeError("This process has no worker runtime")
-    runtime = _runtimes[0]
-    return runtime.run(job(runtime))
+    return _runtimes[0]

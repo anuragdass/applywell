@@ -1,13 +1,31 @@
 from collections.abc import Sequence
+from datetime import datetime, timedelta
 from itertools import batched
 from uuid import UUID
 
-from sqlalchemy import String, all_, any_, func, literal, or_, select, update
+from sqlalchemy import (
+    ColumnElement,
+    DateTime,
+    String,
+    all_,
+    any_,
+    func,
+    literal,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.dialects.postgresql import ARRAY, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.db.models import JobBoardRecord, JobPostingRecord
-from applywell.schemas.job_boards import BoardRead, JobBoard, JobBoardAddress, RefreshSummary
+from applywell.schemas.job_boards import (
+    BoardClaim,
+    BoardRead,
+    JobBoard,
+    JobBoardAddress,
+    RefreshSummary,
+)
 from applywell.schemas.jobs import (
     BoardListing,
     FeedFailure,
@@ -59,6 +77,58 @@ async def add_job_board(session: AsyncSession, address: JobBoardAddress) -> JobB
     if record is None:
         raise JobBoardExistsError(_ALREADY_STORED)
     return JobBoard.model_validate(record)
+
+
+async def due_board_ids(session: AsyncSession, limit: int) -> Sequence[UUID]:
+    due = await session.scalars(
+        select(JobBoardRecord.id)
+        .where(JobBoardRecord.next_refresh_at <= func.now())
+        .order_by(JobBoardRecord.next_refresh_at, JobBoardRecord.id)
+        .limit(limit)
+    )
+    return due.all()
+
+
+async def claim_board_refresh(
+    session: AsyncSession, board_id: UUID, lease_seconds: float
+) -> BoardClaim | None:
+    result = await session.execute(
+        update(JobBoardRecord)
+        .where(
+            JobBoardRecord.id == board_id,
+            JobBoardRecord.next_refresh_at <= func.clock_timestamp(),
+        )
+        .values(
+            next_refresh_at=_from_now(lease_seconds),
+            unfinished_claims=JobBoardRecord.unfinished_claims + 1,
+        )
+        .returning(JobBoardRecord.next_refresh_at, JobBoardRecord.unfinished_claims)
+    )
+    row = result.one_or_none()
+    if row is None:
+        return None
+    leased_until, attempt = row
+    return BoardClaim(board_id=board_id, leased_until=leased_until, attempt=attempt)
+
+
+async def schedule_board_refresh(
+    session: AsyncSession, claim: BoardClaim, delay_seconds: float
+) -> bool:
+    # The lease end identifies the claim: a newer claim or schedule has replaced it.
+    scheduled = await session.scalar(
+        update(JobBoardRecord)
+        .where(
+            JobBoardRecord.id == claim.board_id,
+            JobBoardRecord.next_refresh_at == claim.leased_until,
+        )
+        .values(next_refresh_at=_from_now(delay_seconds), unfinished_claims=0)
+        .returning(JobBoardRecord.id)
+    )
+    return scheduled is not None
+
+
+def _from_now(seconds: float) -> ColumnElement[datetime]:
+    return func.clock_timestamp(type_=DateTime(timezone=True)) + timedelta(seconds=seconds)
 
 
 async def start_board_read(session: AsyncSession, board_id: UUID) -> BoardRead:
