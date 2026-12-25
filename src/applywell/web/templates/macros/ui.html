@@ -1,9 +1,9 @@
-{% macro icon(name) %}
-<span class="icon icon--{{ name }}" aria-hidden="true">{% include "icons/" ~ name ~ ".svg" %}</span>
+{% macro icon(name, size="md", label=none) %}
+<span class="icon icon--{{ size }}"{% if label %} role="img" aria-label="{{ label }}"{% else %} aria-hidden="true"{% endif %}>{% include "icons/" ~ name ~ ".svg" %}</span>
 {% endmacro %}
 
 {% macro brand() %}
-<span class="brand"><img class="brand__logo" src="/static/logo.svg" alt="" width="24" height="24"><span>{{ product_name }}</span></span>
+<span class="brand"><img class="brand__logo" src="/static/logo.svg" alt="" width="28" height="28"><span>{{ product_name }}</span></span>
 {% endmacro %}
 
 {% macro button(label, variant="primary", icon_name=none, busy_label=none, id=none) %}
@@ -28,7 +28,7 @@
   <input class="field__input" id="{{ name }}" name="{{ name }}" type="{{ type }}"
     autocomplete="{{ autocomplete }}" required{% if value %} value="{{ value }}"{% endif %}{% if email %} inputmode="email"{% endif %}{% if email or revealable %} autocapitalize="none" spellcheck="false"{% endif %}{% if autofocus %} autofocus{% endif %}{% if errors %} aria-invalid="true" aria-describedby="{{ name }}-error"{% elif hint %} aria-describedby="{{ name }}-hint"{% endif %}>
   {% if errors %}
-  <p class="field__error" id="{{ name }}-error">{{ icon("circle-alert") }}<span class="field__messages">
+  <p class="field__error" id="{{ name }}-error">{{ icon("circle-alert", size="sm") }}<span class="field__messages">
     {% for error in errors %}
     <span>{{ error }}</span>
     {% endfor %}
@@ -58,7 +58,7 @@
 
 {% macro empty_state(icon_name, title, message) %}
 <div class="empty">
-  {{ icon(icon_name) }}
+  {{ icon(icon_name, size="lg") }}
   <p class="empty__title">{{ title }}</p>
   <p class="empty__message">{{ message }}</p>
 </div>
