@@ -19,7 +19,7 @@ from applywell.db.profile_facts import (
     save_user_fact,
 )
 from applywell.schemas.profile import WORK_ELIGIBILITY_KINDS, FullName, ProposedFact
-from tests.conftest import add_account, eventually, is_blocked_on_a_lock
+from tests.conftest import add_account, delete_account, eventually, is_blocked_on_a_lock
 
 NAME = FullName(name="Jane Doe")
 ONE_NAME_INDEX = "uq_profile_facts_one_full_name"
@@ -58,11 +58,6 @@ async def save_and_give_up_quickly(database: Database, account_id: UUID, name: s
     async with database.unit_of_work() as session:
         await session.execute(text("SET LOCAL statement_timeout = 200"))
         await save_user_fact(session, account_id, FullName(name=name))
-
-
-async def delete_account(database: Database, account_id: UUID) -> None:
-    async with database.unit_of_work() as session:
-        await session.execute(delete(AccountRecord).where(AccountRecord.id == account_id))
 
 
 async def owners(database: Database) -> list[UUID]:

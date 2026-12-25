@@ -17,7 +17,7 @@ from applywell.db.events import (
 )
 from applywell.db.models import AccountRecord, AgentStateRecord, EventRecord
 from applywell.schemas.events import AgentStateChanged
-from tests.conftest import add_account, eventually, is_blocked_on_a_lock
+from tests.conftest import add_account, delete_account, eventually, is_blocked_on_a_lock
 
 
 @pytest.fixture
@@ -35,11 +35,6 @@ async def publish(database: Database, account_id: UUID) -> int:
         return await publish_event(
             session, account_id, "agent_state_changed", AgentStateChanged(paused=True)
         )
-
-
-async def delete_account(database: Database, account_id: UUID) -> None:
-    async with database.unit_of_work() as session:
-        await session.execute(delete(AccountRecord).where(AccountRecord.id == account_id))
 
 
 async def prune(database: Database, keep: int) -> None:

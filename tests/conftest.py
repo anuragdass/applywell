@@ -8,11 +8,12 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from pydantic import SecretStr
-from sqlalchemy import text
+from sqlalchemy import delete, text
 
 from applywell.config import Settings
 from applywell.db.accounts import create_account
 from applywell.db.connection import Database
+from applywell.db.models import AccountRecord
 from applywell.schemas.accounts import NewAccount
 from applywell.services import rate_limit
 from tests.parallel import (
@@ -79,6 +80,11 @@ async def add_account(
     async with database.unit_of_work() as session:
         new_account = NewAccount(email=email, password_hash=password_hash or UNUSABLE_HASH)
         return (await create_account(session, new_account)).id
+
+
+async def delete_account(database: Database, account_id: UUID) -> None:
+    async with database.unit_of_work() as session:
+        await session.execute(delete(AccountRecord).where(AccountRecord.id == account_id))
 
 
 async def count_blocked_on_a_lock(database: Database) -> int:
