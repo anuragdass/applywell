@@ -1,7 +1,7 @@
 import asyncio
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractContextManager, nullcontext
-from datetime import datetime, timedelta
+from datetime import timedelta
 from uuid import UUID, uuid7
 
 import httpx2
@@ -25,6 +25,7 @@ from applywell.services.board_refresh import (
     give_up_if_interrupted,
     refresh_claimed_board,
 )
+from tests.conftest import database_time
 from tests.job_feeds import greenhouse_job
 from tests.services.test_job_boards import (
     Respond,
@@ -36,13 +37,6 @@ from tests.services.test_job_boards import (
 )
 
 LEASE_SECONDS = 300
-
-
-async def database_time(database: Database) -> datetime:
-    async with database.unit_of_work() as session:
-        moment = await session.scalar(select(func.clock_timestamp()))
-    assert isinstance(moment, datetime)
-    return moment
 
 
 async def set_due(database: Database, board_id: UUID, from_now: timedelta) -> None:

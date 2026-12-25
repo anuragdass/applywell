@@ -1,6 +1,6 @@
 """An invented person's resume, as files, as a faithful model's answer and as stored."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -10,9 +10,12 @@ from applywell.db.connection import Database
 from applywell.db.models import ResumeRecord
 from applywell.schemas.resume_facts import CheckedResume
 from applywell.services.resumes import keep_resume
+from tests.conftest import database_time
 from tests.services.resume_facts.claims import entry, names, stated
 from tests.services.resume_text.files import Page, docx, lines_down, paragraph, pdf
 
+LONGEST_STRETCH = 1.1
+LONGEST_WAIT_SECONDS = 3600
 FILE_STEM = "my-invented-cv"
 LINES = (
     "Asha Testperson",
@@ -39,6 +42,7 @@ class StoredReading(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     failure: str | None
+    uploaded_at: datetime
     unfinished_claims: int
     next_reading_at: datetime | None
     leased_until: datetime | None
@@ -67,3 +71,21 @@ async def stored_reading(database: Database, resume_id: UUID) -> StoredReading:
             )
         )
         return StoredReading.model_validate(result.one())
+
+
+async def assert_due_in(
+    database: Database, resume_id: UUID, seconds: float, attempts_spent: int, *, since: datetime
+) -> None:
+    """since is the database's time before the wait was set: exact on a slow machine too."""
+    stored = await stored_reading(database, resume_id)
+    now = await database_time(database)
+    assert (stored.failure, stored.leased_until, stored.read_at) == (None, None, None)
+    assert stored.unfinished_claims == attempts_spent
+    assert stored.next_reading_at is not None
+    longest = seconds
+    if attempts_spent == 0:
+        # A wait without a spent attempt is as long as the upload is old, and that grows meanwhile.
+        age = (now - stored.uploaded_at).total_seconds()
+        longest = max(seconds, min(age, LONGEST_WAIT_SECONDS))
+    assert stored.next_reading_at - since >= timedelta(seconds=seconds)
+    assert stored.next_reading_at - now <= timedelta(seconds=longest * LONGEST_STRETCH)

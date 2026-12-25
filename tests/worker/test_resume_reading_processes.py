@@ -21,11 +21,12 @@ from applywell.schemas.stored_resumes import ReadingFailure
 from applywell.worker.resume_tasks import READ_RESUME_TASK, SWEEP_RESUMES_TASK
 from applywell.worker.tasks import HEARTBEAT_TASK, REFRESH_BOARD_TASK
 from tests.clients.model_server import ModelServer, model_server
-from tests.conftest import add_account, eventually
+from tests.conftest import add_account, database_time, eventually
 from tests.services.reading_samples import (
     ANSWER,
     PRIVATE_WORDS,
     StoredReading,
+    assert_due_in,
     stored_reading,
     upload,
 )
@@ -245,13 +246,11 @@ async def test_a_used_up_quota_is_waited_out_as_the_provider_says(rig: Rig) -> N
     log = rig.folder / "slow.log"
 
     async with slow_worker(rig.celery_app, log, rig.server):
+        since = await database_time(rig.database)
         rig.send_reading(resume_id)
         await logged(log, "succeeded in")
 
-    stored = await stored_reading(rig.database, resume_id)
-    assert (stored.failure, stored.unfinished_claims, stored.leased_until) == (None, 0, None)
-    assert stored.seconds_until_due is not None
-    assert 3500 < stored.seconds_until_due <= 3960
+    await assert_due_in(rig.database, resume_id, 3600, attempts_spent=0, since=since)
     warning = f"WARNING applywell.worker.resume_tasks Resume {resume_id} not read (QuotaUsedUpError"
     assert log.read_text().count(warning) == 1
     assert "Traceback" not in log.read_text()
@@ -299,13 +298,11 @@ async def test_a_provider_that_does_not_serve_makes_the_resume_wait_with_one_pla
     log = rig.folder / "slow.log"
 
     async with slow_worker(rig.celery_app, log, rig.server, LLM_MAX_RETRIES="0"):
+        since = await database_time(rig.database)
         rig.send_reading(resume_id)
         await logged(log, "succeeded in")
 
-    stored = await stored_reading(rig.database, resume_id)
-    assert (stored.failure, stored.unfinished_claims, stored.leased_until) == (None, 0, None)
-    assert stored.seconds_until_due is not None
-    assert 50 < stored.seconds_until_due <= 66
+    await assert_due_in(rig.database, resume_id, 60, attempts_spent=0, since=since)
     [warning] = [line for line in log.read_text().splitlines() if "WARNING applywell" in line]
     assert warning.endswith(f"Resume {resume_id} not read (ModelProviderError, {cause})")
     assert_no_resume_data(log)

@@ -1,6 +1,7 @@
 import asyncio
 import os
 from collections.abc import AsyncGenerator, Awaitable, Callable
+from datetime import datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -9,7 +10,7 @@ from alembic import command
 from alembic.config import Config
 from langchain_core.messages import AIMessage
 from pydantic import SecretStr
-from sqlalchemy import delete, text
+from sqlalchemy import delete, func, select, text
 
 from applywell.clients import chat_model
 from applywell.clients.chat_model import CandidateModel
@@ -63,6 +64,13 @@ async def eventually(condition: Callable[[], Awaitable[bool]], timeout_seconds: 
             if await condition():
                 return
             await asyncio.sleep(0.05)
+
+
+async def database_time(database: Database) -> datetime:
+    async with database.unit_of_work() as session:
+        moment = await session.scalar(select(func.clock_timestamp()))
+    assert isinstance(moment, datetime)
+    return moment
 
 
 async def count_connections(database: Database, application_name: str) -> int:
