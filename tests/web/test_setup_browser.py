@@ -39,14 +39,9 @@ def work_question(page: Page, country: str, question: str) -> Locator:
     in_place = "the United States" if country == "United States" else country
     text = {
         "authorized": f"Are you legally allowed to work in {in_place} now?",
-        "sponsorship": (
-            f"Will you need an employer to sponsor a visa for you to work in {in_place}, "
-            "now or in the future?"
-        ),
+        "sponsorship": f"Will you need visa sponsorship in {in_place}, now or in the future?",
     }[question]
-    return page.get_by_role("group", name=country, exact=True).get_by_role(
-        "radiogroup", name=text, exact=True
-    )
+    return page.get_by_role("radiogroup", name=text, exact=True)
 
 
 async def answer_work_questions(
@@ -104,7 +99,7 @@ async def test_without_javascript_and_by_keyboard_mistakes_are_shown_and_correct
 
         summary = page.get_by_role("group", name="5 things to correct")
         await expect(summary).to_be_focused()
-        await expect(summary).to_contain_text("Nothing has been saved yet.")
+        await expect(summary).to_contain_text("Nothing from this page has been saved.")
         await expect(page.get_by_label("City you live in")).to_have_value("नाशिक")
         await assert_no_sideways_scroll(page)
 
@@ -171,7 +166,8 @@ async def test_a_skipped_step_does_not_come_back_after_signing_in_again(app: Run
         await page.get_by_label("Password", exact=True).fill(PASSWORD)
         await page.get_by_role("button", name="Sign in").click()
         await expect(page).to_have_url(f"{app.url}/")
-        await page.goto(f"{app.url}/setup/work-eligibility")
+        await page.get_by_role("link", name="Answer now").click()
+        await expect(page).to_have_url(f"{app.url}/setup/work-eligibility")
         await expect(page.get_by_role("radiogroup")).to_have_count(4)
         await chromium.close()
 
@@ -221,14 +217,23 @@ async def test_a_choice_made_by_accident_is_undone_without_losing_the_other_coun
         await expect(page).to_have_url(f"{app.url}/setup/work-eligibility")
 
         await answer_work_questions(page, "United States", authorized="Yes", sponsorship="No")
-        sponsorship = work_question(page, "India", "sponsorship")
         authorized = work_question(page, "India", "authorized")
+        later = page.get_by_role("group", name="India", exact=True).get_by_role("checkbox")
+        await expect(later).to_be_checked()
         await authorized.get_by_label("Yes", exact=True).check()
+        if scripts:
+            await expect(later).not_to_be_checked()
+        await later.check()
+        if scripts:
+            await expect(authorized.get_by_label("Yes", exact=True)).not_to_be_checked()
         await page.get_by_role("button", name="Save and continue").click()
-        await expect(page.get_by_role("group", name="1 thing to correct")).to_be_visible()
-        await expect(sponsorship.get_by_label("Answer later")).to_be_checked()
-        await authorized.get_by_label("Answer later").check()
-        await page.get_by_role("button", name="Save and continue").click()
+        if not scripts:
+            await expect(page.get_by_role("group", name="1 thing to correct")).to_be_focused()
+            await expect(authorized.get_by_label("Yes", exact=True)).to_be_checked()
+            await expect(later).to_have_accessible_name(
+                "Answer the India questions later and remove the answers above"
+            )
+            await page.get_by_role("button", name="Save and continue").click()
 
         await expect(page).to_have_url(f"{app.url}/")
         await chromium.close()
@@ -238,6 +243,55 @@ async def test_a_choice_made_by_accident_is_undone_without_losing_the_other_coun
         WorkEligibility.for_market("us", authorized=True, needs_sponsorship=False),
     )
     assert questions.skipped == {"india"}
+
+
+async def test_choosing_later_or_an_answer_takes_back_the_other_and_its_errors(
+    app: RunningApp,
+) -> None:
+    await app.complete_basics()
+    account_id = await app.create_account()
+    both = Markets(markets=frozenset({"india", "us"}))
+    await save_user_fact(account_id, both, database=app.context.database)
+    async with async_playwright() as playwright:
+        chromium = await playwright.chromium.launch()
+        page = await chromium.new_page(viewport=PHONE_SCREEN)
+        await page.goto(f"{app.url}/login")
+        await fill_access_form(page)
+        await page.get_by_role("button", name="Sign in").click()
+        await expect(page).to_have_url(f"{app.url}/setup/work-eligibility")
+        await page.get_by_role("button", name="Save and continue").click()
+        await expect(page.locator(".field__error")).to_have_count(4)
+        later = page.get_by_label("Answer the India questions later")
+        authorized = work_question(page, "India", "authorized")
+
+        await later.check()
+        await expect(
+            page.locator("#india_authorized-error, #india_sponsorship-error")
+        ).to_have_count(0)
+        await expect(page.get_by_role("group", name="2 things left to correct")).to_be_visible()
+        await authorized.get_by_label("No", exact=True).check()
+
+        await expect(later).not_to_be_checked()
+        await expect(authorized.get_by_label("No", exact=True)).to_be_checked()
+        await chromium.close()
+
+
+async def test_yes_and_no_share_a_line_until_large_text_needs_the_room(app: RunningApp) -> None:
+    async with async_playwright() as playwright:
+        chromium = await playwright.chromium.launch()
+        page = await chromium.new_page(viewport=PHONE_SCREEN)
+        await sign_up_to_basics(page, app)
+        await fill_basics(page)
+        await page.get_by_role("button", name="Save and continue").click()
+        choices = page.get_by_role("radiogroup").first.locator(".choice")
+
+        for text_size, lines in (("100%", 1), ("200%", 2)):
+            await page.evaluate("size => document.documentElement.style.fontSize = size", text_size)
+            boxes = [await choice.bounding_box() for choice in await choices.all()]
+            assert len({box["y"] for box in boxes if box}) == lines
+            assert all(box and box["height"] >= 44 for box in boxes)
+            await assert_no_sideways_scroll(page)
+        await chromium.close()
 
 
 async def test_the_code_follows_the_country_until_the_person_chooses_one(app: RunningApp) -> None:

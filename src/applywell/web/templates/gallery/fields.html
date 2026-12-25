@@ -47,6 +47,8 @@
       {{ forms.checkboxes(prefix ~ "places-off", "Which of these suit you?", places, selected=("remote",), disabled_reason="Add a resume first.") }}
       {{ forms.radios(prefix ~ "place-hover", "Pointer over the first", places, state="hover") }}
       {{ forms.checkboxes(prefix ~ "places-focus", "Keyboard focus on the first", places, state="focus") }}
+      {{ forms.checkbox(prefix ~ "later", "Answer these questions later") }}
+      {{ forms.checkbox(prefix ~ "later-wrong", "Answer these questions later", checked=true, errors=("You answered and also chose later. Untick later to keep your answers.",)) }}
       {{ forms.yes_no(prefix ~ "visa", "Do you need the employer to sponsor a visa?") }}
       {{ forms.yes_no(prefix ~ "visa-answered", "Do you need the employer to sponsor a visa?", value="no") }}
       {{ forms.yes_no(prefix ~ "visa-wrong", "Do you need the employer to sponsor a visa?", errors=("Choose yes or no.",), hint="Employers ask this about the country the job is in.") }}

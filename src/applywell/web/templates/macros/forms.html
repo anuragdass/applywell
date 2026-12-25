@@ -64,6 +64,21 @@
 {{ _choices("checkbox", name, legend, options, selected, **kwargs) }}
 {% endmacro %}
 
+{% macro checkbox(name, label, value="yes", checked=false, errors=(), attributes={}) %}
+{% if not label or not label|trim %}{{ reject("A checkbox needs a label") }}{% endif %}
+<div class="field">
+  {{ _notes(name, errors, none, none) }}
+  {{ _choice("checkbox", label, dict({
+      "id": name,
+      "name": name,
+      "value": value,
+      "checked": "" if checked else none,
+      "aria-invalid": "true" if errors else none,
+      "aria-describedby": _described_by(name, errors, none, none)|trim or none,
+    }, **attributes)) }}
+</div>
+{% endmacro %}
+
 {% macro radios(name, legend, options, value=none) %}
 {{ _choices("radio", name, legend, options, (value,), **kwargs) }}
 {% endmacro %}
@@ -193,23 +208,26 @@
   {{ _notes(id, errors, hint, disabled_reason) }}
   <div class="choices{% if side_by_side %} choices--side-by-side{% endif %}">
     {% for value, text in options.items() %}
-    <label class="choice"{{ {"data-state": state if loop.first else none}|xmlattr }}>
-      <span class="choice__box"><input class="choice__input"{{ {
-          "type": type,
-          "id": id if loop.first else id ~ "-option-" ~ loop.index,
-          "name": name,
-          "value": value,
-          "checked": "" if value in selected else none,
-          "required": "" if radio and not optional else none,
-          "disabled": "" if disabled_reason else none,
-          "autofocus": "" if autofocus and loop.first else none,
-          "aria-invalid": "true" if errors and not radio else none,
-        }|xmlattr }}>{% if not radio %}{{ ui.icon("check", size="sm") }}{% endif %}</span>
-      <span class="choice__text">{{ text }}</span>
-    </label>
+    {{ _choice(type, text, {
+        "id": id if loop.first else id ~ "-option-" ~ loop.index,
+        "name": name,
+        "value": value,
+        "checked": "" if value in selected else none,
+        "required": "" if radio and not optional else none,
+        "disabled": "" if disabled_reason else none,
+        "autofocus": "" if autofocus and loop.first else none,
+        "aria-invalid": "true" if errors and not radio else none,
+      }, state=state if loop.first else none) }}
     {% endfor %}
   </div>
 </fieldset>
+{% endmacro %}
+
+{% macro _choice(type, text, attributes, state=none) %}
+<label class="choice"{{ {"data-state": state}|xmlattr }}>
+  <span class="choice__box"><input class="choice__input" type="{{ type }}"{{ attributes|xmlattr }}>{% if type == "checkbox" %}{{ ui.icon("check", size="sm") }}{% endif %}</span>
+  <span class="choice__text">{{ text }}</span>
+</label>
 {% endmacro %}
 
 {% macro _shared(id, name, errors, hint, optional, autofocus, readonly, disabled_reason) %}

@@ -18,6 +18,9 @@
     hx-trigger="sse:state, sse:worker, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body">
     {% include "partials/agent_status.html" %}
   </section>
+  {% if skipped_places and not unfinished_step %}
+  <p class="muted">You skipped work permission for {{ skipped_places|join(" and ") }}. {{ ui.link("Answer now", skipped_step.path, icon_name="arrow-right") }}</p>
+  {% endif %}
   <section aria-labelledby="applications-heading">
     <h2 class="section-title" id="applications-heading">Applications</h2>
     <div class="panel">

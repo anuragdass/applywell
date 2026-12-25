@@ -221,8 +221,10 @@ class WorkEligibilityForm(BaseModel):
 
     us_authorized: str = Field(default="", repr=False)
     us_sponsorship: str = Field(default="", repr=False)
+    us_later: str = Field(default="", repr=False)
     india_authorized: str = Field(default="", repr=False)
     india_sponsorship: str = Field(default="", repr=False)
+    india_later: str = Field(default="", repr=False)
 
     def answers_for(self, market: Market) -> tuple[str, str]:
         match market:
@@ -230,6 +232,15 @@ class WorkEligibilityForm(BaseModel):
                 return self.us_authorized, self.us_sponsorship
             case "india":
                 return self.india_authorized, self.india_sponsorship
+            case _:
+                assert_never(market)
+
+    def later_for(self, market: Market) -> str:
+        match market:
+            case "us":
+                return self.us_later
+            case "india":
+                return self.india_later
             case _:
                 assert_never(market)
 
@@ -291,3 +302,6 @@ class WorkEligibilityQuestions(ProfileModel):
     def answer_for(self, market: Market) -> WorkEligibility | None:
         kind = work_eligibility_kind(market)
         return next((answer for answer in self.answers if answer.kind == kind), None)
+
+    def can_leave_for_later(self, market: Market) -> bool:
+        return len(self.markets) > 1 and self.answer_for(market) is None

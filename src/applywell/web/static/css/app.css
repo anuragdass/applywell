@@ -205,6 +205,7 @@
   --size-dot: 0.625rem;
   --size-logo: 1.75rem;
 
+  --width-choice: 6rem;
   --width-action: 7.5rem;
   --width-input: 8rem;
   --width-sidebar: 15rem;
@@ -764,6 +765,10 @@ ul {
   font: var(--type-label);
 }
 
+p > .link.link--standalone {
+  margin-block: calc(var(--space-3) * -1);
+}
+
 .form,
 .field-group__fields {
   display: flex;
@@ -1279,7 +1284,7 @@ html:not(.can-upload) .file[data-view="empty"]:not([data-state]) .file__body {
 }
 
 .choices--side-by-side {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--width-action)), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--width-choice)), 1fr));
 }
 
 .choice {
@@ -1306,6 +1311,10 @@ html:not(.can-upload) .file[data-view="empty"]:not([data-state]) .file__body {
 .choice:has(:checked) {
   background: var(--ground-selected);
   border-color: var(--mark);
+}
+
+.choice:has([aria-invalid="true"]:checked) {
+  border-color: var(--edge-choice);
 }
 
 .choice:has(:focus-visible) {

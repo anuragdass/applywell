@@ -200,7 +200,7 @@ async def test_every_mistake_is_shown_with_what_was_typed_and_nothing_is_saved(
     assert element(empty.text, "markets").attributes["aria-invalid"] == "true"
     described = [item.attributes.get("aria-describedby") for item in elements(empty.text)]
     assert "markets-hint markets-error" in described
-    assert "Nothing has been saved yet." in empty.text
+    assert "Nothing from this page has been saved." in empty.text
     assert summary_links(empty.text) == [
         "#full_name",
         "#country",
