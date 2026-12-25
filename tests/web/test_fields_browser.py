@@ -1,9 +1,32 @@
 import pytest
-from playwright.async_api import BrowserContext, Page, expect
+from playwright.async_api import BrowserContext, Page, async_playwright, expect
 
+from applywell.web.design_tokens import READABLE_TEXT, VISIBLE_EDGE
 from tests.web.conftest import EMAIL, RunningApp
-from tests.web.test_browser import fill_access_form, fill_basics, password_field
+from tests.web.test_browser import (
+    MEASURE_CONTRAST,
+    fill_access_form,
+    fill_basics,
+    password_field,
+)
 
+TEXT_CONTRAST = f"""() => {{{MEASURE_CONTRAST}
+  const words = "label, legend, p, .control__input, .choice__text, .field__optional, .button, a";
+  return [...document.querySelectorAll("#fields :is(" + words + ")")].map((item) => [
+    item.className + " " + item.id + " " + item.textContent.trim().slice(0, 40),
+    contrast(ground(item), getComputedStyle(item).color),
+  ]);
+}}"""
+EDGE_CONTRAST = f"""() => {{{MEASURE_CONTRAST}
+  const boxes = ".control:not(:has([readonly], :disabled)), .choice__input:not(:disabled)";
+  return [...document.querySelectorAll("#fields :is(" + boxes + ")")].flatMap((item) => {{
+    const edge = getComputedStyle(item).borderTopColor;
+    return [item, item.parentElement].map((side) => [
+      item.className + " " + (item.id || item.querySelector("[id]").id),
+      item.matches(":checked") && side === item ? 21 : contrast(ground(side), edge),
+    ]);
+  }});
+}}"""
 SIDEWAYS = "document.documentElement.scrollWidth - document.documentElement.clientWidth"
 STICKING_OUT = """() => {
   const edge = document.querySelector(".panel").getBoundingClientRect().right;
@@ -12,6 +35,10 @@ STICKING_OUT = """() => {
     .map((item) => item.className + " " + item.textContent.trim());
 }"""
 TWICE_AS_LARGE = 'document.styleSheets[0].insertRule("html { font-size: 200% }")'
+FRAME = """item => {
+  const style = getComputedStyle(item.closest(".control, .choice"));
+  return [style.backgroundColor, style.borderColor, style.outlineStyle, style.outlineColor];
+}"""
 
 
 async def send_empty(page: Page, button: str) -> None:
@@ -25,6 +52,102 @@ async def open_basics(page: Page, app: RunningApp) -> None:
     await fill_access_form(page)
     await page.get_by_role("button", name="Create account").click()
     await expect(page).to_have_url(f"{app.url}/setup/basics")
+
+
+async def test_fields_are_readable_and_their_edges_visible_on_every_ground(
+    browser: BrowserContext, quiet_app: RunningApp
+) -> None:
+    page = await browser.new_page()
+    await page.goto(f"{quiet_app.url}/gallery")
+
+    words: list[tuple[str, float]] = await page.evaluate(TEXT_CONTRAST)
+    edges: list[tuple[str, float]] = await page.evaluate(EDGE_CONTRAST)
+
+    assert len(words) > 300
+    assert len(edges) > 200
+    assert [item for item in words if item[1] < READABLE_TEXT] == []
+    assert [item for item in edges if item[1] < VISIBLE_EDGE] == []
+
+
+async def test_fields_are_big_enough_to_touch_and_do_not_make_a_phone_zoom(
+    browser: BrowserContext, quiet_app: RunningApp
+) -> None:
+    page = await browser.new_page()
+    await page.set_viewport_size({"width": 320, "height": 800})
+    await page.goto(f"{quiet_app.url}/gallery")
+
+    heights: list[float] = await page.locator(
+        "#fields :is(.control, .choice, .control .button)"
+    ).evaluate_all("items => items.filter((i) => i.offsetWidth).map((item) => item.offsetHeight)")
+    sizes: list[float] = await page.locator("#fields .control__input").evaluate_all(
+        "items => items.map((item) => parseFloat(getComputedStyle(item).fontSize))"
+    )
+
+    assert min(heights) >= 44
+    assert min(sizes) >= 16
+
+
+@pytest.mark.parametrize("ground", ["page", "on-attention"])
+async def test_the_gallery_shows_the_field_states_a_pointer_and_the_keyboard_cause(
+    browser: BrowserContext, quiet_app: RunningApp, ground: str
+) -> None:
+    page = await browser.new_page()
+    await page.emulate_media(reduced_motion="reduce")
+    await page.goto(f"{quiet_app.url}/gallery")
+
+    for real, hovered, focused in (
+        ("filled", "hover", "focus"),
+        ("list-long", "list-hover", "list-focus"),
+        ("visa", "place-hover", "places-focus"),
+    ):
+        control = page.locator(f"#light-{ground}-{real}")
+        rest = await control.evaluate(FRAME)
+        await control.hover()
+        shown = await page.locator(f"#light-{ground}-{hovered}").evaluate(FRAME)
+        assert await control.evaluate(FRAME) == shown != rest
+        await page.mouse.move(0, 0)
+        await control.focus()
+        shown = await page.locator(f"#light-{ground}-{focused}").evaluate(FRAME)
+        assert await control.evaluate(FRAME) == shown != rest
+
+
+async def test_the_links_to_mistakes_are_big_enough_to_touch(quiet_app: RunningApp) -> None:
+    async with async_playwright() as playwright:
+        chromium = await playwright.chromium.launch()
+        context = await chromium.new_context(has_touch=True, is_mobile=True)
+        page = await context.new_page()
+        await page.goto(f"{quiet_app.url}/gallery")
+
+        heights: list[float] = await page.locator("#light-summary a").evaluate_all(
+            "links => links.map((link) => link.getBoundingClientRect().height)"
+        )
+
+        assert len(heights) == 3
+        assert min(heights) >= 44
+        await chromium.close()
+
+
+async def test_yes_and_no_share_a_line_only_where_both_fit(
+    browser: BrowserContext, quiet_app: RunningApp
+) -> None:
+    page = await browser.new_page()
+    await page.goto(f"{quiet_app.url}/gallery")
+    question = page.locator(".choices", has=page.locator("#light-page-visa"))
+    choices = question.locator(".choice")
+
+    async def tops() -> list[float]:
+        found: list[float] = await choices.evaluate_all(
+            "items => items.map((item) => item.offsetTop)"
+        )
+        return found
+
+    yes, no = await tops()
+    assert yes == no
+
+    await page.set_viewport_size({"width": 320, "height": 640})
+    await page.evaluate(TWICE_AS_LARGE)
+    yes, no = await tops()
+    assert yes < no
 
 
 @pytest.mark.parametrize("width", [320, 360])
@@ -254,3 +377,17 @@ async def test_a_shown_password_is_sent_from_a_password_field(
 
     assert await page.evaluate("window.sentFrom") == "password"
     await expect(page.get_by_role("button", name="Show password")).to_be_visible()
+
+
+async def test_forced_colours_keep_choices_and_errors_apart(
+    browser: BrowserContext, quiet_app: RunningApp
+) -> None:
+    page = await browser.new_page()
+    await page.emulate_media(forced_colors="active")
+    await page.goto(f"{quiet_app.url}/gallery")
+    width = "item => getComputedStyle(item.closest('.control, .choice')).borderTopWidth"
+
+    await expect(page.locator("#light-page-places")).to_have_css("appearance", "auto")
+    assert await page.locator("#light-page-wrong").evaluate(width) == "2px"
+    assert await page.locator("#light-page-filled").evaluate(width) == "1px"
+    assert await page.locator("#light-page-places").evaluate(width) == "2px"

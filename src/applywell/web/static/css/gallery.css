@@ -662,13 +662,15 @@
   max-width: var(--width-wrap);
 }
 
-.button-ground {
+.button-ground,
+.field-ground {
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
 }
 
-.button-ground:is(.on-accent, .on-attention) {
+.button-ground:is(.on-accent, .on-attention),
+.field-ground.on-attention {
   padding: var(--space-2);
   border-radius: var(--radius-lg);
 }
@@ -703,9 +705,16 @@
   font: var(--type-caption);
 }
 
+.field-samples {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--width-wrap)), 1fr));
+  gap: var(--space-6) var(--space-4);
+}
+
 @media (min-width: 48rem) {
   .theme,
-  .button-ground:is(.on-accent, .on-attention) {
+  .button-ground:is(.on-accent, .on-attention),
+  .field-ground.on-attention {
     padding: var(--space-4);
   }
 }

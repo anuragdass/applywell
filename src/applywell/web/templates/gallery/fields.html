@@ -1,0 +1,79 @@
+{% import "macros/ui.html" as ui %}
+{% import "macros/forms.html" as forms %}
+<div class="gallery__intro stack">
+  <p>The label stands above the field and stays there. The hint, and what has to be corrected, stand between the two, where the phone’s keyboard and a password manager do not cover them.</p>
+  <p>Nothing is marked as required. A field that can be left empty says “optional”. No choice is made in advance.</p>
+  <p>A mistake is marked with an icon, words and a thicker red edge. When the person has changed the field and moves on, the mark goes away. Whether it is right now is checked when they save.</p>
+  <p>Fields stand on the page, in a panel and on yellow. Cobalt reports work in progress, so it asks nothing.</p>
+</div>
+{% set answer = "I have spent five years building services that other teams depend on.\n\nI would like to do that work at a larger scale." %}
+{% set countries = {"in": "India", "us": "United States", "cd": "Democratic Republic of the Congo and every place whose name is long"} %}
+{% set places = {"remote": "Remote", "hybrid": "Some days in the office", "office": "In the office"} %}
+{% for theme, theme_name in (("light", "Light"), ("dark", "Dark")) %}
+<div class="theme theme--{{ theme }}">
+  <h3>{{ theme_name }}</h3>
+  {% for ground, ground_name in (("page", "On the page"), ("on-attention", "On yellow")) %}
+  {% set prefix = theme ~ "-" ~ ground ~ "-" %}
+  <div class="field-ground field-ground--{{ ground }}{% if ground != "page" %} {{ ground }}{% endif %}">
+    <h4>{{ ground_name }}</h4>
+    <div class="field-samples">
+      {{ forms.name_field(prefix ~ "empty", "Empty") }}
+      {{ forms.name_field(prefix ~ "filled", "Filled in", value="Asha Testwell", state="rest") }}
+      {{ forms.name_field(prefix ~ "hover", "Pointer over it", value="Asha Testwell", state="hover") }}
+      {{ forms.name_field(prefix ~ "focus", "Keyboard focus", value="Asha Testwell", state="focus") }}
+      {{ forms.email_field(prefix ~ "email", "Email address", value="a.very.long.name.that.does.not.fit@recruitment.example.com") }}
+      {{ forms.phone_field(prefix ~ "phone", "Phone number", value="098765 43210") }}
+      {{ forms.password_field(prefix ~ "password", "Password, hidden", "current-password", value="not-a-real-one", state="rest") }}
+      {{ forms.password_field(prefix ~ "password-shown", "Password, shown", "new-password", value="not-a-real-one", shown=true, state="rest") }}
+      {{ forms.select(prefix ~ "list", "List, nothing chosen", countries, "Choose a country") }}
+      {{ forms.select(prefix ~ "list-long", "List, a long choice", countries, "Choose a country", value="cd") }}
+      {{ forms.select(prefix ~ "list-hover", "List, pointer over it", countries, "Choose a country", value="in", state="hover") }}
+      {{ forms.select(prefix ~ "list-focus", "List, keyboard focus", countries, "Choose a country", value="in", state="focus") }}
+      {{ forms.text_field(prefix ~ "optional", "Name you go by", hint="If it is not your full name.", optional=true) }}
+      {{ forms.text_field(prefix ~ "off", "Not available yet", value="Senior Engineer", disabled_reason="Add a resume first.") }}
+      {{ forms.email_field(prefix ~ "fixed", "Read only", value="asha@example.com", hint="The address you sign in with.", readonly=true) }}
+      {{ forms.name_field(prefix ~ "wrong", "To be corrected", value="1234", hint="As on your resume.", errors=("Enter your name in letters, as you would write it on an application.",)) }}
+      {{ forms.select(prefix ~ "list-wrong", "List, to be corrected", countries, "Choose a country", errors=("Choose the country you live in from the list.",)) }}
+      {{ forms.select(prefix ~ "list-off", "List, not available yet", countries, "Choose a country", value="us", disabled_reason="Add a resume first.") }}
+    </div>
+    {{ forms.long_text(prefix ~ "answer", "Why do you want to work here?", value=answer, hint="Written from your resume. Change anything you like.") }}
+    {{ forms.long_text(prefix ~ "answer-wrong", "What are you proud of?", rows=3, errors=("Write an answer, or skip this question.",)) }}
+    <div class="field-samples">
+      {{ forms.radios(prefix ~ "place", "Where do you want to work?", places, value="hybrid") }}
+      {{ forms.radios(prefix ~ "place-wrong", "Where do you want to work?", places, errors=("Choose where you want to work.",)) }}
+      {{ forms.radios(prefix ~ "place-off", "Where do you want to work?", places, value="remote", disabled_reason="Add a resume first.") }}
+      {{ forms.checkboxes(prefix ~ "places", "Which of these suit you?", places, selected=("remote", "office"), hint="Choose all that fit.") }}
+      {{ forms.checkboxes(prefix ~ "places-wrong", "Which of these suit you?", places, hint="Choose all that fit.", errors=("Choose at least one.",)) }}
+      {{ forms.checkboxes(prefix ~ "places-off", "Which of these suit you?", places, selected=("remote",), disabled_reason="Add a resume first.") }}
+      {{ forms.radios(prefix ~ "place-hover", "Pointer over the first", places, state="hover") }}
+      {{ forms.checkboxes(prefix ~ "places-focus", "Keyboard focus on the first", places, state="focus") }}
+      {{ forms.yes_no(prefix ~ "visa", "Do you need the employer to sponsor a visa?") }}
+      {{ forms.yes_no(prefix ~ "visa-answered", "Do you need the employer to sponsor a visa?", value="no") }}
+      {{ forms.yes_no(prefix ~ "visa-wrong", "Do you need the employer to sponsor a visa?", errors=("Choose yes or no.",), hint="Employers ask this about the country the job is in.") }}
+      {{ forms.yes_no(prefix ~ "visa-optional", "Would you move for a job?", optional=true) }}
+    </div>
+  </div>
+  {% endfor %}
+  <h4>What has to be corrected, at the top of a form</h4>
+  {{ forms.error_summary({theme ~ "-page-wrong": ("Enter your name in letters, as you would write it on an application.",), theme ~ "-page-list-wrong": ("Choose the country you live in from the list.",), theme ~ "-page-place-wrong": ("Choose where you want to work.",)}, "Save and continue", "Nothing has been saved yet.", autofocus=false, id=theme ~ "-summary") }}
+  <h4>Notices</h4>
+  {{ ui.notice("Sign in again.", title="Your session ended") }}
+  {{ ui.notice("What you see may be out of date.", tone="warning", title="Trying to reconnect") }}
+  {{ ui.notice("Try again in a moment.", tone="danger", title="Your account was not created") }}
+</div>
+{% endfor %}
+<h3>Fields that belong together</h3>
+<p class="gallery__intro">A group has a title of its own, larger than the labels. Fields share a line only where there is room, such as a country code and its number.</p>
+<div class="panel">
+  {% call forms.field_group("gallery-phone", "Phone", hint="A number that starts with + keeps the country code you type.", side_by_side=true) %}
+    {{ forms.select("gallery-code", "Country code", countries, "Choose a country code", value="in") }}
+    {{ forms.phone_field("gallery-number", "Phone number", value="098765 43210") }}
+  {% endcall %}
+</div>
+<h3>In a narrow column</h3>
+<p class="gallery__intro">Long and translated labels wrap, and so do the choices.</p>
+<div class="panel stack gallery__narrow">
+  {{ forms.text_field("gallery-long", "Bitte geben Sie Ihre vollständige Rechtsschutzversicherungsgesellschaft an", hint="Donaudampfschifffahrtsgesellschaftskapitän", optional=true) }}
+  {{ forms.checkboxes("gallery-long-choices", "Welche Arbeitsmodelle kommen für Sie infrage?", {"a": "Ausschließlich ortsunabhängiges Arbeiten innerhalb der Europäischen Union", "b": "Rechtsschutzversicherungsgesellschaften"}, selected=("a",)) }}
+  {{ forms.yes_no("gallery-long-question", "¿Necesita que la empresa patrocine un visado para poder trabajar en el país donde está el puesto?") }}
+</div>

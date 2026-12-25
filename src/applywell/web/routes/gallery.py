@@ -22,6 +22,7 @@ GALLERY_SECTIONS = {
     "shadows": "Shadows",
     "icons": "Icons",
     "buttons": "Buttons and links",
+    "fields": "Form fields",
     "focus": "Focus",
     "motion": "Motion",
 }
