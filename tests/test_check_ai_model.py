@@ -10,6 +10,7 @@ import pytest
 
 from applywell.clients.chat_model import (
     ModelProviderError,
+    QuotaUsedUpError,
     UnreportedFinishError,
     longest_wait_seconds,
 )
@@ -358,11 +359,6 @@ OLLAMA = "LLM_MODEL and LLM_BASE_URL"
             "LLM_STRUCTURED_OUTPUT_METHOD to function_calling, json_mode or json_schema, or use "
             "another model.",
         ),
-        (
-            429,
-            "Its provider says a limit is reached: too many requests, or the quota or credit of "
-            "your plan is used up. Try again later, or change {either}.",
-        ),
     ],
 )
 async def test_only_the_variables_that_apply_are_named(
@@ -380,6 +376,80 @@ async def test_only_the_variables_that_apply_are_named(
 
     expected = sentence.format(names=names, either=names.replace(" and ", " or "))
     assert result.errors == f"The main model does not work. {expected}\n"
+
+
+@pytest.mark.parametrize(
+    ("wait", "when"),
+    [
+        (None, "later"),
+        (0, "later"),
+        (20, "in about a minute"),
+        (432, "in about 8 minutes"),
+        (7_300, "in about 2 hours"),
+        (10_500, "in about 3 hours"),
+        (86_400, "in about 24 hours"),
+    ],
+)
+async def test_a_used_up_quota_says_when_to_try_again(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    wait: float | None,
+    when: str,
+) -> None:
+    configure(monkeypatch, "groq", None)
+    failing_with(monkeypatch, QuotaUsedUpError(Provider.GROQ, "OddError", 429, wait))
+
+    result = await outcome(load_settings(), capsys)
+
+    assert result.errors == (
+        "The main model does not work. Its provider says a limit is reached: your plan's requests "
+        f"or tokens are used up for now. Try again {when}, or change LLM_MODEL or LLM_API_KEY.\n"
+    )
+
+
+async def test_an_account_without_credit_is_not_told_to_wait(
+    monkeypatch: pytest.MonkeyPatch,
+    server: ModelServer,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    server.status = 429
+    server.error = {"code": "insufficient_quota", "message": ECHO}
+    configure(monkeypatch, "openai", server.url)
+
+    result = await outcome(quick_settings(monkeypatch), capsys)
+
+    assert result.errors == (
+        "The main model does not work. Its provider says a limit is reached: the account has no "
+        "credit left or has hit a spending limit, so waiting will not help. Add credit or raise "
+        "the limit with the provider, or change LLM_MODEL, LLM_API_KEY or LLM_BASE_URL.\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        ("groq", 400, {"code": "blocked_api_access"}),
+        ("openrouter", 403, {"metadata": {"limit_source": "openrouter_key_limit"}}),
+    ],
+)
+async def test_a_spent_budget_is_not_blamed_on_the_key_or_the_request(
+    monkeypatch: pytest.MonkeyPatch,
+    server: ModelServer,
+    capsys: pytest.CaptureFixture[str],
+    case: tuple[str, int, dict[str, object]],
+) -> None:
+    provider, status, error = case
+    server.status = status
+    server.error = error | {"message": ECHO}
+    configure(monkeypatch, provider, server.url)
+
+    result = await outcome(quick_settings(monkeypatch), capsys)
+
+    assert result.errors == (
+        "The main model does not work. Its provider says a limit is reached: the account has no "
+        "credit left or has hit a spending limit, so waiting will not help. Add credit or raise "
+        "the limit with the provider, or change LLM_MODEL, LLM_API_KEY or LLM_BASE_URL.\n"
+    )
 
 
 @pytest.mark.parametrize("status", [301, 405])
