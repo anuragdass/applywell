@@ -66,7 +66,7 @@ services:
     <<: *database-checks
     # Running out of memory then ends this run alone, not another program on the machine.
     mem_limit: 3g
-    command: ["pytest"]
+    command: ["pytest", "-n", "${TEST_WORKERS:-3}"]
 
   schema:
     <<: *database-checks

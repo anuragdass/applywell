@@ -1,4 +1,5 @@
 import asyncio
+import os
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from pathlib import Path
 from uuid import UUID
@@ -13,6 +14,7 @@ from applywell.config import Settings
 from applywell.db.accounts import create_account
 from applywell.db.connection import Database
 from applywell.schemas.accounts import NewAccount
+from tests.parallel import keep_heavy_and_shared_tests_together, use_a_database_of_its_own
 
 ROOT = Path(__file__).parent.parent
 TEST_APPLICATION_NAME = "applywell-tests"
@@ -25,6 +27,16 @@ REQUIRED_VARIABLES = {
     "REDIS_PASSWORD": "a-real-redis-password",
     "SECRET_KEY": "a-real-secret-key-of-sufficient-length",
 }
+
+
+def pytest_configure() -> None:
+    if worker := os.environ.get("PYTEST_XDIST_WORKER"):
+        use_a_database_of_its_own(worker)
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    keep_heavy_and_shared_tests_together(items)
 
 
 async def eventually(condition: Callable[[], Awaitable[bool]], timeout_seconds: float = 20) -> None:
