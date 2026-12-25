@@ -18,8 +18,11 @@ from playwright.async_api import (
 )
 
 from applywell.schemas.resumes import MEBIBYTE
+from applywell.web.design_tokens import READABLE_TEXT, VISIBLE_EDGE
 from tests.conftest import eventually
 from tests.tcp_link import TcpLink
+from tests.web.conftest import RunningApp
+from tests.web.test_browser import MEASURE_CONTRAST
 from tests.web.test_fields_browser import SIDEWAYS, STICKING_OUT, TWICE_AS_LARGE
 from tests.web.upload_site import ANSWER_LIMIT_MS, UploadSite, running_upload_site
 
@@ -43,6 +46,20 @@ RECORD_ANNOUNCEMENTS = """() => {
     window.announced.push(document.getElementById("announcer").textContent);
   }).observe(document.getElementById("announcer"), { childList: true });
 }"""
+FILE_CONTRAST = f"""() => {{{MEASURE_CONTRAST}
+  const words = "label, .field > p, .field__error p, .file__name, .file__note, .file__tip, "
+    + ".file__choose, .file__drop, .file .button";
+  const shown = (item) => item.checkVisibility({{ visibilityProperty: true }});
+  return [...document.querySelectorAll("#files :is(" + words + ")")].filter(shown).map((item) => [
+    item.className + " " + item.textContent.trim().slice(0, 40),
+    contrast(ground(item), getComputedStyle(item).color),
+  ]);
+}}"""
+FILE_EDGES = f"""() => {{{MEASURE_CONTRAST}
+  const boxes = document.querySelectorAll("#files .file:not(.on-accent, :has(:disabled))");
+  return [...boxes].flatMap((box) => [box, box.parentElement].map((side) =>
+    contrast(ground(side), getComputedStyle(box).borderTopColor)));
+}}"""
 
 
 @pytest.fixture
@@ -886,6 +903,64 @@ async def test_a_drop_that_is_not_one_file_is_explained_and_keeps_the_choice(
     await expect(page.locator("#resume-error")).to_have_count(0)
 
 
+async def test_the_file_field_is_readable_on_every_ground(
+    browser: BrowserContext, quiet_app: RunningApp
+) -> None:
+    page = await browser.new_page()
+    await page.goto(f"{quiet_app.url}/gallery")
+
+    words: list[tuple[str, float]] = await page.evaluate(FILE_CONTRAST)
+    edges: list[float] = await page.evaluate(FILE_EDGES)
+
+    assert len(words) > 200
+    assert len(edges) > 80
+    assert [item for item in words if item[1] < READABLE_TEXT] == []
+    assert min(edges) >= VISIBLE_EDGE
+
+
+@pytest.mark.parametrize("ground", ["page", "on-attention"])
+async def test_the_gallery_shows_what_a_pointer_and_the_keyboard_do_to_the_box(
+    browser: BrowserContext, quiet_app: RunningApp, ground: str
+) -> None:
+    look = """box => [box, box.querySelector(".file__choose")].flatMap((item) => {
+      const style = getComputedStyle(item);
+      return [style.backgroundColor, style.borderColor, style.outlineStyle, style.outlineColor];
+    })"""
+    page = await browser.new_page()
+    await page.emulate_media(reduced_motion="reduce")
+    await page.goto(f"{quiet_app.url}/gallery")
+
+    def sample(name: str) -> Locator:
+        return page.locator(".file", has=page.locator(f"#light-{ground}-file-{name}"))
+
+    rest = await sample("empty").evaluate(look)
+    await sample("empty").hover()
+    assert await sample("empty").evaluate(look) == await sample("hover").evaluate(look) != rest
+    await page.mouse.move(0, 0)
+    await sample("empty").locator("input").focus()
+    assert await sample("empty").evaluate(look) == await sample("focus").evaluate(look) != rest
+
+
+async def test_a_phone_gets_big_targets_and_no_word_about_dropping(quiet_app: RunningApp) -> None:
+    async with async_playwright() as playwright:
+        chromium = await playwright.chromium.launch()
+        context = await chromium.new_context(
+            has_touch=True, is_mobile=True, viewport={"width": 320, "height": 640}
+        )
+        page = await context.new_page()
+        await page.goto(f"{quiet_app.url}/gallery")
+        targets = page.locator("#files :is(.file__choose, .file .button, .file__input)")
+        sizes: list[list[float]] = await targets.evaluate_all(
+            """items => items.filter((item) => item.offsetWidth)
+              .map((item) => [item.offsetWidth, item.offsetHeight])"""
+        )
+
+        assert len(sizes) > 100
+        assert min(min(size) for size in sizes) >= 44
+        await expect(page.locator(".file__tip >> visible=true")).to_have_count(0)
+        await chromium.close()
+
+
 async def test_the_upload_fits_a_phone_with_text_twice_as_large(
     browser: BrowserContext, site: UploadSite, large: Path
 ) -> None:
@@ -907,3 +982,25 @@ async def test_the_upload_fits_a_phone_with_text_twice_as_large(
     await speed.lift()
     await expect(box(page)).to_contain_text("Reading it now")
     await assert_it_fits()
+
+
+async def test_forced_colours_and_still_motion_keep_the_states_apart(
+    browser: BrowserContext, quiet_app: RunningApp
+) -> None:
+    page = await browser.new_page()
+    await page.emulate_media(forced_colors="active", reduced_motion="reduce")
+    await page.goto(f"{quiet_app.url}/gallery")
+
+    def sample(name: str) -> Locator:
+        return page.locator(".file", has=page.locator(f"#light-page-file-{name}"))
+
+    await expect(sample("dragging")).to_have_css("border-top-width", "2px")
+    await expect(sample("wrong")).to_have_css("border-top-width", "2px")
+    await expect(sample("empty")).to_have_css("border-top-width", "1px")
+    await expect(sample("sending").locator("progress")).to_have_css("border-top-width", "1px")
+    colour = "item => getComputedStyle(item).color"
+    name = await sample("chosen").locator(".file__name").evaluate(colour)
+    assert await sample("sending").locator(".file__name").evaluate(colour) == name
+    await expect(sample("reading").locator(".file__busy .icon")).to_have_css(
+        "animation-duration", "0s"
+    )
