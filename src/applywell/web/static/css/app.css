@@ -1308,6 +1308,10 @@ html:not(.can-upload) .file[data-view="empty"]:not([data-state]) .file__body {
   border-color: var(--mark);
 }
 
+.choice:has([aria-invalid="true"]:checked) {
+  border-color: var(--edge-choice);
+}
+
 .choice:has(:focus-visible) {
   outline: var(--focus-width) solid var(--color-focus);
   outline-offset: var(--focus-offset);

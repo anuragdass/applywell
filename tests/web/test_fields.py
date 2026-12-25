@@ -37,6 +37,7 @@ def with_tag(page: str, tag: str) -> list[Element]:
         (f'checkboxes("markets", "Where?", {PLACES}, selected="us")', "a list of what is ticked"),
         ('checkboxes("markets", "Where?", {})', "something to choose from"),
         ('radios("place", "Where?", {"us": "United States"})', "something to choose from"),
+        ('checkbox("later", " ")', "needs a label"),
         ('yes_no("visa", "")', "needs a legend"),
         ('text_field("name", "Name", disabled_reason=" ")', "needs a reason"),
         ('yes_no("visa", "Visa?", disabled_reason="")', "needs a reason"),
@@ -163,6 +164,18 @@ def test_a_group_of_checkboxes_ties_its_words_to_the_group() -> None:
     assert [box.attributes["aria-invalid"] for box in (first, second)] == ["true", "true"]
     assert "checked" not in first.attributes
     assert "checked" in second.attributes
+
+
+def test_a_checkbox_of_its_own_is_labelled_and_ties_its_error_to_itself() -> None:
+    page = render('checkbox("later", "Answer later", checked=true, errors=("Choose one.",))')
+    plain = element(render('checkbox("later", "Answer later")'), "later").attributes
+
+    box = element(page, "later").attributes
+    assert (box["type"], box["name"], box["value"]) == ("checkbox", "later", "yes")
+    assert (box["aria-invalid"], box["aria-describedby"]) == ("true", "later-error")
+    assert "checked" in box
+    assert element(page, "later-error")
+    assert not {"checked", "required", "aria-invalid", "aria-describedby"} & set(plain)
 
 
 def test_no_answer_can_take_an_id_that_the_group_uses_itself() -> None:
