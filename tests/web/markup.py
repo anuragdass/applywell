@@ -1,3 +1,4 @@
+from collections import Counter
 from dataclasses import dataclass
 from html.parser import HTMLParser
 
@@ -27,6 +28,11 @@ def assert_forms_can_be_told_apart(page: str) -> None:
     identifiers = [item.attributes.get("id") for item in elements(page) if item.tag == "form"]
     assert all(identifiers), "a form has no id"
     assert len(identifiers) == len(set(identifiers)), "two forms share an id"
+
+
+def assert_ids_are_distinct(page: str) -> None:
+    counted = Counter(item.attributes["id"] for item in elements(page) if "id" in item.attributes)
+    assert [identifier for identifier, count in counted.items() if count > 1] == []
 
 
 def assert_a_missing_answer_can_be_shown(page: str) -> None:

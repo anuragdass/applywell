@@ -20,7 +20,11 @@ from applywell.services.profile import save_basics
 from applywell.web.context import AppContext
 from applywell.web.server import LiveAwareServer
 from tests.conftest import add_account, eventually
-from tests.web.markup import assert_a_missing_answer_can_be_shown, assert_forms_can_be_told_apart
+from tests.web.markup import (
+    assert_a_missing_answer_can_be_shown,
+    assert_forms_can_be_told_apart,
+    assert_ids_are_distinct,
+)
 
 EMAIL = "person@example.com"
 PASSWORD = "plum orbit seventeen lanterns"
@@ -38,6 +42,7 @@ async def check_page(response: httpx2.Response) -> None:
     if response.headers.get("content-type", "").startswith("text/html"):
         await response.aread()
         assert_forms_can_be_told_apart(response.text)
+        assert_ids_are_distinct(response.text)
         assert_a_missing_answer_can_be_shown(response.text)
 
 
