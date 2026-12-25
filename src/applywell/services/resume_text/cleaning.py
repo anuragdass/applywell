@@ -39,7 +39,7 @@ def clean_text(text: str) -> str:
     return _EXTRA_BLANK_LINES.sub("\n\n", "\n".join(lines)).strip()
 
 
-def _comparable(address: str) -> str:
+def comparable_link(address: str) -> str:
     """Reduces an address by only what cannot change where it leads."""
     scheme, separator, rest = address.partition(":")
     if separator and scheme.lower() in LINK_SCHEMES:
@@ -59,13 +59,13 @@ def _encode_unprintable(link: str) -> str:
 
 
 def with_links(body: str, links: Iterable[str]) -> str:
-    seen = {_comparable(word.strip(_PUNCTUATION_AROUND_A_LINK)) for word in body.split()}
+    seen = {comparable_link(word.strip(_PUNCTUATION_AROUND_A_LINK)) for word in body.split()}
     hidden: list[str] = []
     for link in (_encode_unprintable(link.strip()) for link in links):
         scheme, separator, _ = link.partition(":")
-        if not separator or scheme.lower() not in LINK_SCHEMES or _comparable(link) in seen:
+        if not separator or scheme.lower() not in LINK_SCHEMES or comparable_link(link) in seen:
             continue
-        seen.add(_comparable(link))
+        seen.add(comparable_link(link))
         hidden.append(link)
     if not hidden:
         return body

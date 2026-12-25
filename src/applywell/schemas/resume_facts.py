@@ -1,0 +1,159 @@
+from enum import StrEnum
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+type LinkKind = Literal["linkedin", "github", "portfolio", "other"]
+
+Private = Annotated[str, Field(repr=False)]
+
+
+class FactPart(StrEnum):
+    FULL_NAME = "full_name"
+    EMAIL = "email"
+    PHONE = "phone"
+    CITY = "city"
+    COUNTRY = "country"
+    LINK = "link"
+    EMPLOYER = "employer"
+    POSITION = "position"
+    TITLE = "title"
+    JOB_LOCATION = "job_location"
+    DATES = "dates"
+    HIGHLIGHT = "highlight"
+    EDUCATION = "education"
+    INSTITUTION = "institution"
+    DEGREE = "degree"
+    FIELD = "field"
+    RESULT = "result"
+    SKILL = "skill"
+    CERTIFICATION = "certification"
+    LANGUAGE = "language"
+
+
+class DropReason(StrEnum):
+    WRONG_PLACE = "wrong_place"
+    VALUE_NOT_ON_LINES = "value_not_on_lines"
+    NOTHING_TO_NAME_IT = "nothing_to_name_it"
+    DATE_NOT_FOUND = "date_not_found"
+    AMBIGUOUS_DATES = "ambiguous_dates"
+    DATES_OUT_OF_ORDER = "dates_out_of_order"
+    MORE_THAN_ONE_FACT = "more_than_one_fact"
+    ALREADY_ANOTHER_FACT = "already_another_fact"
+    WRONG_KIND = "wrong_kind"
+    PRIVATE_DETAIL = "private_detail"
+
+
+class Doubt(StrEnum):
+    """What the text leaves open about a job or a course. A doubt changes no value."""
+
+    SEVERAL_DATES = "several_dates"
+    DATE_NOT_READ = "date_not_read"
+    DATES_FROM_EMPLOYER_LINE = "dates_from_employer_line"
+    LINES_SHARED = "lines_shared"
+    ANOTHER_EMPLOYER_BETWEEN = "another_employer_between"
+    VALUE_ACROSS_LINES = "value_across_lines"
+
+
+class Model(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+
+class PartialDate(Model):
+    """A date as far as the resume writes it."""
+
+    year: int = Field(ge=1950, le=2099)
+    month: int | None = Field(ge=1, le=12)
+
+
+class DroppedFact(Model):
+    part: FactPart
+    reason: DropReason
+
+
+class Evidence(Model):
+    """A piece of the resume text, exactly as written, and where it is."""
+
+    text: Private
+    start: int = Field(ge=0)
+    end: int = Field(gt=0)
+
+
+class Fact(Model):
+    value: Private
+    evidence: Evidence
+
+
+class Residence(Model):
+    city: str | None = Field(repr=False)
+    country: str | None = Field(repr=False)
+    evidence: Evidence
+
+
+class LinkFact(Model):
+    kind: LinkKind
+    url: Private
+    evidence: Evidence
+
+
+class PositionFact(Model):
+    title: str | None = Field(repr=False)
+    location: str | None = Field(repr=False)
+    start: PartialDate | None = Field(repr=False)
+    end: PartialDate | None = Field(repr=False)
+    current: bool
+    evidence: Evidence
+    highlights: tuple[Fact, ...]
+    doubts: tuple[Doubt, ...]
+
+
+class EmploymentFact(Model):
+    employer: str | None = Field(repr=False)
+    employer_may_include_place: bool
+    evidence: Evidence
+    positions: tuple[PositionFact, ...]
+
+
+class EducationFact(Model):
+    institution: str | None = Field(repr=False)
+    degree: str | None = Field(repr=False)
+    field: str | None = Field(repr=False)
+    start: PartialDate | None = Field(repr=False)
+    end: PartialDate | None = Field(repr=False)
+    result: str | None = Field(repr=False)
+    evidence: Evidence
+    doubts: tuple[Doubt, ...]
+
+
+class CheckedResume(Model):
+    """Only what the resume text proves. What could not be proven is counted in `dropped`."""
+
+    full_name: Fact | None
+    email: Fact | None
+    phone: Fact | None
+    residence: Residence | None
+    links: tuple[LinkFact, ...]
+    experience: tuple[EmploymentFact, ...]
+    education: tuple[EducationFact, ...]
+    skills: tuple[Fact, ...]
+    certifications: tuple[Fact, ...]
+    languages: tuple[Fact, ...]
+    instructions_found: bool
+    dropped: tuple[DroppedFact, ...]
+
+    @property
+    def has_facts(self) -> bool:
+        return any(
+            (
+                self.full_name,
+                self.email,
+                self.phone,
+                self.residence,
+                self.links,
+                self.experience,
+                self.education,
+                self.skills,
+                self.certifications,
+                self.languages,
+            )
+        )
