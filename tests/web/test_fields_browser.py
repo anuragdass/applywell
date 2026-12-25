@@ -218,7 +218,7 @@ async def test_an_error_goes_when_the_person_leaves_a_field_they_changed(
     await expect(summary).to_have_accessible_name(
         "Choose “Save and continue” to check your changes"
     )
-    await expect(summary).to_have_accessible_description("Nothing has been saved yet.")
+    await expect(summary).to_have_accessible_description("Nothing from this page has been saved.")
 
 
 async def test_an_error_about_two_fields_goes_when_either_is_changed(

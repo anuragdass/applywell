@@ -104,7 +104,7 @@ async def test_without_javascript_and_by_keyboard_mistakes_are_shown_and_correct
 
         summary = page.get_by_role("group", name="5 things to correct")
         await expect(summary).to_be_focused()
-        await expect(summary).to_contain_text("Nothing has been saved yet.")
+        await expect(summary).to_contain_text("Nothing from this page has been saved.")
         await expect(page.get_by_label("City you live in")).to_have_value("नाशिक")
         await assert_no_sideways_scroll(page)
 
