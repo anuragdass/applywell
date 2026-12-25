@@ -131,6 +131,8 @@ services:
     image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     restart: unless-stopped
     mem_limit: 768m
+    # The default log repeats the row or JSON that a refused statement carried: personal data.
+    command: ["postgres", "-c", "log_error_verbosity=terse"]
     environment:
       - POSTGRES_USER
       - POSTGRES_PASSWORD
