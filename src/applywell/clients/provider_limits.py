@@ -1,4 +1,4 @@
-"""What a provider's error says about a limit of the account: whether it refills, and when."""
+"""What a provider's error says about the account: its limits, and whether its key is known."""
 
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -35,6 +35,8 @@ OPENROUTER_SPENT_BUDGETS = (
     "openrouter_workspace_budget",
     "openrouter_guardrail_budget",
 )
+# Google answers 400, not 401, to a key that it does not know.
+UNKNOWN_KEY_REASON = "API_KEY_INVALID"
 LIMIT_STATUSES = (
     httpx.codes.BAD_REQUEST,
     httpx.codes.PAYMENT_REQUIRED,
@@ -59,6 +61,10 @@ class ErrorEnvelope(BaseModel):
 
 class SpendDetail(BaseModel):
     error_code: str
+
+
+class ReasonDetail(BaseModel):
+    reason: str
 
 
 class RetryDetail(BaseModel):
@@ -106,6 +112,15 @@ def provider_limit(
                 return None
             refills = not any(code in ACCOUNT_LIMIT_CODES for code in _codes(fields))
     return ProviderLimit(refills, wait if refills else None)
+
+
+def refuses_the_key(error: BaseException) -> bool:
+    return any(
+        (detail := _valid(ReasonDetail, item)) is not None and detail.reason == UNKNOWN_KEY_REASON
+        for link in _chain(error)
+        if (fields := _error_fields(link)) is not None and isinstance(fields.details, list)
+        for item in fields.details
+    )
 
 
 def _chain(error: BaseException) -> Iterator[BaseException]:
