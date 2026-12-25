@@ -31,6 +31,7 @@ from applywell.schemas.resumes import MEBIBYTE, ResumeProblem
 from applywell.schemas.stored_resumes import (
     RESUME_FAILURES,
     NewResume,
+    ReadingWait,
     ResumeClaim,
     ResumeFailure,
     ResumeReading,
@@ -147,7 +148,7 @@ async def put_back(database: Database, held: ResumeClaim, delay_seconds: float =
 
 async def wait(database: Database, held: ResumeClaim, delay_seconds: float = 0) -> bool:
     async with database.unit_of_work() as session:
-        return await wait_to_read_resume(session, held, delay_seconds)
+        return await wait_to_read_resume(session, held, ReadingWait(stated_seconds=delay_seconds))
 
 
 async def due(database: Database) -> list[UUID]:

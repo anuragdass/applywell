@@ -42,6 +42,8 @@ class ReadingFailure(StrEnum):
     NO_FACTS_FOUND = "no_facts_found"
     AI_UNUSABLE = "ai_unusable"
     INTERRUPTED_TOO_OFTEN = "interrupted_too_often"
+    READING_TIMED_OUT = "reading_timed_out"
+    INTERNAL_ERROR = "internal_error"
 
 
 type ResumeFailure = ResumeProblem | ReadingFailure
@@ -108,6 +110,15 @@ class ResumeReading(StoredResumeModel):
             if _UNSTORABLE_TEXT.search(value):
                 raise ValueError("the text holds a character that cannot be stored")
         return self
+
+
+class ReadingWait(StoredResumeModel):
+    """How long a resume waits without an attempt spent: longer the older its upload."""
+
+    shortest_seconds: float = Field(default=0, ge=0)
+    longest_seconds: float = Field(default=0, ge=0)
+    stated_seconds: float = Field(default=0, ge=0)
+    stretch: float = Field(default=1, ge=1)
 
 
 class ResumeClaim(StoredResumeModel):

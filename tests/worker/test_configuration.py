@@ -8,6 +8,7 @@ from pydantic import SecretStr
 from applywell.config import Settings
 from applywell.worker.broker import broker_url
 from applywell.worker.factory import create_celery
+from applywell.worker.resume_tasks import READ_RESUME_TASK, SWEEP_RESUMES_TASK
 from applywell.worker.runtime import WorkerRuntime
 from applywell.worker.tasks import (
     HEARTBEAT_TASK,
@@ -64,6 +65,7 @@ def test_beat_schedules_each_task_at_its_interval_and_lets_it_expire(settings: S
             "events_prune_interval_seconds": 30,
             "sessions_prune_interval_seconds": 90,
             "board_sweep_interval_seconds": 45,
+            "resume_sweep_interval_seconds": 20,
         }
     )
 
@@ -75,10 +77,11 @@ def test_beat_schedules_each_task_at_its_interval_and_lets_it_expire(settings: S
         PRUNE_EVENTS_TASK: (timedelta(seconds=30), {"expires": 30}),
         PRUNE_SESSIONS_TASK: (timedelta(seconds=90), {"expires": 90}),
         SWEEP_BOARDS_TASK: (timedelta(seconds=45), {"expires": 45}),
+        SWEEP_RESUMES_TASK: (timedelta(seconds=20), {"expires": 20}),
     }
 
 
-def test_only_board_refreshes_go_to_the_slow_queue_with_their_own_limits(
+def test_slow_work_has_its_own_queues_and_limits(
     settings: Settings,
 ) -> None:
     app = create_celery(
@@ -91,10 +94,12 @@ def test_only_board_refreshes_go_to_the_slow_queue_with_their_own_limits(
     )
 
     assert app.amqp.router.route({}, REFRESH_BOARD_TASK)["queue"].name == "slow"
-    for task in (HEARTBEAT_TASK, SWEEP_BOARDS_TASK, PRUNE_EVENTS_TASK):
+    assert app.amqp.router.route({}, READ_RESUME_TASK)["queue"].name == "resumes"
+    for task in (HEARTBEAT_TASK, SWEEP_BOARDS_TASK, SWEEP_RESUMES_TASK, PRUNE_EVENTS_TASK):
         assert app.amqp.router.route({}, task)["queue"].name == "celery"
-    refresh = app.tasks[REFRESH_BOARD_TASK]
-    assert (refresh.soft_time_limit, refresh.time_limit, refresh.max_retries) == (200, 250, 0)
+    for name in (REFRESH_BOARD_TASK, READ_RESUME_TASK):
+        slow = app.tasks[name]
+        assert (slow.soft_time_limit, slow.time_limit, slow.max_retries) == (200, 250, 0)
     assert app.tasks[HEARTBEAT_TASK].time_limit == settings.task_time_limit_seconds
 
 

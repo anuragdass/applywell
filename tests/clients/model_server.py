@@ -33,6 +33,7 @@ class ModelServer:
     headers: list[tuple[str, str]] = field(default_factory=list)
     behaviour: Literal["reply", "drip", "hang_up"] = "reply"
     body: object = None
+    delay_seconds: float = 0
     requests: list[SentRequest] = field(default_factory=list)
     client_left: threading.Event = field(default_factory=threading.Event)
     url: str = ""
@@ -179,6 +180,7 @@ def model_server() -> Generator[ModelServer]:
                     temperature=_temperature(body),
                 )
             )
+            time.sleep(server.delay_seconds)
             if server.behaviour == "hang_up":
                 self.close_connection = True
                 return

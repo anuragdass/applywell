@@ -2,7 +2,9 @@ import re
 
 import pytest
 
+from applywell.clients.chat_model import longest_wait_seconds
 from applywell.config import ConfigurationError, Settings, load_settings
+from applywell.schemas.resumes import ResumeLimits
 from tests.conftest import ROOT
 
 VALID = {
@@ -15,6 +17,7 @@ VALID = {
 REQUIRED = tuple(VALID)
 SECRETS = ("POSTGRES_PASSWORD", "REDIS_PASSWORD", "SECRET_KEY")
 PUBLIC_HOST = "applywell.example.com"
+NORMAL_ANSWER_SECONDS = 30
 NUMERIC = tuple(
     name.upper()
     for name, field in Settings.model_fields.items()
@@ -400,13 +403,14 @@ def test_missing_hosts_also_points_to_local_mode(monkeypatch: pytest.MonkeyPatch
         ("DB_STATEMENT_TIMEOUT_SECONDS", "inf"),
         ("DB_STATEMENT_TIMEOUT_SECONDS", "9999999999"),
         ("BROKER_VISIBILITY_TIMEOUT_SECONDS", "40"),
-        ("SLOW_TASK_DEADLINE_SECONDS", "135"),
-        ("SLOW_TASK_SOFT_TIME_LIMIT_SECONDS", "150"),
+        ("SLOW_TASK_DEADLINE_SECONDS", "255"),
+        ("SLOW_TASK_SOFT_TIME_LIMIT_SECONDS", "270"),
         ("SLOW_TASK_TIME_LIMIT_SECONDS", "3600"),
-        ("BOARD_REFRESH_LEASE_SECONDS", "150"),
-        ("RESUME_READING_LEASE_SECONDS", "150"),
+        ("BOARD_REFRESH_LEASE_SECONDS", "270"),
+        ("RESUME_READING_LEASE_SECONDS", "270"),
+        ("RESUME_READING_RETRY_SECONDS", "3601"),
         ("BOARD_RETRY_INTERVAL_SECONDS", "14401"),
-        ("FEED_TIMEOUT_SECONDS", "120"),
+        ("FEED_TIMEOUT_SECONDS", "240"),
     ],
 )
 def test_inconsistent_setting_is_refused(
@@ -416,6 +420,38 @@ def test_inconsistent_setting_is_refused(
 
     with pytest.raises(ConfigurationError, match=name):
         load_settings()
+
+
+@pytest.mark.parametrize(("seconds", "fits"), [("224", True), ("225", False)])
+def test_a_model_call_and_a_parse_must_fit_in_a_slow_task(
+    monkeypatch: pytest.MonkeyPatch, seconds: str, fits: bool
+) -> None:
+    monkeypatch.setenv("LLM_MODEL", "ollama:made-up")
+    monkeypatch.setenv("LLM_TIMEOUT_SECONDS", seconds)
+
+    if fits:
+        assert load_settings().slow_task_deadline_seconds == 240
+        return
+    with pytest.raises(ConfigurationError, match="SLOW_TASK_DEADLINE_SECONDS must exceed"):
+        load_settings()
+
+
+def test_by_default_a_hanging_model_and_its_fallback_fit_in_a_slow_task() -> None:
+    settings = load_settings()
+
+    hanging = longest_wait_seconds(settings.llm_max_retries, settings.llm_timeout_seconds)
+    used = ResumeLimits().timeout_seconds + hanging + NORMAL_ANSWER_SECONDS
+
+    assert used < settings.slow_task_deadline_seconds
+
+
+def test_without_a_model_the_model_timeout_limits_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SLOW_TASK_DEADLINE_SECONDS", "25")
+    monkeypatch.setenv("FEED_TIMEOUT_SECONDS", "5")
+
+    assert load_settings().llm_model is None
 
 
 @pytest.mark.parametrize("name", NUMERIC)

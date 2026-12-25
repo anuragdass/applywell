@@ -15,6 +15,7 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from applywell.schemas.llm import PROVIDERS_WITHOUT_JSON_MODE, ModelChoice, StructuredOutputMethod
 from applywell.schemas.mail import Mailbox, SmtpSecurity, parse_mailbox
+from applywell.schemas.resumes import ResumeLimits
 
 PLACEHOLDER_PREFIX = "change-me"
 LOCAL_ONLY_PREFIX = "local-only-"
@@ -133,13 +134,17 @@ class Settings(BaseSettings):
     board_refresh_interval_seconds: int = Field(default=14_400, ge=1, le=604_800)
     board_retry_interval_seconds: int = Field(default=900, ge=1, le=86_400)
     board_refresh_lease_seconds: int = Field(default=300, ge=2, le=86_400)
-    slow_task_deadline_seconds: float = Field(default=120, ge=0.1, le=3600)
-    slow_task_soft_time_limit_seconds: int = Field(default=135, ge=1, le=3600)
-    slow_task_time_limit_seconds: int = Field(default=150, ge=2, le=7200)
+    slow_task_deadline_seconds: float = Field(default=240, ge=0.1, le=3600)
+    slow_task_soft_time_limit_seconds: int = Field(default=255, ge=1, le=3600)
+    slow_task_time_limit_seconds: int = Field(default=270, ge=2, le=7200)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     resume_facts_max_bytes: int = Field(default=10_000, ge=1_000, le=40_000)
     resume_reading_lease_seconds: int = Field(default=300, ge=2, le=86_400)
     resume_reading_max_attempts: int = Field(default=3, ge=1, le=20)
+    resume_reading_retry_seconds: int = Field(default=60, ge=1, le=86_400)
+    resume_reading_wait_seconds: int = Field(default=3600, ge=1, le=86_400)
+    resume_sweep_interval_seconds: float = Field(default=15, ge=1, le=3600)
+    resume_sweep_limit: int = Field(default=20, ge=1, le=1000)
 
     llm_model: str | None = None
     llm_api_key: SecretStr | None = None
@@ -331,6 +336,19 @@ class Settings(BaseSettings):
         if self.resume_reading_lease_seconds <= self.slow_task_time_limit_seconds:
             raise ValueError(
                 "RESUME_READING_LEASE_SECONDS must exceed SLOW_TASK_TIME_LIMIT_SECONDS"
+            )
+        if self.resume_reading_retry_seconds > self.resume_reading_wait_seconds:
+            raise ValueError(
+                "RESUME_READING_RETRY_SECONDS must not exceed RESUME_READING_WAIT_SECONDS"
+            )
+        parse_seconds = ResumeLimits().timeout_seconds
+        if (
+            self.llm_model
+            and parse_seconds + self.llm_timeout_seconds >= self.slow_task_deadline_seconds
+        ):
+            raise ValueError(
+                "SLOW_TASK_DEADLINE_SECONDS must exceed LLM_TIMEOUT_SECONDS plus the "
+                f"{parse_seconds:g} seconds that reading a resume file may take"
             )
         if self.feed_timeout_seconds >= self.slow_task_deadline_seconds:
             raise ValueError("FEED_TIMEOUT_SECONDS must be below SLOW_TASK_DEADLINE_SECONDS")

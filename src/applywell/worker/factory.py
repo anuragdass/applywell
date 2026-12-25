@@ -6,7 +6,8 @@ from celery import Celery
 
 from applywell.config import Settings
 from applywell.worker.broker import broker_transport_options, broker_url
-from applywell.worker.queues import SLOW_QUEUE
+from applywell.worker.queues import RESUME_QUEUE, SLOW_QUEUE
+from applywell.worker.resume_tasks import READ_RESUME_TASK, SWEEP_RESUMES_TASK
 from applywell.worker.tasks import (
     HEARTBEAT_TASK,
     PRUNE_EVENTS_TASK,
@@ -23,7 +24,15 @@ def periodic(task: str, seconds: float) -> dict[str, object]:
 
 
 def create_celery(settings: Settings) -> Celery:
-    app = Celery("applywell", include=["applywell.worker.tasks"], set_as_current=True)
+    app = Celery(
+        "applywell",
+        include=["applywell.worker.tasks", "applywell.worker.resume_tasks"],
+        set_as_current=True,
+    )
+    slow_limits = {
+        "soft_time_limit": settings.slow_task_soft_time_limit_seconds,
+        "time_limit": settings.slow_task_time_limit_seconds,
+    }
     app.conf.update(
         broker_url=broker_url(settings),
         broker_connection_timeout=settings.redis_timeout_seconds,
@@ -40,12 +49,13 @@ def create_celery(settings: Settings) -> Celery:
         task_annotations={
             PRUNE_EVENTS_TASK: {"max_retries": settings.prune_max_retries},
             PRUNE_SESSIONS_TASK: {"max_retries": settings.prune_max_retries},
-            REFRESH_BOARD_TASK: {
-                "soft_time_limit": settings.slow_task_soft_time_limit_seconds,
-                "time_limit": settings.slow_task_time_limit_seconds,
-            },
+            REFRESH_BOARD_TASK: slow_limits,
+            READ_RESUME_TASK: slow_limits,
         },
-        task_routes={REFRESH_BOARD_TASK: {"queue": SLOW_QUEUE}},
+        task_routes={
+            REFRESH_BOARD_TASK: {"queue": SLOW_QUEUE},
+            READ_RESUME_TASK: {"queue": RESUME_QUEUE},
+        },
         task_serializer="json",
         accept_content=["json"],
         timezone="UTC",
@@ -66,6 +76,7 @@ def create_celery(settings: Settings) -> Celery:
         beat_schedule={
             "heartbeat": periodic(HEARTBEAT_TASK, settings.heartbeat_interval_seconds),
             "sweep-boards": periodic(SWEEP_BOARDS_TASK, settings.board_sweep_interval_seconds),
+            "sweep-resumes": periodic(SWEEP_RESUMES_TASK, settings.resume_sweep_interval_seconds),
             "prune-events": periodic(PRUNE_EVENTS_TASK, settings.events_prune_interval_seconds),
             "prune-sessions": periodic(
                 PRUNE_SESSIONS_TASK, settings.sessions_prune_interval_seconds

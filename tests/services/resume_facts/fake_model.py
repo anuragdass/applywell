@@ -1,0 +1,44 @@
+from collections.abc import Callable, Sequence
+from typing import override
+
+from langchain_core.callbacks import CallbackManagerForLLMRun
+from langchain_core.language_models import LanguageModelInput
+from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.outputs import ChatResult
+from langchain_core.runnables import Runnable
+from pydantic import Field
+
+
+class FakeModel(GenericFakeChatModel):
+    prompts: list[list[BaseMessage]] = Field(default_factory=list)
+    failure: Exception | None = None
+
+    @override
+    def bind_tools(
+        self, tools: Sequence[object], *, tool_choice: str | None = None, **kwargs: object
+    ) -> Runnable[LanguageModelInput, AIMessage]:
+        return self
+
+    @override
+    def _generate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: CallbackManagerForLLMRun | None = None,
+        **kwargs: object,
+    ) -> ChatResult:
+        self.prompts.append(messages)
+        if self.failure:
+            raise self.failure
+        return super()._generate(messages, stop, run_manager, **kwargs)
+
+
+type UseModel = Callable[..., FakeModel]
+
+
+def reply(answer: dict[str, object]) -> AIMessage:
+    call = {"name": "ResumeAnswer", "args": answer, "id": "call"}
+    return AIMessage(
+        content="", tool_calls=[call], response_metadata={"finish_reason": "tool_calls"}
+    )

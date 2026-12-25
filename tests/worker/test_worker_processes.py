@@ -110,7 +110,7 @@ async def running_worker(
 
 
 def nothing_waits(broker: Redis) -> bool:
-    queued = broker.llen("celery") or broker.llen("slow")
+    queued = broker.llen("celery") or broker.llen("slow") or broker.llen("resumes")
     return not queued and not broker.hlen("unacked")
 
 

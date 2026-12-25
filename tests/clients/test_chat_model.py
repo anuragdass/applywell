@@ -5,7 +5,7 @@ import random
 import time
 import traceback
 from collections.abc import Generator, Sequence
-from typing import override
+from typing import Literal, override
 
 import httpx
 import pytest
@@ -32,6 +32,7 @@ from applywell.clients.chat_model import (
     InvalidModelAnswerError,
     ModelInputError,
     ModelProviderError,
+    RefusedKeyError,
     build_chat_model,
     longest_wait_seconds,
     structured_chain,
@@ -615,6 +616,146 @@ async def test_a_provider_failure_never_carries_what_the_provider_said(
     carried = everything_an_error_carries(raised.value)
     assert PROMPT not in carried
     assert KEY not in carried
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+@pytest.mark.parametrize(
+    ("status", "blamed"),
+    [
+        (400, True),
+        (413, True),
+        (422, True),
+        (401, False),
+        (403, False),
+        (404, False),
+        (408, False),
+        (409, True),
+        (500, False),
+        (503, False),
+        (529, False),
+    ],
+)
+async def test_a_failure_says_whether_the_call_may_be_its_cause(
+    monkeypatch: pytest.MonkeyPatch,
+    server: ModelServer,
+    provider: str,
+    status: int,
+    blamed: bool,
+) -> None:
+    server.status = status
+
+    with pytest.raises(ModelProviderError) as raised:
+        await against(monkeypatch, server, provider).ainvoke(PROMPT)
+
+    assert (raised.value.blames_the_call, raised.value.cause) == (blamed, f"HTTP {status}")
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+@pytest.mark.parametrize(
+    "silence",
+    [("hang_up", 0, "unreachable"), ("reply", 3, "timed_out")],
+    ids=["hang up", "too slow"],
+)
+async def test_a_server_that_does_not_answer_is_not_blamed_on_the_call(
+    monkeypatch: pytest.MonkeyPatch,
+    server: ModelServer,
+    provider: str,
+    silence: tuple[Literal["hang_up", "reply"], float, str],
+) -> None:
+    behaviour, delay, cause = silence
+    server.behaviour = behaviour
+    server.delay_seconds = delay
+    model = against(monkeypatch, server, provider, LLM_TIMEOUT_SECONDS="1")
+
+    with pytest.raises(ModelProviderError) as raised:
+        await model.ainvoke(PROMPT)
+
+    assert (raised.value.blames_the_call, raised.value.cause) == (False, cause)
+
+
+def _not_a_list_of_fields(provider: str) -> object:
+    call = {"name": "Job", "arguments": "[1]"}
+    match provider:
+        case "anthropic":
+            block = {"type": "tool_use", "id": "t", "name": "Job", "input": [1]}
+            usage = {"input_tokens": 1, "output_tokens": 1}
+            message = {"id": "m", "type": "message", "role": "assistant", "model": "m"}
+            return message | {"content": [block], "stop_reason": "tool_use", "usage": usage}
+        case "google_genai":
+            part = {"functionCall": {"name": "Job", "args": [1]}}
+            return {"candidates": [{"content": {"parts": [part]}, "finishReason": "STOP"}]}
+        case "ollama":
+            function = {"function": call}
+            said = {"role": "assistant", "content": "", "tool_calls": [function]}
+            return {"model": "m", "message": said, "done": True, "done_reason": "stop"}
+        case _:
+            tool_call = {"id": "t", "type": "function", "function": call}
+            answer = {"role": "assistant", "content": None, "tool_calls": [tool_call]}
+            choice = {"index": 0, "finish_reason": "tool_calls", "message": answer}
+            completion = {"id": "c", "object": "chat.completion", "created": 1, "model": "m"}
+            return completion | {"choices": [choice]}
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+@pytest.mark.parametrize("unreadable", ["arguments", "no choices", "error", "empty"])
+async def test_a_200_answer_that_cannot_be_read_is_blamed_on_the_call(
+    monkeypatch: pytest.MonkeyPatch, server: ModelServer, provider: str, unreadable: str
+) -> None:
+    bodies: dict[str, object] = {
+        "arguments": _not_a_list_of_fields(provider),
+        "no choices": {"choices": [], "candidates": [], "content": []},
+        "error": {"error": {"message": "Asha Testperson", "code": "odd"}},
+        "empty": {},
+    }
+    server.body = bodies[unreadable]
+
+    with pytest.raises((InvalidModelAnswerError, ModelProviderError)) as raised:
+        await against(monkeypatch, server, provider).ainvoke(PROMPT)
+
+    error = raised.value
+    assert isinstance(error, InvalidModelAnswerError) or (
+        isinstance(error, ModelProviderError) and error.blames_the_call
+    )
+
+
+async def test_an_unforeseen_failure_keeps_its_place_and_not_its_text() -> None:
+    with pytest.raises(ModelProviderError) as raised:
+        await chain(failing(IndexError("Asha Testperson"))).ainvoke(PROMPT)
+
+    assert raised.value.cause == "IndexError"
+    assert raised.value.raised_at is not None
+    assert "test_chat_model.py:" in raised.value.raised_at
+    assert "Asha" not in raised.value.raised_at
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+async def test_a_refused_connection_is_not_blamed_on_the_call(
+    monkeypatch: pytest.MonkeyPatch, server: ModelServer, provider: str
+) -> None:
+    model = against(monkeypatch, server, provider, LLM_BASE_URL="http://127.0.0.1:1")
+
+    with pytest.raises(ModelProviderError) as raised:
+        await model.ainvoke(PROMPT)
+
+    assert (raised.value.blames_the_call, raised.value.raised_at) == (False, None)
+
+
+async def test_a_key_that_google_does_not_know_is_not_blamed_on_the_call(
+    monkeypatch: pytest.MonkeyPatch, server: ModelServer
+) -> None:
+    server.status = 400
+    server.error = {
+        "message": "API key not valid. Please pass a valid API key.",
+        "status": "INVALID_ARGUMENT",
+        "details": [
+            {"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": "API_KEY_INVALID"}
+        ],
+    }
+
+    with pytest.raises(RefusedKeyError) as raised:
+        await against(monkeypatch, server, "google_genai").ainvoke(PROMPT)
+
+    assert not raised.value.blames_the_call
 
 
 @pytest.mark.parametrize("provider", PROVIDERS)

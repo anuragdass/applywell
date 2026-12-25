@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import math
+import traceback
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -20,7 +21,7 @@ from langchain_core.runnables.retry import ExponentialJitterParams
 from langchain_core.utils.json import parse_json_markdown
 from pydantic import BaseModel, ValidationError
 
-from applywell.clients.provider_limits import provider_limit
+from applywell.clients.provider_limits import provider_limit, refuses_the_key
 from applywell.config import Settings
 from applywell.schemas.llm import ModelChoice, Provider, StructuredOutputMethod
 
@@ -53,6 +54,15 @@ STRICT_SCHEMA_MODELS = {
 # Others have models that refuse the parameter, so they get one only from LLM_TEMPERATURE.
 PROVIDERS_THAT_TAKE_A_TEMPERATURE = frozenset({Provider.GROQ, Provider.OLLAMA})
 RETRY_WAIT = ExponentialJitterParams(initial=1, exp_base=2, jitter=1)
+# The provider or a setting causes these, whatever was sent, and so every server error.
+STATUSES_OF_THE_PROVIDER_OR_A_SETTING = frozenset(
+    {
+        httpx.codes.UNAUTHORIZED,
+        httpx.codes.FORBIDDEN,
+        httpx.codes.NOT_FOUND,
+        httpx.codes.REQUEST_TIMEOUT,
+    }
+)
 
 
 class AiNotConfiguredError(Exception):
@@ -79,6 +89,9 @@ class NetworkFailure(StrEnum):
 class ModelProviderError(Exception):
     """The provider call failed. Its own message is dropped: it can quote the prompt."""
 
+    refuses_the_account = False
+    raised_at: str | None = None
+
     def __init__(
         self,
         provider: Provider,
@@ -93,9 +106,28 @@ class ModelProviderError(Exception):
         self.status_code = status_code
         self.network_failure = network_failure
 
+    @property
+    def blames_the_call(self) -> bool:
+        """Whether what was sent may be the cause: all that is not the provider or a setting."""
+        if self.refuses_the_account or self.network_failure:
+            return False
+        status = self.status_code
+        if status is None:
+            return True
+        server_error = status >= httpx.codes.INTERNAL_SERVER_ERROR
+        return not server_error and status not in STATUSES_OF_THE_PROVIDER_OR_A_SETTING
+
+    @property
+    def cause(self) -> str:
+        if self.network_failure:
+            return self.network_failure.value
+        return self.error_name if self.status_code is None else f"HTTP {self.status_code}"
+
 
 class QuotaUsedUpError(ModelProviderError):
     """A limit that refills is used up: the same call can work after a wait."""
+
+    refuses_the_account = True
 
     def __init__(
         self,
@@ -111,8 +143,16 @@ class QuotaUsedUpError(ModelProviderError):
 class AccountLimitError(ModelProviderError):
     """No credit left, or a spending limit reached: waiting does not help."""
 
+    refuses_the_account = True
+
     def __init__(self, provider: Provider, error_name: str, status_code: int) -> None:
         super().__init__(provider, error_name, status_code, None)
+
+
+class RefusedKeyError(ModelProviderError):
+    """The provider does not accept the key, and said so with the status of a bad request."""
+
+    refuses_the_account = True
 
 
 class RejectedGeneration(BaseModel):
@@ -363,8 +403,20 @@ def _safe_failure(
         if limit.refills:
             return QuotaUsedUpError(provider, type(error).__name__, status, limit.wait_seconds)
         return AccountLimitError(provider, type(error).__name__, status)
+    if status == httpx.codes.BAD_REQUEST and refuses_the_key(error):
+        return RefusedKeyError(provider, type(error).__name__, status, None)
     network_failure = _network_failure(error) if status is None else None
-    return ModelProviderError(provider, type(error).__name__, status, network_failure)
+    failure = ModelProviderError(provider, type(error).__name__, status, network_failure)
+    # No refusal and no lost connection: something unforeseen, to be found in the log.
+    if not network_failure and (status is None or status < httpx.codes.BAD_REQUEST):
+        failure.raised_at = _place_of(error)
+    return failure
+
+
+def _place_of(error: BaseException) -> str:
+    """Where it was raised, without its text, which can quote the prompt."""
+    *_, (frame, line) = traceback.walk_tb(error.__traceback__)
+    return f"{frame.f_code.co_filename}:{line} in {frame.f_code.co_name}"
 
 
 def _network_failure(error: BaseException) -> NetworkFailure | None:
