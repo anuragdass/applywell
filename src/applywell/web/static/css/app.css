@@ -1222,6 +1222,67 @@ html:not(.can-reveal) .control:not([data-state]) [data-reveal] {
   text-wrap: balance;
 }
 
+.badge {
+  flex: none;
+  max-width: 100%;
+  padding: var(--space-1) var(--space-2);
+  background: var(--color-fill);
+  border: var(--border-clear);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  font: var(--type-caption);
+}
+
+.link--external .icon {
+  margin-inline-start: var(--space-1);
+  vertical-align: middle;
+  color: var(--color-text-muted);
+}
+
+.disclosure {
+  min-width: 0;
+}
+
+.disclosure__summary {
+  width: fit-content;
+  max-width: 100%;
+  margin-block: calc(var(--space-3) * -1);
+  padding-block: var(--space-3);
+  color: var(--color-accent-text);
+  list-style: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.disclosure__summary::-webkit-details-marker {
+  display: none;
+}
+
+.disclosure__label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  border-radius: var(--radius-sm);
+}
+
+.disclosure__summary:hover .disclosure__label {
+  text-decoration-line: underline;
+  text-underline-offset: var(--space-1);
+}
+
+.disclosure__summary:focus-visible {
+  outline: none;
+}
+
+.disclosure__summary:focus-visible .disclosure__label {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: var(--focus-offset);
+}
+
+.disclosure[open] > .disclosure__summary .icon {
+  transform: rotate(0.5turn);
+}
+
 .command {
   display: flex;
   flex-wrap: wrap;
