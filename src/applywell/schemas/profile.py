@@ -174,6 +174,17 @@ type FactValue = Annotated[FullName | Phone | Residence | Markets, Field(discrim
 SINGLE_VALUE_KINDS: Final = ("full_name", "phone", "residence", "markets")
 
 
+class BasicsForm(BaseModel):
+    model_config = ConfigDict(frozen=True, hide_input_in_errors=True)
+
+    full_name: str = Field(default="", repr=False)
+    country: str = Field(default="", repr=False)
+    city: str = Field(default="", repr=False)
+    phone_code: str = Field(default="", repr=False)
+    phone: str = Field(default="", repr=False)
+    markets: tuple[str, ...] = Field(default=(), repr=False)
+
+
 class Basics(ProfileModel):
     full_name: FullName
     residence: Residence
