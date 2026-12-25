@@ -38,7 +38,7 @@ def assert_ids_are_distinct(page: str) -> None:
 def assert_a_missing_answer_can_be_shown(page: str) -> None:
     found = elements(page)
     if any("/htmx-" in (item.attributes.get("src") or "") for item in found):
-        for identifier in ("notices", "no-answer"):
+        for identifier in ("notices", "no-answer", "no-next-page"):
             assert [item.attributes.get("id") for item in found].count(identifier) == 1, (
                 f"a page with htmx needs one {identifier}"
             )
