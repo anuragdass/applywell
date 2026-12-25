@@ -12,6 +12,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    column,
     false,
     func,
 )
@@ -20,6 +21,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from applywell.db.base import Base
 from applywell.schemas.accounts import EMAIL_MAX_LENGTH
+from applywell.schemas.profile import SINGLE_VALUE_KINDS
 
 
 class AccountRecord(Base):
@@ -76,6 +78,40 @@ class EventRecord(Base):
     kind: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     payload: Mapped[dict[str, bool]] = mapped_column(JSONB)
+
+
+class ProfileFactRecord(Base):
+    __tablename__ = "profile_facts"
+    __table_args__ = (
+        CheckConstraint("source IN ('user', 'resume')", name="known_source"),
+        CheckConstraint(
+            "(source = 'resume') = (evidence IS NOT NULL)", name="evidence_only_resume"
+        ),
+        CheckConstraint("source = 'resume' OR confirmed_at IS NOT NULL", name="user_confirmed"),
+        CheckConstraint("jsonb_typeof(value) = 'object'", name="value_object"),
+        # One index per kind: autogenerate sees a new index, but not a changed predicate.
+        *(
+            Index(
+                f"uq_profile_facts_one_{kind}",
+                "account_id",
+                unique=True,
+                postgresql_where=column("kind") == kind,
+            )
+            for kind in SINGLE_VALUE_KINDS
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, server_default=func.uuidv7())
+    account_id: Mapped[UUID] = mapped_column(
+        ForeignKey(AccountRecord.id, ondelete="CASCADE"), index=True
+    )
+    kind: Mapped[str] = mapped_column(String(32))
+    value: Mapped[dict[str, object]] = mapped_column(JSONB)
+    source: Mapped[str] = mapped_column(String(8))
+    evidence: Mapped[str | None] = mapped_column(Text)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class JobBoardRecord(Base):

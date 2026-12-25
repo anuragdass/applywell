@@ -1,0 +1,216 @@
+from collections.abc import Sequence
+from uuid import UUID
+
+from pydantic import ValidationError
+from sqlalchemy import Select, and_, delete, func, literal, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from applywell.db.accounts import require_account
+from applywell.db.models import ProfileFactRecord
+from applywell.schemas.profile import (
+    SINGLE_VALUE_KINDS,
+    ConfirmedFact,
+    Fact,
+    FactValue,
+    ProposedFact,
+)
+
+_REPLACED = (
+    ProfileFactRecord.id,
+    ProfileFactRecord.value,
+    ProfileFactRecord.source,
+    ProfileFactRecord.evidence,
+    ProfileFactRecord.confirmed_at,
+    ProfileFactRecord.updated_at,
+)
+
+
+class FactNotFoundError(Exception):
+    def __init__(self) -> None:
+        super().__init__("there is no such fact")
+
+
+class FactKindMismatchError(Exception):
+    def __init__(self) -> None:
+        super().__init__("a correction must be of the same kind as the fact")
+
+
+class UnreadableFactError(Exception):
+    def __init__(self, fact_id: UUID, kind: str) -> None:
+        super().__init__(f"the stored fact {fact_id} of kind {kind!r} does not fit its model")
+
+
+async def list_facts_including_unconfirmed(
+    session: AsyncSession, account_id: UUID
+) -> tuple[Fact, ...]:
+    records = await session.scalars(
+        select(ProfileFactRecord)
+        .where(ProfileFactRecord.account_id == account_id)
+        .order_by(ProfileFactRecord.kind, ProfileFactRecord.id)
+    )
+    return tuple(_read(Fact, record) for record in records)
+
+
+async def list_confirmed_facts(
+    session: AsyncSession, account_id: UUID
+) -> tuple[ConfirmedFact, ...]:
+    records = await session.scalars(
+        select(ProfileFactRecord)
+        .where(
+            ProfileFactRecord.account_id == account_id,
+            ProfileFactRecord.confirmed_at.is_not(None),
+        )
+        .order_by(ProfileFactRecord.kind, ProfileFactRecord.id)
+    )
+    return tuple(_read(ConfirmedFact, record) for record in records)
+
+
+async def save_user_fact(
+    session: AsyncSession, account_id: UUID, value: FactValue
+) -> ConfirmedFact:
+    await require_account(session, account_id)
+    written = await _write(session, account_id, value, evidence=None)
+    if written is not None:
+        return _read(ConfirmedFact, written)
+    stored = await session.scalars(_single_fact(account_id, value.kind))
+    return await _confirm_as_stored(session, stored.one())
+
+
+async def add_proposed_facts(
+    session: AsyncSession, account_id: UUID, proposals: Sequence[ProposedFact]
+) -> tuple[Fact, ...]:
+    await require_account(session, account_id)
+    stored: list[Fact] = []
+    taken: set[str] = set()
+    # One order for every batch, so two of them cannot each hold the row the other waits for.
+    for proposal in sorted(proposals, key=lambda proposal: proposal.value.kind):
+        kind = proposal.value.kind
+        if kind in taken:
+            continue
+        if kind in SINGLE_VALUE_KINDS:
+            taken.add(kind)
+        written = await _write(session, account_id, proposal.value, evidence=proposal.evidence)
+        if written is None:
+            unconfirmed = _single_fact(account_id, kind).where(
+                ProfileFactRecord.confirmed_at.is_(None)
+            )
+            written = await session.scalar(unconfirmed)
+        if written is not None:
+            stored.append(_read(Fact, written))
+    return tuple(stored)
+
+
+async def confirm_fact(
+    session: AsyncSession, account_id: UUID, fact_id: UUID, correction: FactValue | None
+) -> ConfirmedFact:
+    await require_account(session, account_id)
+    record = await session.scalar(
+        select(ProfileFactRecord)
+        .where(ProfileFactRecord.id == fact_id, ProfileFactRecord.account_id == account_id)
+        .with_for_update()
+    )
+    if record is None:
+        raise FactNotFoundError
+    if correction is not None and correction.kind != record.kind:
+        raise FactKindMismatchError
+    if correction is None or correction == _read(Fact, record).value:
+        return await _confirm_as_stored(session, record)
+    return await _confirm(
+        session,
+        fact_id,
+        {
+            "id": func.uuidv7(),
+            "value": _stored_value(correction),
+            "source": "user",
+            "evidence": None,
+        },
+    )
+
+
+async def delete_fact(session: AsyncSession, account_id: UUID, fact_id: UUID) -> None:
+    await require_account(session, account_id)
+    deleted = await session.scalar(
+        delete(ProfileFactRecord)
+        .where(ProfileFactRecord.id == fact_id, ProfileFactRecord.account_id == account_id)
+        .returning(ProfileFactRecord.id)
+    )
+    if deleted is None:
+        raise FactNotFoundError
+
+
+def _single_fact(account_id: UUID, kind: str) -> Select[ProfileFactRecord]:
+    return select(ProfileFactRecord).where(
+        ProfileFactRecord.account_id == account_id, ProfileFactRecord.kind == kind
+    )
+
+
+async def _confirm_as_stored(session: AsyncSession, record: ProfileFactRecord) -> ConfirmedFact:
+    if record.confirmed_at is not None:
+        return _read(ConfirmedFact, record)
+    return await _confirm(session, record.id, {})
+
+
+async def _confirm(
+    session: AsyncSession, fact_id: UUID, changes: dict[str, object]
+) -> ConfirmedFact:
+    changed = await session.scalars(
+        update(ProfileFactRecord)
+        .where(ProfileFactRecord.id == fact_id)
+        .values(**changes, confirmed_at=func.now(), updated_at=func.now())
+        .returning(ProfileFactRecord),
+        execution_options={"populate_existing": True, "synchronize_session": False},
+    )
+    return _read(ConfirmedFact, changed.one())
+
+
+async def _write(
+    session: AsyncSession, account_id: UUID, value: FactValue, *, evidence: str | None
+) -> ProfileFactRecord | None:
+    typed_by_the_person = evidence is None
+    statement = insert(ProfileFactRecord).values(
+        account_id=account_id,
+        kind=value.kind,
+        value=_stored_value(value),
+        source="user" if typed_by_the_person else "resume",
+        evidence=evidence,
+        confirmed_at=func.now() if typed_by_the_person else None,
+    )
+    if value.kind in SINGLE_VALUE_KINDS:
+        offered = statement.excluded
+        other_value = ProfileFactRecord.value.is_distinct_from(offered["value"])
+        other_proposal = and_(
+            ProfileFactRecord.confirmed_at.is_(None),
+            or_(other_value, ProfileFactRecord.evidence.is_distinct_from(offered["evidence"])),
+        )
+        # A row that is not updated is still locked, so it can be read back as it is.
+        statement = statement.on_conflict_do_update(
+            index_elements=[ProfileFactRecord.account_id],
+            # Postgres matches the partial index only against a constant, not a parameter.
+            index_where=ProfileFactRecord.kind == literal(value.kind, literal_execute=True),
+            # A new id, so that nobody can confirm or cite a value they have not seen.
+            set_={column.key: offered[column.key] for column in _REPLACED},
+            where=other_value if typed_by_the_person else other_proposal,
+        )
+    return await session.scalar(statement.returning(ProfileFactRecord))
+
+
+def _stored_value(value: FactValue) -> dict[str, object]:
+    return value.model_dump(mode="json", exclude={"kind"})
+
+
+def _read[FactT: Fact](model: type[FactT], record: ProfileFactRecord) -> FactT:
+    try:
+        return model.model_validate(
+            {
+                "id": record.id,
+                "value": {**record.value, "kind": record.kind},
+                "source": record.source,
+                "evidence": record.evidence,
+                "confirmed_at": record.confirmed_at,
+                "created_at": record.created_at,
+                "updated_at": record.updated_at,
+            }
+        )
+    except ValidationError:
+        raise UnreadableFactError(record.id, record.kind) from None
