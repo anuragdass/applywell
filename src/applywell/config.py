@@ -120,6 +120,9 @@ class Settings(BaseSettings):
     feed_timeout_seconds: float = Field(default=20, ge=0.1, le=300)
     feed_max_response_bytes: int = Field(default=25_000_000, ge=1, le=200_000_000)
     feed_max_postings: int = Field(default=20_000, ge=1, le=100_000)
+    board_refresh_interval_seconds: int = Field(default=14_400, ge=1, le=604_800)
+    board_retry_interval_seconds: int = Field(default=900, ge=1, le=86_400)
+    board_refresh_lease_seconds: int = Field(default=300, ge=2, le=86_400)
     slow_task_deadline_seconds: float = Field(default=120, ge=0.1, le=3600)
     slow_task_soft_time_limit_seconds: int = Field(default=135, ge=1, le=3600)
     slow_task_time_limit_seconds: int = Field(default=150, ge=2, le=7200)
@@ -306,6 +309,12 @@ class Settings(BaseSettings):
                 "SLOW_TASK_TIME_LIMIT_SECONDS and BROKER_VISIBILITY_TIMEOUT_SECONDS must "
                 "increase in that order"
             )
+        if self.board_retry_interval_seconds > self.board_refresh_interval_seconds:
+            raise ValueError(
+                "BOARD_RETRY_INTERVAL_SECONDS must not exceed BOARD_REFRESH_INTERVAL_SECONDS"
+            )
+        if self.board_refresh_lease_seconds <= self.slow_task_time_limit_seconds:
+            raise ValueError("BOARD_REFRESH_LEASE_SECONDS must exceed SLOW_TASK_TIME_LIMIT_SECONDS")
         if self.feed_timeout_seconds >= self.slow_task_deadline_seconds:
             raise ValueError("FEED_TIMEOUT_SECONDS must be below SLOW_TASK_DEADLINE_SECONDS")
         return self

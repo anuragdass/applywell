@@ -21,6 +21,8 @@ type FeedFailure = Literal[
     "job_id_invalid",
     "job_not_found",
     "response_invalid",
+    "read_timed_out",
+    "read_interrupted",
 ]
 
 BoardName = Annotated[

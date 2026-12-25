@@ -45,6 +45,12 @@ class BoardRead(JobBoardModel):
     started_at: AwareDatetime
 
 
+class BoardClaim(JobBoardModel):
+    board_id: UUID
+    leased_until: AwareDatetime
+    attempt: int = Field(ge=1)
+
+
 class RefreshSummary(JobBoardModel):
     new: int = Field(default=0, ge=0)
     changed: int = Field(default=0, ge=0)

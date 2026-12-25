@@ -15,6 +15,7 @@ from sqlalchemy import (
     column,
     false,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -130,6 +131,10 @@ class JobBoardRecord(Base):
     last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_succeeded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_failure: Mapped[str | None] = mapped_column(String(32))
+    next_refresh_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    unfinished_claims: Mapped[int] = mapped_column(server_default=text("0"))
 
 
 class JobPostingRecord(Base):
