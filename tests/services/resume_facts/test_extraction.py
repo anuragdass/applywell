@@ -1,26 +1,16 @@
 import json
 import logging
-from collections.abc import Callable, Sequence
-from typing import override
 
 import pytest
-from langchain_core.callbacks import CallbackManagerForLLMRun
-from langchain_core.language_models import LanguageModelInput
-from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-from langchain_core.messages import AIMessage, BaseMessage
-from langchain_core.outputs import ChatResult
-from langchain_core.runnables import Runnable
-from pydantic import Field
+from langchain_core.messages import AIMessage
 
-from applywell.clients import chat_model
 from applywell.clients.chat_model import (
     AiNotConfiguredError,
-    CandidateModel,
     InvalidModelAnswerError,
     ModelProviderError,
 )
 from applywell.config import Settings
-from applywell.schemas.llm import ModelChoice, Provider
+from applywell.schemas.llm import Provider
 from applywell.schemas.resume_answer import ResumeAnswer
 from applywell.schemas.resumes import ResumeText
 from applywell.services.resume_facts import (
@@ -30,6 +20,7 @@ from applywell.services.resume_facts import (
 )
 from applywell.services.resume_facts.numbering import numbered
 from tests.clients.model_server import model_server
+from tests.services.resume_facts.fake_model import UseModel, reply
 from tests.services.resume_facts.samples import (
     EMBEDDED_INSTRUCTIONS,
     INDIA,
@@ -42,62 +33,12 @@ from tests.services.resume_facts.samples import (
 pytestmark = pytest.mark.usefixtures("required_environment")
 
 
-class FakeModel(GenericFakeChatModel):
-    prompts: list[list[BaseMessage]] = Field(default_factory=list)
-    failure: Exception | None = None
-
-    @override
-    def bind_tools(
-        self, tools: Sequence[object], *, tool_choice: str | None = None, **kwargs: object
-    ) -> Runnable[LanguageModelInput, AIMessage]:
-        return self
-
-    @override
-    def _generate(
-        self,
-        messages: list[BaseMessage],
-        stop: list[str] | None = None,
-        run_manager: CallbackManagerForLLMRun | None = None,
-        **kwargs: object,
-    ) -> ChatResult:
-        self.prompts.append(messages)
-        if self.failure:
-            raise self.failure
-        return super()._generate(messages, stop, run_manager, **kwargs)
-
-
-type UseModel = Callable[..., FakeModel]
-
-
-def reply(answer: dict[str, object]) -> AIMessage:
-    call = {"name": "ResumeAnswer", "args": answer, "id": "call"}
-    return AIMessage(
-        content="", tool_calls=[call], response_metadata={"finish_reason": "tool_calls"}
-    )
-
-
 @pytest.fixture
 def settings(monkeypatch: pytest.MonkeyPatch) -> Settings:
     monkeypatch.setenv("LLM_MODEL", "groq:openai/gpt-oss-120b")
     monkeypatch.setenv("LLM_API_KEY", "a-key")
     monkeypatch.setenv("LLM_MAX_RETRIES", "0")
     return Settings()
-
-
-@pytest.fixture
-def use_model(monkeypatch: pytest.MonkeyPatch) -> UseModel:
-    def use(*replies: AIMessage, failure: Exception | None = None) -> FakeModel:
-        model = FakeModel(messages=iter(replies), failure=failure)
-
-        def build(
-            settings: Settings, choice: ModelChoice, default_temperature: float | None
-        ) -> CandidateModel:
-            return CandidateModel(model, Provider.GROQ)
-
-        monkeypatch.setattr(chat_model, "build_chat_model", build)
-        return model
-
-    return use
 
 
 @pytest.mark.parametrize("sample", SAMPLES, ids=lambda sample: sample.name)
