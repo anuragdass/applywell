@@ -760,3 +760,30 @@ form:is(.htmx-request, .form--busy) .button {
     width: auto;
   }
 }
+
+.group {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.group legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--size-target);
+  cursor: pointer;
+}
+
+.choice input {
+  width: var(--size-control);
+  height: var(--size-control);
+  margin: 0;
+  accent-color: var(--color-accent);
+}
