@@ -1,5 +1,7 @@
 {% import "macros/ui.html" as ui %}
 {{ ui.status_indicator("danger", "Cannot reach the database", "This page updates by itself when the database is back. If you do not want to wait, try again now.") }}
-<form hx-get="/agent/status" hx-target="#agent-status" hx-swap="innerHTML">
-  {{ ui.button("Try again", variant="secondary", busy_label="Trying", id="status-retry") }}
+<form id="status-retry-form" hx-get="/agent/status" hx-target="#agent-status" hx-swap="innerHTML">
+  {% call ui.button_row() %}
+    {{ ui.button("Try again", variant="secondary", busy_label="Trying", id="status-retry") }}
+  {% endcall %}
 </form>

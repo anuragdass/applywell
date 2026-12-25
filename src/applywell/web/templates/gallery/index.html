@@ -5,7 +5,7 @@
 <link rel="stylesheet" href="/static/css/gallery.css">
 {% endblock %}
 {% block body %}
-<a class="skip-link" href="#content">Skip to content</a>
+{{ ui.skip_link() }}
 <div class="gallery">
   <header class="gallery__header">
     {{ ui.brand() }}
@@ -14,7 +14,7 @@
     <nav aria-label="Sections">
       <ul class="gallery__sections">
         {% for slug, title in sections.items() %}
-        <li><a class="nav__link" href="#{{ slug }}">{{ title }}</a></li>
+        <li>{{ ui.nav_link(title, "#" ~ slug) }}</li>
         {% endfor %}
       </ul>
     </nav>

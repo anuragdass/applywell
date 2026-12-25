@@ -34,7 +34,7 @@ class Ground:
 
 
 STATUS_INKS = ("success", "warning", "danger")
-NEUTRAL_INKS = ("text", "text-muted", "text-subtle", "accent-text", *STATUS_INKS)
+NEUTRAL_INKS = ("text", "text-muted", "text-subtle", "accent-text", "visited", *STATUS_INKS)
 NEUTRAL_EDGES = ("border-strong", "accent-text")
 
 GROUNDS = (
@@ -43,16 +43,33 @@ GROUNDS = (
     Ground("raised", "Raised panel", NEUTRAL_INKS, NEUTRAL_EDGES),
     Ground("fill", "Quiet fill", NEUTRAL_INKS, NEUTRAL_EDGES),
     Ground("fill-hover", "Quiet fill, hover", NEUTRAL_INKS, NEUTRAL_EDGES),
+    Ground("fill-pressed", "Quiet fill, pressed", ("text",)),
     Ground("accent", "Cobalt, work in progress", ("on-accent", "on-accent-muted")),
     Ground("accent-hover", "Cobalt, hover", ("on-accent",)),
     Ground("accent-pressed", "Cobalt, pressed", ("on-accent",)),
+    Ground("accent-deep", "Second button on cobalt", ("on-accent",)),
+    Ground("accent-deep-hover", "Second button on cobalt, hover", ("on-accent",)),
+    Ground("accent-deep-pressed", "Second button on cobalt, pressed", ("on-accent",)),
+    Ground("on-accent", "Main button on cobalt", ("accent-pressed",)),
+    Ground("on-accent-hover", "Main button on cobalt, hover", ("accent-pressed",)),
+    Ground("on-accent-muted", "Main button on cobalt, pressed", ("accent-pressed",)),
     Ground("accent-subtle", "Cobalt, subtle", ("text", "text-muted", "accent-text")),
     Ground("attention", "Yellow, needs you", ("on-attention", "on-attention-muted")),
     Ground("attention-hover", "Yellow, hover", ("on-attention",)),
+    Ground("attention-pressed", "Yellow, pressed", ("on-attention",)),
+    Ground("attention-control", "Second button on yellow", ("on-attention",)),
+    Ground("attention-control-hover", "Second button on yellow, hover", ("on-attention",)),
+    Ground("attention-control-pressed", "Second button on yellow, pressed", ("on-attention",)),
+    Ground("on-attention", "Main button on yellow", ("attention-control",)),
+    Ground("on-attention-hover", "Main button on yellow, hover", ("attention-control",)),
+    Ground("on-attention-muted", "Main button on yellow, pressed", ("attention-control",)),
     Ground("attention-subtle", "Yellow, subtle", ("text", "text-muted", "attention-text")),
     Ground("success-subtle", "Success, subtle", ("text", "text-muted", "success")),
     Ground("warning-subtle", "Warning, subtle", ("text", "text-muted", "warning")),
     Ground("danger-subtle", "Danger, subtle", ("text", "text-muted", "danger")),
+    Ground("danger-solid", "Confirms deleting", ("on-danger",)),
+    Ground("danger-solid-hover", "Confirms deleting, hover", ("on-danger",)),
+    Ground("danger-solid-pressed", "Confirms deleting, pressed", ("on-danger",)),
 )
 
 

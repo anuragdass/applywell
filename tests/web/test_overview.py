@@ -1,6 +1,8 @@
 import asyncio
 from collections.abc import Callable
 
+from pydantic import BaseModel
+
 from applywell.config import Settings
 from applywell.db.connection import Database
 from applywell.db.events import send_heartbeat
@@ -11,6 +13,10 @@ from tests.web.markup import element, elements
 from tests.web.test_live_updates import terminate_listener
 
 HTMX = {"HX-Request": "true"}
+
+
+class HtmxConfig(BaseModel):
+    timeout: int
 
 
 async def beat(app: RunningApp, database: Database) -> None:
@@ -159,3 +165,16 @@ async def test_an_unreachable_database_gives_a_friendly_503(
         assert "Traceback" not in text
         assert "psycopg" not in text
         assert settings.postgres_password.get_secret_value() not in text
+
+
+async def test_the_browser_waits_longer_than_the_server_may_take(
+    app_settings: Callable[..., Settings], database: Database
+) -> None:
+    settings = app_settings(
+        db_pool_timeout_seconds=7, db_connect_timeout_seconds=3, db_statement_timeout_seconds=40
+    )
+    async with running_app(settings) as app, app.signed_in_client() as (client, _):
+        page = elements((await client.get("/")).text)
+
+    [config] = [item for item in page if item.attributes.get("name") == "htmx-config"]
+    assert HtmxConfig.model_validate_json(config.attributes["content"] or "").timeout == 55_000

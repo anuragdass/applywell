@@ -1,4 +1,5 @@
 import asyncio
+import json
 from uuid import UUID
 
 import pytest
@@ -17,7 +18,7 @@ from applywell.services.profile import read_confirmed_facts, save_basics
 from applywell.web.routes import setup
 from tests.conftest import eventually
 from tests.web.conftest import EMAIL, PASSWORD, RunningApp
-from tests.web.test_browser import fill_access_form, fill_basics
+from tests.web.test_browser import fill_access_form, fill_basics, reported_presses
 
 PHONE_SCREEN = ViewportSize(width=320, height=640)
 SIDEWAYS_OVERFLOW = "document.documentElement.scrollWidth - document.documentElement.clientWidth"
@@ -148,11 +149,16 @@ async def test_a_double_press_on_save_sends_the_form_once(
     async def sent() -> bool:
         return bool(posted)
 
+    async def both_reported() -> bool:
+        return len(presses) == 2
+
     monkeypatch.setattr(setup, "save_basics", held)
     async with async_playwright() as playwright:
         chromium = await playwright.chromium.launch()
         page = await chromium.new_page()
+        presses = await reported_presses(page)
         await sign_up_to_basics(page, app)
+        presses.clear()
         await fill_basics(page)
         page.on("request", record)
         box = await page.get_by_role("button", name="Save and continue").bounding_box()
@@ -162,6 +168,7 @@ async def test_a_double_press_on_save_sends_the_form_once(
             await page.mouse.click(*middle)
             await eventually(sent, 5)
             await page.mouse.click(*middle)
+            await eventually(both_reported, 5)
             await page.wait_for_timeout(500)
         finally:
             release.set()
@@ -171,6 +178,8 @@ async def test_a_double_press_on_save_sends_the_form_once(
 
     account_id = await app.create_account()
     assert len(posted) == 1
+    busy = ["visible", "Saving", "true", "Saving"]
+    assert [json.loads(press) for press in presses] == [[False, *busy], [True, *busy]]
     assert len(await read_confirmed_facts(account_id, database=database)) == 4
 
 

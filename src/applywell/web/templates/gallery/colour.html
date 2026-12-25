@@ -4,7 +4,7 @@
   <h3>{{ theme_name }}</h3>
   <ul class="grounds">
     {% for ground in grounds %}
-    <li class="ground ground--{{ ground.token }}">
+    <li class="ground ground--{{ ground.token }} ink--{{ ground.inks[0] }}">
       <p class="ground__name">{{ ground.name }}</p>
       <p class="ground__value">{{ ground.token }} {{ colours[ground.token][theme] }}</p>
       <ul class="ground__inks">

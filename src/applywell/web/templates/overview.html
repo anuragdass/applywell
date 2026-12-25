@@ -1,21 +1,20 @@
 {% extends "app.html" %}
 {% block title %}Overview{% endblock %}
+{% block heading %}<h1>Overview</h1>{% endblock %}
 {% block content %}
-<h1>Overview</h1>
 <div class="stack" hx-ext="sse" sse-connect="/events" sse-close="session-expired">
   <div id="connection" role="status" hidden>
     {{ ui.notice("Trying to reconnect. What you see may be out of date.", tone="warning", title="Lost contact with " ~ product_name) }}
   </div>
-  <div id="notices" role="alert"></div>
   {% if unfinished_step %}
   <section class="panel stack" aria-labelledby="setup-heading">
     <h2 id="setup-heading">Tell {{ product_name }} who you are</h2>
     <p class="muted">It needs your name, where you live, your phone number and where to look before it can apply for jobs.</p>
-    <a class="button button--primary" href="{{ unfinished_step.path }}">Add your details</a>
+    {{ ui.button("Add your details", href=unfinished_step.path) }}
   </section>
   {% endif %}
   <section class="panel" id="agent-status" aria-label="Agent status" aria-live="polite"
-    hx-get="/agent/status" hx-sync="this:replace"
+    hx-get="/agent/status" hx-sync="this:replace" hx-disinherit="hx-sync"
     hx-trigger="sse:state, sse:worker, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body">
     {% include "partials/agent_status.html" %}
   </section>

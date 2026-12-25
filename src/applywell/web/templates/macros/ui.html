@@ -6,18 +6,67 @@
 <span class="brand"><img class="brand__logo" src="/static/logo.svg" alt="" width="28" height="28"><span>{{ product_name }}</span></span>
 {% endmacro %}
 
-{% macro button(label, variant="primary", icon_name=none, busy_label=none, id=none) %}
-<button class="button button--{{ variant }}" type="submit"{% if id %} id="{{ id }}"{% endif %}>
-  <span class="button__content">{% if icon_name %}{{ icon(icon_name) }}{% endif %}{{ label }}</span>
-  {% if busy_label %}
-  <span class="button__busy">{{ icon("loader-circle") }}{{ busy_label }}</span>
+{% macro button(label, variant="primary", icon_name=none, icon_only=false, href=none, type="submit", busy_label=none, done_label=none, busy=false, done=false, disabled_reason=none, id=none, attributes={}) %}
+{% if not label or not label|trim %}{{ reject("A button needs a label, also when only its icon is shown") }}{% endif %}
+{% if variant not in ("primary", "secondary", "quiet", "muted", "destructive", "confirm") %}{{ reject("Unknown button variant: " ~ variant) }}{% endif %}
+{% if icon_only and not icon_name %}{{ reject("A button without visible words needs an icon") }}{% endif %}
+{% if busy and not busy_label %}{{ reject("A busy button needs a busy label") }}{% endif %}
+{% if type == "submit" and not (busy_label or href or disabled_reason) %}{{ reject("A button that submits needs a busy label") }}{% endif %}
+{% if done and not done_label %}{{ reject("A button that is done needs a done label") }}{% endif %}
+{% if disabled_reason is not none and not (id and disabled_reason|trim) %}{{ reject("An unavailable button needs a reason, and an id to tie the reason to it") }}{% endif %}
+{% if href and (busy_label or done_label or disabled_reason) %}{{ reject("A link has no busy, done or unavailable state") }}{% endif %}
+{% set tag = "a" if href else "button" %}
+{% if disabled_reason %}
+<div class="button-reason">
+  {% if type == "submit" %}
+  <button type="submit" disabled hidden></button>
   {% endif %}
-</button>
+{% endif %}
+<{{ tag }} class="button button--{{ variant }}{% if icon_only %} button--icon{% endif %}{% if busy %} button--busy{% endif %}{% if done %} button--done{% endif %}"{{ {
+    "id": id,
+    "href": href,
+    "type": none if href else "button" if disabled_reason else type,
+    "aria-disabled": "true" if busy or disabled_reason else none,
+    "aria-describedby": id ~ "-reason" if disabled_reason else none,
+    "aria-live": "off" if busy_label or done_label else none,
+  }|xmlattr }}{{ attributes|xmlattr }}>
+  <span class="button__content">{% if icon_name %}{{ icon(icon_name) }}{% endif %}{{ _button_label(label, icon_only) }}</span>
+  {% if busy_label %}
+  <span class="button__busy">{{ icon("loader-circle") }}{{ _button_label(busy_label, icon_only) }}</span>
+  {% endif %}
+  {% if done_label %}
+  <span class="button__done">{{ icon("check") }}{{ _button_label(done_label, icon_only) }}</span>
+  {% endif %}
+</{{ tag }}>
+{% if disabled_reason %}<p class="button-reason__text" id="{{ id }}-reason">{{ disabled_reason }}</p></div>{% endif %}
+{% endmacro %}
+
+{% macro _button_label(label, icon_only) %}
+<span{% if icon_only %} class="visually-hidden"{% endif %}>{{ label }}</span>
+{% endmacro %}
+
+{% macro button_row(stacked=false) %}
+<div class="button-row{% if stacked %} button-row--stacked{% endif %}">
+  {{ caller() }}
+</div>
+{% endmacro %}
+
+{% macro link(label, href, icon_name=none, attributes={}) %}
+{%- if not label or not label|trim %}{{ reject("A link needs words that say where it goes") }}{% endif -%}
+<a class="link{% if icon_name %} link--standalone{% endif %}" href="{{ href }}"{{ attributes|xmlattr }}>{{ label }}{% if icon_name %}{{ icon(icon_name) }}{% endif %}</a>
+{%- endmacro %}
+
+{% macro nav_link(label, href, icon_name=none, current=false) %}
+<a class="nav__link" href="{{ href }}"{% if current %} aria-current="page"{% endif %}>{% if icon_name %}{{ icon(icon_name) }}{% endif %}{{ label }}</a>
+{% endmacro %}
+
+{% macro skip_link() %}
+<a class="skip-link" href="#content">Skip to content</a>
 {% endmacro %}
 
 {% macro status_indicator(tone, label, description) %}
 <div class="status status--{{ tone }}">
-  <h2 class="status__label"><span class="status__dot" aria-hidden="true"></span>{{ label }}</h2>
+  <h2 class="status__label" tabindex="-1"><span class="status__dot" aria-hidden="true"></span>{{ label }}</h2>
   <p class="status__description">{{ description }}</p>
 </div>
 {% endmacro %}
@@ -46,10 +95,11 @@
 </div>
 {% endmacro %}
 
-{% macro command(line) %}
-<div class="command">
+{% macro command(line, id) %}
+<div class="command" id="{{ id }}">
   <code class="command__line">{{ line }}</code>
-  <button class="button button--secondary command__copy" type="button" data-copy="{{ line }}">Copy command</button>
+  {{ button("Copy command", variant="secondary", icon_name="copy", type="button", done_label="Copied", id=id ~ "-copy", attributes={"data-copy": line}) }}
+  <p class="command__hint" hidden>The command could not be copied for you. Select it above and copy it yourself.</p>
 </div>
 {% endmacro %}
 

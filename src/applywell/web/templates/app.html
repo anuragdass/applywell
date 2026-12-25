@@ -1,29 +1,35 @@
 {% extends "base.html" %}
 {% import "macros/ui.html" as ui %}
 {% block head %}
-<meta name="htmx-config" content='{"allowEval": false, "allowScriptTags": false, "includeIndicatorStyles": false, "selfRequestsOnly": true, "historyEnabled": false, "responseHandling": [{"code": "204", "swap": false}, {"code": "[23]..", "swap": true}, {"code": "[45]..", "swap": true, "error": true}]}'>
+<meta name="htmx-config" content='{"timeout": {{ answer_limit_ms }}, "allowEval": false, "allowScriptTags": false, "includeIndicatorStyles": false, "selfRequestsOnly": true, "historyEnabled": false, "responseHandling": [{"code": "204", "swap": false}, {"code": "[23]..", "swap": true}, {"code": "[45]..", "swap": true, "error": true}]}'>
 <script src="/static/vendor/htmx-2.0.11.min.js" defer></script>
 <script src="/static/vendor/htmx-ext-sse-2.2.4.js" defer></script>
 <script src="/static/js/app.js" defer></script>
+<script src="/static/js/buttons.js" defer></script>
 {% endblock %}
 {% block body %}
-<a class="skip-link" href="#content">Skip to content</a>
+{{ ui.skip_link() }}
 <div class="shell">
   <header class="sidebar">
     {{ ui.brand() }}
     <nav class="nav" aria-label="Main">
       <ul>
         <li>
-          <a class="nav__link" href="/"{% if request.url.path == "/" %} aria-current="page"{% endif %}>{{ ui.icon("layout-dashboard") }}Overview</a>
+          {{ ui.nav_link("Overview", "/", icon_name="layout-dashboard", current=request.url.path == "/") }}
         </li>
       </ul>
     </nav>
-    <form class="sidebar__account" method="post" action="/logout" data-ends-live-updates>
+    <form id="sign-out-form" class="sidebar__account" method="post" action="/logout" data-ends-live-updates>
       <input type="hidden" name="csrf_token" value="{{ session_csrf_token }}">
-      {{ ui.button("Sign out", variant="quiet", icon_name="log-out") }}
+      {{ ui.button("Sign out", variant="muted", icon_name="log-out", busy_label="Signing out") }}
     </form>
   </header>
   <main class="content" id="content">
+    {% block heading %}{% endblock %}
+    <div id="notices" role="alert"></div>
+    <template id="no-answer">
+      {{ ui.notice("What you asked for may still have happened. Reload this page and check before you try again.", tone="warning", title=product_name ~ " did not answer") }}
+    </template>
     {% block content %}{% endblock %}
   </main>
 </div>

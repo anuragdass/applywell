@@ -105,20 +105,3 @@ if (connectionNotice) {
     connectionNotice.hidden = true;
   });
 }
-
-document.documentElement.classList.toggle("no-clipboard", !navigator.clipboard);
-
-document.addEventListener("click", (event) => {
-  const button = event.target.closest("[data-copy]");
-  if (!button) {
-    return;
-  }
-  navigator.clipboard.writeText(button.dataset.copy).then(
-    () => {
-      button.textContent = "Copied";
-    },
-    () => {
-      button.textContent = "Select the command to copy it";
-    },
-  );
-});

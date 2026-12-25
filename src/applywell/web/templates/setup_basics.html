@@ -2,14 +2,15 @@
 {% block title %}{% if errors %}Check your details{% else %}{{ step.title }}{% endif %}{% endblock %}
 {% block head %}
 {{ super() }}
-<script src="/static/js/forms.js" defer></script>
 <script src="/static/js/follow.js" defer></script>
 {% endblock %}
-{% block content %}
+{% block heading %}
 <div>
   <p class="muted">Your setup</p>
   <h1>{{ step.title }}</h1>
 </div>
+{% endblock %}
+{% block content %}
 <p>{{ product_name }} needs these details before it can apply for jobs for you.</p>
 <p class="muted">Email address: {{ email }}. It is the one you sign in with.</p>
 {% if errors %}
@@ -17,7 +18,7 @@
   {{ ui.notice("Nothing was saved. Correct what is marked below, then save again.", tone="danger", title="Check your details") }}
 </div>
 {% endif %}
-<form class="panel stack" method="post" action="{{ step.path }}" data-submit-once novalidate>
+<form id="basics-form" class="panel stack" method="post" action="{{ step.path }}" novalidate>
   <input type="hidden" name="csrf_token" value="{{ session_csrf_token }}">
   {{ ui.field("full_name", "Full name", value=form.full_name, errors=errors.get("full_name", ()), autocomplete="name", autofocus=first_invalid == "full_name") }}
   {{ ui.select("country", "Country you live in", countries, "Choose a country", value=form.country, errors=errors.get("country", ()), autocomplete="country", autofocus=first_invalid == "country") }}

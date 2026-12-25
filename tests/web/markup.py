@@ -23,6 +23,21 @@ def elements(page: str) -> list[Element]:
     return collector.elements
 
 
+def assert_forms_can_be_told_apart(page: str) -> None:
+    identifiers = [item.attributes.get("id") for item in elements(page) if item.tag == "form"]
+    assert all(identifiers), "a form has no id"
+    assert len(identifiers) == len(set(identifiers)), "two forms share an id"
+
+
+def assert_a_missing_answer_can_be_shown(page: str) -> None:
+    found = elements(page)
+    if any("/htmx-" in (item.attributes.get("src") or "") for item in found):
+        for identifier in ("notices", "no-answer"):
+            assert [item.attributes.get("id") for item in found].count(identifier) == 1, (
+                f"a page with htmx needs one {identifier}"
+            )
+
+
 def element(page: str, identifier: str) -> Element:
     [found] = [item for item in elements(page) if item.attributes.get("id") == identifier]
     return found

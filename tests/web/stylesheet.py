@@ -2,17 +2,19 @@ import re
 from collections.abc import Mapping
 
 REFERENCE = re.compile(r"var\(--([\w-]+)\)")
-FUNCTION = re.compile(r"\b(?:calc|min|minmax|repeat|rotate)\(")
+FUNCTION = re.compile(r"\b(?:calc|inset|min|minmax|repeat|rotate)\(")
 SEPARATOR = re.compile(r"[\s,/*)]+")
 SELECTOR = re.compile(r"[^@{};]+(?: \{|,)")
 DECLARATION = re.compile(r"([\w-]+): ([^{};]+);")
 KEYFRAMES = re.compile(r"@keyframes [\w-]+ \{")
 WIDTH_QUERY = re.compile(r"@media \(min-width: ([\d.]+rem)\) \{")
+FEATURE_QUERY = re.compile(r"@media \((?:hover: none|forced-colors: active)\) \{")
 
 KEYWORDS = frozenset(
     [
         "+",
         "-",
+        "GrayText",
         "absolute",
         "all",
         "antialiased",
@@ -30,6 +32,8 @@ KEYWORDS = frozenset(
         "color",
         "column",
         "dark",
+        "dashed",
+        "end",
         "flex",
         "flex-start",
         "grid",
@@ -40,14 +44,19 @@ KEYWORDS = frozenset(
         "inline-size",
         "light",
         "linear",
+        "manipulation",
         "none",
+        "not-allowed",
         "nowrap",
         "pointer",
         "pretty",
         "progress",
+        "relative",
+        "row",
         "solid",
         "space-between",
         "spin",
+        "start",
         "sticky",
         "stretch",
         "tabular-nums",
@@ -59,6 +68,7 @@ KEYWORDS = frozenset(
 )
 LITERALS: Mapping[str, frozenset[str]] = {
     "border-bottom": frozenset({"0"}),
+    "clip-path": frozenset({"50%"}),
     "display": frozenset({"!important"}),
     "flex": frozenset({"1"}),
     "grid-area": frozenset({"1"}),
@@ -67,9 +77,11 @@ LITERALS: Mapping[str, frozenset[str]] = {
     "margin": frozenset({"0"}),
     "margin-inline": frozenset({"-1"}),
     "margin-top": frozenset({"0"}),
+    "max-width": frozenset({"100%"}),
     "min-height": frozenset({"100dvh"}),
     "min-width": frozenset({"0"}),
     "order": frozenset({"0", "1"}),
+    "outline-offset": frozenset({"0"}),
     "padding": frozenset({"0"}),
     "top": frozenset({"0"}),
     "transform": frozenset({"1turn"}),
@@ -98,7 +110,7 @@ def find_violations(rules: str, tokens: Mapping[str, str]) -> list[str]:
             if query[1] not in breakpoints:
                 violations.append(line)
         elif line not in ("", "}") and not any(
-            shape.fullmatch(line) for shape in (SELECTOR, KEYFRAMES)
+            shape.fullmatch(line) for shape in (SELECTOR, KEYFRAMES, FEATURE_QUERY)
         ):
             violations.append(line)
     return violations

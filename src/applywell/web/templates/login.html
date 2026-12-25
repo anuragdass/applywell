@@ -2,16 +2,18 @@
 {% import "macros/ui.html" as ui %}
 {% block title %}Sign in{% endblock %}
 {% block head %}
-<script src="/static/js/forms.js" defer></script>
+<script src="/static/js/buttons.js" defer></script>
 {% endblock %}
 {% block panel %}
 <h1>Sign in</h1>
 {% if form.notice %}{{ ui.notice(form.notice.message, tone=form.notice.tone, title=form.notice.title) }}{% endif %}
-<form class="stack" method="post" action="/login" data-submit-once>
+<form id="sign-in-form" class="stack" method="post" action="/login">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   {{ ui.field("email", "Email address", value=form.email, errors=form.email_errors, autocomplete="username", email=true, autofocus=not form.password_errors) }}
   {{ ui.field("password", "Password", type="password", errors=form.password_errors, autocomplete="current-password", autofocus=form.password_errors and not form.email_errors) }}
-  {{ ui.button("Sign in", busy_label="Signing in") }}
+  {% call ui.button_row(stacked=true) %}
+    {{ ui.button("Sign in", busy_label="Signing in") }}
+    {% if sign_up_offered %}{{ ui.button("Create an account", variant="secondary", href="/signup") }}{% endif %}
+  {% endcall %}
 </form>
-{% if sign_up_offered %}<a class="button button--secondary" href="/signup">Create an account</a>{% endif %}
 {% endblock %}
