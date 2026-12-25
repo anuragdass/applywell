@@ -15,6 +15,7 @@ from pydantic import (
 )
 
 from applywell.schemas.jobs import HttpsUrl, Workplace
+from applywell.web.hidden_characters import CONTROLS, TURNS_THE_DIRECTION
 
 type JobState = Literal["undecided", "will_apply", "skipped", "closed"]
 type CompanyColour = Literal["clay", "moss", "plum", "lagoon", "sand"]
@@ -26,8 +27,6 @@ WORKPLACE_WORDS: Final[dict[Workplace, str]] = {
     "onsite": "In the office",
 }
 SHOWN_AS_A_SPACE = re.compile(r"[\u115f\u1160\u2800\u3164\uffa0]")
-CONTROLS = r"\x00-\x1f\x7f-\x9f"
-TURNS_THE_DIRECTION = r"\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069"
 WITHOUT_WIDTH = r"\u00ad\u180e\u200b\u2060-\u2064\u206a-\u206f\ufeff\ufff9-\ufffb"
 REMOVED = re.compile(f"[{CONTROLS}{TURNS_THE_DIRECTION}{WITHOUT_WIDTH}]")
 SEEN_CATEGORIES = frozenset("LNPS")
