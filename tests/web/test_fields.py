@@ -230,7 +230,15 @@ def test_the_summary_counts_and_links_what_is_wrong() -> None:
 
 @pytest.mark.parametrize(
     "markup",
-    ['<input name="a">', "<SELECT>", "<textarea>", '<label for="a">', "<fieldset>", "<legend>"],
+    [
+        '<input name="a">',
+        '<input type="file">',
+        "<SELECT>",
+        "<textarea>",
+        '<label for="a">',
+        "<fieldset>",
+        "<legend>",
+    ],
 )
 def test_a_hand_written_field_is_recognised(markup: str) -> None:
     assert HAND_WRITTEN.search(markup)

@@ -198,6 +198,8 @@
   --icon-stroke: 2;
   --icon-stroke-lg: 1.75;
 
+  --lines-name: 6;
+
   --size-target: 2.75rem;
   --size-control: 1.25rem;
   --size-dot: 0.625rem;
@@ -621,20 +623,20 @@ ul {
   --fill-pressed: var(--color-accent-deep-pressed);
 }
 
-.on-attention .button {
+.on-attention .button:where(:not(.on-accent *)) {
   --fill-hover: var(--color-attention-hover);
   --fill-pressed: var(--color-attention-pressed);
   --ink: var(--color-on-attention);
 }
 
-.on-attention :is(.button--primary, .button--confirm) {
+.on-attention :is(.button--primary, .button--confirm):where(:not(.on-accent *)) {
   --fill: var(--color-on-attention);
   --fill-hover: var(--color-on-attention-hover);
   --fill-pressed: var(--color-on-attention-muted);
   --ink: var(--color-attention-control);
 }
 
-.on-attention .button--secondary {
+.on-attention .button--secondary:where(:not(.on-accent *)) {
   --fill: var(--color-attention-control);
   --fill-hover: var(--color-attention-control-hover);
   --fill-pressed: var(--color-attention-control-pressed);
@@ -996,6 +998,278 @@ textarea.control__input {
 
 html:not(.can-reveal) .control:not([data-state]) [data-reveal] {
   display: none;
+}
+
+.file {
+  position: relative;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--inset-control);
+}
+
+.control__input.file__input {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.file__input:disabled {
+  cursor: not-allowed;
+}
+
+.file__body {
+  display: flex;
+  flex: 999 1 var(--width-wrap);
+  align-items: center;
+  gap: var(--inset-control);
+  min-width: 0;
+}
+
+.file__still,
+.file__saved,
+.file__busy {
+  display: inline-flex;
+  color: var(--color-text-muted);
+}
+
+.file__saved,
+.file__busy,
+.file[data-view="saved"] .file__still {
+  display: none;
+}
+
+.file[data-view="saved"] .file__saved {
+  display: inline-flex;
+  color: var(--color-success);
+}
+
+.file__text {
+  min-width: 0;
+}
+
+.file__name {
+  display: -webkit-box;
+  overflow: hidden;
+  font: var(--type-label);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--lines-name);
+}
+
+.file[data-view="empty"] .file__name {
+  font: var(--type-body);
+}
+
+.file__note,
+.file__tip {
+  color: var(--color-text-muted);
+  font: var(--type-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.file__note:empty,
+.file:not([data-view="empty"]) .file__tip {
+  display: none;
+}
+
+.file__actions {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.file__choose,
+.file__input::file-selector-button {
+  flex: 1 1 auto;
+  min-height: var(--size-target);
+  margin: 0;
+  padding: var(--space-2) var(--inset-page);
+  background: var(--color-fill);
+  border: var(--border-clear);
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+  font: var(--type-label);
+  text-align: center;
+  cursor: pointer;
+  transition-property: background-color;
+  transition-duration: var(--duration-fast);
+  transition-timing-function: var(--ease-move);
+}
+
+.file__choose {
+  display: grid;
+  place-items: center;
+}
+
+.file__input::file-selector-button {
+  margin-inline-end: var(--space-3);
+}
+
+.on-attention :is(.file__choose, .file__input::file-selector-button) {
+  background: var(--color-attention-control-pressed);
+}
+
+.file:is(:hover, [data-state="hover"]) .file__choose {
+  background: var(--color-fill-hover);
+}
+
+.on-attention .file:is(:hover, [data-state="hover"]) .file__choose {
+  background: var(--color-attention);
+}
+
+.file .button {
+  display: none;
+  position: relative;
+}
+
+.file[data-view="chosen"] [data-remove-file],
+.file[data-view="sending"] [data-stop-sending] {
+  display: inline-grid;
+}
+
+.file:has(:disabled) .file__choose {
+  background: transparent;
+  border-color: var(--color-border);
+  border-style: dashed;
+  color: var(--color-text-subtle);
+}
+
+.file.on-accent:has(:disabled) {
+  padding-block: var(--space-6);
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  border-style: solid;
+  color: var(--color-on-accent);
+}
+
+.file.on-accent .file__choose {
+  display: none;
+}
+
+.file.on-accent .file__body {
+  flex-basis: var(--width-input);
+}
+
+.file.on-accent .file__actions {
+  flex: none;
+}
+
+.file.on-accent :is(.file__still, .file__busy) {
+  color: inherit;
+}
+
+.file:is([data-view="reading"], [data-view="sending"]:has(:indeterminate)) .file__still {
+  display: none;
+}
+
+.file:is([data-view="reading"], [data-view="sending"]:has(:indeterminate)) .file__busy {
+  display: inline-flex;
+}
+
+.file__busy .icon {
+  animation: spin var(--duration-spin) linear infinite;
+}
+
+.file__progress {
+  display: none;
+  position: absolute;
+  inset: auto var(--inset-control) var(--space-2);
+  width: auto;
+  height: var(--space-2);
+  overflow: hidden;
+  appearance: none;
+  background: var(--color-accent-deep);
+  border: none;
+  border-radius: var(--radius-full);
+}
+
+.file__progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+.file__progress::-webkit-progress-value {
+  background: var(--color-on-accent);
+  border-radius: var(--radius-full);
+}
+
+.file__progress::-moz-progress-bar {
+  background: var(--color-on-accent);
+  border-radius: var(--radius-full);
+}
+
+.file[data-view="sending"] .file__progress:not(:indeterminate) {
+  display: block;
+}
+
+.file__drop {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset: 0;
+  color: var(--mark);
+  font: var(--type-label);
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.file:is(.file--dragging, [data-state="dragging"]) {
+  background: var(--ground-selected);
+  border-color: var(--mark);
+}
+
+.file:is(.file--dragging, [data-state="dragging"]) :is(.file__body, .file__actions) {
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.file:is(.file--dragging, [data-state="dragging"]) .file__drop {
+  visibility: visible;
+}
+
+html:not(.can-upload) .file:not([data-state]) .file__input {
+  flex: 1 1 100%;
+  position: relative;
+  inset: auto;
+  height: auto;
+  order: 1;
+  padding: 0;
+  opacity: 1;
+}
+
+html:not(.can-upload) .file:not([data-state]) .file__actions,
+html:not(.can-upload) .file[data-view="empty"]:not([data-state]) .file__body {
+  display: none;
+}
+
+@media (hover: none) {
+  .file__tip {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .file__progress {
+    background: Canvas;
+    border: var(--border);
+  }
+
+  .file__progress::-webkit-progress-value {
+    background: CanvasText;
+  }
+
+  .file__progress::-moz-progress-bar {
+    background: CanvasText;
+  }
+
+  .file:is(.file--dragging, [data-state="dragging"]) {
+    border-width: var(--border-width-strong);
+  }
+
+  .file:has(:disabled) .file__choose {
+    color: GrayText;
+  }
 }
 
 .choices {

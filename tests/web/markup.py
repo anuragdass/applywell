@@ -1,6 +1,7 @@
 from collections import Counter
 from dataclasses import dataclass
 from html.parser import HTMLParser
+from pathlib import PurePosixPath
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,16 @@ def assert_a_missing_answer_can_be_shown(page: str) -> None:
             assert [item.attributes.get("id") for item in found].count(identifier) == 1, (
                 f"a page with htmx needs one {identifier}"
             )
+
+
+def assert_a_file_can_be_sent(page: str) -> None:
+    found = elements(page)
+    if any(item.attributes.get("enctype") == "multipart/form-data" for item in found):
+        scripts = [PurePosixPath(item.attributes.get("src") or "").name for item in found]
+        needed = ["buttons.js", "fields.js", "upload.js"]
+        assert [name for name in scripts if name in needed] == needed, (
+            "a page that sends a file needs buttons.js, fields.js, then upload.js"
+        )
 
 
 def element(page: str, identifier: str) -> Element:

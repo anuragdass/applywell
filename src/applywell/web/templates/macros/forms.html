@@ -1,11 +1,14 @@
 {% import "macros/ui.html" as ui %}
 
-{% macro form(id, action, csrf_token, class=none, attributes={}) %}
+{% macro form(id, action, csrf_token, class=none, sends_file=false, attributes={}) %}
 {% if not id %}{{ reject("A form needs an id, so that it can be told apart") }}{% endif %}
 {% if not csrf_token %}{{ reject("A form that changes something needs its token") }}{% endif %}
-<form{{ {"id": id, "class": class, "method": "post", "action": action}|xmlattr }}{{ attributes|xmlattr }}>
+{% set fields = caller() %}
+{% if 'type="file"' in fields and not sends_file %}{{ reject("A form with a file has to say that it sends one") }}{% endif %}
+{% set sending = {"enctype": "multipart/form-data", "hx-post": action, "hx-target": "this", "hx-swap": "outerHTML"} if sends_file else {} %}
+<form{{ {"id": id, "class": class, "method": "post", "action": action}|xmlattr }}{{ dict(sending, **attributes)|xmlattr }}>
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  {{ caller()|distinct_ids }}
+  {{ fields|distinct_ids }}
 </form>
 {% endmacro %}
 
@@ -69,6 +72,59 @@
 {{ _choices("radio", name, legend, {"yes": "Yes", "no": "No"}, (value,), side_by_side=true, **kwargs) }}
 {% endmacro %}
 
+{% macro file_field(name, label, rules, errors=(), hint=none, optional=false, autofocus=false, not_kept=none, saved=none, disabled_reason=none, id=none, state=none, sample=none) %}
+{% if not rules %}{{ reject("A file field needs the kinds it accepts and the largest size") }}{% endif %}
+{% if saved is not none and not (saved.name and saved.date) %}{{ reject("A saved file needs its name and its date") }}{% endif %}
+{% if sample and sample.view not in ("chosen", "sending", "reading") %}{{ reject("Unknown view of a file: " ~ sample.view) }}{% endif %}
+{% set id = id or name %}
+{% set errors = errors|list + (["“" ~ not_kept|shown_name ~ "” was not kept. Choose a file again."] if not_kept else []) %}
+{% set hint = (hint ~ " " if hint else "") ~ rules.hint %}
+{% set shown = sample or ({"view": "saved", "name": saved.name, "note": "Saved on " ~ saved.date} if saved else {"view": "empty", "name": "No file chosen", "note": ""}) %}
+{% set busy = shown.view in ("sending", "reading") %}
+{% set described_by = (_described_by(id, errors, hint, disabled_reason)|trim ~ (" " ~ id ~ "-file" if shown.view != "empty" else ""))|trim %}
+{% call _field(id, label, errors, hint, optional, disabled_reason, label_id=id ~ "-label") %}
+<div class="control file{% if busy %} on-accent{% endif %}"{{ {"data-view": shown.view, "data-state": state}|xmlattr }}>
+  <input class="control__input file__input"{{ {
+      "type": "file",
+      "id": id,
+      "name": name,
+      "accept": rules.accept|join(","),
+      "autocomplete": "off",
+      "required": none if optional or saved else "",
+      "disabled": "" if disabled_reason or busy else none,
+      "autofocus": "" if autofocus else none,
+      "aria-labelledby": id ~ "-label " ~ id ~ "-choose",
+      "aria-invalid": "true" if errors else none,
+      "aria-describedby": described_by,
+      "data-max-bytes": rules.max_bytes,
+      "data-wrong-kind": rules.wrong_kind,
+      "data-too-large": rules.too_large,
+      "data-empty": rules.empty,
+    }|xmlattr }}>
+  <div class="file__body" id="{{ id }}-file" tabindex="-1">
+    <span class="file__still">{{ ui.icon("file-text") }}</span>
+    <span class="file__saved">{{ ui.icon("file-check") }}</span>
+    <span class="file__busy">{{ ui.icon("loader-circle") }}</span>
+    <div class="file__text">
+      <p class="file__name"><bdi>{{ shown.name|shown_name }}</bdi></p>
+      <p class="file__note">{{ shown.note }}</p>
+      {% if not disabled_reason %}
+      <p class="file__tip">You can also drop it here.</p>
+      {% endif %}
+    </div>
+  </div>
+  <div class="file__actions">
+    <span class="file__choose" id="{{ id }}-choose" aria-hidden="true">{{ {"empty": "Choose file", "saved": "Replace"}.get(shown.view, "Change") }}</span>
+    {{ ui.button("Remove", variant="quiet", type="button", attributes={"aria-describedby": id ~ "-file", "data-remove-file": ""}) }}
+    {{ ui.button("Stop", variant="secondary", type="button", attributes={"aria-label": "Stop sending", "data-stop-sending": ""}) }}
+  </div>
+  <progress class="file__progress" aria-label="Sent so far"{{ {"value": shown.sent, "max": 100 if shown.sent is defined else none}|xmlattr }}></progress>
+  <p class="file__drop" aria-hidden="true">Drop the file here</p>
+  <template><div class="field__error">{{ ui.icon("circle-alert", size="sm") }}<div></div></div></template>
+</div>
+{% endcall %}
+{% endmacro %}
+
 {% macro field_group(id, legend, hint=none, side_by_side=false) %}
 {% if not legend or not legend|trim %}{{ reject("A group of fields needs a legend") }}{% endif %}
 <fieldset class="field-group"{{ {"aria-describedby": id ~ "-hint" if hint else none}|xmlattr }}>
@@ -110,12 +166,12 @@
 {% endcall %}
 {% endmacro %}
 
-{% macro _field(id, label, errors, hint, optional, disabled_reason, readonly=false) %}
+{% macro _field(id, label, errors, hint, optional, disabled_reason, readonly=false, label_id=none) %}
 {% if not label or not label|trim %}{{ reject("A field needs a label") }}{% endif %}
 {% if disabled_reason is not none and not disabled_reason|trim %}{{ reject("An unavailable field needs a reason") }}{% endif %}
 {% if readonly and (errors or optional or disabled_reason) %}{{ reject("A read-only field is not filled in, so it has no error, no optional mark and no reason") }}{% endif %}
 <div class="field">
-  <label class="field__label" for="{{ id }}">{{ label }}{{ _optional_mark(optional) }}</label>
+  <label class="field__label" for="{{ id }}"{{ {"id": label_id}|xmlattr }}>{{ label }}{{ _optional_mark(optional) }}</label>
   {{ _notes(id, errors, hint, disabled_reason) }}
   {{ caller() }}
 </div>
