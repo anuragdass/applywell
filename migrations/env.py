@@ -15,6 +15,7 @@ def run_migrations(connection: Connection) -> None:
         target_metadata=models.AgentStateRecord.metadata,
         compare_type=True,
         compare_server_default=True,
+        autogenerate_plugins=["alembic.autogenerate.*", "alembic.ext.checkconstraint_byname"],
     )
     with context.begin_transaction():
         context.run_migrations()
