@@ -5,11 +5,13 @@ from urllib.parse import parse_qs
 import pytest
 from playwright.async_api import BrowserContext, Page, Route, async_playwright, expect
 
+from applywell.web.design_tokens import READABLE_TEXT, VISIBLE_EDGE
 from applywell.web.job_cards import JobCard, JobState
 from applywell.web.job_samples import job_card_samples
 from applywell.web.middleware.headers import SECURITY_HEADERS
 from applywell.web.templating import environment
 from tests.web.conftest import RunningApp
+from tests.web.test_browser import MEASURE_CONTRAST
 
 NAME = "Backend Engineer, Payments at Marrow & Pine"
 CARD = '{% import "macros/jobs.html" as jobs %}{{ jobs.job_card(job, "token") }}'
@@ -17,6 +19,30 @@ PAGE = """{% extends "app.html" %}{% import "macros/jobs.html" as jobs %}
 {% block content %}<h1>Jobs</h1>{% call jobs.job_items() %}
 {% for job in cards %}{{ jobs.job_card(job, "token") }}{% endfor %}{% endcall %}{% endblock %}"""
 AFTER: dict[str, JobState] = {"apply": "will_apply", "skip": "skipped", "undo": "undecided"}
+TWICE_AS_LARGE = 'document.styleSheets[0].insertRule("html { font-size: 200% }")'
+TEXT_CONTRAST = f"""() => {{{MEASURE_CONTRAST}
+  const words = "p, h5, bdi, time, .badge, .company-mark, .button, .link, .disclosure__label";
+  return [...document.querySelectorAll("#job-cards :is(" + words + ")")].map((item) => [
+    item.className + " " + item.textContent.trim().slice(0, 40),
+    contrast(ground(item), getComputedStyle(item).color),
+  ]);
+}}"""
+STICKING_OUT = """() => [...document.querySelectorAll("#job-cards .theme")].flatMap((theme) => {
+  const edge = theme.getBoundingClientRect().right;
+  return [...theme.querySelectorAll("*")]
+    .filter((item) => item.getBoundingClientRect().right > edge)
+    .map((item) => item.className + " " + item.textContent.trim().slice(0, 40));
+})"""
+# Text that is not on top where it starts cannot be pressed there.
+COVERED = """() => {
+  const targets = "#job-cards .theme--light :is(a, button, summary)";
+  return [...document.querySelectorAll(targets)].filter((item) => {
+    item.scrollIntoView({ block: "start" });
+    const label = item.querySelector(".link__label, .disclosure__label") ?? item;
+    const { left, top, height } = label.getClientRects()[0];
+    return !item.contains(document.elementFromPoint(left + 8, top + height / 2));
+  }).map((item) => item.textContent.trim());
+}"""
 
 
 @dataclass
@@ -178,6 +204,68 @@ async def test_the_keyboard_follows_the_order_of_reading(jobs: JobsPage) -> None
     assert order == ["Backend Engi", "Apply for me", "Skip Backend", "Backend Engi"]
 
 
+async def test_every_stop_of_a_card_shows_its_focus(
+    browser: BrowserContext, quiet_app: RunningApp
+) -> None:
+    page = await browser.new_page()
+    await page.goto(f"{quiet_app.url}/gallery")
+    measure = f"""() => {{{MEASURE_CONTRAST}
+      const ringed = document.activeElement.querySelector(".link__label, .disclosure__label")
+        ?? document.activeElement;
+      const {{ outlineStyle, outlineWidth, outlineColor }} = getComputedStyle(ringed);
+      const behind = ground(ringed.parentElement);
+      return [outlineStyle, parseFloat(outlineWidth), contrast(behind, outlineColor)];
+    }}"""
+
+    for theme in ("light", "dark"):
+        card = page.locator(f"#job-cards .theme--{theme} .job-sample", has_text="Many places")
+        await card.locator("summary").evaluate("item => { item.parentElement.open = true }")
+        await card.locator("a").focus()
+        for _ in range(5):
+            style, width, contrast = await page.evaluate(measure)
+            assert (style, width) == ("solid", 3)
+            assert contrast >= VISIBLE_EDGE
+            await page.keyboard.press("Tab")
+
+
+async def test_cards_are_readable_in_light_and_dark(
+    browser: BrowserContext, quiet_app: RunningApp
+) -> None:
+    page = await browser.new_page()
+    await page.goto(f"{quiet_app.url}/gallery")
+
+    measured: list[tuple[str, float]] = await page.evaluate(TEXT_CONTRAST)
+
+    assert len(measured) > 500
+    assert [item for item in measured if item[1] < READABLE_TEXT] == []
+
+
+@pytest.mark.parametrize("large", [False, True])
+async def test_cards_fit_a_phone_and_can_be_pressed(
+    browser: BrowserContext, quiet_app: RunningApp, large: bool
+) -> None:
+    page = await browser.new_page()
+    await page.set_viewport_size({"width": 320, "height": 640})
+    await page.goto(f"{quiet_app.url}/gallery")
+    if large:
+        await page.evaluate(TWICE_AS_LARGE)
+    await page.evaluate("document.querySelectorAll('details').forEach((item) => (item.open = 1))")
+
+    heights: list[float] = await page.locator("#job-cards :is(a, button, summary)").evaluate_all(
+        "items => items.map((item) => item.getBoundingClientRect().height)"
+    )
+
+    titles: list[float] = await page.locator(".job__title").evaluate_all(
+        "items => items.map((item) => item.offsetWidth)"
+    )
+
+    assert min(heights) >= 44
+    assert min(titles) >= 200
+    assert await page.evaluate(STICKING_OUT) == []
+    assert await page.evaluate(COVERED) == []
+    assert await page.evaluate("document.documentElement.scrollWidth") == 320
+
+
 async def test_the_two_choices_share_a_line_on_a_phone_and_keep_apart(jobs: JobsPage) -> None:
     await jobs.page.set_viewport_size({"width": 320, "height": 640})
     actions = jobs.page.locator(".job__actions").first
@@ -189,3 +277,19 @@ async def test_the_two_choices_share_a_line_on_a_phone_and_keep_apart(jobs: Jobs
     assert apply["y"] == skip["y"]
     assert skip["x"] - (apply["x"] + apply["width"]) >= 8
     assert apply["width"] > skip["width"]
+
+
+async def test_the_list_is_a_list_with_headings(
+    browser: BrowserContext, quiet_app: RunningApp
+) -> None:
+    page = await browser.new_page()
+    await page.goto(f"{quiet_app.url}/gallery")
+    region = page.locator("#job-cards .theme--light").get_by_role(
+        "region", name="48 new jobs for you"
+    )
+
+    await expect(region.get_by_role("heading", level=4)).to_have_count(1)
+    await expect(region.get_by_role("heading", level=5)).to_have_count(3)
+    await expect(region.get_by_role("list").first.locator("> li")).to_have_count(3)
+    await expect(region.get_by_role("list", name="Why it fits")).to_have_count(3)
+    await expect(region.get_by_role("list", name="Why it may not fit")).to_have_count(2)

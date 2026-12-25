@@ -11,6 +11,7 @@ from applywell.web.design_tokens import (
     read_colours,
     read_tokens,
 )
+from applywell.web.job_samples import job_card_samples, job_list_samples
 from applywell.web.middleware.access import GALLERY_PATH
 from applywell.web.templating import environment, templates
 
@@ -23,6 +24,7 @@ GALLERY_SECTIONS = {
     "icons": "Icons",
     "buttons": "Buttons and links",
     "fields": "Form fields",
+    "job-cards": "Job cards",
     "focus": "Focus",
     "motion": "Motion",
 }
@@ -49,5 +51,7 @@ async def show_gallery(request: Request) -> Response:
             "readable_text": READABLE_TEXT,
             "visible_edge": VISIBLE_EDGE,
             "icon_names": icon_names(),
+            "job_cards": {theme: job_card_samples(theme) for theme in ("light", "dark")},
+            "job_lists": {theme: job_list_samples(theme) for theme in ("light", "dark")},
         },
     )
