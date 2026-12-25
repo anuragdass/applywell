@@ -1,0 +1,120 @@
+from typing import assert_never
+
+from applywell import PRODUCT_NAME
+from applywell.schemas.resumes import ResumeLimits, ResumeProblem
+from applywell.schemas.stored_resumes import (
+    ReadingFailure,
+    ResumeFailure,
+    ResumeState,
+    ResumeSummary,
+)
+from applywell.web.file_rules import RESUME_FILE
+from applywell.web.middleware.body_limit import UploadRefusal, UploadRefusedError
+from applywell.web.waiting import in_minutes
+
+NO_FILE = "Choose a file first."
+ONE_FILE = "Send one file at a time."
+UNRECEIVED = (
+    "The file could not be received. Choose one file, give it a shorter name if its name is "
+    "very long, and send it again."
+)
+RELOAD = "Reload this page to see how far it is."
+
+STATE_SENTENCES: dict[ResumeState, str] = {
+    ResumeState.WAITING: (
+        "Waiting to be read. This can take a while. You do not need to send it again or wait "
+        "here: reload this page later to see how far it is."
+    ),
+    ResumeState.BEING_READ: f"Being read now. {RELOAD}",
+    ResumeState.READ: f"{PRODUCT_NAME} has read it.",
+    ResumeState.FAILED: f"{PRODUCT_NAME} could not read it.",
+}
+
+
+def failure_sentence(failure: ResumeFailure) -> str:
+    if isinstance(failure, ResumeProblem):
+        return _file_problem_sentence(failure)
+    return _reading_failure_sentence(failure)
+
+
+def _file_problem_sentence(problem: ResumeProblem) -> str:
+    match problem:
+        case ResumeProblem.UNSUPPORTED_TYPE:
+            sentence = RESUME_FILE.wrong_kind
+        case ResumeProblem.LEGACY_WORD:
+            sentence = (
+                "This is an old Word (.doc) file. Open it, save it as .docx or PDF, and send that."
+            )
+        case ResumeProblem.TOO_LARGE:
+            sentence = RESUME_FILE.too_large
+        case ResumeProblem.TOO_MANY_PAGES:
+            pages = ResumeLimits().max_pages
+            sentence = f"The file is too long. Send a version of {pages} pages or fewer."
+        case ResumeProblem.ENCRYPTED:
+            sentence = "The file is protected by a password. Save a copy without one and send that."
+        case ResumeProblem.DAMAGED:
+            sentence = (
+                "The file is damaged or incomplete. "
+                "Open it, save it again as PDF or .docx, and send that."
+            )
+        case ResumeProblem.NO_TEXT:
+            sentence = (
+                "There is no text to read in the file, as with a scan or a photo. "
+                "Send a file in which you can select the words."
+            )
+        case ResumeProblem.TOOK_TOO_LONG:
+            sentence = (
+                "Opening the file took too long. Save it again as a simple PDF and send that."
+            )
+        case _:
+            assert_never(problem)
+    return sentence
+
+
+def _reading_failure_sentence(failure: ReadingFailure) -> str:
+    match failure:
+        case ReadingFailure.TOO_LONG_FOR_AI:
+            sentence = "The resume is too long for the AI model. Send a shorter version."
+        case ReadingFailure.NO_FACTS_FOUND:
+            sentence = (
+                "Nothing about you or your work was found in the file. "
+                "Check that it is your resume, or send another version."
+            )
+        case ReadingFailure.AI_UNUSABLE:
+            sentence = (
+                "The AI model did not give a usable answer. Send the file again to try once more."
+            )
+        case ReadingFailure.INTERRUPTED_TOO_OFTEN:
+            sentence = (
+                "Reading was interrupted too many times. Send the file again to try once more."
+            )
+        case ReadingFailure.READING_TIMED_OUT:
+            sentence = "Reading it took longer than allowed. Send the file again to try once more."
+        case ReadingFailure.INTERNAL_ERROR:
+            sentence = (
+                f"Something went wrong inside {PRODUCT_NAME}, not with your file. "
+                "Send the file again to try once more."
+            )
+        case _:
+            assert_never(failure)
+    return sentence
+
+
+def state_sentence(resume: ResumeSummary) -> str:
+    sentence = STATE_SENTENCES[resume.state]
+    return f"{sentence} {failure_sentence(resume.failure)}" if resume.failure else sentence
+
+
+def refusal_sentence(refused: UploadRefusedError) -> str:
+    match refused.refusal:
+        case UploadRefusal.BUSY:
+            return f"{PRODUCT_NAME} is busy with other files. Choose your file again in a moment."
+        case UploadRefusal.TOO_MANY:
+            wait = in_minutes(refused.retry_after_seconds or 0)
+            return f"Too many files have been sent. Try again in {wait}."
+        case UploadRefusal.NOT_COUNTED:
+            return "The file was not saved. Choose it again in a moment."
+        case UploadRefusal.TOO_LARGE:
+            return RESUME_FILE.too_large
+        case UploadRefusal.TOO_SLOW:
+            return "The file took too long to arrive. Choose it again on a faster connection."
