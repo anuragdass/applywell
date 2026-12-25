@@ -16,6 +16,7 @@ LOGIN_PATH = "/login"
 SIGN_UP_PATH = "/signup"
 ACCESS_PATHS = frozenset({LOGIN_PATH, SIGN_UP_PATH})
 HEALTH_PATH = "/healthz"
+GALLERY_PATH = "/gallery"
 STATIC_PREFIX = "/static/"
 EVENT_STREAM = "text/event-stream"
 
@@ -77,17 +78,23 @@ async def find_session(request: Request) -> LiveSession | None:
     return await get_context(request).accounts.find_session(token) if token else None
 
 
+def is_public(request: Request) -> bool:
+    path = request.url.path
+    if path == GALLERY_PATH:
+        return get_context(request).settings.debug
+    return path == HEALTH_PATH or path.startswith(STATIC_PREFIX)
+
+
 async def refusal(request: Request) -> Response | None:
     if request.method not in SAFE_METHODS and not is_same_origin(request):
         return error_response(request, 403)
-    path = request.url.path
-    if path == HEALTH_PATH or path.startswith(STATIC_PREFIX):
+    if is_public(request):
         return None
     try:
         request.state.user_session = await find_session(request)
     except DATABASE_UNAVAILABLE:
         return database_unavailable(request)
-    if path not in ACCESS_PATHS and request.state.user_session is None:
+    if request.url.path not in ACCESS_PATHS and request.state.user_session is None:
         return sign_in_required(request)
     return None
 

@@ -1,0 +1,14 @@
+{% import "macros/ui.html" as ui %}
+<p class="gallery__intro">Movement only shows what changed. If your device is set to reduce motion, the change is instant.</p>
+<div class="motion">
+  <label class="field__reveal"><input type="checkbox">Move to the other side</label>
+  <ul class="spaces">
+    {% for speed, ease, use in (("fast", "move", "Colour and hover"), ("base", "enter", "Something arrives"), ("base", "exit", "Something leaves"), ("slow", "enter", "A panel opens")) %}
+    <li class="motion__sample">
+      <p><span class="gallery__token">duration-{{ speed }}, ease-{{ ease }}</span> <span class="gallery__value">{{ tokens["duration-" ~ speed] }}. {{ use }}</span></p>
+      <div class="motion__track"><span class="motion__mark motion__mark--{{ speed }} motion__mark--{{ ease }}"></span></div>
+    </li>
+    {% endfor %}
+  </ul>
+  <p class="gallery__row motion__spinner">{{ ui.icon("loader-circle") }}<span class="gallery__token">duration-spin</span><span class="gallery__value">{{ tokens["duration-spin"] }}. Something is being worked on</span></p>
+</div>

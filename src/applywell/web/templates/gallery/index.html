@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% import "macros/ui.html" as ui %}
+{% block title %}Component gallery{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/css/gallery.css">
+{% endblock %}
+{% block body %}
+<a class="skip-link" href="#content">Skip to content</a>
+<div class="gallery">
+  <header class="gallery__header">
+    {{ ui.brand() }}
+    <h1>Component gallery</h1>
+    <p class="muted">Every part the screens are built from, in one place. This page exists only on your own machine.</p>
+    <nav aria-label="Sections">
+      <ul class="gallery__sections">
+        {% for slug, title in sections.items() %}
+        <li><a class="nav__link" href="#{{ slug }}">{{ title }}</a></li>
+        {% endfor %}
+      </ul>
+    </nav>
+  </header>
+  <main class="gallery__content" id="content">
+    {% for slug, title in sections.items() %}
+    <section class="gallery__section" id="{{ slug }}" aria-labelledby="{{ slug }}-heading">
+      <h2 class="gallery__title" id="{{ slug }}-heading">{{ title }}</h2>
+      {% include "gallery/" ~ slug ~ ".html" %}
+    </section>
+    {% endfor %}
+  </main>
+</div>
+{% endblock %}

@@ -1,0 +1,16 @@
+{% import "macros/ui.html" as ui %}
+<p class="gallery__intro">One set, Lucide, in three sizes. An icon beside words is hidden from screen readers. An icon on its own carries a name.</p>
+<ul class="tiles">
+  {% for name in icon_names %}
+  <li class="tile tile--icon">{{ ui.icon(name) }}<span class="gallery__token">{{ name }}</span></li>
+  {% endfor %}
+</ul>
+<h3>Sizes</h3>
+<ul class="tiles">
+  {% for size in ("sm", "md", "lg") %}
+  <li class="tile tile--icon">{{ ui.icon("inbox", size=size) }}<span class="gallery__token">icon-{{ size }}</span><span class="gallery__value">{{ tokens["icon-" ~ size] }}</span></li>
+  {% endfor %}
+</ul>
+<p class="gallery__value">icon-stroke {{ tokens["icon-stroke"] }}, icon-stroke-lg {{ tokens["icon-stroke-lg"] }}</p>
+<h3>With a name of its own</h3>
+<p class="gallery__row">{{ ui.icon("circle-alert", label="Problem") }}<span class="muted">Announced as “Problem”</span></p>

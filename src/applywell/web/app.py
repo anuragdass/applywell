@@ -15,7 +15,7 @@ from applywell.web.dependencies import verify_csrf_token
 from applywell.web.errors import register_error_handlers
 from applywell.web.middleware.access import AccessMiddleware, handle_missing_account
 from applywell.web.middleware.headers import SecurityHeadersMiddleware
-from applywell.web.routes import auth, events, health, overview
+from applywell.web.routes import auth, events, gallery, health, overview
 from applywell.web.templating import STATIC_DIRECTORY
 
 MAX_BODY_BYTES = 16 * 1024
@@ -68,4 +68,6 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
     app.mount("/static", StaticFiles(directory=STATIC_DIRECTORY), name="static")
     for module in (auth, overview, events, health):
         app.include_router(module.router)
+    if context.settings.debug:
+        app.include_router(gallery.router)
     return app

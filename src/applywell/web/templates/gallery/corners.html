@@ -1,0 +1,12 @@
+<p class="gallery__intro">Small for tags, medium for buttons and fields, large for panels, full for dots and counts.</p>
+<ul class="tiles">
+  {% for size in ("sm", "md", "lg", "full") %}
+  <li class="tile tile--radius-{{ size }}"><span class="gallery__token">radius-{{ size }}</span><span class="gallery__value">{{ tokens["radius-" ~ size] }}</span></li>
+  {% endfor %}
+</ul>
+<h3>Borders</h3>
+<ul class="tiles">
+  {% for name, use in (("border", "Panels and dividers"), ("border-strong", "Fields and buttons")) %}
+  <li class="tile tile--{{ name }}"><span class="gallery__token">{{ name }}</span><span class="gallery__value">{{ use }}</span></li>
+  {% endfor %}
+</ul>
