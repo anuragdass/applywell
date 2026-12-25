@@ -53,6 +53,17 @@ async def find_live_session(session: AsyncSession, token_hash: SecretBytes) -> L
     )
 
 
+async def is_live_session(session: AsyncSession, sought: AccountSession) -> bool:
+    found = await session.scalar(
+        select(AccountSessionRecord.id).where(
+            AccountSessionRecord.id == sought.id,
+            AccountSessionRecord.account_id == sought.account_id,
+            AccountSessionRecord.expires_at > func.now(),
+        )
+    )
+    return found is not None
+
+
 async def end_session(session: AsyncSession, session_id: UUID) -> None:
     await session.execute(delete(AccountSessionRecord).where(AccountSessionRecord.id == session_id))
 
@@ -69,6 +80,12 @@ async def end_account_sessions(
 
 
 async def delete_expired_sessions(session: AsyncSession) -> None:
+    # Waiting for a locked row here can deadlock with the ending of an account's sessions.
+    unlocked_expired = (
+        select(AccountSessionRecord.id)
+        .where(AccountSessionRecord.expires_at <= func.now())
+        .with_for_update(skip_locked=True)
+    )
     await session.execute(
-        delete_backlog(AccountSessionRecord).where(AccountSessionRecord.expires_at <= func.now())
+        delete_backlog(AccountSessionRecord).where(AccountSessionRecord.id.in_(unlocked_expired))
     )

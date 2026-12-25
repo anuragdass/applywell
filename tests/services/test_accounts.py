@@ -3,7 +3,7 @@ import contextlib
 import logging
 import threading
 import traceback
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Callable
 from datetime import timedelta
 from typing import Literal
 from uuid import UUID
@@ -11,23 +11,21 @@ from uuid import UUID
 import pytest
 from argon2 import PasswordHasher, extract_parameters, profiles
 from argon2.exceptions import HashingError, VerificationError
-from pydantic import SecretBytes, SecretStr
-from sqlalchemy import exc, func, select, text
+from pydantic import SecretStr
+from sqlalchemy import exc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.config import Settings
-from applywell.db.account_sessions import create_session, end_account_sessions
+from applywell.db.account_sessions import end_account_sessions
 from applywell.db.accounts import (
     AccountExistsError,
     create_account,
-    replace_password_hash,
+    lock_account,
 )
 from applywell.db.connection import DATABASE_UNAVAILABLE, Database
-from applywell.db.models import AccountRecord, AccountSessionRecord, PasswordCredentialRecord
+from applywell.db.models import AccountRecord, PasswordCredentialRecord
 from applywell.schemas.accounts import (
     Account,
-    AccountSession,
-    Credentials,
     NewAccount,
     PasswordProblem,
     SignedIn,
@@ -48,18 +46,24 @@ from applywell.services.passwords import (
     verify_password,
 )
 from applywell.services.session_tokens import new_session_token
+from tests.account_steps import (
+    EMAIL,
+    LIFETIME,
+    OTHER_PASSWORD,
+    PASSWORD,
+    after_verification,
+    credentials,
+    delete_account,
+    hold_session_creation,
+    session_count,
+    store_hash,
+    store_outdated_hash,
+    stored_hash,
+    watch_held_connections,
+)
 from tests.conftest import TEST_APPLICATION_NAME, add_account
 from tests.hashing import watch_hashing
 from tests.tcp_link import TcpLink
-
-EMAIL = "person@example.com"
-PASSWORD = "plum caf\u00e9 orbit seventeen"
-OTHER_PASSWORD = "a completely different phrase"
-LIFETIME = timedelta(hours=1)
-
-
-def credentials(email: str = EMAIL, password: str = PASSWORD) -> Credentials:
-    return Credentials(email=email, password=SecretStr(password))
 
 
 @pytest.fixture
@@ -72,84 +76,27 @@ def open_service(database: Database) -> AccountService:
     return AccountService(database, LIFETIME, open_sign_up=True)
 
 
-async def session_count(database: Database) -> int:
-    async with database.unit_of_work() as session:
-        return await session.scalar(select(func.count(AccountSessionRecord.id))) or 0
-
-
 async def account_count(database: Database) -> int:
     async with database.unit_of_work() as session:
         return await session.scalar(select(func.count(AccountRecord.id))) or 0
-
-
-async def stored_hash(database: Database) -> SecretStr:
-    async with database.unit_of_work() as session:
-        stored = await session.scalar(select(PasswordCredentialRecord.password_hash))
-    assert stored is not None
-    return SecretStr(stored)
-
-
-async def store_hash(database: Database, account_id: UUID, password_hash: str) -> None:
-    async with database.unit_of_work() as session:
-        await replace_password_hash(session, account_id, SecretStr(password_hash))
-
-
-async def store_outdated_hash(database: Database, account_id: UUID) -> str:
-    weaker = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1).hash(PASSWORD)
-    await store_hash(database, account_id, weaker)
-    return weaker
 
 
 async def apply_password_change(
     session: AsyncSession, account_id: UUID, changed: SecretStr
 ) -> None:
     # The account is locked first, or the change can deadlock with a deletion.
+    await lock_account(session, account_id)
     await session.execute(
-        select(AccountRecord.id)
-        .where(AccountRecord.id == account_id)
-        .with_for_update(read=True, key_share=True)
+        update(PasswordCredentialRecord)
+        .where(PasswordCredentialRecord.account_id == account_id)
+        .values(password_hash=changed.get_secret_value())
     )
-    await replace_password_hash(session, account_id, changed)
     await end_account_sessions(session, account_id)
 
 
 async def change_password(database: Database, account_id: UUID, changed: SecretStr) -> None:
     async with database.unit_of_work() as session:
         await apply_password_change(session, account_id, changed)
-
-
-async def delete_account(database: Database) -> None:
-    async with database.unit_of_work() as session:
-        await session.execute(text("DELETE FROM accounts"))
-
-
-def after_verification(
-    monkeypatch: pytest.MonkeyPatch, happen: Callable[[], Awaitable[object]], times: int = 1
-) -> list[bool]:
-    outcomes: list[bool] = []
-
-    async def verify_then_happen(password_hash: SecretStr, password: SecretStr) -> bool:
-        outcomes.append(await verify_password(password_hash, password))
-        if len(outcomes) <= times:
-            await happen()
-        return outcomes[-1]
-
-    monkeypatch.setattr(accounts, "verify_password", verify_then_happen)
-    return outcomes
-
-
-def hold_session_creation(monkeypatch: pytest.MonkeyPatch) -> tuple[asyncio.Event, asyncio.Event]:
-    reached, release = asyncio.Event(), asyncio.Event()
-
-    async def held(
-        session: AsyncSession, account_id: UUID, token_hash: SecretBytes, lifetime: timedelta
-    ) -> AccountSession:
-        reached.set()
-        await release.wait()
-        return await create_session(session, account_id, token_hash, lifetime)
-
-    monkeypatch.setattr(accounts, "create_session", held)
-    return reached, release
 
 
 async def test_registration_signs_the_person_in(
@@ -164,7 +111,8 @@ async def test_registration_signs_the_person_in(
     assert found.session == registered.session
     assert registered.account.email == EMAIL
     assert registered.session.expires_at - registered.session.created_at == LIFETIME
-    assert await verify_password(await stored_hash(database), SecretStr(PASSWORD))
+    stored = await stored_hash(database, registered.account.id)
+    assert await verify_password(stored, SecretStr(PASSWORD))
 
 
 @pytest.mark.parametrize("email", [EMAIL, "PERSON@EXAMPLE.COM", " Person@example.com "])
@@ -413,13 +361,7 @@ async def test_an_over_long_password_is_just_wrong_at_sign_in(
 async def test_no_connection_is_held_while_a_password_is_hashed_or_verified(
     service: AccountService, database: Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    held: list[tuple[str, int]] = []
-    pool = database.engine.pool
-
-    def record(operation: str) -> None:
-        held.append((operation, int(pool.status().split("Checked out connections: ")[1])))
-
-    watch_hashing(monkeypatch, record)
+    held = watch_held_connections(monkeypatch, database)
     registered = await service.register(credentials())
     await service.authenticate(credentials())
     await store_outdated_hash(database, registered.account.id)
@@ -537,7 +479,7 @@ async def test_an_outdated_hash_is_renewed_at_sign_in(
 
     signed_in = await service.authenticate(credentials())
 
-    renewed = await stored_hash(database)
+    renewed = await stored_hash(database, account.id)
     assert extract_parameters(renewed.get_secret_value()) == profiles.RFC_9106_LOW_MEMORY
     assert not needs_renewal(renewed)
     assert await verify_password(renewed, SecretStr(PASSWORD))
@@ -553,7 +495,7 @@ async def test_an_outdated_hash_is_not_renewed_by_a_wrong_password(
     with pytest.raises(InvalidCredentialsError):
         await service.authenticate(credentials(password=OTHER_PASSWORD))
 
-    assert (await stored_hash(database)).get_secret_value() == weaker
+    assert (await stored_hash(database, account.id)).get_secret_value() == weaker
 
 
 async def test_a_hash_renewed_by_another_sign_in_does_not_refuse_this_one(
@@ -570,7 +512,9 @@ async def test_a_hash_renewed_by_another_sign_in_does_not_refuse_this_one(
 
     assert outcomes == [True, True]
     assert await service.find_session(signed_in.token) is not None
-    assert (await stored_hash(database)).get_secret_value() == renewed.get_secret_value()
+    assert (
+        await stored_hash(database, account.id)
+    ).get_secret_value() == renewed.get_secret_value()
 
 
 def no_memory() -> Exception:
@@ -604,13 +548,13 @@ async def test_a_failed_renewal_does_not_undo_the_sign_in(
         async def fail_renewal(*_: object, **__: object) -> bool:
             raise failure()
 
-        monkeypatch.setattr(accounts, "renew_password_hash", fail_renewal)
+        monkeypatch.setattr(accounts, "replace_password_hash", fail_renewal)
 
     with caplog.at_level(logging.DEBUG):
         signed_in = await service.authenticate(credentials())
 
     assert await service.find_session(signed_in.token) is not None
-    assert (await stored_hash(database)).get_secret_value() == weaker
+    assert (await stored_hash(database, account.id)).get_secret_value() == weaker
     assert "was not renewed" in caplog.text
     for secret in (PASSWORD, EMAIL, weaker, signed_in.token.get_secret_value()):
         assert secret not in caplog.text
@@ -625,7 +569,7 @@ async def test_an_unexpected_renewal_failure_is_not_ignored(
     async def fail_renewal(*_: object, **__: object) -> bool:
         raise RuntimeError("unexpected")
 
-    monkeypatch.setattr(accounts, "renew_password_hash", fail_renewal)
+    monkeypatch.setattr(accounts, "replace_password_hash", fail_renewal)
 
     with pytest.raises(RuntimeError, match="unexpected"):
         await service.authenticate(credentials())

@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from pydantic import SecretStr
-from sqlalchemy import Function, Update, func, literal_column, select, update
+from sqlalchemy import Function, func, literal_column, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,10 +13,6 @@ ACCOUNT_CREATION_LOCK = 4_021_001
 
 
 class AccountExistsError(Exception):
-    pass
-
-
-class PasswordCredentialNotFoundError(Exception):
     pass
 
 
@@ -104,32 +100,25 @@ async def lock_password_credential(
     return locked is not None
 
 
-def _password_hash_update(account_id: UUID, password_hash: SecretStr) -> Update:
-    return (
-        update(PasswordCredentialRecord)
+async def lock_out_sign_ins(session: AsyncSession, account_id: UUID) -> None:
+    await lock_account(session, account_id)
+    await session.execute(
+        select(PasswordCredentialRecord.account_id)
         .where(PasswordCredentialRecord.account_id == account_id)
-        .values(password_hash=password_hash.get_secret_value(), updated_at=func.now())
+        .with_for_update(key_share=True)
     )
 
 
 async def replace_password_hash(
-    session: AsyncSession, account_id: UUID, password_hash: SecretStr
-) -> None:
-    replaced = await session.scalar(
-        _password_hash_update(account_id, password_hash).returning(
-            PasswordCredentialRecord.account_id
-        )
-    )
-    if replaced is None:
-        raise PasswordCredentialNotFoundError("the account has no password to replace")
-
-
-async def renew_password_hash(
-    session: AsyncSession, account_id: UUID, *, verified_hash: SecretStr, renewed_hash: SecretStr
+    session: AsyncSession, account_id: UUID, *, verified_hash: SecretStr, new_hash: SecretStr
 ) -> bool:
-    renewed = await session.scalar(
-        _password_hash_update(account_id, renewed_hash)
-        .where(PasswordCredentialRecord.password_hash == verified_hash.get_secret_value())
+    replaced = await session.scalar(
+        update(PasswordCredentialRecord)
+        .where(
+            PasswordCredentialRecord.account_id == account_id,
+            PasswordCredentialRecord.password_hash == verified_hash.get_secret_value(),
+        )
+        .values(password_hash=new_hash.get_secret_value(), updated_at=func.now())
         .returning(PasswordCredentialRecord.account_id)
     )
-    return renewed is not None
+    return replaced is not None

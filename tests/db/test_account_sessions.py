@@ -14,6 +14,7 @@ from applywell.db.account_sessions import (
     end_account_sessions,
     end_session,
     find_live_session,
+    is_live_session,
 )
 from applywell.db.accounts import create_account
 from applywell.db.connection import Database
@@ -87,6 +88,18 @@ async def test_an_expired_session_is_never_returned(database: Database) -> None:
 
     assert not await is_live(database, expired)
     assert not await is_live(database, expiring_now)
+
+
+async def test_a_session_is_live_only_for_its_own_account(database: Database) -> None:
+    account = await register(database)
+    other = await register(database, "other@example.com")
+    _, created = await sign_in(database, account)
+
+    async with database.unit_of_work() as session:
+        assert await is_live_session(session, created)
+        assert not await is_live_session(
+            session, created.model_copy(update={"account_id": other.id})
+        )
 
 
 async def test_ending_one_session_leaves_the_others(database: Database) -> None:
@@ -173,29 +186,43 @@ async def test_pruning_with_nothing_expired_removes_nothing(database: Database) 
     assert await stored_session_ids(database) == {live.id}
 
 
-async def test_pruning_waits_for_a_sign_out_of_the_same_session(database: Database) -> None:
+async def test_pruning_skips_a_locked_session_and_removes_it_next_time(
+    database: Database,
+) -> None:
     account = await register(database)
-    _, expired = await sign_in(database, account, timedelta(seconds=-1))
-    _, live = await sign_in(database, account)
-
-    async with database.unit_of_work() as session:
-        await end_session(session, expired.id)
-        pruning = asyncio.create_task(prune(database))
-        await eventually(lambda: is_blocked_on_a_lock(database))
-    await pruning
-
-    assert await stored_session_ids(database) == {live.id}
-
-
-async def test_two_prunes_at_once_both_succeed(database: Database) -> None:
-    account = await register(database)
+    _, locked = await sign_in(database, account, timedelta(seconds=-1))
     await sign_in(database, account, timedelta(seconds=-1))
     _, live = await sign_in(database, account)
 
     async with database.unit_of_work() as session:
-        await delete_expired_sessions(session)
-        second = asyncio.create_task(prune(database))
-        await eventually(lambda: is_blocked_on_a_lock(database))
-    await second
+        await session.execute(
+            select(AccountSessionRecord.id)
+            .where(AccountSessionRecord.id == locked.id)
+            .with_for_update()
+        )
+        async with asyncio.timeout(5):
+            await prune(database)
+        assert await stored_session_ids(database) == {locked.id, live.id}
+    await prune(database)
 
     assert await stored_session_ids(database) == {live.id}
+
+
+async def test_ending_sessions_waits_for_a_prune_that_never_waits_for_it(
+    database: Database,
+) -> None:
+    account = await register(database)
+    await sign_in(database, account, timedelta(seconds=-1))
+    await sign_in(database, account)
+
+    async def end_all() -> None:
+        async with database.unit_of_work() as session:
+            await end_account_sessions(session, account.id)
+
+    async with database.unit_of_work() as session:
+        await delete_expired_sessions(session)
+        ending = asyncio.create_task(end_all())
+        await eventually(lambda: is_blocked_on_a_lock(database))
+    await ending
+
+    assert await stored_session_ids(database) == set()

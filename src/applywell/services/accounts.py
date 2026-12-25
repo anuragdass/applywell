@@ -5,14 +5,22 @@ from uuid import UUID
 from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from applywell.db.account_sessions import create_session, end_session, find_live_session
+from applywell.db.account_sessions import (
+    create_session,
+    end_account_sessions,
+    end_session,
+    find_live_session,
+    is_live_session,
+)
 from applywell.db.accounts import (
     any_account_exists,
     create_account,
     find_password_account,
+    lock_account,
     lock_account_creation,
+    lock_out_sign_ins,
     lock_password_credential,
-    renew_password_hash,
+    replace_password_hash,
     stored_email,
 )
 from applywell.db.connection import DATABASE_UNAVAILABLE, Database
@@ -31,13 +39,14 @@ from applywell.services.passwords import (
     PasswordTooLongError,
     hash_password,
     needs_renewal,
+    normalised_password,
     spend_verification_time,
     verify_password,
 )
 from applywell.services.session_tokens import hash_session_token, new_session_token
 
-# The second attempt is for a hash that another sign-in renewed after this one verified it.
-SIGN_IN_ATTEMPTS = 2
+# The second attempt is for a hash that another sign-in renewed after it was verified here.
+VERIFICATION_ATTEMPTS = 2
 _RENEWAL_FAILURES: tuple[type[Exception], ...] = (
     PasswordHashingUnavailableError,
     *DATABASE_UNAVAILABLE,
@@ -54,6 +63,21 @@ class InvalidCredentialsError(Exception):
 class SignUpClosedError(Exception):
     def __init__(self) -> None:
         super().__init__("an account already exists, so no other can be created")
+
+
+class WrongCurrentPasswordError(Exception):
+    def __init__(self) -> None:
+        super().__init__("the current password is wrong")
+
+
+class UnchangedPasswordError(Exception):
+    def __init__(self) -> None:
+        super().__init__("the new password is the current one")
+
+
+class SessionEndedError(Exception):
+    def __init__(self) -> None:
+        super().__init__("the session or its account no longer exists")
 
 
 class AccountService:
@@ -91,7 +115,7 @@ class AccountService:
             return await self._start_session(session, account)
 
     async def authenticate(self, credentials: Credentials) -> SignedIn:
-        for _ in range(SIGN_IN_ATTEMPTS):
+        for _ in range(VERIFICATION_ATTEMPTS):
             verified = await self._verify(credentials)
             if signed_in := await self._start_session_if_unchanged(verified):
                 await self._renew_outdated_hash(verified, credentials.password)
@@ -105,6 +129,59 @@ class AccountService:
     async def end_session(self, session_id: UUID) -> None:
         async with self._database.unit_of_work() as session:
             await end_session(session, session_id)
+
+    async def change_password(
+        self, signed_in: LiveSession, current_password: SecretStr, new_password: SecretStr
+    ) -> None:
+        check_new_password(signed_in.account.email, new_password)
+        for _ in range(VERIFICATION_ATTEMPTS):
+            verified_hash = await self._verify_current(signed_in, current_password)
+            if normalised_password(new_password) == normalised_password(current_password):
+                raise UnchangedPasswordError
+            new_hash = await hash_password(new_password)
+            if await self._change_if_unchanged(signed_in, verified_hash, new_hash):
+                return
+        raise WrongCurrentPasswordError
+
+    async def end_other_sessions(self, signed_in: LiveSession) -> None:
+        async with self._database.unit_of_work() as session:
+            await lock_out_sign_ins(session, signed_in.account.id)
+            await self._require_live_session(session, signed_in)
+            await end_account_sessions(session, signed_in.account.id, keep=signed_in.session.id)
+
+    async def _verify_current(self, signed_in: LiveSession, password: SecretStr) -> SecretStr:
+        async with self._database.unit_of_work() as session:
+            await self._require_live_session(session, signed_in)
+            found = await find_password_account(
+                session, AccountEmail(email=signed_in.account.email)
+            )
+        if found is None:
+            raise SessionEndedError
+        try:
+            if await verify_password(found.password_hash, password):
+                return found.password_hash
+        except PasswordTooLongError:
+            raise WrongCurrentPasswordError from None
+        raise WrongCurrentPasswordError
+
+    async def _change_if_unchanged(
+        self, signed_in: LiveSession, verified_hash: SecretStr, new_hash: SecretStr
+    ) -> bool:
+        account_id = signed_in.account.id
+        async with self._database.unit_of_work() as session:
+            # The account, the hash, then the sessions: any other order can deadlock a deletion.
+            await lock_account(session, account_id)
+            if not await replace_password_hash(
+                session, account_id, verified_hash=verified_hash, new_hash=new_hash
+            ):
+                return False
+            await self._require_live_session(session, signed_in)
+            await end_account_sessions(session, account_id, keep=signed_in.session.id)
+        return True
+
+    async def _require_live_session(self, session: AsyncSession, signed_in: LiveSession) -> None:
+        if not await is_live_session(session, signed_in.session):
+            raise SessionEndedError
 
     async def _verify(self, credentials: Credentials) -> PasswordAccount:
         async with self._database.unit_of_work() as session:
@@ -139,11 +216,11 @@ class AccountService:
         try:
             renewed_hash = await hash_password(password)
             async with self._database.unit_of_work() as session:
-                await renew_password_hash(
+                await replace_password_hash(
                     session,
                     verified.account.id,
                     verified_hash=verified.password_hash,
-                    renewed_hash=renewed_hash,
+                    new_hash=renewed_hash,
                 )
         except _RENEWAL_FAILURES as error:
             logger.warning("an outdated password hash was not renewed: %s", type(error).__name__)
