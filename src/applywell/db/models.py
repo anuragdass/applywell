@@ -1,5 +1,6 @@
 from datetime import datetime
 from uuid import UUID
+from zlib import crc32
 
 from sqlalchemy import (
     BigInteger,
@@ -23,7 +24,11 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from applywell.db.base import Base
 from applywell.schemas.accounts import EMAIL_MAX_LENGTH
-from applywell.schemas.profile import SINGLE_VALUE_KINDS, WORK_ELIGIBILITY_KINDS
+from applywell.schemas.profile import (
+    SINGLE_VALUE_KINDS,
+    SKIPPABLE_KINDS,
+    WORK_ELIGIBILITY_KINDS,
+)
 
 
 class AccountRecord(Base):
@@ -120,6 +125,23 @@ class ProfileFactRecord(Base):
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SkippedQuestionRecord(Base):
+    __tablename__ = "skipped_questions"
+    __table_args__ = (
+        # Autogenerate compares names only, so the name has to change when the kinds do.
+        CheckConstraint(
+            column("kind").in_(SKIPPABLE_KINDS),
+            name=f"known_kind_{crc32(' '.join(sorted(SKIPPABLE_KINDS)).encode()):08x}",
+        ),
+    )
+
+    account_id: Mapped[UUID] = mapped_column(
+        ForeignKey(AccountRecord.id, ondelete="CASCADE"), primary_key=True
+    )
+    kind: Mapped[str] = mapped_column(String(32), primary_key=True)
+    skipped_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class JobBoardRecord(Base):
