@@ -555,3 +555,51 @@ async def test_try_again_fetches_the_status_when_no_event_will_follow(
 
     await expect(page.get_by_text("Checking", exact=True)).to_be_visible()
     await expect(retry).to_be_hidden()
+
+
+# Large text keeps the rounding of glyph widths out of the measurement.
+MEASURE_TEXT = """async () => {
+  const lines = ["400", "650"].map((weight) => {
+    const line = document.createElement("p");
+    line.style.cssText = `position: absolute; white-space: nowrap; line-height: 2;
+      letter-spacing: 0; font-size: 200px; font-weight: ${weight}`;
+    const words = document.createElement("span");
+    words.textContent = "Applying now to Halden Systems, step 3 of 6. Answer 2 questions";
+    const baseline = document.createElement("span");
+    baseline.style.cssText = "display: inline-block";
+    line.append(words, baseline);
+    document.body.append(line);
+    return { line, words, baseline };
+  });
+  lines.forEach(({ line }) => line.offsetWidth);
+  await document.fonts.ready;
+  return lines.map(({ line, words, baseline }) => {
+    const box = words.getBoundingClientRect();
+    return [
+      box.width,
+      box.height,
+      baseline.getBoundingClientRect().bottom - line.getBoundingClientRect().top,
+    ];
+  });
+}"""
+
+
+async def test_a_font_that_fails_to_load_leaves_text_the_same_size(
+    browser: BrowserContext, quiet_app: RunningApp
+) -> None:
+    await quiet_app.create_account()
+    page = await browser.new_page()
+    await page.goto(f"{quiet_app.url}/login")
+    with_the_font = await page.evaluate(MEASURE_TEXT)
+
+    await page.route("**/*.woff2", lambda route: route.abort())
+    await page.reload()
+    without_it = await page.evaluate(MEASURE_TEXT)
+
+    for (width, height, baseline), fallback in zip(with_the_font, without_it, strict=True):
+        assert fallback[0] != width
+        assert fallback == [
+            pytest.approx(width, rel=0.02),
+            pytest.approx(height, abs=2),
+            pytest.approx(baseline, abs=2),
+        ]
