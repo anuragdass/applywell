@@ -68,15 +68,22 @@ async def wait_for(event: asyncio.Event) -> None:
         await event.wait()
 
 
-def watch_held_connections(
-    monkeypatch: pytest.MonkeyPatch, database: Database
-) -> list[tuple[str, int]]:
+def held_connection_recorder(
+    database: Database,
+) -> tuple[list[tuple[str, int]], Callable[[str], None]]:
     held: list[tuple[str, int]] = []
     pool = database.engine.pool
 
     def record(operation: str) -> None:
         held.append((operation, int(pool.status().split("Checked out connections: ")[1])))
 
+    return held, record
+
+
+def watch_held_connections(
+    monkeypatch: pytest.MonkeyPatch, database: Database
+) -> list[tuple[str, int]]:
+    held, record = held_connection_recorder(database)
     watch_hashing(monkeypatch, record)
     return held
 

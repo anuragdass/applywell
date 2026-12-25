@@ -7,12 +7,15 @@ from alembic.config import Config
 from sqlalchemy import text
 
 from applywell.db.connection import Database
+from applywell.schemas.profile import SKIPPABLE_KINDS
 from tests.conftest import ROOT, add_account
 
 # The last revision in which every account shared the agent state and the events.
 SHARED_STATE_REVISION = "bd24539338ec"
 # The last revision without work eligibility answers.
 BEFORE_ELIGIBILITY_REVISION = "bcd98a5c5385"
+# The last revision without resumes.
+BEFORE_RESUMES_REVISION = "5cd4e6fae7a0"
 
 
 async def test_models_and_migrations_agree(migrated: None) -> None:
@@ -69,6 +72,28 @@ async def test_a_database_that_holds_facts_can_be_upgraded(database: Database) -
         await asyncio.to_thread(command.check, config)
         async with database.unit_of_work() as session:
             assert await session.scalar(text("SELECT count(*) FROM profile_facts")) == 2
+    finally:
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+
+async def test_resumes_come_and_go_beside_the_rows_already_there(database: Database) -> None:
+    config = Config(ROOT / "alembic.ini")
+    await asyncio.to_thread(command.downgrade, config, BEFORE_RESUMES_REVISION)
+    try:
+        account_id = await add_account(database)
+        async with database.unit_of_work() as session:
+            await session.execute(
+                text("INSERT INTO skipped_questions (account_id, kind) VALUES (:id, :kind)"),
+                {"id": account_id, "kind": SKIPPABLE_KINDS[0]},
+            )
+
+        await asyncio.to_thread(command.upgrade, config, "head")
+        await asyncio.to_thread(command.check, config)
+        await asyncio.to_thread(command.downgrade, config, BEFORE_RESUMES_REVISION)
+
+        async with database.unit_of_work() as session:
+            assert await session.scalar(text("SELECT count(*) FROM skipped_questions")) == 1
+            assert await session.scalar(text("SELECT to_regclass('resumes')")) is None
     finally:
         await asyncio.to_thread(command.upgrade, config, "head")
 
