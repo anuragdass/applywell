@@ -325,12 +325,17 @@ async def press_enter_twice(page: Page) -> None:
 
 
 # Playwright cannot read a page whose navigation is pending, so the page reports each submit.
-REPORT_SUBMITS = """window.addEventListener("submit", (event) => console.log(JSON.stringify([
-  event.defaultPrevented,
-  getComputedStyle(event.target.querySelector(".button__busy")).visibility,
-  event.target.querySelector(".button__busy").textContent.trim(),
-  event.target.querySelector("button[type=submit]").ariaDisabled,
-])))"""
+SUBMIT_REPORT = "submit-report "
+REPORT_SUBMITS = f"""window.addEventListener("submit", (event) => {{
+  const button = event.target.querySelector("button[type=submit]");
+  const busy = event.target.querySelector(".button__busy");
+  console.log("{SUBMIT_REPORT}" + JSON.stringify([
+    event.defaultPrevented,
+    getComputedStyle(busy).visibility,
+    busy.textContent.trim(),
+    button.ariaDisabled,
+  ]));
+}})"""
 # A submit that leads nowhere, as when the person stops the page from loading.
 STAY_ON_THE_PAGE = """window.addEventListener("submit", (event) => event.preventDefault())"""
 BUSY_STATE = """() => [
@@ -358,7 +363,13 @@ async def test_submitting_sign_up_twice_still_signs_the_person_in(
     monkeypatch.setattr(quiet_app.context.accounts, "register", held)
     page = await browser.new_page()
     submits: list[str] = []
-    page.on("console", lambda message: submits.append(message.text))
+
+    def record(message: ConsoleMessage) -> None:
+        # Chromium writes messages of its own here, such as one about autofocus when it is busy.
+        if message.text.startswith(SUBMIT_REPORT):
+            submits.append(message.text.removeprefix(SUBMIT_REPORT))
+
+    page.on("console", record)
     await page.add_init_script(REPORT_SUBMITS)
     await page.goto(f"{quiet_app.url}/signup")
     await fill_access_form(page)
