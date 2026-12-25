@@ -3,7 +3,7 @@ import contextlib
 import os
 import signal
 import sys
-from collections.abc import AsyncGenerator, Generator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
@@ -19,13 +19,11 @@ from applywell.config import Settings
 from applywell.db.connection import Database
 from applywell.db.events import HEARTBEAT_CHANNEL, events_of_all_accounts_after, publish_event
 from applywell.schemas.events import AgentStateChanged
-from applywell.worker.factory import create_celery
 from applywell.worker.runtime import WORKER_APPLICATION_NAME
 from applywell.worker.tasks import HEARTBEAT_TASK, PRUNE_EVENTS_TASK, PRUNE_SESSIONS_TASK
 from tests.conftest import count_connections, eventually
 from tests.db.test_account_sessions import register, sign_in, stored_session_ids
 from tests.tcp_link import TcpLink
-from tests.worker.redis_client import redis_client
 
 NODE = "celery@probe"
 HEALTH_PROBE = """
@@ -47,19 +45,6 @@ WORKER_ENVIRONMENT = {
     "EVENTS_RETENTION_COUNT": "2",
     "REMAP_SIGTERM": "SIGQUIT",
 }
-
-
-@pytest.fixture
-def broker() -> Generator[Redis]:
-    client = redis_client()
-    client.flushdb()
-    yield client
-    client.close()
-
-
-@pytest.fixture
-def celery_app(settings: Settings) -> Celery:
-    return create_celery(settings)
 
 
 @asynccontextmanager
@@ -115,7 +100,8 @@ async def running_worker(
 
 async def drained(broker: Redis) -> None:
     async def empty() -> bool:
-        return not broker.llen("celery") and not broker.hlen("unacked")
+        queued = broker.llen("celery") or broker.llen("slow")
+        return not queued and not broker.hlen("unacked")
 
     await eventually(empty, 90)
 

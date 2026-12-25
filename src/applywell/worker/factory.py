@@ -6,7 +6,14 @@ from celery import Celery
 
 from applywell.config import Settings
 from applywell.worker.broker import broker_transport_options, broker_url
-from applywell.worker.tasks import HEARTBEAT_TASK, PRUNE_EVENTS_TASK, PRUNE_SESSIONS_TASK
+from applywell.worker.queues import SLOW_QUEUE
+from applywell.worker.tasks import (
+    HEARTBEAT_TASK,
+    PRUNE_EVENTS_TASK,
+    PRUNE_SESSIONS_TASK,
+    REFRESH_BOARD_TASK,
+    SWEEP_BOARDS_TASK,
+)
 
 BEAT_SCHEDULE_FILE = Path(tempfile.gettempdir()) / "celerybeat-schedule"
 
@@ -31,9 +38,14 @@ def create_celery(settings: Settings) -> Celery:
             "interval_max": settings.broker_publish_retry_interval_seconds,
         },
         task_annotations={
-            task: {"max_retries": settings.prune_max_retries}
-            for task in (PRUNE_EVENTS_TASK, PRUNE_SESSIONS_TASK)
+            PRUNE_EVENTS_TASK: {"max_retries": settings.prune_max_retries},
+            PRUNE_SESSIONS_TASK: {"max_retries": settings.prune_max_retries},
+            REFRESH_BOARD_TASK: {
+                "soft_time_limit": settings.slow_task_soft_time_limit_seconds,
+                "time_limit": settings.slow_task_time_limit_seconds,
+            },
         },
+        task_routes={REFRESH_BOARD_TASK: {"queue": SLOW_QUEUE}},
         task_serializer="json",
         accept_content=["json"],
         timezone="UTC",
@@ -53,6 +65,7 @@ def create_celery(settings: Settings) -> Celery:
         beat_remote_control_max_tick_age=settings.heartbeat_timeout_seconds,
         beat_schedule={
             "heartbeat": periodic(HEARTBEAT_TASK, settings.heartbeat_interval_seconds),
+            "sweep-boards": periodic(SWEEP_BOARDS_TASK, settings.board_sweep_interval_seconds),
             "prune-events": periodic(PRUNE_EVENTS_TASK, settings.events_prune_interval_seconds),
             "prune-sessions": periodic(
                 PRUNE_SESSIONS_TASK, settings.sessions_prune_interval_seconds

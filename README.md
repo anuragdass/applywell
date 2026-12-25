@@ -126,7 +126,8 @@ docker compose run --rm --build --no-deps preflight python -m applywell.check_ai
 | Service | Role |
 |---|---|
 | `web` | Dashboard: FastAPI, Jinja templates and htmx |
-| `worker` | Celery worker for background jobs |
+| `worker` | Celery worker for quick background jobs |
+| `slow-worker` | Celery worker for slow background jobs, such as reading job boards |
 | `beat` | Celery scheduler |
 | `redis` | Carries messages to the worker |
 | `db` | PostgreSQL, which holds all application state |

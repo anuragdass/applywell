@@ -9,7 +9,13 @@ from applywell.config import Settings
 from applywell.worker.broker import broker_url
 from applywell.worker.factory import create_celery
 from applywell.worker.runtime import WorkerRuntime
-from applywell.worker.tasks import HEARTBEAT_TASK, PRUNE_EVENTS_TASK, PRUNE_SESSIONS_TASK
+from applywell.worker.tasks import (
+    HEARTBEAT_TASK,
+    PRUNE_EVENTS_TASK,
+    PRUNE_SESSIONS_TASK,
+    REFRESH_BOARD_TASK,
+    SWEEP_BOARDS_TASK,
+)
 
 
 def test_messages_are_json_utc_late_acknowledged_without_results(settings: Settings) -> None:
@@ -50,6 +56,7 @@ def test_beat_schedules_each_task_at_its_interval_and_lets_it_expire(settings: S
             "heartbeat_interval_seconds": 2,
             "events_prune_interval_seconds": 30,
             "sessions_prune_interval_seconds": 90,
+            "board_sweep_interval_seconds": 45,
         }
     )
 
@@ -60,7 +67,28 @@ def test_beat_schedules_each_task_at_its_interval_and_lets_it_expire(settings: S
         HEARTBEAT_TASK: (timedelta(seconds=2), {"expires": 2}),
         PRUNE_EVENTS_TASK: (timedelta(seconds=30), {"expires": 30}),
         PRUNE_SESSIONS_TASK: (timedelta(seconds=90), {"expires": 90}),
+        SWEEP_BOARDS_TASK: (timedelta(seconds=45), {"expires": 45}),
     }
+
+
+def test_only_board_refreshes_go_to_the_slow_queue_with_their_own_limits(
+    settings: Settings,
+) -> None:
+    app = create_celery(
+        settings.model_copy(
+            update={
+                "slow_task_soft_time_limit_seconds": 200,
+                "slow_task_time_limit_seconds": 250,
+            }
+        )
+    )
+
+    assert app.amqp.router.route({}, REFRESH_BOARD_TASK)["queue"].name == "slow"
+    for task in (HEARTBEAT_TASK, SWEEP_BOARDS_TASK, PRUNE_EVENTS_TASK):
+        assert app.amqp.router.route({}, task)["queue"].name == "celery"
+    refresh = app.tasks[REFRESH_BOARD_TASK]
+    assert (refresh.soft_time_limit, refresh.time_limit, refresh.max_retries) == (200, 250, 0)
+    assert app.tasks[HEARTBEAT_TASK].time_limit == settings.task_time_limit_seconds
 
 
 def test_a_worker_process_keeps_one_http_client_until_it_closes(settings: Settings) -> None:

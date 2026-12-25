@@ -120,6 +120,8 @@ class Settings(BaseSettings):
     feed_timeout_seconds: float = Field(default=20, ge=0.1, le=300)
     feed_max_response_bytes: int = Field(default=25_000_000, ge=1, le=200_000_000)
     feed_max_postings: int = Field(default=20_000, ge=1, le=100_000)
+    board_sweep_interval_seconds: float = Field(default=60, ge=1, le=3600)
+    board_sweep_limit: int = Field(default=20, ge=1, le=1000)
     board_refresh_interval_seconds: int = Field(default=14_400, ge=1, le=604_800)
     board_retry_interval_seconds: int = Field(default=900, ge=1, le=86_400)
     board_refresh_lease_seconds: int = Field(default=300, ge=2, le=86_400)
