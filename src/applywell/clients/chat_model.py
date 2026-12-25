@@ -3,7 +3,7 @@ import json
 import logging
 import math
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from functools import partial
 from typing import assert_never
@@ -20,6 +20,7 @@ from langchain_core.runnables.retry import ExponentialJitterParams
 from langchain_core.utils.json import parse_json_markdown
 from pydantic import BaseModel, ValidationError
 
+from applywell.clients.provider_limits import provider_limit
 from applywell.config import Settings
 from applywell.schemas.llm import ModelChoice, Provider, StructuredOutputMethod
 
@@ -87,9 +88,31 @@ class ModelProviderError(Exception):
     ) -> None:
         status = "" if status_code is None else f", HTTP {status_code}"
         super().__init__(f"The {provider} model call failed ({error_name}{status})")
+        self.provider = provider
         self.error_name = error_name
         self.status_code = status_code
         self.network_failure = network_failure
+
+
+class QuotaUsedUpError(ModelProviderError):
+    """A limit that refills is used up: the same call can work after a wait."""
+
+    def __init__(
+        self,
+        provider: Provider,
+        error_name: str,
+        status_code: int,
+        wait_seconds: float | None,
+    ) -> None:
+        super().__init__(provider, error_name, status_code, None)
+        self.wait_seconds = wait_seconds
+
+
+class AccountLimitError(ModelProviderError):
+    """No credit left, or a spending limit reached: waiting does not help."""
+
+    def __init__(self, provider: Provider, error_name: str, status_code: int) -> None:
+        super().__init__(provider, error_name, status_code, None)
 
 
 class RejectedGeneration(BaseModel):
@@ -105,6 +128,14 @@ class CandidateModel:
     model: BaseChatModel
     provider: Provider
     strict_schema: bool = False
+
+
+@dataclass
+class Exchange:
+    """One call's messages, and the used-up quotas met on the way to its answer."""
+
+    messages: list[BaseMessage]
+    used_up: list[QuotaUsedUpError] = field(default_factory=list)
 
 
 def structured_model[AnswerT: BaseModel](
@@ -140,16 +171,32 @@ def structured_chain[AnswerT: BaseModel](
         if fallbacks
         else primary
     )
-    return RunnableLambda(_as_messages) | chain
+
+    async def answer(exchange: Exchange, config: RunnableConfig) -> AnswerT:
+        try:
+            return await chain.ainvoke(exchange, config)
+        except (InvalidModelAnswerError, ModelProviderError) as error:
+            # A quota that refills is reported before any other failure: waiting then helps.
+            failure = min(exchange.used_up, key=_stated_wait_order, default=error)
+        raise failure
+
+    return RunnableLambda(_as_exchange) | RunnableLambda(answer)
 
 
 def longest_wait_seconds(max_retries: int, timeout_seconds: float) -> int:
     """How long one model can take in all: every attempt timing out, and the waits between."""
-    waits = sum(
-        RETRY_WAIT["initial"] * RETRY_WAIT["exp_base"] ** retry + RETRY_WAIT["jitter"]
-        for retry in range(max_retries)
-    )
+    waits = _shortest_pauses(max_retries) + max_retries * RETRY_WAIT["jitter"]
     return math.ceil((max_retries + 1) * timeout_seconds + waits)
+
+
+def _shortest_pauses(max_retries: int) -> float:
+    return sum(
+        RETRY_WAIT["initial"] * RETRY_WAIT["exp_base"] ** retry for retry in range(max_retries)
+    )
+
+
+def _stated_wait_order(error: QuotaUsedUpError) -> tuple[bool, float]:
+    return error.wait_seconds is None, error.wait_seconds or 0
 
 
 def build_chat_model(
@@ -198,6 +245,10 @@ def build_chat_model(
     return CandidateModel(model, choice.provider, strict_schema)
 
 
+def _as_exchange(prompt: LanguageModelInput) -> Exchange:
+    return Exchange(_as_messages(prompt))
+
+
 def _as_messages(prompt: LanguageModelInput) -> list[BaseMessage]:
     try:
         match prompt:
@@ -223,7 +274,7 @@ def _answering_step[AnswerT: BaseModel](
     method: StructuredOutputMethod | None,
     max_retries: int,
     timeout_seconds: float,
-) -> Runnable[list[BaseMessage], AnswerT]:
+) -> Runnable[Exchange, AnswerT]:
     arguments: dict[str, object] = {} if method is None else {"method": method}
     if candidate.strict_schema and method in (None, "json_schema"):
         arguments = {"method": "json_schema", "strict": True}
@@ -237,18 +288,22 @@ def _answering_step[AnswerT: BaseModel](
             return await structured.ainvoke(messages, config)
 
     attempts = RunnableLambda(attempt).with_retry(
-        retry_if_exception_type=_is_transient,
+        retry_if_exception_type=partial(
+            _is_transient, candidate.provider, _shortest_pauses(max_retries)
+        ),
         stop_after_attempt=max_retries + 1,
         exponential_jitter_params=RETRY_WAIT,
     )
 
-    async def answer(messages: list[BaseMessage], config: RunnableConfig) -> AnswerT:
+    async def answer(exchange: Exchange, config: RunnableConfig) -> AnswerT:
         try:
-            result = await attempts.ainvoke(messages, config)
+            result = await attempts.ainvoke(exchange.messages, config)
         except Exception as error:
             failure = _safe_failure(candidate.provider, schema, error)
         else:
             return _complete_answer(candidate.provider, schema, result)
+        if isinstance(failure, QuotaUsedUpError):
+            exchange.used_up.append(failure)
         # Raised outside the handler, so the provider's error is not attached as context.
         raise failure
 
@@ -304,6 +359,10 @@ def _safe_failure(
     ):
         return _invalid_answer(schema)
     status = _status_code(error)
+    if status is not None and (limit := provider_limit(provider, status, error)):
+        if limit.refills:
+            return QuotaUsedUpError(provider, type(error).__name__, status, limit.wait_seconds)
+        return AccountLimitError(provider, type(error).__name__, status)
     network_failure = _network_failure(error) if status is None else None
     return ModelProviderError(provider, type(error).__name__, status, network_failure)
 
@@ -348,17 +407,19 @@ def _status_code(error: BaseException) -> int | None:
     return None
 
 
-def _is_transient(error: BaseException) -> bool:
+def _is_transient(provider: Provider, pauses_seconds: float, error: BaseException) -> bool:
+    status = _status_code(error)
+    if limit := provider_limit(provider, status, error):
+        # A wait the retries would not reach is left to the fallback model or the caller.
+        return limit.refills and (limit.wait_seconds or 0) <= pauses_seconds
     if isinstance(error, NETWORK_ERRORS):
         return True
     if isinstance(error, ModelError) and error.is_retryable:
         return True
     if isinstance(error.__cause__, NETWORK_ERRORS):
         return True
-    status = _status_code(error)
     return status is not None and (
-        status in (httpx.codes.REQUEST_TIMEOUT, httpx.codes.TOO_MANY_REQUESTS)
-        or status >= httpx.codes.INTERNAL_SERVER_ERROR
+        status == httpx.codes.REQUEST_TIMEOUT or status >= httpx.codes.INTERNAL_SERVER_ERROR
     )
 
 

@@ -30,6 +30,7 @@ class ModelServer:
     tool_name: str = "Job"
     status: int = 200
     error: dict[str, object] = field(default_factory=lambda: {"message": "broken"})
+    headers: list[tuple[str, str]] = field(default_factory=list)
     behaviour: Literal["reply", "drip", "hang_up"] = "reply"
     body: object = None
     requests: list[SentRequest] = field(default_factory=list)
@@ -188,6 +189,8 @@ def model_server() -> Generator[ModelServer]:
             self.send_response(server.status)
             self.send_header("content-type", "application/json")
             self.send_header("content-length", str(len(data)))
+            for name, value in server.headers:
+                self.send_header(name, value)
             self.end_headers()
             if server.behaviour == "drip":
                 self.drip(data)
