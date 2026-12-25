@@ -109,6 +109,8 @@ x-app: &app
     - RESUME_READING_MAX_ATTEMPTS
     - RESUME_READING_RETRY_SECONDS
     - RESUME_READING_WAIT_SECONDS
+    - RESUME_SWEEP_INTERVAL_SECONDS
+    - RESUME_SWEEP_LIMIT
     - REMAP_SIGTERM=SIGQUIT
 
 x-healthcheck: &healthcheck
@@ -229,14 +231,16 @@ services:
       - applywell.worker.app
       - worker
       - --queues
-      - slow
+      - slow,resumes
       - --hostname
       - slow@%h
       - --concurrency
       - "1"
       - --max-memory-per-child
       - "204800"
-    mem_limit: 512m
+    # Room for a worker process and the resume parser at its own limit of 384 MiB, so that the
+    # parser stops a hostile file before the container kills the worker.
+    mem_limit: 768m
     stop_grace_period: 30s
     depends_on: *background-dependencies
     healthcheck:

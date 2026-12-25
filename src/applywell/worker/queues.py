@@ -2,6 +2,8 @@ from celery import Celery
 from pydantic import NonNegativeInt, TypeAdapter
 
 SLOW_QUEUE = "slow"
+# Its own, so that a resume someone waits for does not stand behind every job board that is due.
+RESUME_QUEUE = "resumes"
 _MESSAGE_COUNT: TypeAdapter[int] = TypeAdapter(NonNegativeInt)
 
 

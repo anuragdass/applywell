@@ -143,6 +143,8 @@ class Settings(BaseSettings):
     resume_reading_max_attempts: int = Field(default=3, ge=1, le=20)
     resume_reading_retry_seconds: int = Field(default=60, ge=1, le=86_400)
     resume_reading_wait_seconds: int = Field(default=3600, ge=1, le=86_400)
+    resume_sweep_interval_seconds: float = Field(default=15, ge=1, le=3600)
+    resume_sweep_limit: int = Field(default=20, ge=1, le=1000)
 
     llm_model: str | None = None
     llm_api_key: SecretStr | None = None
