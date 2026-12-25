@@ -1,7 +1,7 @@
 import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from uuid import uuid7
+from uuid import UUID, uuid7
 
 import pytest
 from pydantic import SecretStr, ValidationError
@@ -11,11 +11,9 @@ from sqlalchemy.exc import IntegrityError
 from applywell.db.account_sessions import create_session
 from applywell.db.accounts import (
     AccountExistsError,
-    PasswordCredentialNotFoundError,
     create_account,
     find_password_account,
     lock_password_credential,
-    renew_password_hash,
     replace_password_hash,
 )
 from applywell.db.connection import Database
@@ -193,12 +191,11 @@ async def test_the_database_refuses_an_email_that_is_not_normalised(
             )
 
 
-async def test_a_password_hash_can_be_replaced(database: Database) -> None:
+async def test_replacing_the_stored_hash_records_when(database: Database) -> None:
     account = await register(database)
     replacement = SecretStr("$argon2id$newer-hash")
 
-    async with database.unit_of_work() as session:
-        await replace_password_hash(session, account.id, replacement)
+    assert await replace(database, account.id, replacement)
 
     async with database.unit_of_work() as session:
         found = await find_password_account(session, AccountEmail(email=EMAIL))
@@ -210,10 +207,8 @@ async def test_a_password_hash_can_be_replaced(database: Database) -> None:
     assert updated_at > account.created_at
 
 
-async def test_replacing_the_hash_of_an_unknown_account_is_an_error(database: Database) -> None:
-    async with database.unit_of_work() as session:
-        with pytest.raises(PasswordCredentialNotFoundError):
-            await replace_password_hash(session, uuid7(), HASH)
+async def test_the_hash_of_an_unknown_account_is_not_replaced(database: Database) -> None:
+    assert not await replace(database, uuid7(), SecretStr("$argon2id$newer-hash"))
 
 
 async def stored_hash(database: Database) -> str:
@@ -223,19 +218,21 @@ async def stored_hash(database: Database) -> str:
     return found.password_hash.get_secret_value()
 
 
-async def renew(database: Database, account: Account, renewed_hash: SecretStr) -> bool:
+async def replace(database: Database, account_id: UUID, new_hash: SecretStr) -> bool:
     async with database.unit_of_work() as session:
-        return await renew_password_hash(
-            session, account.id, verified_hash=HASH, renewed_hash=renewed_hash
+        return await replace_password_hash(
+            session, account_id, verified_hash=HASH, new_hash=new_hash
         )
 
 
-async def test_an_outdated_hash_is_renewed_while_it_is_still_stored(database: Database) -> None:
+async def test_a_hash_is_replaced_only_while_the_verified_one_is_still_stored(
+    database: Database,
+) -> None:
     account = await register(database)
     renewed = SecretStr("$argon2id$renewed-hash")
 
-    assert await renew(database, account, renewed)
-    assert not await renew(database, account, SecretStr("$argon2id$late-renewal"))
+    assert await replace(database, account.id, renewed)
+    assert not await replace(database, account.id, SecretStr("$argon2id$late-renewal"))
     assert await stored_hash(database) == renewed.get_secret_value()
 
 
@@ -249,13 +246,15 @@ async def test_a_renewal_racing_a_password_change_does_not_restore_the_old_passw
 
     async def change_password() -> None:
         async with database.unit_of_work() as session:
-            await replace_password_hash(session, account.id, changed)
+            await replace_password_hash(session, account.id, verified_hash=HASH, new_hash=changed)
             replaced.set()
             await release.wait()
 
     changing = asyncio.create_task(change_password())
     await replaced.wait()
-    renewing = asyncio.create_task(renew(database, account, SecretStr("$argon2id$renewed-hash")))
+    renewing = asyncio.create_task(
+        replace(database, account.id, SecretStr("$argon2id$renewed-hash"))
+    )
     done, _ = await asyncio.wait({renewing}, timeout=0.5)
     assert not done
     release.set()

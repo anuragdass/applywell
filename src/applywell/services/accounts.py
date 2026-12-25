@@ -12,7 +12,7 @@ from applywell.db.accounts import (
     find_password_account,
     lock_account_creation,
     lock_password_credential,
-    renew_password_hash,
+    replace_password_hash,
     stored_email,
 )
 from applywell.db.connection import DATABASE_UNAVAILABLE, Database
@@ -139,11 +139,11 @@ class AccountService:
         try:
             renewed_hash = await hash_password(password)
             async with self._database.unit_of_work() as session:
-                await renew_password_hash(
+                await replace_password_hash(
                     session,
                     verified.account.id,
                     verified_hash=verified.password_hash,
-                    renewed_hash=renewed_hash,
+                    new_hash=renewed_hash,
                 )
         except _RENEWAL_FAILURES as error:
             logger.warning("an outdated password hash was not renewed: %s", type(error).__name__)
