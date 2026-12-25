@@ -43,7 +43,11 @@ def build_context(settings: Settings) -> AppContext:
     return AppContext(
         settings=settings,
         database=database,
-        accounts=AccountService(database, timedelta(seconds=settings.session_lifetime_seconds)),
+        accounts=AccountService(
+            database,
+            timedelta(seconds=settings.session_lifetime_seconds),
+            open_sign_up=settings.open_sign_up,
+        ),
         csrf=CsrfSigner(settings.secret_key),
         attempt_limiter=AttemptLimiter(settings.login_max_attempts, settings.login_window_seconds),
         broker=broker,

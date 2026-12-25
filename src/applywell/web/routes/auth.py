@@ -1,8 +1,8 @@
 import logging
 import math
 import secrets
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Form, Request
@@ -10,6 +10,7 @@ from pydantic import SecretStr, ValidationError
 from starlette.responses import RedirectResponse, Response
 
 from applywell import PRODUCT_NAME
+from applywell.db.accounts import AccountExistsError
 from applywell.schemas.accounts import (
     AccessForm,
     Credentials,
@@ -41,6 +42,7 @@ EXPIRED_NOTICE_SECONDS = 604_800
 WRONG_CREDENTIALS = "That email address or password is not right. Try again."
 NOT_AN_ADDRESS = "Enter a full email address, such as name@example.com."
 MISSING_EMAIL = "Enter your email address."
+EMAIL_TAKEN = "An account with this email address already exists. Sign in instead."
 PASSWORD_PROBLEM_MESSAGES = {
     PasswordProblem.TOO_SHORT: f"Use at least {MIN_NEW_PASSWORD_LENGTH} characters.",
     PasswordProblem.TOO_LONG: f"Use no more than {MAX_PASSWORD_LENGTH} characters.",
@@ -65,6 +67,7 @@ class FormState:
     email_errors: Sequence[str] = ()
     password_errors: Sequence[str] = ()
     notice: Notice | None = None
+    sign_in_offered: bool = False
 
 
 UNREADABLE_PASSWORD = Notice(
@@ -100,6 +103,7 @@ def form_page(
             "csrf_token": context.csrf.token(nonce),
             "form": state,
             "closed": False,
+            "sign_up_offered": context.settings.open_sign_up,
             "min_password_length": MIN_NEW_PASSWORD_LENGTH,
         },
         status_code=status_code,
@@ -115,14 +119,14 @@ def closed_sign_up_page(request: Request, status_code: int = 200) -> Response:
 
 
 def too_many_attempts(
-    request: Request, context: AppContext, template: str, email: str, retry_after: float
+    refused: Callable[[FormState, int], Response], email: str, retry_after: float
 ) -> Response:
     minutes = math.ceil(retry_after / 60)
     unit = "minute" if minutes == 1 else "minutes"
     state = FormState(
         email=email, password_errors=(f"Too many attempts. Try again in {minutes} {unit}.",)
     )
-    response = form_page(request, context, template, state, status_code=429)
+    response = refused(state, 429)
     response.headers["Retry-After"] = str(math.ceil(retry_after))
     return response
 
@@ -164,13 +168,34 @@ def new_password_errors(email: str, password: SecretStr) -> tuple[str, ...]:
     return ()
 
 
+async def register_and_sign_in(
+    request: Request,
+    context: AppContext,
+    new: SignUp,
+    refused: Callable[[FormState, int], Response],
+) -> Response:
+    try:
+        signed_in = await context.accounts.register(new)
+    except SignUpClosedError:
+        return closed_sign_up_page(request, 409)
+    except AccountExistsError:
+        # Another request may have created the first account since this page looked.
+        taken = FormState(new.email, email_errors=(EMAIL_TAKEN,), sign_in_offered=True)
+        return refused(taken, 422)
+    except PasswordHashingUnavailableError:
+        logger.warning("Sign-up failed: a password could not be hashed")
+        return refused(FormState(new.email, notice=ACCOUNT_NOT_CREATED), 503)
+    context.attempt_limiter.reset()
+    return signed_in_response(context, signed_in)
+
+
 @router.get(LOGIN_PATH)
 async def show_login(
     request: Request, context: Context, expired: str = "", retry: str = ""
 ) -> Response:
     if find_user_session(request):
         return RedirectResponse("/", status_code=303)
-    if await context.accounts.sign_up_open():
+    if not await context.accounts.has_accounts():
         return RedirectResponse(SIGN_UP_PATH, status_code=303)
     notice = None
     if expired:
@@ -193,7 +218,7 @@ async def sign_in(
         return refused(FormState(form.email, email_errors, password_errors))
     retry_after = context.attempt_limiter.acquire()
     if retry_after is not None:
-        return too_many_attempts(request, context, "login.html", form.email, retry_after)
+        return too_many_attempts(refused, form.email, retry_after)
     try:
         signed_in = await context.accounts.authenticate(parse_credentials(form))
     except InvalidCredentialsError:
@@ -215,7 +240,8 @@ async def show_sign_up(request: Request, context: Context, retry: str = "") -> R
     if not await context.accounts.sign_up_open():
         return closed_sign_up_page(request)
     notice = Notice("That page was too old to use. Enter your details again.") if retry else None
-    return form_page(request, context, "signup.html", FormState(notice=notice))
+    state = FormState(notice=notice, sign_in_offered=await context.accounts.has_accounts())
+    return form_page(request, context, "signup.html", state)
 
 
 @router.post(SIGN_UP_PATH)
@@ -223,10 +249,12 @@ async def sign_up(
     request: Request, context: Context, form: Annotated[AccessForm, Form()]
 ) -> Response:
     def refused(state: FormState, status_code: int = 422) -> Response:
-        return form_page(request, context, "signup.html", state, status_code)
+        offered = replace(state, sign_in_offered=state.sign_in_offered or has_accounts)
+        return form_page(request, context, "signup.html", offered, status_code)
 
     if not await context.accounts.sign_up_open():
         return closed_sign_up_page(request, 409)
+    has_accounts = await context.accounts.has_accounts()
     new = parse_sign_up(form)
     email_errors: tuple[str, ...] = ()
     if not form.email.strip():
@@ -238,16 +266,8 @@ async def sign_up(
         return refused(FormState(form.email, email_errors, password_errors))
     retry_after = context.attempt_limiter.acquire()
     if retry_after is not None:
-        return too_many_attempts(request, context, "signup.html", form.email, retry_after)
-    try:
-        signed_in = await context.accounts.register(new)
-    except SignUpClosedError:
-        return closed_sign_up_page(request, 409)
-    except PasswordHashingUnavailableError:
-        logger.warning("Sign-up failed: a password could not be hashed")
-        return refused(FormState(form.email, notice=ACCOUNT_NOT_CREATED), 503)
-    context.attempt_limiter.reset()
-    return signed_in_response(context, signed_in)
+        return too_many_attempts(refused, form.email, retry_after)
+    return await register_and_sign_in(request, context, new, refused)
 
 
 @router.post("/logout")

@@ -76,8 +76,9 @@ async def test_signing_up_creates_the_account_and_signs_the_person_in(
 
 
 async def test_with_an_account_sign_up_creates_nothing_and_costs_no_hash(
-    app: RunningApp, database: Database, monkeypatch: pytest.MonkeyPatch
+    first_account_app: RunningApp, database: Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    app = first_account_app
     async with app.client() as client:
         token = csrf_token((await client.get("/signup")).text)
         await app.create_account()
@@ -89,14 +90,17 @@ async def test_with_an_account_sign_up_creates_nothing_and_costs_no_hash(
     assert (refused.status_code, shown.status_code) == (409, 200)
     for page in (refused.text, shown.text):
         assert "An account already exists" in page
-        assert "If you just created it, sign in with it." in page
+        assert "If you have one, sign in with it." in page
         assert [item for item in elements(page) if item.attributes.get("href") == "/login"]
         assert not [item for item in elements(page) if item.tag == "form"]
     assert work == []
     assert await count(database, AccountRecord) == 1
 
 
-async def test_two_sign_ups_at_once_create_one_account(app: RunningApp, database: Database) -> None:
+async def test_two_sign_ups_at_once_create_one_account(
+    first_account_app: RunningApp, database: Database
+) -> None:
+    app = first_account_app
     responses = await asyncio.gather(
         submit(app, "/signup", "first@example.com"),
         submit(app, "/signup", "second@example.com"),
@@ -104,6 +108,150 @@ async def test_two_sign_ups_at_once_create_one_account(app: RunningApp, database
 
     assert sorted(response.status_code for response in responses) == [303, 409]
     assert await count(database, AccountRecord) == 1
+
+
+def links_to(page: str, path: str) -> bool:
+    return any(item.attributes.get("href") == path for item in elements(page))
+
+
+async def test_with_open_sign_up_a_second_person_joins_from_the_sign_in_page(
+    app: RunningApp, database: Database
+) -> None:
+    async with app.client() as client:
+        first = (await client.get("/signup")).text
+    await app.create_account()
+    async with app.client() as client:
+        login = (await client.get("/login")).text
+        second = await client.get("/signup")
+    joined = await submit(app, "/signup", "second@example.com")
+
+    assert not links_to(first, "/login")
+    assert links_to(login, "/signup")
+    assert second.status_code == 200
+    assert "Create your account" in second.text
+    assert links_to(second.text, "/login")
+    assert (joined.status_code, joined.headers["location"]) == (303, "/")
+    assert await count(database, AccountRecord) == 2
+
+
+async def test_with_first_account_sign_up_the_sign_in_page_offers_no_new_account(
+    first_account_app: RunningApp,
+) -> None:
+    await first_account_app.create_account()
+    async with first_account_app.client() as client:
+        shown = (await client.get("/login")).text
+    refused = await submit(first_account_app, password="not the password")
+
+    for page in (shown, refused.text):
+        assert not links_to(page, "/signup")
+
+
+async def test_an_address_that_is_taken_is_said_at_the_email_field(
+    app: RunningApp, database: Database
+) -> None:
+    await app.create_account()
+
+    response = await submit(app, "/signup", EMAIL.upper(), "another lantern phrase")
+
+    assert response.status_code == 422
+    field = element(response.text, "email").attributes
+    assert field["value"] == EMAIL.upper()
+    assert field["aria-invalid"] == "true"
+    assert field["aria-describedby"] == "email-error"
+    assert "already exists. Sign in instead." in response.text
+    assert links_to(response.text, "/login")
+    assert "applywell_session" not in response.headers.get("set-cookie", "")
+    assert await count(database, AccountRecord) == 1
+
+
+async def test_sign_in_never_says_whether_an_account_exists(app: RunningApp) -> None:
+    await app.create_account()
+
+    wrong = await submit(app, password="not the password")
+    unknown = await submit(app, email="nobody@example.com")
+
+    for response in (wrong, unknown):
+        assert response.status_code == 422
+        assert WRONG in response.text
+        assert "already exists" not in response.text
+
+
+async def test_probing_for_taken_addresses_is_limited_before_anything_is_hashed(
+    app_settings: Callable[..., Settings], database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with running_app(app_settings(login_max_attempts=1)) as app:
+        await app.create_account()
+        taken = await submit(app, "/signup")
+        work: list[str] = []
+        watch_hashing(monkeypatch, work.append)
+        limited = await submit(app, "/signup")
+
+    assert (taken.status_code, limited.status_code) == (422, 429)
+    assert links_to(limited.text, "/login")
+    assert work == []
+
+
+async def test_the_same_address_signing_up_twice_at_once_gets_one_account(
+    app: RunningApp, database: Database, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.DEBUG, logger="applywell"):
+        responses = await asyncio.gather(submit(app, "/signup"), submit(app, "/signup"))
+
+    assert sorted(response.status_code for response in responses) == [303, 422]
+    [refused] = [response for response in responses if response.status_code == 422]
+    assert "already exists" in refused.text
+    assert links_to(refused.text, "/login")
+    assert await count(database, AccountRecord) == 1
+    assert EMAIL not in caplog.text
+
+
+async def test_a_sign_up_sent_while_signed_in_creates_nothing(
+    app: RunningApp, database: Database
+) -> None:
+    async with app.client() as client:
+        left_open = csrf_token((await client.get("/signup")).text)
+        await app.create_account()
+        await submit_access_form(client, await form_token(client))
+
+        refused = await submit_access_form(client, left_open, "/signup", "second@example.com")
+        landed = await client.get(refused.headers["location"])
+
+    assert (refused.status_code, refused.headers["location"]) == (303, "/signup?retry=1")
+    assert landed.headers["location"] == "/"
+    assert await count(database, AccountRecord) == 1
+
+
+async def test_a_page_left_open_while_sign_up_is_closed_creates_nothing(
+    app_settings: Callable[..., Settings], database: Database
+) -> None:
+    async with running_app(app_settings(sign_up="open")) as app:
+        await app.create_account()
+        async with app.client() as client:
+            token = csrf_token((await client.get("/signup")).text)
+            cookies = dict(client.cookies)
+    async with (
+        running_app(app_settings(sign_up="first_account"), port=app.port) as closed,
+        closed.client() as client,
+    ):
+        client.cookies.update(cookies)
+        refused = await submit_access_form(client, token, "/signup", "second@example.com")
+
+    assert refused.status_code == 409
+    assert "New accounts cannot be created here." in refused.text
+    assert await count(database, AccountRecord) == 1
+
+
+async def test_production_refuses_a_second_sign_up(
+    production_settings: Settings, database: Database
+) -> None:
+    async with running_app(production_settings) as app:
+        await app.create_account()
+        async with app.client() as client:
+            login = (await client.get("/login")).text
+            shown = (await client.get("/signup")).text
+
+    assert not links_to(login, "/signup")
+    assert "An account already exists" in shown
 
 
 @pytest.mark.parametrize("problem", list(PasswordProblem))

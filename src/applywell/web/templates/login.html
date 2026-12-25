@@ -13,4 +13,5 @@
   {{ ui.field("password", "Password", type="password", errors=form.password_errors, autocomplete="current-password", autofocus=form.password_errors and not form.email_errors) }}
   {{ ui.button("Sign in", busy_label="Signing in") }}
 </form>
+{% if sign_up_offered %}<a class="button button--secondary" href="/signup">Create an account</a>{% endif %}
 {% endblock %}

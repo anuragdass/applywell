@@ -66,7 +66,7 @@ class RunningApp:
         credentials = Credentials(email=email, password=CREDENTIALS.password)
         if await self.context.accounts.sign_up_open():
             return (await self.context.accounts.register(credentials)).account.id
-        # Sign-up allows one account, so any other goes straight into the database.
+        # With first_account sign-up, any other account goes straight into the database.
         password_hash = await hash_password(credentials.password)
         return await add_account(self.context.database, email, password_hash)
 
@@ -132,4 +132,12 @@ def production_settings(monkeypatch: pytest.MonkeyPatch) -> Settings:
 @pytest.fixture
 async def app(settings: Settings, database: Database) -> AsyncGenerator[RunningApp]:
     async with running_app(settings) as running:
+        yield running
+
+
+@pytest.fixture
+async def first_account_app(
+    app_settings: Callable[..., Settings], database: Database
+) -> AsyncGenerator[RunningApp]:
+    async with running_app(app_settings(sign_up="first_account")) as running:
         yield running

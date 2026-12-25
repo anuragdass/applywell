@@ -246,6 +246,47 @@ def test_local_mode_refuses_any_other_name(monkeypatch: pytest.MonkeyPatch, host
         load_settings()
 
 
+@pytest.mark.parametrize(
+    ("debug", "value", "opened"),
+    [
+        ("true", None, True),
+        ("true", "", True),
+        ("true", "open", True),
+        ("true", "first_account", False),
+        ("false", None, False),
+        ("false", "", False),
+        ("false", "first_account", False),
+    ],
+)
+def test_who_may_sign_up_follows_the_mode_unless_set(
+    monkeypatch: pytest.MonkeyPatch, debug: str, value: str | None, opened: bool
+) -> None:
+    monkeypatch.setenv("DEBUG", debug)
+    monkeypatch.setenv("ALLOWED_HOSTS", "localhost")
+    if value is not None:
+        monkeypatch.setenv("SIGN_UP", value)
+
+    assert load_settings().open_sign_up is opened
+
+
+@pytest.mark.usefixtures("production")
+def test_production_refuses_open_sign_up_and_says_why(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SIGN_UP", "open")
+
+    with pytest.raises(ConfigurationError, match=r"SIGN_UP: .*confirmed email address"):
+        load_settings()
+
+
+@pytest.mark.parametrize("value", ["everyone", "OPEN", "true"])
+def test_an_unknown_sign_up_value_is_refused_by_name(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("SIGN_UP", value)
+
+    with pytest.raises(ConfigurationError, match=r"SIGN_UP: .*'first_account' or 'open'"):
+        load_settings()
+
+
 def test_example_file_lists_every_setting() -> None:
     example = (ROOT / ".env.example").read_text()
     listed = set(re.findall(r"^(?:# )?([A-Z_]+)=", example, re.MULTILINE))
