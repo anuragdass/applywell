@@ -142,15 +142,15 @@ def test_forms_that_cannot_be_told_apart_are_noticed(forms: str, problem: str) -
         assert_forms_can_be_told_apart(forms)
 
 
-def test_every_form_in_the_templates_has_an_id() -> None:
-    forms = [
+def test_a_form_that_changes_something_comes_from_its_macro() -> None:
+    written = [
         form
         for path in TEMPLATES.rglob("*.html")
+        if path.parent.name != "macros"
         for form in re.findall(r"<form\b[^>]*", path.read_text())
     ]
 
-    assert len(forms) > 4
-    assert [form for form in forms if ' id="' not in form] == []
+    assert [form for form in written if ' id="' not in form or "post" in form] == []
 
 
 @pytest.mark.parametrize(

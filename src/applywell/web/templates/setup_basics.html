@@ -1,34 +1,20 @@
-{% extends "app.html" %}
-{% block title %}{% if errors %}Check your details{% else %}{{ step.title }}{% endif %}{% endblock %}
+{% extends "setup_step.html" %}
 {% block head %}
 {{ super() }}
 <script src="/static/js/follow.js" defer></script>
 {% endblock %}
-{% block heading %}
-<div>
-  <p class="muted">Your setup</p>
-  <h1>{{ step.title }}</h1>
-</div>
-{% endblock %}
-{% block content %}
-<p>{{ product_name }} needs these details before it can apply for jobs for you.</p>
-<p class="muted">Email address: {{ email }}. It is the one you sign in with.</p>
-{% if errors %}
-<div role="alert">
-  {{ ui.notice("Nothing was saved. Correct what is marked below, then save again.", tone="danger", title="Check your details") }}
-</div>
-{% endif %}
-<form id="basics-form" class="panel stack" method="post" action="{{ step.path }}" novalidate>
-  <input type="hidden" name="csrf_token" value="{{ session_csrf_token }}">
-  {{ ui.field("full_name", "Full name", value=form.full_name, errors=errors.get("full_name", ()), autocomplete="name", autofocus=first_invalid == "full_name") }}
-  {{ ui.select("country", "Country you live in", countries, "Choose a country", value=form.country, errors=errors.get("country", ()), autocomplete="country", autofocus=first_invalid == "country") }}
-  {{ ui.field("city", "City you live in", value=form.city, errors=errors.get("city", ()), autocomplete="address-level2", autofocus=first_invalid == "city") }}
-  <fieldset class="group stack">
-    <legend class="field__label">Phone</legend>
-    {{ ui.select("phone_code", "Country code", dialing_codes, "Choose a country code", value=form.phone_code, errors=errors.get("phone_code", ()), autocomplete="tel-country-code", autofocus=first_invalid == "phone_code", follows="country") }}
-    {{ ui.field("phone", "Phone number", type="tel", value=form.phone, errors=errors.get("phone", ()), hint="A number that starts with + keeps the country code you type.", autocomplete="tel", autofocus=first_invalid == "phone") }}
-  </fieldset>
-  {{ ui.checkboxes("markets", "Where should jobs be looked for?", markets, selected=form.markets, errors=errors.get("markets", ()), hint="Choose one or both.", autofocus=first_invalid == "markets") }}
-  {{ ui.button("Save and continue", busy_label="Saving") }}
-</form>
+{% block reason %}Employers ask for these details on almost every application, so {{ product_name }} needs them before it can apply for you.{% endblock %}
+{% block fields %}
+{% call forms.field_group("about", "About you", hint="You are signed in as " ~ email ~ ".") %}
+  {{ forms.name_field("full_name", "Full name", value=form.full_name, errors=errors.get("full_name", ()), autocomplete="name") }}
+  {{ forms.select("country", "Country you live in", countries, "Choose a country", value=form.country, errors=errors.get("country", ()), autocomplete="country") }}
+  {{ forms.name_field("city", "City you live in", value=form.city, errors=errors.get("city", ()), autocomplete="address-level2") }}
+{% endcall %}
+{% call forms.field_group("contact", "Phone", hint="A number that starts with + keeps the country code you type.", side_by_side=true) %}
+  {{ forms.select("phone_code", "Country code", dialing_codes, "Choose a country code", value=form.phone_code, errors=errors.get("phone_code", ()), autocomplete="tel-country-code", follows="country") }}
+  {{ forms.phone_field("phone", "Phone number", value=form.phone, errors=errors.get("phone", ()), autocomplete="tel", checked_with="phone_code") }}
+{% endcall %}
+{% call forms.field_group("search", "Job search") %}
+  {{ forms.checkboxes("markets", "Where should " ~ product_name ~ " look for jobs?", markets, selected=form.markets, errors=errors.get("markets", ()), hint="Choose one or both.") }}
+{% endcall %}
 {% endblock %}

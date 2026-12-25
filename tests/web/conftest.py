@@ -7,6 +7,7 @@ from uuid import UUID
 
 import httpx2
 import pytest
+from playwright.async_api import BrowserContext, async_playwright
 from pydantic import SecretStr
 
 from applywell.config import Settings
@@ -19,7 +20,11 @@ from applywell.services.profile import save_basics
 from applywell.web.context import AppContext
 from applywell.web.server import LiveAwareServer
 from tests.conftest import add_account, eventually
-from tests.web.markup import assert_a_missing_answer_can_be_shown, assert_forms_can_be_told_apart
+from tests.web.markup import (
+    assert_a_missing_answer_can_be_shown,
+    assert_forms_can_be_told_apart,
+    assert_ids_are_distinct,
+)
 
 EMAIL = "person@example.com"
 PASSWORD = "plum orbit seventeen lanterns"
@@ -37,6 +42,7 @@ async def check_page(response: httpx2.Response) -> None:
     if response.headers.get("content-type", "").startswith("text/html"):
         await response.aread()
         assert_forms_can_be_told_apart(response.text)
+        assert_ids_are_distinct(response.text)
         assert_a_missing_answer_can_be_shown(response.text)
 
 
@@ -179,3 +185,21 @@ async def first_account_app(
 ) -> AsyncGenerator[RunningApp]:
     async with running_app(app_settings(sign_up="first_account")) as running:
         yield running
+
+
+@pytest.fixture
+async def quiet_app(
+    app_settings: Callable[..., Settings], database: Database
+) -> AsyncGenerator[RunningApp]:
+    async with running_app(app_settings(heartbeat_timeout_seconds=600)) as app:
+        yield app
+
+
+@pytest.fixture
+async def browser() -> AsyncGenerator[BrowserContext]:
+    async with async_playwright() as playwright:
+        chromium = await playwright.chromium.launch()
+        context = await chromium.new_context()
+        context.set_default_timeout(10_000)
+        yield context
+        await chromium.close()

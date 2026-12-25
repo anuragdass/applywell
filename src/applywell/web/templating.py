@@ -1,8 +1,11 @@
+import re
+from collections import Counter
 from pathlib import Path
 from typing import NoReturn
 
 from fastapi.templating import Jinja2Templates
 from jinja2 import Environment, FileSystemLoader, StrictUndefined, TemplateRuntimeError
+from markupsafe import Markup
 from starlette.requests import Request
 
 from applywell import PRODUCT_NAME
@@ -11,6 +14,7 @@ from applywell.web.context import find_user_session, get_context
 WEB_DIRECTORY = Path(__file__).parent
 STATIC_DIRECTORY = WEB_DIRECTORY / "static"
 ANSWER_MARGIN_SECONDS = 5
+IDENTIFIER = re.compile(r'<[^<>]*\sid="([^"]*)"')
 
 
 def session_context(request: Request) -> dict[str, str | None]:
@@ -33,6 +37,13 @@ def reject(message: str) -> NoReturn:
     raise TemplateRuntimeError(message)
 
 
+def distinct_ids(markup: Markup) -> Markup:
+    repeated = [name for name, count in Counter(IDENTIFIER.findall(markup)).items() if count > 1]
+    if repeated:
+        reject(f"A form uses an id twice: {', '.join(repeated)}")
+    return markup
+
+
 environment = Environment(
     loader=FileSystemLoader(WEB_DIRECTORY / "templates"),
     autoescape=True,
@@ -42,4 +53,5 @@ environment = Environment(
 )
 environment.globals["product_name"] = PRODUCT_NAME
 environment.globals["reject"] = reject
+environment.filters["distinct_ids"] = distinct_ids
 templates = Jinja2Templates(env=environment, context_processors=[session_context, answer_limit])

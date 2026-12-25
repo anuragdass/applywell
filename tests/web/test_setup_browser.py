@@ -70,11 +70,15 @@ async def test_without_javascript_and_by_keyboard_mistakes_are_shown_and_correct
         await page.get_by_label("City you live in").fill("नाशिक")
         await page.get_by_role("button", name="Save and continue").press("Enter")
 
-        await expect(page.get_by_role("alert")).to_contain_text("Nothing was saved")
-        await expect(page.get_by_label("Full name")).to_be_focused()
+        summary = page.get_by_role("group", name="5 things to correct")
+        await expect(summary).to_be_focused()
+        await expect(summary).to_contain_text("Nothing has been saved yet.")
         await expect(page.get_by_label("City you live in")).to_have_value("नाशिक")
         await assert_no_sideways_scroll(page)
 
+        await page.keyboard.press("Tab")
+        await page.keyboard.press("Enter")
+        await expect(page.get_by_label("Full name")).to_be_focused()
         await page.keyboard.type("आशा शर्मा")
         await page.keyboard.press("Tab")
         await page.keyboard.type("India")
@@ -234,7 +238,7 @@ async def test_the_script_leaves_what_the_server_sent_and_follows_what_the_brows
         await page.get_by_label("Country you live in").select_option("IN")
         await code.select_option("")
         await page.get_by_role("button", name="Save and continue").click()
-        await expect(page.get_by_role("alert")).to_be_visible()
+        await expect(page.get_by_role("group", name="to correct")).to_be_visible()
 
         await expect(page.get_by_label("Country you live in")).to_have_value("IN")
         await expect(code).to_have_value("")

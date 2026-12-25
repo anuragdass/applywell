@@ -10,6 +10,9 @@ for (const follower of document.querySelectorAll("select[data-follows]")) {
     const offered = [...follower.options].some((option) => option.value === leader.value);
     filled = offered ? leader.value : "";
     follower.value = filled;
+    if (filled) {
+      follower.dispatchEvent(new CustomEvent("fill", { bubbles: true }));
+    }
   };
   // A choice made before now, or put back by the browser, comes without a change event.
   const catchUp = () => {

@@ -1,0 +1,21 @@
+{% extends "app.html" %}
+{% block title %}{% if errors %}Check your details{% else %}{{ step.title }}{% endif %}{% endblock %}
+{% block head %}
+{{ super() }}
+<script src="/static/js/fields.js" defer></script>
+{% endblock %}
+{% block heading %}
+<div class="page-heading">
+  <p class="page-heading__place">Your setup, {{ "one step" if step_count == 1 else "step " ~ step_number ~ " of " ~ step_count }}</p>
+  <h1>{{ step.title }}</h1>
+  <p class="page-heading__reason">{% block reason %}{% endblock %}</p>
+</div>
+{% endblock %}
+{% block content %}
+{% set save = "Save and continue" %}
+{% if errors %}{{ forms.error_summary(errors, save, "Nothing has been saved yet.") }}{% endif %}
+{% call forms.form(step.key ~ "-form", step.path, session_csrf_token, class="panel form", attributes={"novalidate": ""}) %}
+{% block fields scoped %}{% endblock %}
+{{ ui.button(save, busy_label="Saving") }}
+{% endcall %}
+{% endblock %}

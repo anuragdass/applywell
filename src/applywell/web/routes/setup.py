@@ -8,7 +8,7 @@ from applywell.services.countries import country_names, dialing_codes
 from applywell.services.profile import read_confirmed_facts, save_basics
 from applywell.web.basics_form import MARKET_NAMES, RefusedBasics, check_basics, filled_form
 from applywell.web.dependencies import Context, CurrentSession
-from applywell.web.setup_steps import BASICS, SETUP_PATH, next_step
+from applywell.web.setup_steps import BASICS, SETUP_PATH, SETUP_STEPS, next_step
 from applywell.web.templating import templates
 
 router = APIRouter()
@@ -22,10 +22,11 @@ def basics_page(
         "setup_basics.html",
         {
             "step": BASICS,
+            "step_number": SETUP_STEPS.index(BASICS) + 1,
+            "step_count": len(SETUP_STEPS),
             "email": email,
             "form": form,
             "errors": refused.errors if refused else {},
-            "first_invalid": refused.first_field if refused else None,
             "countries": country_names(),
             "dialing_codes": dialing_codes(),
             "markets": MARKET_NAMES,
