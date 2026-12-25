@@ -6,6 +6,7 @@ from applywell.schemas.accounts import LiveSession
 from applywell.schemas.agent import AgentState
 from applywell.web.context import AppContext
 from applywell.web.dependencies import Context, CurrentSession, DatabaseSession
+from applywell.web.setup_steps import BASICS
 from applywell.web.templating import templates
 
 router = APIRouter()
@@ -20,12 +21,18 @@ def agent_status_fragment(request: Request, context: AppContext, agent: AgentSta
 
 
 @router.get("/")
-async def show_overview(
-    request: Request, context: Context, user: CurrentSession, session: DatabaseSession
-) -> Response:
-    agent = await get_agent_state(session, user.account.id)
+async def show_overview(request: Request, context: Context, user: CurrentSession) -> Response:
+    basics_done = await BASICS.is_complete(user.account.id, context.database)
+    async with context.database.unit_of_work() as session:
+        agent = await get_agent_state(session, user.account.id)
     return templates.TemplateResponse(
-        request, "overview.html", {"agent": agent, "worker": context.presence.status}
+        request,
+        "overview.html",
+        {
+            "agent": agent,
+            "worker": context.presence.status,
+            "unfinished_step": None if basics_done else BASICS,
+        },
     )
 
 

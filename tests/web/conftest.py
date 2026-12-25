@@ -13,7 +13,9 @@ from applywell.config import Settings
 from applywell.db.accounts import find_password_account
 from applywell.db.connection import Database
 from applywell.schemas.accounts import AccountEmail, Credentials, SignedIn
+from applywell.schemas.profile import Basics, FullName, Markets, Phone, Residence
 from applywell.services.passwords import hash_password
+from applywell.services.profile import save_basics
 from applywell.web.context import AppContext
 from applywell.web.server import LiveAwareServer
 from tests.conftest import add_account, eventually
@@ -22,6 +24,12 @@ EMAIL = "person@example.com"
 PASSWORD = "plum orbit seventeen lanterns"
 CREDENTIALS = Credentials(email=EMAIL, password=SecretStr(PASSWORD))
 CSRF_FIELD = re.compile(r'name="csrf_token" value="([^"]+)"')
+BASICS = Basics(
+    full_name=FullName(name="Asha Testwell"),
+    residence=Residence(city="Pune", country="IN"),
+    phone=Phone(number="+919876543210"),
+    markets=Markets(markets=frozenset({"india"})),
+)
 
 
 def csrf_token(page: str) -> str:
@@ -69,6 +77,10 @@ class RunningApp:
         # With first_account sign-up, any other account goes straight into the database.
         password_hash = await hash_password(credentials.password)
         return await add_account(self.context.database, email, password_hash)
+
+    async def complete_basics(self, email: str = EMAIL) -> None:
+        account_id = await self.create_account(email)
+        await save_basics(account_id, BASICS, database=self.context.database)
 
     async def new_session(self, email: str = EMAIL) -> SignedIn:
         await self.create_account(email)
