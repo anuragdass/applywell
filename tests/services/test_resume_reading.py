@@ -41,8 +41,14 @@ from applywell.services.resume_text.errors import ResumeReaderError, ResumeTextE
 from applywell.services.resume_text.reader import read_resume
 from applywell.services.resumes import keep_resume
 from tests.account_steps import held_connection_recorder
-from tests.conftest import add_account, delete_account
-from tests.services.reading_samples import ANSWER, FILES, stored_reading, upload
+from tests.conftest import add_account, database_time, delete_account
+from tests.services.reading_samples import (
+    ANSWER,
+    FILES,
+    assert_due_in,
+    stored_reading,
+    upload,
+)
 from tests.services.resume_facts.fake_model import FakeModel, UseModel, reply
 from tests.services.resume_text.files import encrypted
 
@@ -153,16 +159,6 @@ async def assert_final(
     assert (stored.unfinished_claims, stored.leased_until, stored.read_at) == (0, None, None)
 
 
-async def assert_due_in(
-    database: Database, resume_id: UUID, seconds: float, attempts_spent: int
-) -> None:
-    stored = await stored_reading(database, resume_id)
-    assert (stored.failure, stored.leased_until, stored.read_at) == (None, None, None)
-    assert stored.unfinished_claims == attempts_spent
-    assert stored.seconds_until_due is not None
-    assert seconds - 5 <= stored.seconds_until_due <= seconds * 1.1
-
-
 async def test_a_file_that_cannot_be_opened_is_final_at_once(
     database: Database, account_id: UUID, ai: Settings
 ) -> None:
@@ -205,10 +201,11 @@ async def test_without_an_ai_the_resume_waits_and_no_attempt_is_spent(
 ) -> None:
     resume_id = await upload(database, account_id)
 
+    since = await database_time(database)
     with pytest.raises(AiNotConfiguredError):
         await read(database, resume_id, settings.model_copy(update={"llm_model": None}))
 
-    await assert_due_in(database, resume_id, 60, attempts_spent=0)
+    await assert_due_in(database, resume_id, 60, attempts_spent=0, since=since)
 
 
 @pytest.mark.parametrize(
@@ -232,10 +229,11 @@ async def test_a_used_up_limit_makes_the_resume_wait(
     fail_extraction(monkeypatch, error)
     resume_id = await upload(database, account_id)
 
+    since = await database_time(database)
     with pytest.raises(type(error)):
         await read(database, resume_id, ai)
 
-    await assert_due_in(database, resume_id, wait, attempts_spent=0)
+    await assert_due_in(database, resume_id, wait, attempts_spent=0, since=since)
 
 
 async def uploaded_ago(database: Database, resume_id: UUID, age: timedelta) -> None:
@@ -275,10 +273,11 @@ async def test_a_wait_grows_with_the_age_of_the_upload_up_to_the_wait_setting(
     resume_id = await upload(database, account_id)
     await uploaded_ago(database, resume_id, age)
 
+    since = await database_time(database)
     with pytest.raises(type(error)):
         await read(database, resume_id, ai)
 
-    await assert_due_in(database, resume_id, wait, attempts_spent=0)
+    await assert_due_in(database, resume_id, wait, attempts_spent=0, since=since)
 
 
 class RateLimited(Exception):
@@ -304,11 +303,12 @@ async def test_a_quota_met_on_the_way_to_an_unusable_fallback_answer_does_not_lo
     fallback = {"llm_fallback_model": "groq:openai/gpt-oss-20b", "llm_fallback_api_key": "a-key"}
     resume_id = await upload(database, account_id)
 
+    since = await database_time(database)
     with pytest.raises(QuotaUsedUpError):
         await read(database, resume_id, ai.model_copy(update=fallback))
 
     assert len(models["openai/gpt-oss-20b"].prompts) == 1
-    await assert_due_in(database, resume_id, 60, attempts_spent=0)
+    await assert_due_in(database, resume_id, 60, attempts_spent=0, since=since)
 
 
 async def test_waiting_for_a_quota_ten_times_spends_no_attempt(
@@ -320,9 +320,10 @@ async def test_waiting_for_a_quota_ten_times_spends_no_attempt(
     for _ in range(10):
         held = await claim(database, resume_id)
         assert held.attempt == 1
+        since = await database_time(database)
         with pytest.raises(QuotaUsedUpError):
             await read_claimed_resume(held, database=database, settings=ai)
-        await assert_due_in(database, resume_id, 60, attempts_spent=0)
+        await assert_due_in(database, resume_id, 60, attempts_spent=0, since=since)
         await make_due(database, resume_id)
 
 
@@ -371,9 +372,10 @@ async def test_an_outage_or_a_wrong_setting_makes_the_resume_wait_however_often(
     resume_id = await upload(database, account_id)
 
     for _ in range(ai.resume_reading_max_attempts + 1):
+        since = await database_time(database)
         with pytest.raises(ModelProviderError):
             await read(database, resume_id, ai)
-        await assert_due_in(database, resume_id, 60, attempts_spent=0)
+        await assert_due_in(database, resume_id, 60, attempts_spent=0, since=since)
         await make_due(database, resume_id)
 
 
@@ -402,9 +404,10 @@ async def test_what_the_resume_may_have_caused_is_tried_again_and_then_given_up(
     resume_id = await upload(database, account_id)
 
     for attempt, delay in ((1, 60), (2, 120)):
+        since = await database_time(database)
         with pytest.raises(type(error)):
             await read(database, resume_id, ai)
-        await assert_due_in(database, resume_id, delay, attempts_spent=attempt)
+        await assert_due_in(database, resume_id, delay, attempts_spent=attempt, since=since)
         await make_due(database, resume_id)
     with pytest.raises(type(error)):
         await read(database, resume_id, ai)
@@ -423,10 +426,11 @@ async def test_the_growing_delay_stops_at_the_wait_setting(
 
     for _ in range(2):
         await make_due(database, resume_id)
+        since = await database_time(database)
         with pytest.raises(InvalidModelAnswerError):
             await read(database, resume_id, settings)
 
-    await assert_due_in(database, resume_id, 700, attempts_spent=2)
+    await assert_due_in(database, resume_id, 700, attempts_spent=2, since=since)
 
 
 async def test_a_file_that_took_too_long_gets_other_tries_before_it_is_final(
@@ -438,9 +442,10 @@ async def test_a_file_that_took_too_long_gets_other_tries_before_it_is_final(
     monkeypatch.setattr(resume_reading, "read_resume", too_slow)
     resume_id = await upload(database, account_id)
 
+    since = await database_time(database)
     with pytest.raises(ResumeTextError):
         await read(database, resume_id, ai)
-    await assert_due_in(database, resume_id, 60, attempts_spent=1)
+    await assert_due_in(database, resume_id, 60, attempts_spent=1, since=since)
     for _ in range(2):
         await make_due(database, resume_id)
         with pytest.raises(ResumeTextError):
@@ -466,8 +471,9 @@ async def test_a_run_that_was_cut_off_or_broke_spends_an_attempt_and_ends_with_i
 ) -> None:
     resume_id = await upload(database, account_id)
 
+    since = await database_time(database)
     await record(await claim(database, resume_id), database=database, settings=ai)
-    await assert_due_in(database, resume_id, 60, attempts_spent=1)
+    await assert_due_in(database, resume_id, 60, attempts_spent=1, since=since)
     for _ in range(2):
         await make_due(database, resume_id)
         await record(await claim(database, resume_id), database=database, settings=ai)

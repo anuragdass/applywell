@@ -5,7 +5,7 @@ from datetime import timedelta
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import delete, event, exc, func, select, text, update
+from sqlalchemy import delete, event, exc, func, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.db.accounts import AccountNotFoundError
@@ -38,7 +38,13 @@ from applywell.schemas.stored_resumes import (
     ResumeState,
     ResumeSummary,
 )
-from tests.conftest import add_account, delete_account, eventually, is_blocked_on_a_lock
+from tests.conftest import (
+    add_account,
+    database_time,
+    delete_account,
+    eventually,
+    is_blocked_on_a_lock,
+)
 from tests.error_text import assert_says_nothing_of
 
 LEASE_SECONDS = 60
@@ -801,8 +807,8 @@ async def test_a_file_of_the_largest_size_comes_back_byte_for_byte(
 async def test_a_lease_lasts_as_long_as_asked(database: Database, account_id: UUID) -> None:
     kept = await keep(database, account_id)
 
+    before = await database_time(database)
     held = await claimed(database, kept.id, lease_seconds=3600)
 
-    async with database.unit_of_work() as session:
-        now = (await session.execute(select(func.now()))).scalar_one()
-    assert timedelta(seconds=3500) < held.leased_until - now <= timedelta(seconds=3600)
+    lease = timedelta(seconds=3600)
+    assert before + lease <= held.leased_until <= await database_time(database) + lease
