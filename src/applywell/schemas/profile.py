@@ -249,3 +249,7 @@ class BasicFact(StrEnum):
 
 class MissingBasics(ProfileModel):
     missing: tuple[BasicFact, ...]
+
+
+class MissingWorkEligibility(ProfileModel):
+    missing: tuple[Market, ...]

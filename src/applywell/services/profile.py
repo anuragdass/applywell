@@ -9,9 +9,12 @@ from applywell.schemas.profile import (
     ConfirmedFact,
     Fact,
     FactValue,
+    Markets,
     MissingBasics,
+    MissingWorkEligibility,
     ProposedFact,
     WorkEligibility,
+    work_eligibility_kind,
 )
 
 
@@ -83,3 +86,21 @@ async def find_missing_basics(account_id: UUID, *, database: Database) -> Missin
     confirmed = await read_confirmed_facts(account_id, database=database)
     known = {fact.value.kind for fact in confirmed}
     return MissingBasics(missing=tuple(basic for basic in BasicFact if basic not in known))
+
+
+async def find_missing_work_eligibility(
+    account_id: UUID, *, database: Database
+) -> MissingWorkEligibility:
+    confirmed = await read_confirmed_facts(account_id, database=database)
+    known = {fact.value.kind for fact in confirmed}
+    chosen = (
+        market
+        for fact in confirmed
+        if isinstance(fact.value, Markets)
+        for market in fact.value.markets
+    )
+    return MissingWorkEligibility(
+        missing=tuple(
+            market for market in sorted(chosen) if work_eligibility_kind(market) not in known
+        )
+    )

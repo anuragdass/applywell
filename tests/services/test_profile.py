@@ -30,6 +30,7 @@ from applywell.services.profile import (
     RepeatedMarketError,
     confirm_fact,
     find_missing_basics,
+    find_missing_work_eligibility,
     propose_resume_facts,
     read_confirmed_facts,
     read_facts_including_unconfirmed,
@@ -531,6 +532,14 @@ def answer(market: Market, *, authorized: bool, needs_sponsorship: bool) -> Work
     )
 
 
+def choose(*markets: Market) -> Markets:
+    return Markets(markets=frozenset(markets))
+
+
+async def missing(database: Database, account_id: UUID) -> tuple[Market, ...]:
+    return (await find_missing_work_eligibility(account_id, database=database)).missing
+
+
 async def confirmed_values(database: Database, account_id: UUID) -> list[FactValue]:
     return [fact.value for fact in await read_confirmed_facts(account_id, database=database)]
 
@@ -615,6 +624,70 @@ async def test_a_proposal_cannot_create_an_answer(database: Database, account_id
         )
 
     assert await stored(database, account_id) == ()
+
+
+@pytest.mark.parametrize(
+    ("markets", "answered", "unanswered"),
+    [
+        ((), (), ()),
+        ((), ANSWERS, ()),
+        (("us",), (), ("us",)),
+        (("us",), (US_ANSWER,), ()),
+        (("us",), (INDIA_ANSWER,), ("us",)),
+        (("india",), (US_ANSWER,), ("india",)),
+        (("us", "india"), (), ("india", "us")),
+        (("us", "india"), (US_ANSWER,), ("india",)),
+        (("us", "india"), ANSWERS, ()),
+    ],
+)
+async def test_missing_answers_are_those_of_the_chosen_markets(
+    database: Database,
+    account_id: UUID,
+    markets: tuple[Market, ...],
+    answered: tuple[WorkEligibility, ...],
+    unanswered: tuple[Market, ...],
+) -> None:
+    if markets:
+        await save_user_fact(account_id, choose(*markets), database=database)
+    await save_work_eligibility(account_id, answered, database=database)
+
+    assert await missing(database, account_id) == unanswered
+
+
+async def test_an_answer_for_a_market_no_longer_chosen_stays_and_is_not_reported(
+    database: Database, account_id: UUID
+) -> None:
+    await save_user_fact(account_id, MARKETS, database=database)
+    await save_work_eligibility(account_id, (US_ANSWER,), database=database)
+
+    await save_user_fact(account_id, choose("india"), database=database)
+
+    assert await missing(database, account_id) == ("india",)
+    assert US_ANSWER in await confirmed_values(database, account_id)
+
+
+async def test_markets_read_from_a_resume_ask_for_nothing_until_confirmed(
+    database: Database, account_id: UUID
+) -> None:
+    proposed = await propose(database, account_id, MARKETS)
+    assert await missing(database, account_id) == ()
+
+    await confirm_fact(account_id, proposed.id, database=database)
+
+    assert await missing(database, account_id) == ("india", "us")
+
+
+async def test_another_accounts_markets_and_answers_do_not_count(
+    database: Database, account_id: UUID, other_id: UUID
+) -> None:
+    await save_user_fact(other_id, MARKETS, database=database)
+    await save_work_eligibility(other_id, ANSWERS, database=database)
+    assert await missing(database, account_id) == ()
+
+    await save_user_fact(account_id, choose("us"), database=database)
+
+    assert await missing(database, account_id) == ("us",)
+    assert await missing(database, other_id) == ()
 
 
 @pytest.mark.parametrize("first", [0, 1])
