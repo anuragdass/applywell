@@ -1,6 +1,6 @@
 import unicodedata
 from enum import StrEnum
-from typing import Annotated, Final, Literal, Self
+from typing import Annotated, Final, Literal, Self, assert_never, get_args
 from uuid import UUID
 
 import phonenumbers
@@ -11,6 +11,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StrictBool,
     StringConstraints,
     ValidationInfo,
     field_serializer,
@@ -133,6 +134,17 @@ type Evidence = Annotated[
 ]
 type Market = Literal["us", "india"]
 type FactSource = Literal["user", "resume"]
+type WorkEligibilityKind = Literal["work_eligibility_us", "work_eligibility_india"]
+
+
+def work_eligibility_kind(market: Market) -> WorkEligibilityKind:
+    match market:
+        case "us":
+            return "work_eligibility_us"
+        case "india":
+            return "work_eligibility_india"
+        case _:
+            assert_never(market)
 
 
 class ProfileModel(BaseModel):
@@ -169,9 +181,26 @@ class Markets(ProfileModel):
         return sorted(markets)
 
 
-type FactValue = Annotated[FullName | Phone | Residence | Markets, Field(discriminator="kind")]
+class WorkEligibility(ProfileModel):
+    kind: WorkEligibilityKind
+    authorized: StrictBool = Field(repr=False)
+    needs_sponsorship: StrictBool = Field(repr=False)
 
-SINGLE_VALUE_KINDS: Final = ("full_name", "phone", "residence", "markets")
+    @classmethod
+    def for_market(cls, market: Market, *, authorized: bool, needs_sponsorship: bool) -> Self:
+        return cls(
+            kind=work_eligibility_kind(market),
+            authorized=authorized,
+            needs_sponsorship=needs_sponsorship,
+        )
+
+
+type _ResumeReadable = FullName | Phone | Residence | Markets
+type ProposableValue = Annotated[_ResumeReadable, Field(discriminator="kind")]
+type FactValue = Annotated[_ResumeReadable | WorkEligibility, Field(discriminator="kind")]
+
+WORK_ELIGIBILITY_KINDS: Final = tuple(map(work_eligibility_kind, get_args(Market.__value__)))
+SINGLE_VALUE_KINDS: Final = ("full_name", "phone", "residence", "markets", *WORK_ELIGIBILITY_KINDS)
 
 
 class BasicsForm(BaseModel):
@@ -207,7 +236,7 @@ class ConfirmedFact(Fact):
 
 
 class ProposedFact(ProfileModel):
-    value: FactValue
+    value: ProposableValue
     evidence: Evidence = Field(repr=False)
 
 
@@ -220,3 +249,7 @@ class BasicFact(StrEnum):
 
 class MissingBasics(ProfileModel):
     missing: tuple[BasicFact, ...]
+
+
+class MissingWorkEligibility(ProfileModel):
+    missing: tuple[Market, ...]

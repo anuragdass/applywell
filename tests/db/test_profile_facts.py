@@ -18,7 +18,7 @@ from applywell.db.profile_facts import (
     list_facts_including_unconfirmed,
     save_user_fact,
 )
-from applywell.schemas.profile import FullName, ProposedFact
+from applywell.schemas.profile import WORK_ELIGIBILITY_KINDS, FullName, ProposedFact
 from tests.conftest import add_account, eventually, is_blocked_on_a_lock
 
 NAME = FullName(name="Jane Doe")
@@ -78,6 +78,20 @@ async def owners(database: Database) -> list[UUID]:
         (Row(evidence="quote"), "evidence_only_resume"),
         (Row(confirmed=False), "user_confirmed"),
         (Row(value=["Jane"]), "value_object"),
+        *(
+            (
+                Row(
+                    kind,
+                    {"authorized": True, "needs_sponsorship": False},
+                    source="resume",
+                    evidence="quote",
+                    confirmed=confirmed,
+                ),
+                f"ck_profile_facts_{kind}_from_user",
+            )
+            for kind in WORK_ELIGIBILITY_KINDS
+            for confirmed in (True, False)
+        ),
     ],
 )
 async def test_the_database_refuses_a_fact_that_breaks_its_rules(

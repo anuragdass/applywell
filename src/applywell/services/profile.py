@@ -9,9 +9,18 @@ from applywell.schemas.profile import (
     ConfirmedFact,
     Fact,
     FactValue,
+    Markets,
     MissingBasics,
+    MissingWorkEligibility,
     ProposedFact,
+    WorkEligibility,
+    work_eligibility_kind,
 )
+
+
+class RepeatedMarketError(Exception):
+    def __init__(self) -> None:
+        super().__init__("there is more than one answer for a market")
 
 
 async def read_facts_including_unconfirmed(
@@ -41,6 +50,15 @@ async def save_basics(account_id: UUID, basics: Basics, *, database: Database) -
         await profile_facts.save_user_facts(session, account_id, values)
 
 
+async def save_work_eligibility(
+    account_id: UUID, answers: Sequence[WorkEligibility], *, database: Database
+) -> None:
+    if len({answer.kind for answer in answers}) < len(answers):
+        raise RepeatedMarketError
+    async with database.unit_of_work() as session:
+        await profile_facts.save_user_facts(session, account_id, answers)
+
+
 async def propose_resume_facts(
     account_id: UUID, proposals: Sequence[ProposedFact], *, database: Database
 ) -> tuple[Fact, ...]:
@@ -68,3 +86,21 @@ async def find_missing_basics(account_id: UUID, *, database: Database) -> Missin
     confirmed = await read_confirmed_facts(account_id, database=database)
     known = {fact.value.kind for fact in confirmed}
     return MissingBasics(missing=tuple(basic for basic in BasicFact if basic not in known))
+
+
+async def find_missing_work_eligibility(
+    account_id: UUID, *, database: Database
+) -> MissingWorkEligibility:
+    confirmed = await read_confirmed_facts(account_id, database=database)
+    known = {fact.value.kind for fact in confirmed}
+    chosen = (
+        market
+        for fact in confirmed
+        if isinstance(fact.value, Markets)
+        for market in fact.value.markets
+    )
+    return MissingWorkEligibility(
+        missing=tuple(
+            market for market in sorted(chosen) if work_eligibility_kind(market) not in known
+        )
+    )

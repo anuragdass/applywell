@@ -15,6 +15,7 @@ from sqlalchemy import (
     column,
     false,
     func,
+    or_,
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
@@ -22,7 +23,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from applywell.db.base import Base
 from applywell.schemas.accounts import EMAIL_MAX_LENGTH
-from applywell.schemas.profile import SINGLE_VALUE_KINDS
+from applywell.schemas.profile import SINGLE_VALUE_KINDS, WORK_ELIGIBILITY_KINDS
 
 
 class AccountRecord(Base):
@@ -90,7 +91,13 @@ class ProfileFactRecord(Base):
         ),
         CheckConstraint("source = 'resume' OR confirmed_at IS NOT NULL", name="user_confirmed"),
         CheckConstraint("jsonb_typeof(value) = 'object'", name="value_object"),
-        # One index per kind: autogenerate sees a new index, but not a changed predicate.
+        # One constraint and one index per kind: autogenerate compares their names only.
+        *(
+            CheckConstraint(
+                or_(column("kind") != kind, column("source") == "user"), name=f"{kind}_from_user"
+            )
+            for kind in WORK_ELIGIBILITY_KINDS
+        ),
         *(
             Index(
                 f"uq_profile_facts_one_{kind}",
