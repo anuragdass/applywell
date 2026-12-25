@@ -148,8 +148,12 @@ async def account_id(database: Database) -> UUID:
 
 @pytest.fixture
 def use_model(monkeypatch: pytest.MonkeyPatch) -> UseModel:
-    def use(*replies: AIMessage, failure: Exception | None = None) -> FakeModel:
-        model = FakeModel(messages=iter(replies), failure=failure)
+    def use(
+        *replies: AIMessage,
+        failure: Exception | None = None,
+        meanwhile: Callable[[], Awaitable[object]] | None = None,
+    ) -> FakeModel:
+        model = FakeModel(messages=iter(replies), failure=failure, meanwhile=meanwhile)
 
         def build(
             settings: Settings, choice: ModelChoice, default_temperature: float | None

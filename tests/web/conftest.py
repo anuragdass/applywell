@@ -14,7 +14,14 @@ from applywell.config import Settings
 from applywell.db.accounts import find_password_account
 from applywell.db.connection import Database
 from applywell.schemas.accounts import AccountEmail, Credentials, SignedIn
-from applywell.schemas.profile import Basics, FullName, Markets, Phone, Residence
+from applywell.schemas.profile import (
+    RESUME_QUESTION,
+    Basics,
+    FullName,
+    Markets,
+    Phone,
+    Residence,
+)
 from applywell.services.passwords import hash_password
 from applywell.services.profile import save_basics, skip_questions
 from applywell.web.context import AppContext
@@ -45,7 +52,9 @@ async def check_page(response: httpx2.Response) -> None:
         assert_forms_can_be_told_apart(response.text)
         assert_ids_are_distinct(response.text)
         assert_a_missing_answer_can_be_shown(response.text)
-        assert_a_file_can_be_sent(response.text)
+        # A fragment that htmx swaps in has no scripts of its own: the page around it has them.
+        if "hx-request" not in response.request.headers:
+            assert_a_file_can_be_sent(response.text)
 
 
 def csrf_token(page: str) -> str:
@@ -116,8 +125,13 @@ class RunningApp:
         account_id = await self.create_account(email)
         await save_basics(account_id, BASICS, database=self.context.database)
 
+    async def skip_resume(self, email: str = EMAIL) -> None:
+        account_id = await self.create_account(email)
+        await skip_questions(account_id, {RESUME_QUESTION}, database=self.context.database)
+
     async def complete_setup(self, email: str = EMAIL) -> None:
         await self.complete_basics(email)
+        await self.skip_resume(email)
         account_id = await self.create_account(email)
         database = self.context.database
         await skip_questions(account_id, {"work_eligibility_india"}, database=database)

@@ -1,0 +1,6 @@
+{% import "macros/ui.html" as ui %}
+{% import "macros/forms.html" as forms %}
+{% call forms.form(step.key ~ "-form", step.path, session_csrf_token, class="panel form", sends_file=true, attributes={"novalidate": ""}) %}
+  {{ forms.file_field("resume", "New resume" if stored else "Resume", rules, errors=errors.get("resume", ()), not_kept=not_kept, autofocus=errors|length > 0) }}
+  {{ ui.button("Send new resume" if stored else "Send and continue", variant="secondary" if stored else "primary", busy_label="Sending") }}
+{% endcall %}

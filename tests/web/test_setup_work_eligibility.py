@@ -31,6 +31,7 @@ US_ANSWERS = {"us_authorized": "no", "us_sponsorship": "no"}
 
 async def choose(app: RunningApp, *markets: Market, email: str = EMAIL) -> None:
     await app.complete_basics(email)
+    await app.skip_resume(email)
     account_id = await app.create_account(email)
     value = Markets(markets=frozenset(markets))
     await save_user_fact(account_id, value, database=app.context.database)
@@ -73,7 +74,7 @@ def offers_to_skip(page: str) -> bool:
     return any(item.attributes.get("action") == SKIP_PATH for item in elements(page))
 
 
-async def test_setup_leads_here_after_basics_and_counts_two_steps(app: RunningApp) -> None:
+async def test_setup_leads_here_after_the_resume_and_counts_three_steps(app: RunningApp) -> None:
     async with app.signed_in_client() as (client, _):
         first = (await client.get("/setup/basics")).text
         await choose(app, "us", "india")
@@ -81,9 +82,9 @@ async def test_setup_leads_here_after_basics_and_counts_two_steps(app: RunningAp
         page = await client.get(PATH)
         overview = await client.get("/")
 
-    assert "step 1 of 2" in first
+    assert "step 1 of 3" in first
     assert (start.status_code, start.headers["location"]) == (303, PATH)
-    assert "step 2 of 2" in page.text
+    assert "step 3 of 3" in page.text
     assert set(inputs(page.text)) == {*QUESTIONS, "india_later", "us_later"}
     assert checked(page.text) == {}
     assert offers_to_skip(page.text)
