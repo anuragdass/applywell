@@ -29,6 +29,7 @@ from applywell.schemas.profile import (
     SKIPPABLE_KINDS,
     WORK_ELIGIBILITY_KINDS,
 )
+from applywell.schemas.stored_resumes import FILE_NAME_MAX_LENGTH, RESUME_FAILURES
 
 
 class AccountRecord(Base):
@@ -142,6 +143,64 @@ class SkippedQuestionRecord(Base):
     )
     kind: Mapped[str] = mapped_column(String(32), primary_key=True)
     skipped_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ResumeRecord(Base):
+    __tablename__ = "resumes"
+    __table_args__ = (
+        CheckConstraint("format IN ('pdf', 'docx')", name="known_format"),
+        CheckConstraint("file_name <> ''", name="named"),
+        CheckConstraint(
+            "size_bytes > 0 AND size_bytes = octet_length(content)", name="size_of_content"
+        ),
+        CheckConstraint("octet_length(sha256) = 32", name="sha256_length"),
+        CheckConstraint("unfinished_claims >= 0", name="claims_counted"),
+        CheckConstraint("read_at IS NULL OR failure IS NULL", name="one_outcome"),
+        CheckConstraint(
+            "(next_reading_at IS NULL) = (read_at IS NOT NULL OR failure IS NOT NULL)",
+            name="due_until_final",
+        ),
+        CheckConstraint(
+            "leased_until IS NULL OR "
+            "(leased_until IS NOT DISTINCT FROM next_reading_at AND unfinished_claims > 0)",
+            name="lease_of_a_claim",
+        ),
+        CheckConstraint(
+            "(read_at IS NULL) = (extracted_text IS NULL) AND (read_at IS NULL) = (facts IS NULL)",
+            name="whole_result",
+        ),
+        CheckConstraint("jsonb_typeof(facts) = 'object'", name="facts_object"),
+        # Autogenerate compares names only, so the name has to change when the reasons do.
+        CheckConstraint(
+            column("failure").in_([failure.value for failure in RESUME_FAILURES]),
+            name=f"known_failure_{crc32(' '.join(sorted(RESUME_FAILURES)).encode()):08x}",
+        ),
+        Index(None, "next_reading_at", postgresql_where=text("next_reading_at IS NOT NULL")),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, server_default=func.uuidv7())
+    account_id: Mapped[UUID] = mapped_column(
+        ForeignKey(AccountRecord.id, ondelete="CASCADE"), unique=True
+    )
+    file_name: Mapped[str] = mapped_column(String(FILE_NAME_MAX_LENGTH))
+    format: Mapped[str] = mapped_column(String(4))
+    size_bytes: Mapped[int]
+    content: Mapped[bytes] = mapped_column(LargeBinary, deferred=True, deferred_raiseload=True)
+    sha256: Mapped[bytes] = mapped_column(LargeBinary)
+    uploaded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    next_reading_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    leased_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    unfinished_claims: Mapped[int] = mapped_column(server_default=text("0"))
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failure: Mapped[str | None] = mapped_column(String(32))
+    extracted_text: Mapped[str | None] = mapped_column(Text, deferred=True, deferred_raiseload=True)
+    facts: Mapped[dict[str, object] | None] = mapped_column(
+        JSONB(none_as_null=True), deferred=True, deferred_raiseload=True
+    )
 
 
 class JobBoardRecord(Base):
