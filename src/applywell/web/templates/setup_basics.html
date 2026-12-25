@@ -4,11 +4,13 @@
 {{ super() }}
 <script src="/static/js/follow.js" defer></script>
 {% endblock %}
-{% block content %}
+{% block heading %}
 <div>
   <p class="muted">Your setup</p>
   <h1>{{ step.title }}</h1>
 </div>
+{% endblock %}
+{% block content %}
 <p>{{ product_name }} needs these details before it can apply for jobs for you.</p>
 <p class="muted">Email address: {{ email }}. It is the one you sign in with.</p>
 {% if errors %}

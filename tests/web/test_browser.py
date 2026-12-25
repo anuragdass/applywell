@@ -286,6 +286,98 @@ async def test_a_live_refresh_during_a_request_keeps_the_button_busy(
     await expect(button).not_to_have_attribute("aria-disabled", "true")
 
 
+async def test_a_button_can_be_pressed_again_after_its_request_failed(
+    browser: BrowserContext, quiet_app: RunningApp
+) -> None:
+    page = await open_dashboard(browser, quiet_app)
+    await page.route("**/agent/pause", lambda route: route.abort())
+    button = page.locator("#agent-toggle")
+
+    await button.click()
+
+    await expect(button).to_have_accessible_name("Pause")
+    await expect(button).not_to_have_attribute("aria-disabled", "true")
+    await expect(page.get_by_role("alert")).to_contain_text("may still have happened")
+
+
+async def test_a_request_without_an_answer_ends_in_words_and_a_working_button(
+    browser: BrowserContext, quiet_app: RunningApp
+) -> None:
+    await browser.add_init_script(RECORD_A_SWAP)
+    page = await open_dashboard(browser, quiet_app)
+    await settled(page)
+    await open_streams(quiet_app, 1)
+    held: list[Route] = []
+
+    async def hold(route: Route) -> None:
+        held.append(route)
+
+    await page.route("**/agent/pause", hold)
+    await page.evaluate("htmx.config.timeout = 500")
+    button = page.locator("#agent-toggle")
+    await button.press("Enter")
+    await expect(button).to_have_accessible_name("Pausing")
+
+    await expect(page.get_by_role("alert")).to_contain_text("may still have happened")
+    await expect(button).to_have_accessible_name("Pause")
+    await expect(button).to_be_focused()
+    await page.wait_for_timeout(1_000)
+    assert quiet_app.context.broker.subscriber_count == 1
+    await expect(page.get_by_text("Lost contact with")).to_be_hidden()
+
+    await page.unroute("**/agent/pause")
+    await button.press("Enter")
+    await expect(button).to_have_accessible_name("Resume")
+    await expect(page.locator("#notices")).to_be_empty()
+
+
+COUNT_NOTICES = """() => {
+  window.noticesShown = 0;
+  new MutationObserver((changes) => {
+    window.noticesShown += changes.filter((change) => change.addedNodes.length).length;
+  }).observe(document.getElementById("notices"), { childList: true });
+}"""
+
+
+@pytest.mark.parametrize("ending", ["timeout", "failed connection"])
+@pytest.mark.parametrize("replaced", [True, False])
+async def test_a_missing_answer_is_reported_once_also_when_the_form_was_replaced(
+    browser: BrowserContext, quiet_app: RunningApp, ending: str, replaced: bool
+) -> None:
+    page = await open_dashboard(browser, quiet_app)
+    await open_streams(quiet_app, 1)
+    held: list[Route] = []
+
+    async def hold(route: Route) -> None:
+        held.append(route)
+
+    await page.route("**/agent/pause", hold)
+    await page.evaluate(COUNT_NOTICES)
+    if ending == "timeout":
+        await page.evaluate("htmx.config.timeout = 3000")
+    sender = await page.query_selector("#agent-pause-form")
+    assert sender
+    button = page.locator("#agent-toggle")
+    await button.click()
+    await expect(button).to_have_accessible_name("Pausing")
+
+    if replaced:
+        async with quiet_app.signed_in_client() as (other_tab, token):
+            await other_tab.post("/agent/pause", data={"csrf_token": token})
+            await expect(button).to_have_accessible_name("Resume")
+            await other_tab.post("/agent/resume", data={"csrf_token": token})
+            await expect(button).to_have_accessible_name("Pausing")
+    assert await sender.evaluate("(form) => form.isConnected") is not replaced
+    if ending == "failed connection":
+        await held[0].abort()
+
+    await expect(page.locator("#notices .notice")).to_contain_text("may still have happened")
+    await expect(button).to_have_accessible_name("Pause")
+    await expect(button).not_to_have_attribute("aria-disabled", "true")
+    await page.wait_for_timeout(300)
+    assert await page.evaluate("window.noticesShown") == 1
+
+
 FORMS = environment.from_string("""
 {% import "macros/ui.html" as ui %}
 {% for name in forms %}
@@ -458,6 +550,28 @@ async def test_enter_does_not_send_an_unavailable_action_without_javascript(
 
         await chromium.close()
     assert sent == []
+
+
+@pytest.mark.parametrize("live", [True, False])
+async def test_a_form_without_a_button_is_sent_once_at_a_time(
+    form_page: FormPage, live: bool
+) -> None:
+    await form_page.show(apply="absent", live=live)
+    note = form_page.page.get_by_label("Note for first")
+    keyboard = form_page.page.keyboard
+
+    await note.focus()
+    await keyboard.press("Enter")
+    await form_page.sent(1)
+    await keyboard.press("Enter")
+    await form_page.sent(1)
+
+    if live:
+        await form_page.held[0].abort()
+        await expect(form_page.page.get_by_role("alert")).to_contain_text("did not answer")
+        await note.press("Enter")
+        await form_page.sent(2)
+    assert form_page.errors == []
 
 
 async def test_the_end_of_loading_does_not_free_a_button_already_pressed(

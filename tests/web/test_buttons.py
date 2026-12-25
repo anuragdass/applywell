@@ -6,6 +6,7 @@ from jinja2 import TemplateRuntimeError, UndefinedError
 from applywell.web.templating import WEB_DIRECTORY, environment
 from tests.web.markup import (
     Element,
+    assert_a_missing_answer_can_be_shown,
     assert_forms_can_be_told_apart,
     elements,
 )
@@ -150,6 +151,19 @@ def test_every_form_in_the_templates_has_an_id() -> None:
 
     assert len(forms) > 4
     assert [form for form in forms if ' id="' not in form] == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        '<div id="notices"></div>',
+        '<template id="no-answer"></template>',
+        '<div id="notices"></div><div id="notices"></div><template id="no-answer"></template>',
+    ],
+)
+def test_a_page_with_htmx_that_cannot_show_a_missing_answer_is_noticed(body: str) -> None:
+    with pytest.raises(AssertionError, match="needs one"):
+        assert_a_missing_answer_can_be_shown(f'<script src="/static/vendor/htmx-2.js">{body}')
 
 
 def lets_forms_inherit_its_sync(markup: str) -> bool:

@@ -1,12 +1,11 @@
 {% extends "app.html" %}
 {% block title %}Overview{% endblock %}
+{% block heading %}<h1>Overview</h1>{% endblock %}
 {% block content %}
-<h1>Overview</h1>
 <div class="stack" hx-ext="sse" sse-connect="/events" sse-close="session-expired">
   <div id="connection" role="status" hidden>
     {{ ui.notice("Trying to reconnect. What you see may be out of date.", tone="warning", title="Lost contact with " ~ product_name) }}
   </div>
-  <div id="notices" role="alert"></div>
   {% if unfinished_step %}
   <section class="panel stack" aria-labelledby="setup-heading">
     <h2 id="setup-heading">Tell {{ product_name }} who you are</h2>

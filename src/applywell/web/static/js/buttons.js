@@ -76,6 +76,11 @@ function isSubmission(requestConfig) {
   return requestConfig.triggeringEvent?.type === "submit";
 }
 
+function showNoAnswer() {
+  const notice = document.getElementById("no-answer").content.cloneNode(true);
+  document.getElementById("notices").replaceChildren(notice);
+}
+
 function showCopyState() {
   for (const command of document.querySelectorAll(".command")) {
     const state = command.id === copied.id ? copied.state : null;
@@ -165,6 +170,8 @@ document.addEventListener("htmx:beforeRequest", (event) => {
   if (isSubmission(requestConfig)) {
     const key = keyOf(elt);
     // htmx reports on the form that sent the request, which a live refresh may have removed.
+    xhr.addEventListener("timeout", showNoAnswer);
+    xhr.addEventListener("error", showNoAnswer);
     xhr.addEventListener("loadend", () => endRequest(key));
     startRequest(elt, requestConfig.triggeringEvent.submitter);
   }
