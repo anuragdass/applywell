@@ -1,0 +1,71 @@
+{% import "macros/ui.html" as ui %}
+<div class="gallery__intro stack">
+  <p>A button does something. A link goes somewhere, and is underlined. Labels are verbs that say what will happen.</p>
+  <p>One main button in each part of a screen. A deleting button stays quiet: the red one appears only where the person confirms.</p>
+  <p>While one button works, the others in its form wait. Buttons are not switched off while a form is incomplete. Pressing one shows what is missing. Where something cannot be done yet, the button stays in its place and the reason stands below it.</p>
+</div>
+{% for theme, theme_name in (("light", "Light"), ("dark", "Dark")) %}
+<div class="theme theme--{{ theme }}">
+  <h3>{{ theme_name }}</h3>
+  {% for ground, ground_name in (("page", "On the page"), ("on-accent", "On cobalt"), ("on-attention", "On yellow")) %}
+  <div class="button-ground button-ground--{{ ground }}{% if ground != "page" %} {{ ground }}{% endif %}">
+    <h4>{{ ground_name }}</h4>
+    {% for variant, name, label, busy_label, icon_name, icon_only in (
+      ("primary", "Primary", "Apply for me", "Applying", none, false),
+      ("secondary", "Secondary", "Pause", "Pausing", "pause", false),
+      ("quiet", "Quiet", "Apply to all", "Applying", none, false),
+      ("muted", "Muted, for the menu", "Sign out", "Signing out", "log-out", false),
+      ("destructive", "Deletes something", "Delete resume", "Deleting", "trash-2", false),
+      ("confirm", "Confirms deleting", "Delete resume", "Deleting", none, false),
+      ("secondary", "Icon only", "Close", "Closing", "x", true),
+    ) %}
+    <div class="button-states">
+      <p class="button-states__name">{{ name }}</p>
+      <ul class="button-states__list">
+        {% for state, state_name in (("rest", "At rest"), ("hover", "Pointer over it"), ("pressed", "Pressed"), ("focus", "Keyboard focus")) %}
+        <li>{{ ui.button(label, variant=variant, icon_name=icon_name, icon_only=icon_only, type="button", attributes={"data-state": state}) }}<span class="button-states__state">{{ state_name }}</span></li>
+        {% endfor %}
+        <li>{{ ui.button(label, variant=variant, icon_name=icon_name, icon_only=icon_only, type="button", busy_label=busy_label, busy=true) }}<span class="button-states__state">Busy</span></li>
+        <li>{{ ui.button(label, variant=variant, icon_name=icon_name, icon_only=icon_only, disabled_reason="Not available until you add a resume.", id=[theme, ground, name|lower|replace(" ", "-")]|join("-")) }}</li>
+      </ul>
+    </div>
+    {% endfor %}
+    <div class="button-states">
+      <p class="button-states__name">Links</p>
+      <p>The answer comes from {{ ui.link("your resume", "#a-job", attributes={"data-state": "rest"}) }}, with {{ ui.link("the pointer over it", "#a-job", attributes={"data-state": "hover"}) }} or with {{ ui.link("keyboard focus", "#a-job", attributes={"data-state": "focus"}) }}. {{ ui.link("A page already opened", "#a-job", attributes={"data-state": "visited"}) }} changes colour.</p>
+      <ul class="button-states__list">
+        {% for state, state_name in (("rest", "At rest"), ("hover", "Pointer over it"), ("focus", "Keyboard focus")) %}
+        <li>{{ ui.link("See all jobs", "#a-job", icon_name="arrow-right", attributes={"data-state": state}) }}<span class="button-states__state">{{ state_name }}</span></li>
+        {% endfor %}
+      </ul>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endfor %}
+<h3>A main and a second action</h3>
+<p class="gallery__intro">On a phone they are stacked at full width, the main one first. On a wide screen they stand side by side, in the same order.</p>
+<div class="panel stack">
+  {% call ui.button_row() %}
+    {{ ui.button("Apply for me", type="button") }}
+    {{ ui.button("Skip", variant="secondary", type="button") }}
+    {{ ui.button("Save for later", variant="quiet", type="button") }}
+  {% endcall %}
+</div>
+<h3>In a narrow column</h3>
+<p class="gallery__intro">Stacked on every screen. Long and translated labels wrap, and the button grows with them.</p>
+<div class="panel gallery__narrow">
+  {% call ui.button_row(stacked=true) %}
+    {{ ui.button("Bewerbungsunterlagen jetzt vollständig absenden", type="button", icon_name="check") }}
+    {{ ui.button("Donaudampfschifffahrtsgesellschaft", variant="secondary", type="button") }}
+    {{ ui.button("Continuer sans répondre à cette question pour le moment", variant="secondary", type="button", icon_name="arrow-right", busy_label="Enregistrement", busy=true) }}
+    {{ ui.button("Delete every answer that was saved for this company", variant="destructive", type="button", icon_name="trash-2") }}
+    {{ ui.link("See every job that was found for you this week", "#a-job", icon_name="arrow-right") }}
+  {% endcall %}
+</div>
+<h3>After copying</h3>
+<p class="gallery__intro">The label says “Copied” for a few seconds, then returns. The button keeps its width.</p>
+<div class="gallery__row">
+  {{ ui.button("Copy command", variant="secondary", icon_name="copy", type="button", done_label="Copied") }}
+  {{ ui.button("Copy command", variant="secondary", icon_name="copy", type="button", done_label="Copied", done=true) }}
+</div>

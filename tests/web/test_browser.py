@@ -24,6 +24,7 @@ from applywell.db.events import send_heartbeat
 from applywell.db.models import AccountRecord, AccountSessionRecord
 from applywell.schemas.accounts import Credentials, SignedIn
 from applywell.schemas.agent import AgentState, WorkerStatus
+from applywell.web.design_tokens import READABLE_TEXT, VISIBLE_EDGE
 from applywell.web.routes import overview
 from applywell.web.templating import environment
 from tests.conftest import eventually
@@ -1213,6 +1214,125 @@ async def test_addresses_and_figures_are_set_without_kerning(
         await expect(page.locator(selector).first).to_have_css("font-kerning", "none")
 
 
+MEASURE_CONTRAST = """
+  const channels = (colour) => colour.match(/[\\d.]+/g).map(Number);
+  const luminance = (colour) => {
+    const [red, green, blue] = channels(colour).slice(0, 3).map((value) => {
+      const channel = value / 255;
+      return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  };
+  const ground = (element) => {
+    const colour = getComputedStyle(element).backgroundColor;
+    return channels(colour)[3] === 0 ? ground(element.parentElement) : colour;
+  };
+  const contrast = (first, second) => {
+    const [dark, light] = [luminance(first), luminance(second)].sort((a, b) => a - b);
+    return (light + 0.05) / (dark + 0.05);
+  };
+"""
+TEXT_CONTRAST = f"""() => {{{MEASURE_CONTRAST}
+  return [...document.querySelectorAll("#buttons :is(.button, .link, p, span)")].map((item) => [
+    item.className + " " + item.textContent.trim(),
+    contrast(ground(item), getComputedStyle(item).color),
+  ]);
+}}"""
+RING_CONTRAST = f"""() => {{{MEASURE_CONTRAST}
+  return [...document.querySelectorAll("[data-state=focus]")].map((item) => [
+    item.className + " " + item.textContent.trim(),
+    contrast(ground(item.parentElement), getComputedStyle(item).outlineColor),
+  ]);
+}}"""
+
+
+async def test_every_button_and_link_is_readable_and_big_enough_to_touch(
+    browser: BrowserContext, quiet_app: RunningApp
+) -> None:
+    page = await browser.new_page()
+    await page.set_viewport_size({"width": 320, "height": 800})
+    await page.goto(f"{quiet_app.url}/gallery")
+
+    measured: list[tuple[str, float]] = await page.evaluate(TEXT_CONTRAST)
+    sizes: list[tuple[float, float]] = await page.locator(
+        "#buttons :is(.button, .link--standalone)"
+    ).evaluate_all("items => items.map((item) => [item.offsetWidth, item.offsetHeight])")
+
+    assert len(measured) > 200
+    assert [item for item in measured if item[1] < READABLE_TEXT] == []
+    assert [size for size in sizes if min(size) < 44] == []
+
+
+async def test_every_focus_ring_stands_out_and_keeps_off_the_words_beside_it(
+    browser: BrowserContext, quiet_app: RunningApp
+) -> None:
+    page = await browser.new_page()
+    await page.goto(f"{quiet_app.url}/gallery")
+
+    rings: list[tuple[str, float]] = await page.evaluate(RING_CONTRAST)
+    reach: list[float] = await page.locator("p > .link[data-state=focus]").evaluate_all(
+        """links => links.map((link) => {
+          const { outlineWidth, outlineOffset, marginRight } = getComputedStyle(link);
+          return parseFloat(outlineWidth) + parseFloat(outlineOffset) - parseFloat(marginRight);
+        })"""
+    )
+
+    assert len(rings) > 40
+    assert [ring for ring in rings if ring[1] < VISIBLE_EDGE] == []
+    assert reach == [1] * 6
+
+
+async def test_an_icon_only_button_has_a_name(
+    browser: BrowserContext, quiet_app: RunningApp
+) -> None:
+    page = await browser.new_page()
+    await page.goto(f"{quiet_app.url}/gallery")
+
+    names = await page.get_by_role("button", name="Close", exact=True).count()
+    busy_names = await page.get_by_role("button", name="Closing", exact=True).count()
+
+    assert names + busy_names == await page.locator(".button--icon").count() > 0
+
+
+@pytest.mark.parametrize("ground", ["page", "on-accent", "on-attention"])
+async def test_an_unavailable_button_ignores_the_pointer(
+    browser: BrowserContext, quiet_app: RunningApp, ground: str
+) -> None:
+    page = await browser.new_page()
+    await page.emulate_media(reduced_motion="reduce")
+    await page.goto(f"{quiet_app.url}/gallery")
+    buttons = page.locator(f".theme--light .button-ground--{ground} .button[aria-disabled=true]")
+
+    for button in await buttons.all():
+        await button.scroll_into_view_if_needed()
+        await page.mouse.move(0, 0)
+        before = await button.evaluate(LOOK)
+        await button.hover(force=True)
+        assert await button.evaluate(LOOK) == before
+        await page.mouse.down()
+        assert (await button.evaluate(LOOK))[:2] == before[:2]
+        await page.mouse.up()
+
+
+async def test_forced_colours_still_tell_the_main_and_the_unavailable_button_apart(
+    browser: BrowserContext, quiet_app: RunningApp
+) -> None:
+    page = await browser.new_page()
+    await page.emulate_media(forced_colors="active")
+    await page.goto(f"{quiet_app.url}/gallery")
+    edge = """item => {
+      const { borderTopWidth, borderTopColor } = getComputedStyle(item);
+      return [borderTopWidth, borderTopColor];
+    }"""
+    row = page.locator(".button-row").first
+    main = await row.locator(".button--primary").evaluate(edge)
+    second = await row.locator(".button--secondary").evaluate(edge)
+    unavailable = await page.locator("#light-page-secondary").evaluate(edge)
+
+    assert (main[0], second[0]) == ("2px", "1px")
+    assert unavailable[1] != second[1]
+
+
 @pytest.mark.parametrize("path", ["/", "/login"])
 async def test_a_short_page_does_not_scroll(
     browser: BrowserContext, quiet_app: RunningApp, path: str
@@ -1224,3 +1344,69 @@ async def test_a_short_page_does_not_scroll(
     await page.goto(f"{quiet_app.url}{path}")
 
     assert await page.evaluate("document.documentElement.scrollHeight") == 720
+
+
+async def test_the_gallery_fits_a_phone_with_text_twice_as_large(
+    browser: BrowserContext, quiet_app: RunningApp
+) -> None:
+    page = await browser.new_page()
+    await page.set_viewport_size({"width": 320, "height": 800})
+    await page.goto(f"{quiet_app.url}/gallery")
+    await page.evaluate("document.styleSheets[0].insertRule('html { font-size: 200% }')")
+
+    assert await page.evaluate("document.documentElement.scrollWidth") == 320
+
+
+LOOK = """item => {
+  const { backgroundColor, color, outlineStyle, outlineWidth, outlineColor } =
+    getComputedStyle(item);
+  return [backgroundColor, color, outlineStyle, outlineWidth, outlineColor];
+}"""
+
+
+@pytest.mark.parametrize("ground", ["page", "on-accent", "on-attention"])
+async def test_the_gallery_shows_the_states_a_pointer_and_the_keyboard_cause(
+    browser: BrowserContext, quiet_app: RunningApp, ground: str
+) -> None:
+    page = await browser.new_page()
+    await page.emulate_media(reduced_motion="reduce")
+    await page.goto(f"{quiet_app.url}/gallery")
+    states = page.locator(f".theme--light .button-ground--{ground} .button-states")
+
+    for variant in ("primary", "secondary", "quiet", "muted", "destructive", "confirm"):
+        samples = states.locator(f".button--{variant}:not(.button--icon)")
+        shown = {
+            state: await samples.and_(page.locator(f"[data-state={state}]")).evaluate(LOOK)
+            for state in ("rest", "hover", "pressed", "focus")
+        }
+        button = samples.and_(page.locator("[data-state=rest]"))
+        assert len({str(look) for look in shown.values()}) == 4
+
+        await button.hover()
+        assert await button.evaluate(LOOK) == shown["hover"]
+        await page.mouse.down()
+        assert (await button.evaluate(LOOK))[:2] == shown["pressed"][:2]
+        await page.mouse.up()
+        await page.mouse.move(0, 0)
+        await page.keyboard.press("Shift+Tab")
+        await page.keyboard.press("Tab")
+        assert await button.evaluate(LOOK) == shown["focus"]
+
+
+async def test_a_touch_leaves_no_hover_colour_behind(quiet_app: RunningApp) -> None:
+    async with async_playwright() as playwright:
+        chromium = await playwright.chromium.launch()
+        context = await chromium.new_context(
+            has_touch=True, is_mobile=True, reduced_motion="reduce"
+        )
+        page = await context.new_page()
+        await page.goto(f"{quiet_app.url}/gallery")
+        rest = page.locator("#buttons .button--primary[data-state=rest]").first
+        hovered = page.locator("#buttons .button--primary[data-state=hover]").first
+        before = (await rest.evaluate(LOOK))[0]
+
+        await rest.tap()
+
+        await expect(rest).to_have_css("background-color", before)
+        assert (await hovered.evaluate(LOOK))[0] != before
+        await chromium.close()

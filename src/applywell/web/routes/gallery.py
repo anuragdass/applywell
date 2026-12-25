@@ -21,6 +21,7 @@ GALLERY_SECTIONS = {
     "corners": "Corners and borders",
     "shadows": "Shadows",
     "icons": "Icons",
+    "buttons": "Buttons and links",
     "focus": "Focus",
     "motion": "Motion",
 }
