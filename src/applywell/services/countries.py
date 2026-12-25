@@ -24,12 +24,13 @@ _EVERYDAY_NAMES = {
 }
 
 
-class _Country(BaseModel):
+class Country(BaseModel):
     model_config = ConfigDict(from_attributes=True, frozen=True)
 
     alpha_2: str
     name: str
     common_name: str | None = None
+    official_name: str | None = None
 
 
 def _sort_key(named: tuple[str, str]) -> str:
@@ -37,11 +38,15 @@ def _sort_key(named: tuple[str, str]) -> str:
 
 
 @cache
+def iso_countries() -> tuple[Country, ...]:
+    return tuple(Country.model_validate(record) for record in pycountry.countries)
+
+
+@cache
 def country_names() -> Mapping[str, str]:
-    records = (_Country.model_validate(record) for record in pycountry.countries)
     names = {
         record.alpha_2: _EVERYDAY_NAMES.get(record.alpha_2, record.common_name or record.name)
-        for record in records
+        for record in iso_countries()
     }
     first = [(code, names.pop(code)) for code in _LISTED_FIRST]
     return MappingProxyType(dict(first + sorted(names.items(), key=_sort_key)))
