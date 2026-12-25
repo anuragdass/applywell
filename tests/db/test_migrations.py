@@ -4,9 +4,10 @@ import sys
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import text
+from sqlalchemy import delete, text
 
 from applywell.db.connection import Database
+from applywell.db.models import AccountRecord
 from applywell.schemas.profile import SKIPPABLE_KINDS
 from tests.conftest import ROOT, add_account
 
@@ -98,27 +99,60 @@ async def test_resumes_come_and_go_beside_the_rows_already_there(database: Datab
         await asyncio.to_thread(command.upgrade, config, "head")
 
 
+async def test_a_migration_the_stored_rows_refuse_does_not_quote_them(database: Database) -> None:
+    config = Config(ROOT / "alembic.ini")
+    await asyncio.to_thread(command.downgrade, config, BEFORE_ELIGIBILITY_REVISION)
+    try:
+        account_id = await add_account(database)
+        async with database.unit_of_work() as session:
+            for _ in range(2):
+                await session.execute(
+                    text(
+                        "INSERT INTO profile_facts "
+                        "(account_id, kind, value, source, confirmed_at) "
+                        "VALUES (:account_id, 'work_eligibility_india', '{}', 'user', now())"
+                    ),
+                    {"account_id": account_id},
+                )
+
+        returncode, output = await upgrade_in_a_process()
+
+        assert returncode != 0
+        assert "uq_profile_facts_one_work_eligibility_india" in output
+        assert str(account_id) not in output
+    finally:
+        # The rows the index refuses have to go before the schema can be restored.
+        async with database.unit_of_work() as session:
+            await session.execute(delete(AccountRecord))
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+
+async def upgrade_in_a_process(**environment: str) -> tuple[int | None, str]:
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-m",
+        "alembic",
+        "upgrade",
+        "head",
+        cwd=ROOT,
+        env=os.environ | environment,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.STDOUT,
+    )
+    try:
+        async with asyncio.timeout(10):
+            output, _ = await process.communicate()
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await process.wait()
+    return process.returncode, output.decode()
+
+
 async def test_a_migration_gives_up_on_a_locked_table(database: Database) -> None:
     async with database.unit_of_work() as session:
         await session.execute(text("LOCK TABLE alembic_version IN ACCESS EXCLUSIVE MODE"))
-        process = await asyncio.create_subprocess_exec(
-            sys.executable,
-            "-m",
-            "alembic",
-            "upgrade",
-            "head",
-            cwd=ROOT,
-            env=os.environ | {"DB_MIGRATION_LOCK_TIMEOUT_SECONDS": "1"},
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
-        )
-        try:
-            async with asyncio.timeout(10):
-                output, _ = await process.communicate()
-        finally:
-            if process.returncode is None:
-                process.kill()
-                await process.wait()
+        returncode, output = await upgrade_in_a_process(DB_MIGRATION_LOCK_TIMEOUT_SECONDS="1")
 
-    assert process.returncode != 0
-    assert "lock timeout" in output.decode()
+    assert returncode != 0
+    assert "lock timeout" in output
