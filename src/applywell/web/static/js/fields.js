@@ -5,6 +5,7 @@ const REVEAL_STATES = {
   hidden: { type: "password", verb: "Show", said: "The password is hidden." },
 };
 let mouseHeld = false;
+let afterRelease = [];
 
 function setRevealed(button, { type, verb }) {
   document.getElementById(button.getAttribute("aria-controls")).type = type;
@@ -19,9 +20,12 @@ function toggleRevealed(button) {
   document.getElementById("announcer").replaceChildren(state.said);
 }
 
-function withdrawError(field) {
-  const error = field.querySelector(".field__error");
-  if (!error) {
+function errorOf(field) {
+  return field.querySelector(".field__error");
+}
+
+function withdrawError(field, error = errorOf(field)) {
+  if (!error?.isConnected) {
     return;
   }
   for (const item of [field, ...field.querySelectorAll("[aria-describedby], [aria-invalid]")]) {
@@ -64,24 +68,35 @@ function judgedWith(control) {
 // Taking a message away moves what is below it, which must not happen under a pressed mouse.
 function onceReleased(action) {
   if (mouseHeld) {
-    document.addEventListener("mouseup", () => setTimeout(action), { once: true });
+    afterRelease.push(action);
   } else {
     action();
   }
+}
+
+function releaseMouse() {
+  mouseHeld = false;
+  afterRelease.forEach((action) => setTimeout(action));
+  afterRelease = [];
 }
 
 // Only the server can say that a value is right, so a changed field is no longer called wrong.
 function onChanged(event) {
   const changed = [event.target, ...judgedWith(event.target)];
   const fields = changed.map((control) => control.closest(".field")).filter(Boolean);
-  onceReleased(() => fields.forEach(withdrawError));
+  const stale = fields.map((field) => [field, errorOf(field)]);
+  onceReleased(() => stale.forEach(([field, error]) => withdrawError(field, error)));
 }
 
 document.documentElement.classList.add("can-reveal");
 document.addEventListener("change", onChanged);
 document.addEventListener("fill", onChanged);
 document.addEventListener("mousedown", () => (mouseHeld = true), true);
-document.addEventListener("mouseup", () => (mouseHeld = false), true);
+// A drag, or a release in another window, ends without a mouseup.
+for (const ending of ["mouseup", "dragend", "pointercancel"]) {
+  document.addEventListener(ending, releaseMouse, true);
+}
+window.addEventListener("blur", releaseMouse);
 
 document.addEventListener("click", (event) => {
   const button = event.target.closest("[data-reveal]");

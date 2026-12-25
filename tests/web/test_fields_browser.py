@@ -313,6 +313,35 @@ async def test_taking_an_error_away_does_not_move_the_button_being_pressed(
     await expect(page).to_have_url(f"{quiet_app.url}/setup/basics")
 
 
+@pytest.mark.parametrize(
+    "ending",
+    [
+        "document.body.dispatchEvent(new DragEvent('dragend', { bubbles: true }))",
+        "document.body.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true }))",
+        "window.dispatchEvent(new FocusEvent('blur'))",
+    ],
+)
+async def test_a_press_that_ends_without_a_release_does_not_keep_an_old_error(
+    browser: BrowserContext, quiet_app: RunningApp, ending: str
+) -> None:
+    await quiet_app.create_account()
+    page = await browser.new_page()
+    await page.goto(f"{quiet_app.url}/login")
+    await fill_access_form(page, "not the password")
+    await page.keyboard.press("Enter")
+    error = page.locator("#password-error")
+    await expect(error).to_be_visible()
+
+    await page.locator("h1").hover()
+    await page.mouse.down()
+    await page.get_by_label("Password", exact=True).fill("another password")
+    await page.get_by_label("Password", exact=True).dispatch_event("change")
+    await expect(error).to_be_visible()
+    await page.evaluate(ending)
+
+    await expect(error).to_have_count(0)
+
+
 @pytest.mark.parametrize("scripts", [True, False])
 async def test_the_summary_takes_a_person_to_each_field(
     browser: BrowserContext, quiet_app: RunningApp, scripts: bool

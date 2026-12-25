@@ -9,6 +9,7 @@ const announcer = document.getElementById("announcer");
 const openRequests = new Map();
 let copied = { id: null, state: null, timer: null };
 let areaWithFocus = null;
+let nextPageNotice = null;
 
 function announce(message) {
   announcer.replaceChildren(message);
@@ -51,6 +52,8 @@ function showRequests(key) {
 function startRequest(form, submitter, release = null) {
   const button = submitter ?? submitButtons(form)[0];
   const label = button && busyLabel(button);
+  // Reloading, as it says to, would now break off this request.
+  nextPageNotice?.remove();
   openRequests.set(keyOf(form), { button, label, release });
   showRequest(form);
   if (label) {
@@ -76,9 +79,30 @@ function isSubmission(requestConfig) {
   return requestConfig.triggeringEvent?.type === "submit";
 }
 
-function showNoAnswer() {
-  const notice = document.getElementById("no-answer").content.cloneNode(true);
+function sendsFile(form) {
+  return form.enctype === "multipart/form-data";
+}
+
+function showNotice(id) {
+  const notice = document.getElementById(id).content.firstElementChild.cloneNode(true);
   document.getElementById("notices").replaceChildren(notice);
+  return notice;
+}
+
+function showNoAnswer() {
+  showNotice("no-answer");
+}
+
+// A page that is asked for and never opens raises no event either.
+function waitForNextPage(form) {
+  const key = keyOf(form);
+  openRequests.get(key).release = setTimeout(() => {
+    endRequest(key);
+    if (openRequests.size === 0) {
+      nextPageNotice = showNotice("no-next-page");
+    }
+    form.dispatchEvent(new CustomEvent("release"));
+  }, RELEASE_AFTER_MS);
 }
 
 function showCopyState() {
@@ -155,7 +179,10 @@ document.addEventListener("submit", (event) => {
   if (event.defaultPrevented) {
     return;
   }
-  const release = setTimeout(endRequest, RELEASE_AFTER_MS, keyOf(event.target));
+  // A file can take longer than that to send, and a second press would start it again.
+  const release = sendsFile(event.target)
+    ? null
+    : setTimeout(endRequest, RELEASE_AFTER_MS, keyOf(event.target));
   startRequest(event.target, event.submitter, release);
 });
 
@@ -170,9 +197,18 @@ document.addEventListener("htmx:beforeRequest", (event) => {
   if (isSubmission(requestConfig)) {
     const key = keyOf(elt);
     // htmx reports on the form that sent the request, which a live refresh may have removed.
-    xhr.addEventListener("timeout", showNoAnswer);
-    xhr.addEventListener("error", showNoAnswer);
-    xhr.addEventListener("loadend", () => endRequest(key));
+    // A file that did not arrive is reported at its field.
+    if (!sendsFile(elt)) {
+      xhr.addEventListener("timeout", showNoAnswer);
+      xhr.addEventListener("error", showNoAnswer);
+    }
+    xhr.addEventListener("loadend", () => {
+      if (xhr.getResponseHeader("HX-Redirect")) {
+        waitForNextPage(elt);
+      } else {
+        endRequest(key);
+      }
+    });
     startRequest(elt, requestConfig.triggeringEvent.submitter);
   }
 });

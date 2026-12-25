@@ -157,8 +157,11 @@ def test_a_form_that_changes_something_comes_from_its_macro() -> None:
     "body",
     [
         '<div id="notices"></div>',
-        '<template id="no-answer"></template>',
-        '<div id="notices"></div><div id="notices"></div><template id="no-answer"></template>',
+        '<template id="no-answer"></template><template id="no-next-page"></template>',
+        '<div id="notices"></div><template id="no-next-page"></template>',
+        '<div id="notices"></div><template id="no-answer"></template>',
+        '<div id="notices"></div><div id="notices"></div>'
+        '<template id="no-answer"></template><template id="no-next-page"></template>',
     ],
 )
 def test_a_page_with_htmx_that_cannot_show_a_missing_answer_is_noticed(body: str) -> None:

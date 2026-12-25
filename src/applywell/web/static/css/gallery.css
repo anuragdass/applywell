@@ -705,6 +705,13 @@
   font: var(--type-caption);
 }
 
+.file-samples {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-6);
+  max-width: var(--width-content);
+}
+
 .field-samples {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--width-wrap)), 1fr));

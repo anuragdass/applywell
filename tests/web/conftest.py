@@ -21,6 +21,7 @@ from applywell.web.context import AppContext
 from applywell.web.server import LiveAwareServer
 from tests.conftest import add_account, eventually
 from tests.web.markup import (
+    assert_a_file_can_be_sent,
     assert_a_missing_answer_can_be_shown,
     assert_forms_can_be_told_apart,
     assert_ids_are_distinct,
@@ -44,6 +45,7 @@ async def check_page(response: httpx2.Response) -> None:
         assert_forms_can_be_told_apart(response.text)
         assert_ids_are_distinct(response.text)
         assert_a_missing_answer_can_be_shown(response.text)
+        assert_a_file_can_be_sent(response.text)
 
 
 def csrf_token(page: str) -> str:

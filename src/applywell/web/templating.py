@@ -10,6 +10,7 @@ from starlette.requests import Request
 
 from applywell import PRODUCT_NAME
 from applywell.web.context import find_user_session, get_context
+from applywell.web.file_rules import shown_name
 from applywell.web.job_cards import company_colour, company_initial
 
 WEB_DIRECTORY = Path(__file__).parent
@@ -55,6 +56,7 @@ environment = Environment(
 environment.globals["product_name"] = PRODUCT_NAME
 environment.globals["reject"] = reject
 environment.filters["distinct_ids"] = distinct_ids
+environment.filters["shown_name"] = shown_name
 environment.filters["company_colour"] = company_colour
 environment.filters["company_initial"] = company_initial
 templates = Jinja2Templates(env=environment, context_processors=[session_context, answer_limit])

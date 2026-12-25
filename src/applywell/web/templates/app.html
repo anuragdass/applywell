@@ -30,6 +30,9 @@
     <template id="no-answer">
       {{ ui.notice("What you asked for may still have happened. Reload this page and check before you try again.", tone="warning", title=product_name ~ " did not answer") }}
     </template>
+    <template id="no-next-page">
+      {{ ui.notice("Reload this page to go on.", tone="warning", title="The next page has not opened") }}
+    </template>
     {% block content %}{% endblock %}
   </main>
 </div>

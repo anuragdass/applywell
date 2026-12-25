@@ -1,0 +1,45 @@
+{% import "macros/ui.html" as ui %}
+{% import "macros/forms.html" as forms %}
+<div class="gallery__intro stack">
+  <p>One file, chosen with the phone’s or the computer’s own picker. The whole box opens it. A file can also be dropped on the box where there is a mouse.</p>
+  <p>Choosing does not send. The box says so, and the button of the form sends. While the file is on its way the box turns cobalt, like all work in progress, and offers to stop.</p>
+  <p>The bar shows what has really been sent. Where that is not known, and while the file is being read, a turning mark takes its place.</p>
+  <p>A browser cannot keep a file that was refused, so the field asks for it again. A file that never arrived is still there.</p>
+</div>
+{% set long_name = "Asha_Testwell_Senior_Backend_Engineer_Resume_final_version_7_updated_for_payments_December_2026.pdf" %}
+{% set resume = {"view": "chosen", "name": "Asha Testwell resume.pdf", "note": "240 KB, not sent yet"} %}
+{% set earlier = {"name": "Asha Testwell resume.pdf", "date": "3 November 2026"} %}
+{% for theme, theme_name in (("light", "Light"), ("dark", "Dark")) %}
+<div class="theme theme--{{ theme }}">
+  <h3>{{ theme_name }}</h3>
+  {% for ground, ground_name in (("page", "On the page"), ("on-attention", "On yellow")) %}
+  {% set prefix = theme ~ "-" ~ ground ~ "-file-" %}
+  <div class="field-ground field-ground--{{ ground }}{% if ground != "page" %} {{ ground }}{% endif %}">
+    <h4>{{ ground_name }}</h4>
+    <div class="file-samples">
+      {{ forms.file_field(prefix ~ "empty", "Nothing chosen", resume_file, state="rest") }}
+      {{ forms.file_field(prefix ~ "hover", "Pointer over it", resume_file, state="hover") }}
+      {{ forms.file_field(prefix ~ "focus", "Keyboard focus", resume_file, state="focus") }}
+      {{ forms.file_field(prefix ~ "dragging", "A file is held over it", resume_file, state="dragging") }}
+      {{ forms.file_field(prefix ~ "chosen", "Chosen", resume_file, state="rest", sample=resume) }}
+      {{ forms.file_field(prefix ~ "long", "A very long name", resume_file, state="rest", sample={"view": "chosen", "name": long_name, "note": "9.8 MB, not sent yet"}) }}
+      {{ forms.file_field(prefix ~ "sending", "Being sent", resume_file, state="rest", sample={"view": "sending", "name": "Asha Testwell resume.pdf", "note": "43% sent", "sent": 43}) }}
+      {{ forms.file_field(prefix ~ "unknown", "Being sent, progress not known", resume_file, state="rest", sample={"view": "sending", "name": "Asha Testwell resume.pdf", "note": "Sending"}) }}
+      {{ forms.file_field(prefix ~ "reading", "Sent, being read", resume_file, state="rest", sample={"view": "reading", "name": "Asha Testwell resume.pdf", "note": "Sent. Reading it now."}) }}
+      {{ forms.file_field(prefix ~ "interrupted", "Interrupted", resume_file, state="rest", sample=resume, errors=("The connection was lost before the file arrived.", "The file is still here. Choose “Send resume” to try again.")) }}
+      {{ forms.file_field(prefix ~ "wrong", "Refused", resume_file, state="rest", errors=(resume_file.wrong_kind,), not_kept="Holiday photo.png") }}
+      {{ forms.file_field(prefix ~ "saved", "Already saved", resume_file, state="rest", saved=earlier) }}
+      {{ forms.file_field(prefix ~ "saved-wrong", "Already saved, the new one refused", resume_file, state="rest", saved=earlier, errors=(resume_file.too_large,), not_kept="Portfolio with pictures.pdf") }}
+      {{ forms.file_field(prefix ~ "optional", "Cover letter", resume_file, hint="Only if the company asks for one.", optional=true, state="rest") }}
+      {{ forms.file_field(prefix ~ "off", "Not available", resume_file, disabled_reason="Finish the step before this one first.", state="rest") }}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endfor %}
+<h3>Without JavaScript</h3>
+<p class="gallery__intro">The browser’s own field, in the same frame. Choosing and sending work.</p>
+<div class="panel stack">
+  {{ forms.file_field("gallery-plain", "Your resume", resume_file) }}
+  {{ forms.file_field("gallery-plain-saved", "Your resume", resume_file, saved=earlier) }}
+</div>

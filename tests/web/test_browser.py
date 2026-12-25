@@ -314,6 +314,34 @@ async def test_a_request_without_an_answer_ends_in_words_and_a_working_button(
     await expect(page.locator("#notices")).to_be_empty()
 
 
+async def test_a_form_is_free_again_when_the_page_it_leads_to_does_not_open(
+    browser: BrowserContext, quiet_app: RunningApp
+) -> None:
+    page = await open_dashboard(browser, quiet_app)
+    await open_streams(quiet_app, 1)
+    await page.clock.install()
+    await page.route("**/login", lambda route: route.fulfill(status=204))
+    await browser.clear_cookies()
+    button = page.locator("#agent-toggle")
+    async with page.expect_request("**/login"):
+        await button.click()
+
+    await page.clock.fast_forward(29_000)
+    await expect(button).to_have_accessible_name("Pausing")
+    await page.clock.fast_forward(1_000)
+
+    await expect(page.locator("#notices .notice")).to_contain_text("Reload this page to go on.")
+    await expect(button).to_have_accessible_name("Pause")
+    await expect(button).not_to_have_attribute("aria-disabled", "true")
+    async with page.expect_request("**/login"):
+        await button.click()
+    await expect(button).to_have_accessible_name("Pausing")
+    await expect(page.locator("#notices")).to_be_empty()
+    await page.unroute("**/login")
+    await page.reload()
+    await expect(page).to_have_url(f"{quiet_app.url}/login")
+
+
 COUNT_NOTICES = """() => {
   window.noticesShown = 0;
   new MutationObserver((changes) => {
