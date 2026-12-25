@@ -67,10 +67,10 @@ async def test_signing_up_creates_the_account_and_signs_the_person_in(
         client.cookies.delete("applywell_session")
         again = await submit_access_form(client, await form_token(client))
 
-    assert (response.status_code, response.headers["location"]) == (303, "/")
+    assert (response.status_code, response.headers["location"]) == (303, "/setup")
     assert overview.status_code == 200
     assert "Sign out" in overview.text
-    assert again.headers["location"] == "/"
+    assert again.headers["location"] == "/setup"
     assert await count(database, AccountRecord) == 1
     assert await count(database, AccountSessionRecord) == 2
 
@@ -130,7 +130,7 @@ async def test_with_open_sign_up_a_second_person_joins_from_the_sign_in_page(
     assert second.status_code == 200
     assert "Create your account" in second.text
     assert links_to(second.text, "/login")
-    assert (joined.status_code, joined.headers["location"]) == (303, "/")
+    assert (joined.status_code, joined.headers["location"]) == (303, "/setup")
     assert await count(database, AccountRecord) == 2
 
 
@@ -623,7 +623,7 @@ async def assert_refused_with_a_fresh_form(
     form = (await client.get(refused.headers["location"])).text
     assert "was too old to use" in form
     accepted = await submit_access_form(client, csrf_token(form), path)
-    assert accepted.headers["location"] == "/"
+    assert accepted.headers["location"] == "/setup"
 
 
 @pytest.mark.parametrize("path", ["/login", "/signup"])

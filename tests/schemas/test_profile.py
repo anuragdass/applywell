@@ -216,3 +216,15 @@ def test_every_declared_kind_belongs_to_a_model() -> None:
 
     assert set(SINGLE_VALUE_KINDS) <= kinds
     assert set(BasicFact) <= kinds
+
+
+@pytest.mark.parametrize(
+    ("number", "kind"),
+    [("call me", "phone_characters"), ("9", "phone_unreadable"), ("12", "phone_invalid")],
+)
+def test_a_refused_phone_number_says_what_kind_of_problem_it_has(number: str, kind: str) -> None:
+    with pytest.raises(ValidationError) as refused:
+        Phone.in_country(number, "US")
+
+    [error] = refused.value.errors()
+    assert error["type"] == kind

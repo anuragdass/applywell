@@ -1,0 +1,33 @@
+{% extends "app.html" %}
+{% block title %}{% if errors %}Check your details{% else %}{{ step.title }}{% endif %}{% endblock %}
+{% block head %}
+{{ super() }}
+<script src="/static/js/forms.js" defer></script>
+<script src="/static/js/follow.js" defer></script>
+{% endblock %}
+{% block content %}
+<div>
+  <p class="muted">Your setup</p>
+  <h1>{{ step.title }}</h1>
+</div>
+<p>{{ product_name }} needs these details before it can apply for jobs for you.</p>
+<p class="muted">Email address: {{ email }}. It is the one you sign in with.</p>
+{% if errors %}
+<div role="alert">
+  {{ ui.notice("Nothing was saved. Correct what is marked below, then save again.", tone="danger", title="Check your details") }}
+</div>
+{% endif %}
+<form class="panel stack" method="post" action="{{ step.path }}" data-submit-once novalidate>
+  <input type="hidden" name="csrf_token" value="{{ session_csrf_token }}">
+  {{ ui.field("full_name", "Full name", value=form.full_name, errors=errors.get("full_name", ()), autocomplete="name", autofocus=first_invalid == "full_name") }}
+  {{ ui.select("country", "Country you live in", countries, "Choose a country", value=form.country, errors=errors.get("country", ()), autocomplete="country", autofocus=first_invalid == "country") }}
+  {{ ui.field("city", "City you live in", value=form.city, errors=errors.get("city", ()), autocomplete="address-level2", autofocus=first_invalid == "city") }}
+  <fieldset class="group stack">
+    <legend class="field__label">Phone</legend>
+    {{ ui.select("phone_code", "Country code", dialing_codes, "Choose a country code", value=form.phone_code, errors=errors.get("phone_code", ()), autocomplete="tel-country-code", autofocus=first_invalid == "phone_code", follows="country") }}
+    {{ ui.field("phone", "Phone number", type="tel", value=form.phone, errors=errors.get("phone", ()), hint="A number that starts with + keeps the country code you type.", autocomplete="tel", autofocus=first_invalid == "phone") }}
+  </fieldset>
+  {{ ui.checkboxes("markets", "Where should jobs be looked for?", markets, selected=form.markets, errors=errors.get("markets", ()), hint="Choose one or both.", autofocus=first_invalid == "markets") }}
+  {{ ui.button("Save and continue", busy_label="Saving") }}
+</form>
+{% endblock %}

@@ -56,7 +56,7 @@ async def browser() -> AsyncGenerator[BrowserContext]:
 
 
 async def open_dashboard(context: BrowserContext, app: RunningApp) -> Page:
-    await app.create_account()
+    await app.complete_basics()
     page = await context.new_page()
     await page.goto(f"{app.url}/")
     if page.url.endswith("/login"):
@@ -73,6 +73,16 @@ async def fill_access_form(page: Page, password: str = PASSWORD) -> None:
 
 def password_field(page: Page) -> Locator:
     return page.get_by_label("Password", exact=True)
+
+
+async def fill_basics(page: Page) -> None:
+    await page.get_by_label("Full name").fill("Asha Testwell")
+    await page.get_by_label("Country you live in").select_option("IN")
+    # The page's script fills this in, and may not have loaded yet.
+    await expect(page.get_by_label("Country code")).to_have_value("IN")
+    await page.get_by_label("City you live in").fill("Pune")
+    await page.get_by_label("Phone number").fill("98765 43210")
+    await page.get_by_label("India", exact=True).check()
 
 
 async def set_hidden(page: Page, hidden: bool) -> None:
@@ -232,6 +242,9 @@ async def test_a_person_signs_up_signs_out_and_signs_in_again_without_errors(
 
     await fill_access_form(page)
     await page.get_by_role("button", name="Create account").press("Enter")
+    await expect(page.get_by_role("heading", name="Basics")).to_be_visible()
+    await fill_basics(page)
+    await page.get_by_role("button", name="Save and continue").press("Enter")
     await expect(page.get_by_role("heading", name="Overview")).to_be_visible()
     for _ in range(3):
         await open_streams(quiet_app, 1)
@@ -252,6 +265,7 @@ async def test_a_second_person_joins_and_each_keeps_their_own_agent(
     await page.goto(f"{quiet_app.url}/")
     await fill_access_form(page)
     await page.get_by_role("button", name="Create account").click()
+    await page.get_by_role("link", name="Overview").click()
     await page.get_by_role("button", name="Pause").click()
     await expect(page.get_by_role("button", name="Resume")).to_be_visible()
     await page.get_by_role("button", name="Sign out").click()
@@ -260,11 +274,13 @@ async def test_a_second_person_joins_and_each_keeps_their_own_agent(
     await page.get_by_label("Email address").fill("second@example.com")
     await password_field(page).fill(PASSWORD)
     await page.get_by_role("button", name="Create account").click()
+    await page.get_by_role("link", name="Overview").click()
 
     await expect(page.get_by_role("button", name="Pause")).to_be_visible()
     await page.get_by_role("button", name="Sign out").click()
     await fill_access_form(page)
     await page.get_by_role("button", name="Sign in").click()
+    await page.get_by_role("link", name="Overview").click()
     await expect(page.get_by_role("button", name="Resume")).to_be_visible()
 
 
@@ -308,7 +324,7 @@ async def test_without_javascript_there_is_no_show_password_control_and_sign_up_
         await fill_access_form(page)
         await page.get_by_role("button", name="Create account").click()
 
-        await expect(page.get_by_role("heading", name="Overview")).to_be_visible()
+        await expect(page.get_by_role("heading", name="Basics")).to_be_visible()
         await chromium.close()
 
 
@@ -388,7 +404,7 @@ async def test_submitting_sign_up_twice_still_signs_the_person_in(
 
     busy = ["visible", "Creating account", "true"]
     assert [json.loads(submit) for submit in submits] == [[False, *busy], [True, *busy]]
-    await expect(page.get_by_role("heading", name="Overview")).to_be_visible()
+    await expect(page.get_by_role("heading", name="Basics")).to_be_visible()
     async with database.unit_of_work() as session:
         assert await session.scalar(select(func.count(AccountRecord.id))) == 1
         assert await session.scalar(select(func.count(AccountSessionRecord.id))) == 1
@@ -397,7 +413,7 @@ async def test_submitting_sign_up_twice_still_signs_the_person_in(
 async def test_the_form_works_again_after_a_failed_connection_and_back(
     browser: BrowserContext, quiet_app: RunningApp
 ) -> None:
-    await quiet_app.create_account()
+    await quiet_app.complete_basics()
     page = await browser.new_page()
     async with TcpLink("127.0.0.1", quiet_app.port) as link:
         url = f"http://127.0.0.1:{link.port}"

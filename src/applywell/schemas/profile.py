@@ -15,6 +15,7 @@ from pydantic import (
     ValidationInfo,
     field_serializer,
 )
+from pydantic_core import PydanticCustomError
 
 NAME_MAX_LENGTH = 200
 CITY_MAX_LENGTH = 100
@@ -82,13 +83,17 @@ def _to_e164(text: str, info: ValidationInfo[str | None]) -> str:
         or unicodedata.category(character) == "Pd"
         for character in written
     ):
-        raise ValueError("has characters that are not part of a phone number")
+        raise PydanticCustomError(
+            "phone_characters", "has characters that are not part of a phone number"
+        )
     try:
         number = phonenumbers.parse(written, info.context)
     except phonenumbers.NumberParseException:
-        raise ValueError("is not a phone number, or needs a country code") from None
+        raise PydanticCustomError(
+            "phone_unreadable", "is not a phone number, or needs a country code"
+        ) from None
     if not phonenumbers.is_valid_number(number):
-        raise ValueError("is not a valid phone number")
+        raise PydanticCustomError("phone_invalid", "is not a valid phone number")
     return phonenumbers.format_number(number, phonenumbers.PhoneNumberFormat.E164)
 
 
@@ -167,6 +172,24 @@ class Markets(ProfileModel):
 type FactValue = Annotated[FullName | Phone | Residence | Markets, Field(discriminator="kind")]
 
 SINGLE_VALUE_KINDS: Final = ("full_name", "phone", "residence", "markets")
+
+
+class BasicsForm(BaseModel):
+    model_config = ConfigDict(frozen=True, hide_input_in_errors=True)
+
+    full_name: str = Field(default="", repr=False)
+    country: str = Field(default="", repr=False)
+    city: str = Field(default="", repr=False)
+    phone_code: str = Field(default="", repr=False)
+    phone: str = Field(default="", repr=False)
+    markets: tuple[str, ...] = Field(default=(), repr=False)
+
+
+class Basics(ProfileModel):
+    full_name: FullName
+    residence: Residence
+    phone: Phone
+    markets: Markets
 
 
 class Fact(ProfileModel):

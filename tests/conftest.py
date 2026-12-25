@@ -75,18 +75,21 @@ async def add_account(
         return (await create_account(session, new_account)).id
 
 
-async def is_blocked_on_a_lock(database: Database) -> bool:
+async def count_blocked_on_a_lock(database: Database) -> int:
     async with database.unit_of_work() as session:
-        return bool(
-            await session.scalar(
-                text(
-                    "SELECT count(*) FROM pg_stat_activity "
-                    "WHERE datname = current_database() "
-                    "AND application_name = :name AND wait_event_type = 'Lock'"
-                ),
-                {"name": TEST_APPLICATION_NAME},
-            )
+        count = await session.scalar(
+            text(
+                "SELECT count(*) FROM pg_stat_activity "
+                "WHERE datname = current_database() "
+                "AND application_name = :name AND wait_event_type = 'Lock'"
+            ),
+            {"name": TEST_APPLICATION_NAME},
         )
+    return int(count or 0)
+
+
+async def is_blocked_on_a_lock(database: Database) -> bool:
+    return await count_blocked_on_a_lock(database) > 0
 
 
 @pytest.fixture

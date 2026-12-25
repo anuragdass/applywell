@@ -132,7 +132,7 @@ def too_many_attempts(
 
 
 def signed_in_response(context: AppContext, signed_in: SignedIn) -> Response:
-    response = RedirectResponse("/", status_code=303)
+    response = RedirectResponse("/setup", status_code=303)
     set_cookie(
         response,
         context.settings,
