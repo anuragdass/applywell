@@ -55,12 +55,19 @@ async def save_basics(account_id: UUID, basics: Basics, *, database: Database) -
 
 
 async def save_work_eligibility(
-    account_id: UUID, answers: Sequence[WorkEligibility], *, database: Database
+    account_id: UUID,
+    answers: Sequence[WorkEligibility],
+    *,
+    skipped: AbstractSet[Market] = frozenset(),
+    database: Database,
 ) -> None:
     if len({answer.kind for answer in answers}) < len(answers):
         raise RepeatedMarketError
     async with database.unit_of_work() as session:
         await profile_facts.save_user_facts(session, account_id, answers)
+        await skipped_questions.add_skipped_questions(
+            session, account_id, {work_eligibility_kind(market) for market in skipped}
+        )
 
 
 async def propose_resume_facts(
