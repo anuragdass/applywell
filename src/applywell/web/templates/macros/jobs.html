@@ -67,11 +67,11 @@
     }) %}
       {% if job.state == "undecided" %}
       <div class="job__actions">
-        {{ _choice(job, "apply", "Apply for me", "Applying", "as " ~ job.spoken_name, "primary", saving) }}
+        {{ _choice(job, "apply", "Apply for me", "Saving", "as " ~ job.spoken_name, "primary", saving) }}
         {{ _choice(job, "skip", "Skip", "Skipping", job.spoken_name, "secondary", saving) }}
       </div>
       {% elif job.state == "will_apply" %}
-      {{ _outcome(job, "check", product_name ~ " will apply", _undo(job, "apply", saving)) }}
+      {{ _outcome(job, "check", "Saved: you want to apply", _undo(job, "apply", saving)) }}
       {% else %}
       {{ _outcome(job, "x", "Skipped", _undo(job, "skip", saving)) }}
       {% endif %}

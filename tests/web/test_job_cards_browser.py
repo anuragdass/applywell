@@ -92,7 +92,7 @@ async def open_jobs(page: Page, app: RunningApp) -> JobsPage:
 @pytest.mark.parametrize(
     ("label", "choice", "outcome"),
     [
-        (f"Apply for me as {NAME}", "apply", "Applywell will apply"),
+        (f"Apply for me as {NAME}", "apply", "Saved: you want to apply"),
         (f"Skip {NAME}", "skip", "Skipped"),
     ],
 )
