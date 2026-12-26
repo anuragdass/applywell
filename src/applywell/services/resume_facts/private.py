@@ -113,8 +113,16 @@ _DETAILS = (
 _BIRTH_DATE_ANYWHERE = re.compile(
     rf"(?<![\w-])(?:date of birth|d\.?o\.?b\.?){_BY}{_FULL_DATE}", re.IGNORECASE
 )
+_LIST_MARK = r"[-*\u2013\u2014\u25aa\u25cf\u25e6]"
+# A colon alone opens no field. A list mark after it does under a heading of personal details only,
+# as elsewhere it lists ordinary work: "Rooms: - Single".
+_PERSONAL_HEADING = (
+    r"(?<![\w-])(?<!\w )(?:personal(?: (?:info(?:rmation)?|details|data))?|bio[- ]?data)"
+)
 _FIELD_START = re.compile(
-    r"(?:^|[|;,(\u2022\u00b7\t]| {2})[ \t]*(?:[-*\u2013\u25aa\u25cf\u25e6][ \t]*)?"
+    rf"(?:{_PERSONAL_HEADING}[ \t]*:[ \t]*{_LIST_MARK}|^|[|;,(\u2022\u00b7\t]| {{2}})"
+    rf"[ \t]*(?:{_LIST_MARK}[ \t]*)?",
+    re.IGNORECASE,
 )
 _BETWEEN_DETAILS = re.compile(r"[ \t.]*")
 _LABEL_ALONE = re.compile(rf"[\W_]*(?P<label>{_ANY_LABEL})[ \t]*[:\u2013-]*[ \t]*", re.IGNORECASE)

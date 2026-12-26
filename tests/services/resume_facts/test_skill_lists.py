@@ -393,7 +393,12 @@ def test_nothing_private_is_sent_or_becomes_a_skill_in_any_shape_of_list(
     )
     # A bare "Visa" or "Salary" tells nothing once its value is gone.
     ordinary = {"to", "in", "of", "the", "a", "visa", "salary"}
+    # Nor can a word be kept from the skills that the same line also writes openly.
+    openly = "".join(
+        " " if mark in "_~" else written for written, mark in zip(line, marks, strict=True)
+    )
     secrets = {word.strip(".,:;|()-").casefold() for word in private.split()} - {""} - ordinary
+    secrets -= {word.strip(".,:;|()-").casefold() for word in openly.split()}
 
     for body in private_shapes(line):
         text = without_personal_details(f"Asha Testperson\nSkills\n{body}")
