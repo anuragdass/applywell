@@ -10,8 +10,8 @@ from applywell.clients.job_feed import (
     FeedResponseInvalidError,
     JobIdInvalidError,
     JobNotFoundError,
-    collect_listing,
     fetch_feed,
+    read_listing,
     require_board_name,
 )
 from applywell.config import Settings
@@ -49,12 +49,11 @@ class GreenhouseClient:
             params={"content": "true"},
             settings=self._settings,
         )
-        try:
-            feed = GreenhouseBoard.model_validate_json(body)
-        except ValidationError as error:
-            raise FeedResponseInvalidError("the response is not a Greenhouse job list") from error
-        return collect_listing(
-            feed.jobs, partial(_parse_job, board), max_postings=self._settings.feed_max_postings
+        return await read_listing(
+            body,
+            _listed_jobs,
+            partial(_parse_job, board),
+            max_postings=self._settings.feed_max_postings,
         )
 
     async def read_application_form(self, board: str, job_id: str) -> ApplicationForm:
@@ -71,6 +70,13 @@ class GreenhouseClient:
             not_found=JobNotFoundError("the job does not exist or is closed"),
         )
         return parse_application_form(body, board=board, job_id=job_id)
+
+
+def _listed_jobs(body: bytes) -> tuple[JsonValue, ...]:
+    try:
+        return GreenhouseBoard.model_validate_json(body).jobs
+    except ValidationError as error:
+        raise FeedResponseInvalidError("the response is not a Greenhouse job list") from error
 
 
 def _parse_job(board: str, item: JsonValue) -> JobPosting:

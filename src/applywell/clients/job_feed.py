@@ -1,5 +1,7 @@
 import asyncio
-from collections.abc import Callable, Sequence
+import time
+from collections.abc import Callable, Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import ClassVar
@@ -20,6 +22,9 @@ from applywell.schemas.jobs import (
 )
 
 _LONGEST_RETRY_AFTER_SECONDS = 86_400.0
+_SECONDS_PER_TURN = 0.05
+# More threads would only share one interpreter lock, and the event loop would wait longer for it.
+_reading_thread = ThreadPoolExecutor(1, thread_name_prefix="feed-reading")
 
 
 class JobFeedError(Exception):
@@ -98,30 +103,63 @@ async def fetch_feed(
         raise BoardUnavailableError("the connection to the job board failed") from error
 
 
-def collect_listing(
-    items: Sequence[JsonValue], parse: Callable[[JsonValue], JobPosting], *, max_postings: int
+async def read_listing(
+    body: bytes,
+    listed_items: Callable[[bytes], Sequence[JsonValue]],
+    parse: Callable[[JsonValue], JobPosting],
+    *,
+    max_postings: int,
 ) -> BoardListing:
+    loop = asyncio.get_running_loop()
+    items = await loop.run_in_executor(_reading_thread, listed_items, body)
     if len(items) > max_postings:
         raise FeedResponseInvalidError(f"the feed lists more than {max_postings} postings")
+    waiting = iter(items)
     postings: dict[str, JobPosting] = {}
     rejected: list[RejectedPosting] = []
-    for item in items:
-        try:
-            posting = parse(item)
-        except (ValidationError, UnreadableMarkupError) as error:
-            rejected.append(
-                RejectedPosting(external_id=_identify(item), reason=rejection_reason(error))
-            )
-            continue
-        if posting.external_id in postings:
-            rejected.append(
-                RejectedPosting(
-                    external_id=posting.external_id, reason="the id repeats an earlier posting"
-                )
-            )
-            continue
-        postings[posting.external_id] = posting
+    # A thread cannot be stopped, so a cancelled reading ends only between two turns.
+    while await loop.run_in_executor(
+        _reading_thread, _parse_for_a_turn, waiting, parse, postings, rejected
+    ):
+        pass
     return BoardListing(postings=tuple(postings.values()), rejected=tuple(rejected))
+
+
+def _parse_for_a_turn(
+    waiting: Iterator[JsonValue],
+    parse: Callable[[JsonValue], JobPosting],
+    postings: dict[str, JobPosting],
+    rejected: list[RejectedPosting],
+) -> bool:
+    turn_ends = time.monotonic() + _SECONDS_PER_TURN
+    for item in waiting:
+        _collect(item, parse, postings, rejected)
+        if time.monotonic() >= turn_ends:
+            return True
+    return False
+
+
+def _collect(
+    item: JsonValue,
+    parse: Callable[[JsonValue], JobPosting],
+    postings: dict[str, JobPosting],
+    rejected: list[RejectedPosting],
+) -> None:
+    try:
+        posting = parse(item)
+    except (ValidationError, UnreadableMarkupError) as error:
+        rejected.append(
+            RejectedPosting(external_id=_identify(item), reason=rejection_reason(error))
+        )
+        return
+    if posting.external_id in postings:
+        rejected.append(
+            RejectedPosting(
+                external_id=posting.external_id, reason="the id repeats an earlier posting"
+            )
+        )
+        return
+    postings[posting.external_id] = posting
 
 
 def _require_success(response: httpx2.Response, not_found: JobFeedError | None) -> None:

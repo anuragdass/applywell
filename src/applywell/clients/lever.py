@@ -8,8 +8,8 @@ from pydantic import ConfigDict, JsonValue, TypeAdapter, ValidationError
 from applywell.clients.html_text import html_to_text
 from applywell.clients.job_feed import (
     FeedResponseInvalidError,
-    collect_listing,
     fetch_feed,
+    read_listing,
     require_board_name,
 )
 from applywell.config import Settings
@@ -54,13 +54,19 @@ class LeverClient:
             params={"mode": "json"},
             settings=self._settings,
         )
-        try:
-            feed = LeverFeed.model_validate_json(body)
-        except ValidationError as error:
-            raise FeedResponseInvalidError("the response is not a Lever job list") from error
-        return collect_listing(
-            feed.root, partial(_parse_job, site), max_postings=self._settings.feed_max_postings
+        return await read_listing(
+            body,
+            _listed_postings,
+            partial(_parse_job, site),
+            max_postings=self._settings.feed_max_postings,
         )
+
+
+def _listed_postings(body: bytes) -> tuple[JsonValue, ...]:
+    try:
+        return LeverFeed.model_validate_json(body).root
+    except ValidationError as error:
+        raise FeedResponseInvalidError("the response is not a Lever job list") from error
 
 
 def _parse_job(site: str, item: JsonValue) -> JobPosting:

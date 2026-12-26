@@ -7,8 +7,8 @@ from pydantic import ConfigDict, JsonValue, TypeAdapter, ValidationError
 from applywell.clients.html_text import html_to_text
 from applywell.clients.job_feed import (
     FeedResponseInvalidError,
-    collect_listing,
     fetch_feed,
+    read_listing,
     require_board_name,
 )
 from applywell.config import Settings
@@ -37,15 +37,20 @@ class AshbyClient:
             params={},
             settings=self._settings,
         )
-        try:
-            feed = AshbyBoard.model_validate_json(body)
-        except ValidationError as error:
-            raise FeedResponseInvalidError("the response is not an Ashby job list") from error
-        return collect_listing(
-            [item for item in feed.jobs if not _is_unlisted(item)],
+        return await read_listing(
+            body,
+            _listed_jobs,
             partial(_parse_job, board),
             max_postings=self._settings.feed_max_postings,
         )
+
+
+def _listed_jobs(body: bytes) -> list[JsonValue]:
+    try:
+        feed = AshbyBoard.model_validate_json(body)
+    except ValidationError as error:
+        raise FeedResponseInvalidError("the response is not an Ashby job list") from error
+    return [item for item in feed.jobs if not _is_unlisted(item)]
 
 
 def _is_unlisted(item: JsonValue) -> bool:
