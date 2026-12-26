@@ -3,7 +3,7 @@ import tracemalloc
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import IntegrityError
 
 from applywell.db.connection import Database
@@ -14,7 +14,7 @@ from applywell.db.job_postings import (
     save_listing,
     start_board_read,
 )
-from applywell.db.models import JobPostingRecord
+from applywell.db.models import JobBoardRecord, JobPostingRecord
 from applywell.schemas.job_boards import BoardRead, JobBoard, JobBoardAddress, RefreshSummary
 from applywell.schemas.jobs import BoardListing, JobPosting
 
@@ -179,3 +179,11 @@ async def test_a_very_large_board_is_saved_in_bounded_memory(database: Database)
     assert peak < 20_000_000
     async with database.unit_of_work() as session:
         assert await session.scalar(select(func.count(JobPostingRecord.id))) == 20_000
+
+
+async def test_a_board_cannot_have_an_empty_name(database: Database) -> None:
+    await add(database, ORCHARD)
+
+    with pytest.raises(IntegrityError, match="company_named"):
+        async with database.unit_of_work() as session:
+            await session.execute(update(JobBoardRecord).values(company=""))
