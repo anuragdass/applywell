@@ -5,6 +5,7 @@ from bisect import bisect_right
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from itertools import groupby
+from typing import NamedTuple
 
 from applywell.schemas.resume_answer import SkillList
 from applywell.services.resume_facts.dates import is_only_dates
@@ -22,6 +23,19 @@ from applywell.services.resume_text.cleaning import GAP
 
 SEPARATORS = ",;|\u2022\u00b7\u060c\u3001"
 _A_WRITTEN_CHARACTER = re.compile(r"[^\n]")
+# A name at the start of a row, then a colon or a wide gap, then what it heads.
+_ROW = re.compile(
+    rf"[\s{re.escape(''.join(BULLETS))}]*+(?P<label>[^,;|:\uff1a\t]*[^,;|:\uff1a\t ]) *"
+    r"(?P<parting>[:\uff1a](?!//|(?<=\d.)\d)[ \t]*|\t[ \t]*)"
+)
+# Words that are no skill in any trade. A general one says so only when joined to another of these.
+_GROUP_WORD = (
+    r"(?:(?:programming )?languages|tools|databases|frameworks|libraries|platforms|technologies)"
+)
+_GENERAL_WORD = rf"(?:{_GROUP_WORD}|equipment|software|utilities)"
+_NAMES_A_GROUP = re.compile(
+    rf"{_GROUP_WORD}|{_GENERAL_WORD} (?:&|and) {_GENERAL_WORD}", re.IGNORECASE
+)
 
 
 @dataclass(frozen=True)
@@ -39,6 +53,33 @@ class SkillLines:
     private: int = 0
     # Lines under a skills heading that the answer gives to a job or a course and not to skills.
     claimed: int = 0
+
+
+@dataclass(frozen=True)
+class RowLabel:
+    place: Span
+    # Whether its words show that it names the row's group and is not a skill.
+    names_a_group: bool
+
+
+class RowLabels:
+    def __init__(self, labels: Sequence[RowLabel] = ()) -> None:
+        self.labels = tuple(labels)
+
+    def at(self, place: Span) -> RowLabel | None:
+        """The label that a place stands in, of labels given in the order of the text."""
+        index = bisect_right(self.labels, place.start, key=lambda label: label.place.start) - 1
+        if index < 0 or not self.labels[index].place.contains(place):
+            return None
+        return self.labels[index]
+
+
+class _Row(NamedTuple):
+    place: Span
+    label: str
+    # Whether a wide gap parts the label from the rest, as between the cells of a table.
+    cell: bool
+    rest: str
 
 
 class SkillLineFinder:
@@ -112,6 +153,32 @@ class SkillLineFinder:
         for span in lines.withheld:
             kept[span.start : span.end] = self.text[span.start : span.end]
         return TextIndex("".join(kept), excluded=self.proof.index.excluded)
+
+    def row_labels(self, lines: SkillLines, sent: TextIndex) -> RowLabels:
+        """The names that head rows of a list.
+
+        A colon at a line's end heads the lines under it. Rows parted by a colon, or by a wide
+        gap, have labels if one of them goes on with a list. A skill can head a row too."""
+        rows: list[_Row] = []
+        for number in lines.numbers:
+            span = self.spans[number - 1]
+            headed = (head.end for head in lines.headings if span.contains(head))
+            start = max(headed, default=span.start)
+            if found := _ROW.match(sent.text, start, span.end):
+                place = Span(*found.span("label"), line_hyphens_kept=True)
+                # A spaced slash parts two names, as a comma does.
+                rest = sent.text[found.end() : span.end].strip().replace(" / ", " | ")
+                cell = GAP in found["parting"]
+                if rest or (not cell and number + 1 in lines.numbers):
+                    rows.append(_Row(place, found["label"], cell, rest))
+        listing = {row.cell for row in rows if len(split_list(row.rest, SEPARATORS)) > 1}
+        return RowLabels(
+            [
+                RowLabel(row.place, _NAMES_A_GROUP.fullmatch(row.label) is not None)
+                for row in rows
+                if not row.rest or row.cell in listing
+            ]
+        )
 
     def unread(self, lines: SkillLines, covered: Sequence[Span]) -> int:
         """The stretches between separators that no item of the answer stands in."""

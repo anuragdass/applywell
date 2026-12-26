@@ -13,6 +13,7 @@ from applywell.schemas.resume_facts import (
     FactPart,
     PositionFact,
 )
+from applywell.services.comparable_text import comparison_key
 from applywell.services.resume_facts.bullets import (
     BulletFinder,
     JobBullets,
@@ -28,7 +29,7 @@ from applywell.services.resume_facts.dates import (
 )
 from applywell.services.resume_facts.entries import Entries
 from applywell.services.resume_facts.proof import Proof, unique
-from applywell.services.resume_facts.text_index import Span, comparison_key, wraps
+from applywell.services.resume_facts.text_index import Span, wraps
 from applywell.services.resume_facts.wording import may_include_place
 from applywell.services.resume_text.cleaning import GAP
 
@@ -39,6 +40,9 @@ type _Found = tuple[str | None, int, Evidence, PositionFact]
 
 # A shorter line in a job is as likely a place or a team as something done there.
 _WORDS_OF_A_DUTY = 5
+
+# A company's name and a job's title, each written for itself.
+_PLACES_OF_TWO_NAMES = 2
 
 
 class Experience:
@@ -99,6 +103,9 @@ class Experience:
         found = self.bullets.find(claim)
         listed, unsure = self._listed_lines(claim, found)
         highlighted = {number for lines in listed for number in lines}
+        if employer and title and self._is_only_the_title(claim, employer, title, highlighted):
+            self.proof.drop(FactPart.EMPLOYER, DropReason.ALREADY_ANOTHER_FACT)
+            employer = None
         doubts = self.entries.date_doubts(numbers, highlighted, dates)
         doubts.extend(found.doubts)
         if unsure and Doubt.UNSURE_BULLET_END not in doubts:
@@ -151,6 +158,29 @@ class Experience:
         return value is not None and not any(
             index.find_words(value, place) for place in (span, heading) if place
         )
+
+    def _is_only_the_title(
+        self, claim: Position, employer: str, title: str, highlighted: set[int]
+    ) -> bool:
+        """Whether the words are written once, outside what was done in the job, and no other
+        title stands under the same employer."""
+        name = comparison_key(employer)
+        if name != comparison_key(title):
+            return False
+        if any(
+            other.employer_line == claim.employer_line
+            and comparison_key(other.employer) == name
+            and comparison_key(other.title) != name
+            for other in self.claims
+        ):
+            return False
+        numbers = {*range(claim.first_line, claim.last_line + 1), claim.employer_line}
+        places = 0
+        for span in self._runs(sorted(numbers - highlighted)):
+            places += len(self.proof.index.all_words(employer, span))
+            if places >= _PLACES_OF_TWO_NAMES:
+                return False
+        return True
 
     def _title(self, value: str, entry: Span) -> str | None:
         title = self.proof.value(FactPart.TITLE, value, entry)

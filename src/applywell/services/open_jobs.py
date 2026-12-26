@@ -1,4 +1,5 @@
 from base64 import urlsafe_b64decode, urlsafe_b64encode
+from collections.abc import Sequence
 from typing import Annotated, Final
 from uuid import UUID
 
@@ -9,9 +10,10 @@ from applywell.db import job_decisions, open_jobs, profile_facts
 from applywell.db.accounts import require_account
 from applywell.db.connection import Database
 from applywell.db.job_decisions import JobNotFoundError
-from applywell.schemas.open_jobs import AccountJob, OpenJobsPage, OpenJobsPosition
-from applywell.schemas.profile import Market
-from applywell.services.profile import chosen_markets
+from applywell.schemas.open_jobs import AccountJob, JobView, OpenJobsPage, OpenJobsPosition
+from applywell.schemas.profile import ConfirmedFact, Market
+from applywell.services.job_filter import job_filter_for
+from applywell.services.profile import chosen_markets, saved_job_preferences
 
 OPEN_JOBS_PAGE_SIZE: Final = 25
 CURSOR_MAX_LENGTH: Final = 200
@@ -36,27 +38,39 @@ class NoMarketsChosenError(Exception):
 async def read_open_jobs(
     account_id: UUID,
     *,
+    view: JobView = "matching",
     cursor: str | None = None,
     database: Database,
 ) -> OpenJobsPage:
     after = None if cursor is None else _position_in(cursor)
     async with database.consistent_reads() as session:
-        markets = await _markets_of(session, account_id)
+        confirmed = await _facts_of(session, account_id)
+        markets = _markets_in(confirmed)
+        preferences = saved_job_preferences(confirmed)
+        shown_view: JobView = "all" if preferences is None else view
+        job_filter = await job_filter_for(session, markets, preferences, view=shown_view)
         listed = await open_jobs.list_open_jobs(
-            session, account_id, markets, after=after, limit=OPEN_JOBS_PAGE_SIZE + 1
+            session,
+            account_id,
+            job_filter,
+            after=after,
+            limit=OPEN_JOBS_PAGE_SIZE + 1,
         )
-        total = await open_jobs.count_open_jobs(session, account_id, markets)
+        total = await open_jobs.count_open_jobs(session, account_id, job_filter)
     shown = listed[:OPEN_JOBS_PAGE_SIZE]
     return OpenJobsPage(
         jobs=tuple(item.job for item in shown),
         total=total,
         next_cursor=_cursor_at(shown[-1].position) if len(listed) > OPEN_JOBS_PAGE_SIZE else None,
+        view=shown_view,
+        preferences_saved=preferences is not None,
+        companies_avoided=bool(job_filter.avoided_companies),
     )
 
 
 async def read_job(account_id: UUID, job_id: UUID, *, database: Database) -> AccountJob:
     async with database.consistent_reads() as session:
-        markets = await _markets_of(session, account_id)
+        markets = _markets_in(await _facts_of(session, account_id))
         state = await job_decisions.read_job_state(session, account_id, job_id)
         job = await open_jobs.find_job(session, job_id, markets)
     if job is None:
@@ -64,9 +78,13 @@ async def read_job(account_id: UUID, job_id: UUID, *, database: Database) -> Acc
     return AccountJob(job=job, state=state)
 
 
-async def _markets_of(session: AsyncSession, account_id: UUID) -> tuple[Market, ...]:
+async def _facts_of(session: AsyncSession, account_id: UUID) -> tuple[ConfirmedFact, ...]:
     await require_account(session, account_id)
-    markets = chosen_markets(await profile_facts.list_confirmed_facts(session, account_id))
+    return await profile_facts.list_confirmed_facts(session, account_id)
+
+
+def _markets_in(confirmed: Sequence[ConfirmedFact]) -> tuple[Market, ...]:
+    markets = chosen_markets(confirmed)
     if not markets:
         raise NoMarketsChosenError
     return markets

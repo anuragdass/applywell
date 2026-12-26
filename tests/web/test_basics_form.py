@@ -93,6 +93,7 @@ def saved_phone(number: str) -> BasicsForm:
         value=Phone(number=number),
         source="user",
         evidence=None,
+        doubts=(),
         confirmed_at=now,
         created_at=now,
         updated_at=now,

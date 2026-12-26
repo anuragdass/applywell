@@ -6,15 +6,15 @@ from dataclasses import dataclass, field
 from itertools import islice, pairwise
 
 from applywell.schemas.resume_answer import ItemKind, NamedList, ResumeItem
-from applywell.schemas.resume_facts import DropReason, Fact, FactPart
+from applywell.schemas.resume_facts import Doubt, DropReason, Fact, FactPart, SkillFact
+from applywell.services.comparable_text import comparison_key
 from applywell.services.resume_facts.dates import is_only_dates
 from applywell.services.resume_facts.proof import Proof, unique
-from applywell.services.resume_facts.skill_lines import SEPARATORS
+from applywell.services.resume_facts.skill_lines import SEPARATORS, RowLabels
 from applywell.services.resume_facts.text_index import (
     Areas,
     Span,
     TextIndex,
-    comparison_key,
     ends_unfinished,
 )
 from applywell.services.resume_facts.wording import (
@@ -49,6 +49,8 @@ _MOST_REFUSED = 50
 
 @dataclass(frozen=True)
 class ProvenItems:
+    skills: tuple[SkillFact, ...] = ()
+    # Certifications and languages.
     facts: dict[FactPart, tuple[Fact, ...]] = field(default_factory=dict)
     # Where the answer's items stand, whatever became of them.
     places: tuple[Span, ...] = ()
@@ -105,6 +107,7 @@ class NameChecker:
         *,
         withheld: TextIndex,
         headings: Sequence[Span],
+        labels: RowLabels,
     ) -> ProvenItems:
         """The items of the second answer, each as whole words of the text that was sent."""
         headed = Areas(headings)
@@ -113,7 +116,7 @@ class NameChecker:
             part = _PARTS[item.kind]
             for piece in split_list(item.text, _SEPARATORS[part]):
                 name = self._without_label(part, piece)
-                place, reason = self._sent_place(name, sent, headed)
+                place, reason = self._sent_place(name, sent, headed, labels)
                 if place is None:
                     self.proof.drop(
                         part,
@@ -126,7 +129,8 @@ class NameChecker:
                 taken_in = self._with_its_bracket(place, sent)
                 found.append(_Found(item.kind, taken_in, taken_in != place))
         widened = [match.place for match in found if match.widened]
-        facts: dict[FactPart, list[Fact]] = {part: [] for part in _PARTS.values()}
+        skills: list[SkillFact] = []
+        facts: dict[FactPart, list[Fact]] = {FactPart.CERTIFICATION: [], FactPart.LANGUAGE: []}
         kinds: dict[str, set[ItemKind]] = {}
         for match in found:
             place, part = match.place, _PARTS[match.kind]
@@ -135,13 +139,22 @@ class NameChecker:
                 continue
             key = comparison_key(sent.written(place))
             kinds.setdefault(key, set()).add(match.kind)
-            if match.kind == "other":
+            label = labels.at(place)
+            # Only the whole label: a part of one may well be a skill.
+            a_group = label and label.names_a_group and place.contains(label.place)
+            if match.kind == "other" or (match.kind == "skill" and a_group):
                 self.proof.drop(part, DropReason.WRONG_KIND)
             elif GAP in sent.text[place.start : place.end]:
                 self.proof.drop(part, DropReason.MORE_THAN_ONE_FACT)
-            else:
+            elif part is not FactPart.SKILL:
                 self._add(facts[part], part, self._fact(part, place, sent))
+            elif isinstance(fact := self._fact(part, place, sent), Fact):
+                doubts = (Doubt.MAY_BE_A_LABEL,) if label else ()
+                skills.append(SkillFact(value=fact.value, evidence=fact.evidence, doubts=doubts))
+            else:
+                self.proof.drop(part, fact)
         return ProvenItems(
+            skills=unique(skills, lambda fact: comparison_key(fact.value)),
             facts={
                 part: unique(listed, lambda fact: comparison_key(fact.value))
                 for part, listed in facts.items()
@@ -151,16 +164,20 @@ class NameChecker:
         )
 
     def _sent_place(
-        self, name: str, sent: TextIndex, headed: Areas
+        self, name: str, sent: TextIndex, headed: Areas, labels: RowLabels
     ) -> tuple[Span | None, DropReason]:
-        """Where the name stands, or else why it cannot be taken."""
+        """Where the name stands, as a row's label only if nowhere else, or else why it cannot
+        be taken."""
         reason = DropReason.VALUE_NOT_ON_LINES
+        as_label: Span | None = None
         for place in islice(sent.whole_words(name), _MOST_REFUSED):
             if headed.overlap(place):
                 reason = DropReason.WRONG_KIND
             elif self._reads_as_one(sent, place, sent.block_width(place.start)):
-                return place, reason
-        return None, reason
+                if not labels.at(place):
+                    return place, reason
+                as_label = as_label or place
+        return as_label, reason
 
     def _within(self, index: TextIndex, name: str, span: Span, width: int) -> Iterator[Span]:
         return (
@@ -213,6 +230,7 @@ class NameChecker:
 
     def _without_label(self, part: FactPart, name: str) -> str:
         """In "Timber: oak, ash" the word before the colon names the list after it."""
+        name = name.rstrip(" :\uff1a")
         _, colon, rest = name.partition(": ")
         if part is not FactPart.SKILL or not colon or not rest.strip():
             return name

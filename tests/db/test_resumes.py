@@ -1,6 +1,6 @@
 import asyncio
 import hashlib
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import timedelta
 from uuid import UUID, uuid4
 
@@ -26,7 +26,8 @@ from applywell.db.resumes import (
     remove_resume,
     wait_to_read_resume,
 )
-from applywell.schemas.resume_facts import CheckedResume, Evidence, Fact
+from applywell.schemas.profile import ConfirmedFact, ProposedFact
+from applywell.schemas.resume_facts import CheckedResume, Doubt, Evidence, SkillFact
 from applywell.schemas.resumes import MEBIBYTE, ResumeProblem
 from applywell.schemas.stored_resumes import (
     RESUME_FAILURES,
@@ -50,7 +51,7 @@ from tests.error_text import assert_says_nothing_of
 LEASE_SECONDS = 60
 FIRST = b"%PDF-first made-up resume"
 SECOND = b"%PDF-second made-up resume"
-SKILL = Fact(value="Pruning", evidence=Evidence(text="Pruning", start=0, end=7))
+SKILL = SkillFact(value="Pruning", evidence=Evidence(text="Pruning", start=0, end=7))
 READING = ResumeReading(
     text="Pruning",
     facts=CheckedResume(
@@ -73,6 +74,10 @@ READING = ResumeReading(
 @pytest.fixture
 async def other_id(database: Database) -> UUID:
     return await add_account(database, "other@example.com")
+
+
+def no_facts(confirmed: Sequence[ConfirmedFact]) -> Sequence[ProposedFact]:
+    return ()
 
 
 def new_resume(content: bytes = FIRST, file_name: str = "cv.pdf") -> NewResume:
@@ -140,7 +145,7 @@ async def claimed(
 
 async def finish(database: Database, held: ResumeClaim) -> bool:
     async with database.unit_of_work() as session:
-        return await finish_resume_reading(session, held, READING)
+        return await finish_resume_reading(session, held, READING, no_facts)
 
 
 async def fail(
@@ -219,6 +224,21 @@ async def test_a_claimed_resume_is_being_read_and_then_read(
     assert await reading_of(database, account_id) == READING
     assert await due(database) == []
     assert await claim(database, kept.id) is None
+
+
+async def test_a_doubt_about_a_skill_is_stored_with_it(
+    database: Database, account_id: UUID
+) -> None:
+    marked = SKILL.model_copy(update={"doubts": (Doubt.MAY_BE_A_LABEL,)})
+    facts = READING.facts.model_copy(update={"skills": (marked,)})
+    reading = READING.model_copy(update={"facts": facts})
+    kept = await keep(database, account_id)
+    held = await claimed(database, kept.id)
+
+    async with database.unit_of_work() as session:
+        assert await finish_resume_reading(session, held, reading, no_facts)
+
+    assert await reading_of(database, account_id) == reading
 
 
 @pytest.mark.parametrize("failure", RESUME_FAILURES)
@@ -714,13 +734,13 @@ async def test_facts_that_the_database_refuses_are_not_quoted(
 ) -> None:
     held = await claimed(database, (await keep(database, account_id)).id)
     facts = READING.facts.model_copy(
-        update={"skills": (Fact(value="Secretsmith\x00", evidence=SKILL.evidence),)}
+        update={"skills": (SkillFact(value="Secretsmith\x00", evidence=SKILL.evidence),)}
     )
     unchecked = ResumeReading.model_construct(text="Secretsmith", facts=facts)
 
     with pytest.raises(exc.DataError, match="SQLSTATE 22P05") as failed:
         async with database.unit_of_work() as session:
-            await finish_resume_reading(session, held, unchecked)
+            await finish_resume_reading(session, held, unchecked, no_facts)
 
     assert_says_nothing_of(failed.value, "Secretsmith")
 

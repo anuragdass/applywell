@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from applywell.schemas.resume_facts import DropReason, PartialDate
-from applywell.services.resume_facts.folding import fold
+from applywell.services.comparable_text import fold
 
 _MONTHS = 12
 _MOST_DAYS = 31
@@ -163,7 +163,7 @@ def _read_range(first: _End, last: _End) -> ReadDates:
     start = first.date if isinstance(first, _Mention) else None
     end = last.date if isinstance(last, _Mention) else None
     current = last is _Open.PRESENT
-    if start and end and _is_later(start, end):
+    if start and end and start.is_later_than(end):
         return ReadDates(refusal=DropReason.DATES_OUT_OF_ORDER)
     complete = start is not None and (current or end is not None)
     return ReadDates(start, end, current, None if complete else DropReason.DATE_NOT_FOUND)
@@ -183,12 +183,6 @@ def _read_lone_dates(
     if lone_date_is_an_end and len(dates) == 1:
         return ReadDates(end=mentions[0].date)
     return ReadDates(refusal=DropReason.AMBIGUOUS_DATES)
-
-
-def _is_later(start: PartialDate, end: PartialDate) -> bool:
-    if start.year != end.year:
-        return start.year > end.year
-    return start.month is not None and end.month is not None and start.month > end.month
 
 
 def _mentions(text: str) -> list[_Mention]:

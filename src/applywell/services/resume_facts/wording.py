@@ -3,7 +3,7 @@
 import re
 from collections.abc import Iterator
 
-from applywell.services.resume_facts.folding import fold
+from applywell.services.comparable_text import fold
 
 _SCORE_LABEL = re.compile(r"(?:c?gpa|percentage|marks|grade|score)\s*[:\-\u2013]?\s*(?=\d)", re.I)
 _PARTS_OF_A_COMPANY_NAME = re.compile(

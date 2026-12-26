@@ -1,6 +1,6 @@
 import json
 from base64 import urlsafe_b64decode, urlsafe_b64encode
-from collections.abc import Generator, Sequence
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -17,7 +17,7 @@ from applywell.db.connection import Database
 from applywell.db.job_decisions import JobNotFoundError
 from applywell.db.models import JobBoardRecord, JobPostingRecord
 from applywell.schemas.job_decisions import Decision
-from applywell.schemas.open_jobs import JobSummary, OpenJobsPage
+from applywell.schemas.open_jobs import JobFilter, JobSummary, OpenJobsPage
 from applywell.schemas.profile import Market, Markets, ProposedFact
 from applywell.services import open_jobs
 from applywell.services.job_decisions import decide_on_job
@@ -27,8 +27,9 @@ from applywell.services.open_jobs import (
     read_job,
     read_open_jobs,
 )
-from applywell.services.profile import propose_resume_facts, save_user_fact
+from applywell.services.profile import save_user_fact
 from tests.conftest import add_account
+from tests.proposed_facts import propose_facts
 
 SEEN = datetime(2026, 3, 1, 12, tzinfo=UTC)
 
@@ -141,6 +142,9 @@ async def test_a_listed_job_carries_what_a_card_shows(
         ),
         total=1,
         next_cursor=None,
+        view="all",
+        preferences_saved=False,
+        companies_avoided=False,
     )
 
 
@@ -157,8 +161,19 @@ async def test_the_company_is_the_boards_then_the_postings_then_unknown(
     assert [job.company for job in page.jobs] == ["Example Orchard", "Said", None]
 
 
+def nothing_to_show() -> OpenJobsPage:
+    return OpenJobsPage(
+        jobs=(),
+        total=0,
+        next_cursor=None,
+        view="all",
+        preferences_saved=False,
+        companies_avoided=False,
+    )
+
+
 async def test_no_jobs_is_an_empty_page(database: Database, american: UUID) -> None:
-    assert await read(database, american) == OpenJobsPage(jobs=(), total=0, next_cursor=None)
+    assert await read(database, american) == nothing_to_show()
 
 
 @pytest.mark.parametrize(
@@ -333,9 +348,7 @@ async def test_a_page_after_everything_is_gone_is_empty(
     for job_id in jobs:
         await decide(database, american, job_id, "skip")
 
-    assert await read(database, american, first.next_cursor) == OpenJobsPage(
-        jobs=(), total=0, next_cursor=None
-    )
+    assert await read(database, american, first.next_cursor) == nothing_to_show()
 
 
 def encoded(**content: object) -> str:
@@ -401,9 +414,7 @@ async def test_a_cursor_longer_than_the_limit_is_refused_whatever_it_holds(
     longest, too_long = padded_cursor(200), padded_cursor(204)
 
     assert (len(longest), len(too_long)) == (200, 204)
-    assert await read(database, american, longest) == OpenJobsPage(
-        jobs=(), total=0, next_cursor=None
-    )
+    assert await read(database, american, longest) == nothing_to_show()
     with pytest.raises(InvalidCursorError):
         await read(database, american, too_long)
 
@@ -414,11 +425,9 @@ async def test_page_and_total_come_from_one_consistent_read(
     job_id = await add_job(database, board_id, "Gardener")
     count = db_open_jobs.count_open_jobs
 
-    async def decide_first(
-        session: AsyncSession, account_id: UUID, markets: Sequence[Market]
-    ) -> int:
+    async def decide_first(session: AsyncSession, account_id: UUID, job_filter: JobFilter) -> int:
         await decide(database, account_id, job_id, "skip")
-        return await count(session, account_id, markets)
+        return await count(session, account_id, job_filter)
 
     monkeypatch.setattr(db_open_jobs, "count_open_jobs", decide_first)
 
@@ -446,7 +455,7 @@ async def test_countries_must_be_chosen_and_confirmed(database: Database, accoun
         await read(database, account_id)
 
     proposal = ProposedFact(value=Markets(markets=frozenset({"us"})), evidence="Austin")
-    await propose_resume_facts(account_id, [proposal], database=database)
+    await propose_facts(account_id, [proposal], database=database)
 
     with pytest.raises(NoMarketsChosenError):
         await read(database, account_id)

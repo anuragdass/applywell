@@ -38,7 +38,6 @@ from applywell.services.profile import (
     find_missing_basics,
     find_missing_work_eligibility,
     find_work_eligibility_to_ask,
-    propose_resume_facts,
     read_confirmed_facts,
     read_facts_including_unconfirmed,
     read_job_preferences,
@@ -57,6 +56,7 @@ from tests.conftest import (
     count_blocked_on_a_lock,
     eventually,
 )
+from tests.proposed_facts import propose_facts
 
 NAME = FullName(name="Jane Secretsmith")
 OTHER_NAME = FullName(name="Janet Otherperson")
@@ -91,7 +91,7 @@ def proposal(value: ProposableValue, evidence: str = "Secret quote") -> Proposed
 
 
 async def propose(database: Database, account_id: UUID, value: ProposableValue) -> Fact:
-    [fact] = await propose_resume_facts(account_id, [proposal(value)], database=database)
+    [fact] = await propose_facts(account_id, [proposal(value)], database=database)
     return fact
 
 
@@ -165,9 +165,7 @@ async def test_the_same_value_with_other_evidence_is_a_new_proposal(
 ) -> None:
     first = await propose(database, account_id, NAME)
 
-    [second] = await propose_resume_facts(
-        account_id, [proposal(NAME, "another quote")], database=database
-    )
+    [second] = await propose_facts(account_id, [proposal(NAME, "another quote")], database=database)
 
     assert second.id != first.id
     assert await stored(database, account_id) == (second,)
@@ -237,7 +235,7 @@ async def test_a_proposal_never_changes_what_the_person_confirmed(
         proposed = await propose(database, account_id, NAME)
         kept = await confirm_fact(account_id, proposed.id, database=database)
 
-    offered = await propose_resume_facts(account_id, [proposal(OTHER_NAME)], database=database)
+    offered = await propose_facts(account_id, [proposal(OTHER_NAME)], database=database)
 
     assert offered == ()
     assert await read_confirmed_facts(account_id, database=database) == (kept,)
@@ -260,7 +258,7 @@ async def test_a_newer_proposal_replaces_an_unconfirmed_one_under_a_new_id(
 async def test_the_first_of_two_proposals_for_one_fact_is_kept(
     database: Database, account_id: UUID
 ) -> None:
-    offered = await propose_resume_facts(
+    offered = await propose_facts(
         account_id,
         [proposal(NAME, "first"), proposal(PHONE), proposal(OTHER_NAME, "second")],
         database=database,
@@ -271,7 +269,7 @@ async def test_the_first_of_two_proposals_for_one_fact_is_kept(
 
 
 async def test_no_proposals_change_nothing(database: Database, account_id: UUID) -> None:
-    assert await propose_resume_facts(account_id, [], database=database) == ()
+    assert await propose_facts(account_id, [], database=database) == ()
     assert await stored(database, account_id) == ()
 
 
@@ -376,9 +374,7 @@ async def test_repeating_a_save_reads_back_only_the_accounts_own_fact(
 async def test_repeating_a_proposal_reads_back_only_the_accounts_own_fact(
     database: Database, account_id: UUID, other_id: UUID
 ) -> None:
-    [theirs] = await propose_resume_facts(
-        account_id, [proposal(NAME, "their quote")], database=database
-    )
+    [theirs] = await propose_facts(account_id, [proposal(NAME, "their quote")], database=database)
     mine = await propose(database, other_id, OTHER_NAME)
 
     repeated = await propose(database, other_id, OTHER_NAME)
@@ -426,9 +422,9 @@ async def test_a_proposal_racing_the_persons_entry_always_loses(
 ) -> None:
     for _ in range(10):
         await asyncio.gather(
-            propose_resume_facts(account_id, [proposal(NAME)], database=database),
+            propose_facts(account_id, [proposal(NAME)], database=database),
             save_user_fact(account_id, OTHER_NAME, database=database),
-            propose_resume_facts(account_id, [proposal(NAME)], database=database),
+            propose_facts(account_id, [proposal(NAME)], database=database),
         )
 
         [kept] = await stored(database, account_id)
@@ -446,7 +442,7 @@ async def test_batches_in_opposite_orders_do_not_deadlock(
 
     await asyncio.gather(
         *(
-            propose_resume_facts(account_id, offered, database=database)
+            propose_facts(account_id, offered, database=database)
             for offered in [batch, batch[::-1]] * 8
         )
     )
@@ -459,7 +455,7 @@ async def test_nothing_is_saved_for_an_account_that_does_not_exist(database: Dat
 
     for attempt in (
         save_user_fact(gone, NAME, database=database),
-        propose_resume_facts(gone, [proposal(NAME)], database=database),
+        propose_facts(gone, [proposal(NAME)], database=database),
         confirm_fact(gone, uuid4(), database=database),
         remove_fact(gone, uuid4(), database=database),
     ):
@@ -538,7 +534,7 @@ async def test_a_save_and_a_resume_proposal_at_once_do_not_deadlock(
     proposals = [proposal(value) for value in VALUES]
     writers: dict[str, Callable[[], Coroutine[None, None, object]]] = {
         "save": lambda: save_basics(account_id, BASICS, database=database),
-        "proposal": lambda: propose_resume_facts(account_id, proposals, database=database),
+        "proposal": lambda: propose_facts(account_id, proposals, database=database),
     }
     second = next(name for name in writers if name != first)
     # Holding a fact from the middle of the order stops the first writer after its first rows.
@@ -645,7 +641,7 @@ async def test_the_answers_are_saved_together_or_not_at_all(
 
 async def test_a_proposal_cannot_create_an_answer(database: Database, account_id: UUID) -> None:
     with pytest.raises(ValidationError):
-        await propose_resume_facts(
+        await propose_facts(
             account_id,
             [ProposedFact.model_validate({"value": US_ANSWER, "evidence": "Secret quote"})],
             database=database,
@@ -757,9 +753,7 @@ async def test_answers_saved_next_to_a_resume_proposal_do_not_deadlock(
     database: Database, account_id: UUID, first: str
 ) -> None:
     async def proposing() -> None:
-        await propose_resume_facts(
-            account_id, [proposal(value) for value in VALUES], database=database
-        )
+        await propose_facts(account_id, [proposal(value) for value in VALUES], database=database)
 
     async def saving() -> None:
         await save_work_eligibility(account_id, ANSWERS, database=database)

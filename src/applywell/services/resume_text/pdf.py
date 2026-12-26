@@ -8,7 +8,8 @@ from applywell.schemas.resumes import ResumeLimits, ResumeProblem
 from applywell.services.resume_text.cleaning import clean_text
 from applywell.services.resume_text.document import Document
 from applywell.services.resume_text.errors import ResumeTextError
-from applywell.services.resume_text.pdf_gaps import with_gaps
+from applywell.services.resume_text.pdf_direction import get_textpage
+from applywell.services.resume_text.pdf_order import page_text
 
 _PASSWORD_ERRORS = frozenset({raw.FPDF_ERR_PASSWORD, raw.FPDF_ERR_SECURITY})
 # PDFium reports a word hyphenated across two lines with this control character.
@@ -33,9 +34,10 @@ def _read(pdf: pypdfium2.PdfDocument, limits: ResumeLimits) -> Document:
     length = 0
     for index in range(page_count):
         page = pdf[index]
-        textpage = page.get_textpage()
-        extracted = with_gaps(page, textpage, textpage.get_text_bounded())
-        texts.append(clean_text(extracted.replace(_HYPHENATED_BREAK, "-\n")))
+        textpage = get_textpage(pdf, page)
+        # Replaced before the layout is read, so that the next line starts a word of its own.
+        stored = textpage.get_text_bounded().replace(_HYPHENATED_BREAK, "-\n")
+        texts.append(clean_text(page_text(page, textpage, stored)))
         length += len(texts[-1])
         if length > limits.max_characters:
             raise ResumeTextError(ResumeProblem.TOO_LARGE)

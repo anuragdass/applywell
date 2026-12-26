@@ -102,6 +102,7 @@
   {{ icon(icon_name, size="lg") }}
   <p class="empty__title">{{ title }}</p>
   <p class="empty__message">{{ message }}</p>
+  {% if caller is defined %}{{ caller() }}{% endif %}
 </div>
 {% endmacro %}
 

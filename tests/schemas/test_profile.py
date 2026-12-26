@@ -8,9 +8,7 @@ from applywell.schemas.profile import (
     CITIES_MAX_COUNT,
     COMPANIES_TO_AVOID_MAX_COUNT,
     EVIDENCE_MAX_LENGTH,
-    NAME_MAX_LENGTH,
     ROLES_MAX_COUNT,
-    SHORT_NAME_MAX_LENGTH,
     SINGLE_VALUE_KINDS,
     SKIPPABLE_KINDS,
     BasicFact,
@@ -29,6 +27,7 @@ from applywell.schemas.profile import (
     WorkEligibilityKind,
     work_eligibility_kind,
 )
+from applywell.schemas.profile_text import NAME_MAX_LENGTH, SHORT_NAME_MAX_LENGTH
 from applywell.services.resume_text.cleaning import clean_text
 
 

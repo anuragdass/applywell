@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 from uuid import UUID
 
@@ -10,8 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from applywell.db.accounts import lock_account, require_account
 from applywell.db.events import publish_event
 from applywell.db.models import ResumeRecord
+from applywell.db.profile_facts import discard_unconfirmed_resume_facts, replace_resume_facts
 from applywell.schemas.events import ResumeChanged
+from applywell.schemas.profile import ConfirmedFact, ProposedFact
+from applywell.schemas.resume_facts import DroppedFact
 from applywell.schemas.stored_resumes import (
+    DroppedFromReading,
     NewResume,
     ReadingWait,
     ResumeClaim,
@@ -89,6 +93,8 @@ async def keep_resume(
                 select(*_SUMMARY).where(ResumeRecord.account_id == account_id)
             )
             return _stored(ResumeSummary, unchanged.one(), account_id)
+    else:
+        await discard_unconfirmed_resume_facts(session, account_id)
     summary = _stored(ResumeSummary, row, account_id)
     await publish_event(session, account_id, ResumeChanged())
     return summary
@@ -116,6 +122,16 @@ async def load_resume_reading(session: AsyncSession, account_id: UUID) -> Resume
     return None if row is None else _stored(ResumeReading, row, account_id)
 
 
+async def load_dropped_facts(session: AsyncSession, account_id: UUID) -> tuple[DroppedFact, ...]:
+    result = await session.execute(
+        select(ResumeRecord.facts["dropped"].label("dropped")).where(
+            ResumeRecord.account_id == account_id, ResumeRecord.read_at.is_not(None)
+        )
+    )
+    row = result.one_or_none()
+    return () if row is None else _stored(DroppedFromReading, row, account_id).dropped
+
+
 async def remove_resume(session: AsyncSession, account_id: UUID, resume_id: UUID) -> bool:
     """False when another file has taken the place of the one asked for, and is kept."""
     await require_account(session, account_id)
@@ -125,6 +141,7 @@ async def remove_resume(session: AsyncSession, account_id: UUID, resume_id: UUID
         .returning(ResumeRecord.id)
     )
     if removed is not None:
+        await discard_unconfirmed_resume_facts(session, account_id)
         await publish_event(session, account_id, ResumeChanged())
         return True
     stored = select(ResumeRecord.id).where(ResumeRecord.account_id == account_id)
@@ -182,9 +199,14 @@ async def load_claimed_resume_file(session: AsyncSession, claim: ResumeClaim) ->
 
 
 async def finish_resume_reading(
-    session: AsyncSession, claim: ResumeClaim, reading: ResumeReading
+    session: AsyncSession,
+    claim: ResumeClaim,
+    reading: ResumeReading,
+    new_facts: Callable[[Sequence[ConfirmedFact]], Sequence[ProposedFact]],
 ) -> bool:
-    return await _write_claimed(
+    # So that nobody saves a fact between the reading of the confirmed ones and the offer.
+    await lock_account(session, claim.account_id, one_at_a_time=True)
+    finished = await _update_claimed(
         session,
         claim,
         {
@@ -195,6 +217,12 @@ async def finish_resume_reading(
             "unfinished_claims": 0,
         },
     )
+    if not finished:
+        return False
+    await replace_resume_facts(session, claim.account_id, new_facts)
+    # Publishing holds its lock until commit, so it comes after the facts.
+    await publish_event(session, claim.account_id, ResumeChanged())
+    return True
 
 
 async def fail_resume_reading(
@@ -245,6 +273,15 @@ def _held_by(claim: ResumeClaim) -> tuple[ColumnElement[bool], ...]:
 async def _write_claimed(
     session: AsyncSession, claim: ResumeClaim, changes: dict[str, object]
 ) -> bool:
+    if not await _update_claimed(session, claim, changes):
+        return False
+    await publish_event(session, claim.account_id, ResumeChanged())
+    return True
+
+
+async def _update_claimed(
+    session: AsyncSession, claim: ResumeClaim, changes: dict[str, object]
+) -> bool:
     if not await lock_account(session, claim.account_id):
         return False
     written = await session.scalar(
@@ -253,10 +290,7 @@ async def _write_claimed(
         .values(**changes, leased_until=None)
         .returning(ResumeRecord.id)
     )
-    if written is None:
-        return False
-    await publish_event(session, claim.account_id, ResumeChanged())
-    return True
+    return written is not None
 
 
 def _stored[ModelT: BaseModel](model: type[ModelT], row: object, sought_id: UUID) -> ModelT:

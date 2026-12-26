@@ -1518,6 +1518,10 @@ html:not(.can-upload) .file[data-view="empty"]:not([data-state]) .file__body {
   text-wrap: balance;
 }
 
+.empty .button-row {
+  margin-top: var(--space-2);
+}
+
 .badge {
   flex: none;
   max-width: 100%;
@@ -1952,6 +1956,10 @@ html:not(.can-copy) .command .button {
   .button-row:not(.button-row--stacked) {
     flex-flow: row wrap;
     align-items: flex-start;
+  }
+
+  .empty .button-row:not(.button-row--stacked) {
+    justify-content: center;
   }
 
   .job__reasons,
