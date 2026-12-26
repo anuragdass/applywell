@@ -24,8 +24,8 @@ from applywell.services.resume_reading import read_claimed_resume
 from applywell.services.resumes import keep_resume
 from applywell.web.resume_wording import FIRST_FILE, NEW_FILE, REPLACED_MEANWHILE, STATE_SENTENCES
 from tests.conftest import eventually
-from tests.services.reading_samples import ANSWER, FILES
-from tests.services.resume_facts.fake_model import UseModel, reply
+from tests.services.reading_samples import ANSWER, FILES, ITEMS
+from tests.services.resume_facts.fake_model import UseModel, items_reply, reply
 from tests.tcp_link import TcpLink
 from tests.web.conftest import RunningApp
 from tests.web.resume_uploads import PATH, account_of, stored
@@ -70,7 +70,7 @@ async def read(
         update={"llm_model": "groq:openai/gpt-oss-120b", "llm_api_key": SecretStr("a-key")}
     )
     held = await claim(app)
-    use_model(reply(answer), meanwhile=meanwhile, failure=failure)
+    use_model(reply(answer), items_reply(*ITEMS), meanwhile=meanwhile, failure=failure)
     await read_claimed_resume(held, database=app.context.database, settings=settings)
 
 

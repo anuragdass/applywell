@@ -2,7 +2,14 @@
 
 from collections.abc import Callable
 
-from applywell.schemas.resume_answer import NamedList, ResumeAnswer, StatedValue
+from applywell.schemas.resume_answer import (
+    Education,
+    ItemKind,
+    Position,
+    ResumeAnswer,
+    ResumeItems,
+    StatedValue,
+)
 from applywell.schemas.resume_facts import (
     CheckedResume,
     DropReason,
@@ -17,68 +24,183 @@ from applywell.services.resume_facts.contacts import (
     find_emails,
     find_links,
     find_phones,
+    is_bare,
     link_kind,
     phone_key,
 )
-from applywell.services.resume_facts.dates import is_only_dates
 from applywell.services.resume_facts.education import check_education
 from applywell.services.resume_facts.entries import Entries
 from applywell.services.resume_facts.experience import Experience
+from applywell.services.resume_facts.headings import Section
+from applywell.services.resume_facts.names import NameChecker, ProvenItems
 from applywell.services.resume_facts.proof import Proof, unique
+from applywell.services.resume_facts.skill_lines import SkillLineFinder
 from applywell.services.resume_facts.text_index import Span, comparison_key
-from applywell.services.resume_facts.wording import (
-    holds_a_list,
-    holds_several_fields,
-    names_a_school,
-)
 from applywell.services.resume_text.cleaning import comparable_link
 
-# A certification's own name may hold a comma.
-_LISTED_APART = frozenset({FactPart.SKILL, FactPart.LANGUAGE})
+
+def check_answer(
+    answer: ResumeAnswer, resume_text: str, items: ResumeItems | None = None
+) -> CheckedResume:
+    return ResumeCheck(answer, resume_text).finish(items)
 
 
-def check_answer(answer: ResumeAnswer, resume_text: str) -> CheckedResume:
-    return _Checker(Proof(resume_text)).check(answer)
+class ResumeCheck:
+    """The checks of the first answer, which say what lines a second one is asked about."""
 
-
-class _Checker:
-    def __init__(self, proof: Proof) -> None:
-        self.proof = proof
-
-    def check(self, answer: ResumeAnswer) -> CheckedResume:
-        text = self.proof.index.text
-        full_name = self._stated(FactPart.FULL_NAME, answer.full_name)
-        email = self._contact(FactPart.EMAIL, answer.email, find_emails(text), email_key)
-        phone = self._contact(FactPart.PHONE, answer.phone, find_phones(text), phone_key)
-        residence = self._residence(answer)
-        links = self._links(answer)
-        entries = Entries(self.proof, (*answer.experience, *answer.education))
-        experience = Experience(self.proof, entries, answer.experience).check()
-        education = check_education(self.proof, entries, answer.education)
-        # An employer, title or school is not also a skill, however the model files it.
-        taken = frozenset(
-            comparison_key(value)
-            for value in (
-                *(job.employer for job in experience),
-                *(position.title for job in experience for position in job.positions),
-                *(study.institution for study in education),
+    def __init__(self, answer: ResumeAnswer, resume_text: str) -> None:
+        self.proof = proof = Proof(resume_text)
+        text = proof.index.text
+        emails, phones, urls = find_emails(text), find_phones(text), find_links(text)
+        self.full_name = self._stated(FactPart.FULL_NAME, answer.full_name)
+        self.email = self._contact(FactPart.EMAIL, answer.email, emails, email_key)
+        self.phone = self._contact(FactPart.PHONE, answer.phone, phones, phone_key)
+        self.residence = self._residence(answer)
+        self.links = self._links(answer, urls)
+        entries = Entries(proof, (*answer.experience, *answer.education))
+        work = Experience(proof, entries, answer.experience)
+        self.experience = work.check()
+        work.count_unattached_bullets()
+        self.education = check_education(proof, entries, answer.education)
+        self.names = NameChecker(proof, self._taken())
+        self.certifications = self.names.check(FactPart.CERTIFICATION, answer.certifications)
+        self.languages = self.names.check(FactPart.LANGUAGE, answer.languages)
+        # Headed lists that no model pointed at must not make an empty answer look usable.
+        answered = any(
+            (
+                self.full_name,
+                self.email,
+                self.phone,
+                self.residence,
+                self.links,
+                self.experience,
+                self.education,
+                *(group.first_line for group in answer.skills),
+                *(group.names for group in (*answer.certifications, *answer.languages)),
             )
-            if value
         )
+        self.finder = SkillLineFinder(proof)
+        self.lines = self.finder.find(
+            answer.skills,
+            entries=self._entry_lines(answer),
+            contacts=self._contact_parts(answer, (*emails, *phones), urls),
+            with_headed=answered,
+        )
+
+    @property
+    def skill_lines(self) -> str:
+        """What the second answer is to take apart, or nothing."""
+        return self.finder.text_of(self.lines)
+
+    def finish(self, items: ResumeItems | None) -> CheckedResume:
+        """`items` is None if there were no lines to ask about, or no usable answer."""
+        proven = ProvenItems()
+        if items is not None:
+            proven = self.names.prove(
+                items.items,
+                self.finder.sent(self.lines),
+                withheld=self.finder.withheld(self.lines),
+                headings=self.lines.headings,
+            )
+        skills = proven.facts.get(FactPart.SKILL, ())
+        certifications = self._merged(self.certifications, proven, FactPart.CERTIFICATION)
+        languages = self._merged(self.languages, proven, FactPart.LANGUAGE)
+        self._count_unread(proven, items, skills)
+        headed = {
+            section
+            for number, section in enumerate(self.proof.sections, 1)
+            if number not in self.lines.subheadings
+        }
+        for section, part, kept in (
+            (Section.CERTIFICATIONS, FactPart.CERTIFICATION, certifications),
+            (Section.LANGUAGES, FactPart.LANGUAGE, languages),
+        ):
+            if section in headed and not kept:
+                self.proof.drop(part, DropReason.LIST_NOT_READ)
         return CheckedResume(
-            full_name=full_name,
-            email=email,
-            phone=phone,
-            residence=residence,
-            links=links,
-            experience=experience,
-            education=education,
-            skills=self._names(FactPart.SKILL, answer.skills, taken),
-            certifications=self._names(FactPart.CERTIFICATION, answer.certifications, taken),
-            languages=self._names(FactPart.LANGUAGE, answer.languages, taken),
+            full_name=self.full_name,
+            email=self.email,
+            phone=self.phone,
+            residence=self.residence,
+            links=self.links,
+            experience=self.experience,
+            education=self.education,
+            skills=skills,
+            certifications=certifications,
+            languages=languages,
             instructions_found=self.proof.instructions_found,
             dropped=tuple(self.proof.dropped),
         )
+
+    def _merged(
+        self, first: tuple[Fact, ...], proven: ProvenItems, part: FactPart
+    ) -> tuple[Fact, ...]:
+        """The second answer wins over the first for what it saw."""
+        kind: ItemKind = "spoken_language" if part is FactPart.LANGUAGE else "certification"
+        kept = (
+            fact for fact in first if kind in proven.kinds.get(comparison_key(fact.value), {kind})
+        )
+        return unique((*kept, *proven.facts.get(part, ())), lambda fact: comparison_key(fact.value))
+
+    def _taken(self) -> frozenset[str]:
+        """What a job, a course or a home already states is not also a skill."""
+        positions = tuple(position for job in self.experience for position in job.positions)
+        stated = (
+            *(job.employer for job in self.experience),
+            *(position.title for position in positions),
+            *(position.location for position in positions),
+            *(highlight.value for position in positions for highlight in position.highlights),
+            *(study.institution for study in self.education),
+            *((self.residence.city, self.residence.country) if self.residence else ()),
+        )
+        return frozenset(comparison_key(value) for value in stated if value)
+
+    def _entry_lines(self, answer: ResumeAnswer) -> set[int]:
+        """The lines that the answer gives to a job or a course."""
+        claims: tuple[Position | Education, ...] = (*answer.experience, *answer.education)
+        last = len(self.proof.lines.spans)
+        lines = {job.employer_line for job in answer.experience}
+        for claim in claims:
+            lines.update(range(max(claim.first_line, 1), min(claim.last_line, last) + 1))
+        return lines
+
+    def _contact_parts(
+        self, answer: ResumeAnswer, reached: tuple[Candidate, ...], urls: tuple[Candidate, ...]
+    ) -> list[Span]:
+        """The ways to reach the person, and their name, wherever they are written."""
+        own = {comparable_link(link.url) for link in self.links}
+        # "node.js" reads as a web address too: a bare name is one only if it is the person's.
+        parts = [
+            found.span
+            for found in (
+                *reached,
+                *(url for url in urls if url.key in own or not is_bare(url.written)),
+            )
+        ]
+        name = answer.full_name
+        span = self.proof.lines.span(name.line, name.line) if name else None
+        if name and span and (place := self.proof.index.find_words(name.value, span)):
+            parts.append(place)
+        return parts
+
+    def _count_unread(
+        self, proven: ProvenItems, items: ResumeItems | None, skills: tuple[Fact, ...]
+    ) -> None:
+        """What a list may hold and no skill stands for. No skills are never left unsaid."""
+        unread = self.lines.claimed
+        if items is not None:
+            unread += self.finder.unread(self.lines, proven.places)
+        refused = sum(
+            drop.part is FactPart.SKILL and drop.reason is DropReason.PRIVATE_DETAIL
+            for drop in self.proof.dropped
+        )
+        for _ in range(self.lines.private - refused):
+            self.proof.drop(FactPart.SKILL, DropReason.PRIVATE_DETAIL)
+        counted = any(drop.part is FactPart.SKILL for drop in self.proof.dropped)
+        if not unread and self.lines.expected and not skills and not counted:
+            unread = 1
+        for _ in range(unread):
+            self.proof.drop(FactPart.SKILL, DropReason.LIST_NOT_READ)
 
     def _stated(self, part: FactPart, claim: StatedValue | None) -> Fact | None:
         if claim is None or not claim.value or not (span := self.proof.line(part, claim.line)):
@@ -134,8 +256,9 @@ class _Checker:
             return None
         return Residence(city=city, country=country, evidence=self.proof.evidence(span))
 
-    def _links(self, answer: ResumeAnswer) -> tuple[LinkFact, ...]:
-        candidates = find_links(self.proof.index.text)
+    def _links(
+        self, answer: ResumeAnswer, candidates: tuple[Candidate, ...]
+    ) -> tuple[LinkFact, ...]:
         links: list[LinkFact] = []
         for claim in answer.links:
             if not claim.url:
@@ -148,38 +271,3 @@ class _Checker:
                 kind = link_kind(url, claim.kind)
                 links.append(LinkFact(kind=kind, url=url, evidence=self.proof.evidence(span)))
         return unique(links, lambda link: comparable_link(link.url))
-
-    def _names(
-        self, part: FactPart, groups: list[NamedList], taken: frozenset[str]
-    ) -> tuple[Fact, ...]:
-        facts: list[Fact] = []
-        for group in groups:
-            lines = self.proof.lines
-            spans = [span for n in group.lines if (span := lines.span(n, n))]
-            if together := lines.run(group.lines):
-                spans.append(together)
-            for name in filter(None, group.names):
-                match self._name(part, name, spans, taken):
-                    case DropReason() as reason:
-                        self.proof.drop(part, reason)
-                    case Fact() as fact:
-                        facts.append(fact)
-        return unique(facts, lambda fact: comparison_key(fact.value))
-
-    def _name(
-        self, part: FactPart, name: str, spans: list[Span], taken: frozenset[str]
-    ) -> Fact | DropReason:
-        index = self.proof.index
-        place = next((found for span in spans if (found := index.find_words(name, span))), None)
-        if not place:
-            return DropReason.VALUE_NOT_ON_LINES
-        written = index.written(place)
-        if self.proof.states_private_matter(place, written):
-            return DropReason.PRIVATE_DETAIL
-        if comparison_key(written) in taken:
-            return DropReason.ALREADY_ANOTHER_FACT
-        if holds_several_fields(written) or (part in _LISTED_APART and holds_a_list(written)):
-            return DropReason.MORE_THAN_ONE_FACT
-        if is_only_dates(written) or (part is FactPart.CERTIFICATION and names_a_school(written)):
-            return DropReason.WRONG_KIND
-        return Fact(value=written, evidence=self.proof.evidence(index.lines(place)))

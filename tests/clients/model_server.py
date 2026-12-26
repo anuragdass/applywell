@@ -4,7 +4,7 @@ import threading
 import time
 from collections.abc import Generator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socket import socket
 from typing import Literal, override
@@ -29,6 +29,8 @@ class ModelServer:
     finish: str | None = NORMAL_FINISH
     refusal: str | None = None
     tool_name: str = "Job"
+    # The answer to a resume's second question, about the items of its lists.
+    items: str | None = None
     status: int = 200
     later_statuses: list[int] = field(default_factory=list)
     error: dict[str, object] = field(default_factory=lambda: {"message": "broken"})
@@ -191,7 +193,10 @@ def model_server() -> Generator[ModelServer]:
                 return
             reply = server.body
             if reply is None:
-                reply = server.reply(self.path, bool(body.get("tools")))
+                asked = server
+                if server.items is not None and "</lines-" in json.dumps(body):
+                    asked = replace(server, answer=server.items, tool_name="ResumeItems")
+                reply = asked.reply(self.path, bool(body.get("tools")))
             data = json.dumps(reply).encode()
             self.send_response(server.status)
             self.send_header("content-type", "application/json")

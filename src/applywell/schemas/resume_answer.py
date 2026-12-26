@@ -5,7 +5,7 @@ bad item costs only that item. A provider that enforces a schema would otherwise
 answer. A list far longer than any resume needs is the exception: it is not a copy.
 """
 
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import (
     AfterValidator,
@@ -126,7 +126,9 @@ class Position(Answer):
     dates: Text = Field(default="", description=DATES)
     highlights: Highlights = Field(
         default_factory=list,
-        description="The line numbers of each bullet or duty, such as [[14], [15, 16]]",
+        description="Line numbers of every duty or achievement in this job, one list for each, "
+        "such as [[14], [15, 16]]. Leave out only those whose line starts with a mark such as "
+        "• or -",
     )
 
 
@@ -148,7 +150,19 @@ class NamedList(Answer):
     """Names that are written together, such as one line of skills."""
 
     lines: LineNumbers = Field(default_factory=list, description="Their line numbers")
-    names: Names = Field(default_factory=list, description="Each name")
+    names: Names = Field(
+        default_factory=list,
+        description="Each name alone, never a group's label",
+    )
+
+
+class SkillList(Answer):
+    """Where skills stand."""
+
+    first_line: Line = Field(
+        default=0, description="First line of a skills list, section or sentence naming skills"
+    )
+    last_line: Line = Field(default=0, description="Its last line")
 
 
 class ResumeAnswer(Answer):
@@ -176,8 +190,8 @@ class ResumeAnswer(Answer):
     education: Annotated[list[Education], Objects, _at_most(20)] = Field(
         default_factory=list, description="Education"
     )
-    skills: Annotated[list[NamedList], Objects, _at_most(50)] = Field(
-        default_factory=list, description="Skills"
+    skills: Annotated[list[SkillList], Objects, _at_most(50)] = Field(
+        default_factory=list, description="Where skills are listed or named"
     )
     certifications: Annotated[list[NamedList], Objects, _at_most(50)] = Field(
         default_factory=list, description="Certifications"
@@ -188,7 +202,34 @@ class ResumeAnswer(Answer):
 
     @model_validator(mode="after")
     def _names_are_few_in_all(self) -> Self:
-        groups = (*self.skills, *self.certifications, *self.languages)
+        groups = (*self.certifications, *self.languages)
         if sum(len(group.names) for group in groups) > MAX_NAMES_IN_ALL:
             raise ValueError(f"has more than {MAX_NAMES_IN_ALL} names")
         return self
+
+
+type ItemKind = Literal["skill", "spoken_language", "certification", "other"]
+
+
+class ResumeItem(Answer):
+    """One item of the lines, copied exactly as written."""
+
+    text: str = Field(
+        description="The item copied character for character, with its brackets; an item "
+        "wrapped over two lines is written as one"
+    )
+    kind: ItemKind = Field(
+        description="skill: a tool, technology, method or ability. spoken_language: a human "
+        "language. certification: a certificate or licence. other: hobbies, awards, places, "
+        "people, personal details, duties, anything else"
+    )
+
+
+class ResumeItems(Answer):
+    """Every item in these resume lines."""
+
+    items: Annotated[list[ResumeItem], _at_most(MAX_NAMES_IN_ALL)] = Field(
+        description="All items in order. Group labels such as 'Databases:' or 'Tools & Equipment' "
+        "and section headings are not items, unless the label itself is a skill, such as "
+        "'Python: Django, Flask'"
+    )

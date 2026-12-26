@@ -35,7 +35,7 @@ async def test_columns_stay_apart_and_right_aligned_dates_stay_on_their_line() -
     resume = await read_resume(pdf(Page([*sidebar, *main])))
 
     assert resume.text == (
-        "Skills\nPython\nPostgreSQL\nEngineer, Example Labs 2021 - 2024\nBuilt the billing system"
+        "Skills\nPython\nPostgreSQL\nEngineer, Example Labs\t2021 - 2024\nBuilt the billing system"
     )
 
 
@@ -210,3 +210,86 @@ async def test_more_text_than_the_limit_is_refused() -> None:
     document = pdf(Page(lines_down(50, 780, "Example " * 10, "Example " * 10)))
 
     await assert_refused(document, ResumeProblem.TOO_LARGE, ResumeLimits(max_characters=100))
+
+
+async def test_a_table_of_skills_keeps_each_label_apart_from_its_skills() -> None:
+    rows = [
+        Line(40, 780, "Wood & Joints"),
+        Line(140, 780, "Oak, Ash, C+,"),
+        Line(140, 764, "No.8 screws, M/T"),
+        Line(40, 748, "Finish:"),
+        Line(140, 748, "shellac, wax"),
+        Line(40, 732, "Glue"),
+    ]
+
+    resume = await read_resume(pdf(Page(rows)))
+
+    assert resume.text == (
+        "Wood & Joints\tOak, Ash, C+,\nNo.8 screws, M/T\nFinish:\tshellac, wax\nGlue"
+    )
+
+
+def words_at(y: int, space: int, *words: str) -> list[Line]:
+    """Words of the invented font, which is half its size of 11 wide, with a set gap between."""
+    lines, x = [], 40
+    for word in words:
+        lines.append(Line(x, y, word))
+        x += round(len(word) * 5.5) + space
+    return lines
+
+
+@pytest.mark.parametrize("space", [6, 12])
+async def test_a_line_whose_spaces_are_all_stretched_alike_stays_a_sentence(space: int) -> None:
+    sentence = ("we", "moved", "the", "old", "system")
+
+    resume = await read_resume(pdf(Page(words_at(780, space, *sentence))))
+
+    assert resume.text == " ".join(sentence)
+
+
+async def test_a_gap_that_stands_out_from_the_others_on_its_line_is_kept() -> None:
+    row = [*words_at(780, 4, "Wood", "Shop"), Line(120, 780, "Saws, Lathe")]
+
+    resume = await read_resume(pdf(Page(row)))
+
+    assert resume.text == "Wood Shop\tSaws, Lathe"
+
+
+async def test_the_gap_after_a_bullet_is_no_gap_between_cells() -> None:
+    row = [Line(40, 780, "•"), Line(80, 780, "Ran the billing system")]
+
+    resume = await read_resume(pdf(Page(row)))
+
+    assert resume.text == "• Ran the billing system"
+
+
+async def test_characters_beyond_the_first_plane_do_not_move_a_gap() -> None:
+    row = [Line(40, 780, "\U0001d400\U0001d401 lead"), Line(200, 780, "Example Labs")]
+
+    resume = await read_resume(pdf(Page(row)))
+
+    assert resume.text == "\U0001d400\U0001d401 lead\tExample Labs"
+
+
+async def test_a_browser_s_table_is_parted_and_its_sentences_and_hindi_are_not() -> None:
+    html = """<meta charset="utf-8">
+    <style>body { font: 11pt serif } td { padding: 0 5.4pt }
+    p { width: 420px; text-align: justify }</style>
+    <table><tr><td>Wood &amp; Joints</td><td>Oak, Ash, M/T</td></tr>
+    <tr><td>Finish</td><td>shellac, wax</td></tr></table>
+    <p>We moved every one of the older billing services onto the new platform over one long
+    summer and then spent the autumn making sure that nothing at all had gone missing.</p>
+    <p>हिन्दी और अंग्रेज़ी में काम किया और टीम को संभाला</p>
+    """
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch()
+        page = await browser.new_page()
+        await page.set_content(html)
+        document = await page.pdf()
+        await browser.close()
+
+    resume = await read_resume(document)
+
+    table, prose = resume.text.split("We moved")
+    assert table == "Wood & Joints\tOak, Ash, M/T\nFinish\tshellac, wax\n"
+    assert "\t" not in prose

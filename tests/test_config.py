@@ -422,8 +422,8 @@ def test_inconsistent_setting_is_refused(
         load_settings()
 
 
-@pytest.mark.parametrize(("seconds", "fits"), [("224", True), ("225", False)])
-def test_a_model_call_and_a_parse_must_fit_in_a_slow_task(
+@pytest.mark.parametrize(("seconds", "fits"), [("112", True), ("112.5", False)])
+def test_two_model_calls_and_a_parse_must_fit_in_a_slow_task(
     monkeypatch: pytest.MonkeyPatch, seconds: str, fits: bool
 ) -> None:
     monkeypatch.setenv("LLM_MODEL", "ollama:made-up")
@@ -432,8 +432,9 @@ def test_a_model_call_and_a_parse_must_fit_in_a_slow_task(
     if fits:
         assert load_settings().slow_task_deadline_seconds == 240
         return
-    with pytest.raises(ConfigurationError, match="SLOW_TASK_DEADLINE_SECONDS must exceed"):
+    with pytest.raises(ConfigurationError) as refused:
         load_settings()
+    assert "SLOW_TASK_DEADLINE_SECONDS must exceed twice LLM_TIMEOUT_SECONDS" in str(refused.value)
 
 
 def test_by_default_a_hanging_model_and_its_fallback_fit_in_a_slow_task() -> None:

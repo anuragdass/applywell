@@ -42,8 +42,8 @@ from applywell.web.resume_wording import (
 from applywell.web.routes import resume
 from applywell.web.setup_steps import JOB_PREFERENCES
 from tests.conftest import delete_account, eventually
-from tests.services.reading_samples import ANSWER, FILES, stored_reading
-from tests.services.resume_facts.fake_model import UseModel, reply
+from tests.services.reading_samples import ANSWER, FILES, ITEMS, stored_reading
+from tests.services.resume_facts.fake_model import UseModel, items_reply, reply
 from tests.web.conftest import RunningApp, running_app
 from tests.web.markup import element, elements
 from tests.web.resume_uploads import (
@@ -417,10 +417,12 @@ async def test_a_reading_of_a_file_replaced_or_removed_meanwhile_writes_nothing(
         claimed = await claim(app)
 
         async def change_meanwhile() -> None:
+            if changed:
+                return
             seen.append(shown((await client.get(PATH)).text))
             changed.append((await change(client, token)).status_code)
 
-        use_model(reply(answer), meanwhile=change_meanwhile)
+        use_model(reply(answer), items_reply(*ITEMS), meanwhile=change_meanwhile)
         with suppress(NoFactsFoundError):
             await read_claimed_resume(claimed, database=app.context.database, settings=ai)
         page = await client.get(PATH)
