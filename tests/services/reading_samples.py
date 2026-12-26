@@ -32,6 +32,7 @@ ANSWER: dict[str, object] = {
     "experience": [entry(4, 5, 4, employer="Orchard Works", title="Gardener", dates="2019 - 2022")],
     "skills": [names(6, "Pruning", "Grafting")],
 }
+ITEMS = ("Pruning", "Grafting")
 FILES = {
     "pdf": pdf(Page(lines_down(50, 780, *LINES))),
     "docx": docx("".join(paragraph(line) for line in LINES)),

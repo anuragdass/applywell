@@ -3,24 +3,23 @@
 import re
 import unicodedata
 from bisect import bisect_left, bisect_right
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from itertools import pairwise
+from functools import cached_property
+from itertools import groupby, pairwise
 
-_PUNCTUATION_VARIANTS = str.maketrans(
-    {
-        **dict.fromkeys("\u2010\u2011\u2012\u2013\u2014\u2015\u2212", "-"),
-        **dict.fromkeys("\u2018\u2019\u2032", "'"),
-        **dict.fromkeys("\u201c\u201d\u2033", '"'),
-    }
-)
+from applywell.services.resume_facts.folding import fold
+from applywell.services.resume_facts.wording import opens_a_remark
+
 BULLETS = tuple("\u2022\u2023\u2043\u2219\u25aa\u25cf\u25e6*-\u2013")
 # A short quote can be anywhere; no more places than this are looked at.
 _MOST_PLACES = 50
+# A short value can stand inside very many words.
+_MOST_HITS = 1000
 _PARTS_OF_A_WORD = "+#%"
 _WORD_JOINERS = ".-'\u2019_\u2010\u2011"
 # A line that ends with one of these is unfinished.
-_CONNECTIVES = frozenset(
+CONNECTIVES = frozenset(
     {"&", "a", "across", "an", "and", "by", "for", "from", "in", "into", "of", "on", "or"}
     | {"the", "to", "using", "with"}
 )
@@ -39,8 +38,22 @@ class Span:
         return self.start < other.end and other.start < self.end
 
 
-def fold(text: str) -> str:
-    return unicodedata.normalize("NFKC", text).translate(_PUNCTUATION_VARIANTS).casefold()
+class Areas:
+    """Stretches of a text, asked whether another one touches any of them."""
+
+    def __init__(self, spans: Sequence[Span]) -> None:
+        self.starts: list[int] = []
+        self.ends: list[int] = []
+        for span in sorted(spans, key=lambda span: span.start):
+            if self.ends and span.start <= self.ends[-1]:
+                self.ends[-1] = max(self.ends[-1], span.end)
+            else:
+                self.starts.append(span.start)
+                self.ends.append(span.end)
+
+    def overlap(self, span: Span) -> bool:
+        index = bisect_left(self.starts, span.end) - 1
+        return index >= 0 and self.ends[index] > span.start
 
 
 def _clusters(text: str) -> Iterator[tuple[int, int]]:
@@ -66,14 +79,22 @@ def _breaks_a_word(text: str, index: int) -> bool:
     )
 
 
-def wraps(line: str, following: str) -> bool:
-    words = line.split()
-    rest = following.lstrip()
-    if not words or not rest:
+def ends_unfinished(text: str) -> bool:
+    """Whether its end shows by itself that more has to come."""
+    words = text.split()
+    if not words:
         return False
     last = words[-1]
     hyphenated = len(last) > 1 and last[-1] in "-\u2010" and last[-2].isalpha()
-    return hyphenated or rest[0].islower() or last.casefold() in _CONNECTIVES
+    ends_open = last.endswith("/") or text.rfind("(") > text.rfind(")")
+    return hyphenated or ends_open or last.casefold() in CONNECTIVES
+
+
+def wraps(line: str, following: str) -> bool:
+    rest = following.lstrip()
+    if not line.split() or not rest:
+        return False
+    return ends_unfinished(line) or rest[0].islower() or opens_a_remark(rest)
 
 
 class _Comparable:
@@ -118,6 +139,25 @@ class TextIndex:
             (kept, _Comparable(text, keep_line_hyphens=kept)) for kept in (False, True)
         )
 
+    @cached_property
+    def _blocks(self) -> tuple[list[int], list[int]]:
+        """Where each line starts, and the longest line of the unbroken run it stands in."""
+        starts: list[int] = []
+        widths: list[int] = []
+        position = 0
+        for _, run in groupby(self.text.split("\n"), key=lambda line: not line.strip()):
+            lines = list(run)
+            width = max(len(line.strip()) for line in lines)
+            for line in lines:
+                starts.append(position)
+                widths.append(width)
+                position += len(line) + 1
+        return starts, widths
+
+    def block_width(self, position: int) -> int:
+        starts, widths = self._blocks
+        return widths[bisect_right(starts, position) - 1]
+
     def occurrences(self, quote: str, within: Span | None = None) -> tuple[Span, ...]:
         needle = comparison_key(quote)
         if not needle:
@@ -141,6 +181,22 @@ class TextIndex:
     def is_excluded(self, span: Span) -> bool:
         return any(start <= span.start and span.end <= end for start, end in self.excluded)
 
+    def whole_words(self, value: str) -> Iterator[Span]:
+        """Every place where the value stands as whole words, found only as far as asked."""
+        if not any(map(str.isalnum, value)):
+            return
+        needle = comparison_key(value)
+        for kept, variant in self._variants:
+            position = variant.key.find(needle) if needle else -1
+            for _ in range(_MOST_HITS):
+                if position < 0:
+                    break
+                start = variant.starts[position]
+                span = Span(start, variant.ends[position + len(needle) - 1], kept)
+                if self.is_whole(span) and not self.is_excluded(span):
+                    yield span
+                position = variant.key.find(needle, position + 1)
+
     def find_words(self, value: str, within: Span) -> Span | None:
         """The value as whole words inside a span, never part of a longer word or number."""
         return next(iter(self.all_words(value, within)), None)
@@ -158,7 +214,7 @@ class TextIndex:
     def _whole(self, value: str, within: Span) -> Iterator[Span]:
         if not any(map(str.isalnum, value)):
             return iter(())
-        return (span for span in self.occurrences(value, within) if self._is_whole(span))
+        return (span for span in self.occurrences(value, within) if self.is_whole(span))
 
     def _crosses_a_blank_line(self, span: Span) -> bool:
         return any(not line.strip() for line in self.text[span.start : span.end].split("\n"))
@@ -188,7 +244,7 @@ class TextIndex:
         hyphen = "-" if span.line_hyphens_kept else ""
         return " ".join(_WORD_BREAK.sub(hyphen, piece).split())
 
-    def _is_whole(self, span: Span) -> bool:
+    def is_whole(self, span: Span) -> bool:
         return not (
             self._continues(span.start, span.start - 1, -1)
             or self._continues(span.end - 1, span.end, 1)

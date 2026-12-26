@@ -1,6 +1,7 @@
 import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
+from functools import partial
 from itertools import product
 from uuid import UUID
 
@@ -46,11 +47,12 @@ from tests.conftest import add_account, database_time, delete_account
 from tests.services.reading_samples import (
     ANSWER,
     FILES,
+    ITEMS,
     assert_due_in,
     stored_reading,
     upload,
 )
-from tests.services.resume_facts.fake_model import FakeModel, UseModel, reply
+from tests.services.resume_facts.fake_model import FakeModel, UseModel, items_reply, reply
 from tests.services.resume_text.files import encrypted
 
 PROVIDER = Provider.GROQ
@@ -107,7 +109,7 @@ def evidence_of(facts: CheckedResume) -> list[Evidence]:
 async def test_a_stored_file_becomes_read_with_its_facts_and_the_text_behind_them(
     database: Database, account_id: UUID, ai: Settings, use_model: UseModel, kind: str
 ) -> None:
-    model = use_model(reply(ANSWER))
+    model = use_model(reply(ANSWER), items_reply(*ITEMS))
     resume_id = await upload(database, account_id, kind)
 
     await read(database, resume_id, ai)
@@ -139,7 +141,8 @@ async def test_statements_about_pay_or_visas_are_not_in_the_saved_text(
         return ResumeText(format="pdf", text=text, page_count=1)
 
     monkeypatch.setattr(resume_reading, "read_resume", parsed)
-    use_model(reply({"skills": [{"lines": [3], "names": ["Pruning"]}]}))
+    answer: dict[str, object] = {"skills": [{"first_line": 3, "last_line": 3}]}
+    use_model(reply(answer), items_reply("Pruning"))
     resume_id = await upload(database, account_id)
 
     await read(database, resume_id, ai)
@@ -480,6 +483,36 @@ async def test_a_run_that_was_cut_off_or_broke_spends_an_attempt_and_ends_with_i
     await assert_final(database, resume_id, failure)
 
 
+async def test_a_run_stopped_between_the_two_model_calls_keeps_nothing_and_is_tried_again(
+    database: Database, account_id: UUID, ai: Settings, use_model: UseModel
+) -> None:
+    resume_id = await upload(database, account_id)
+    since = await database_time(database)
+    held = await claim(database, resume_id)
+    asked: list[None] = []
+
+    async def stop_at_the_second_call(deadline: asyncio.Timeout) -> None:
+        asked.append(None)
+        if len(asked) == 2:
+            deadline.reschedule(asyncio.get_running_loop().time())
+            await asyncio.sleep(60)
+
+    async def read_until_stopped() -> None:
+        async with asyncio.timeout(None) as deadline:
+            meanwhile = partial(stop_at_the_second_call, deadline)
+            use_model(reply(ANSWER), items_reply(*ITEMS), meanwhile=meanwhile)
+            await read_claimed_resume(held, database=database, settings=ai)
+
+    with pytest.raises(TimeoutError):
+        await read_until_stopped()
+    await record_overrun(held, database=database, settings=ai)
+
+    assert len(asked) == 2
+    await assert_due_in(database, resume_id, 60, attempts_spent=1, since=since)
+    stored = await stored_reading(database, resume_id)
+    assert (stored.facts, stored.extracted_text, stored.read_at) == (None, None, None)
+
+
 async def test_a_fault_of_our_reader_is_left_for_the_task_to_record(
     database: Database, account_id: UUID, ai: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -506,7 +539,8 @@ async def test_text_that_cannot_be_stored_is_a_recorded_outcome(
         return ResumeText(format="pdf", text="Skills: Pruning\n\x00", page_count=1)
 
     monkeypatch.setattr(resume_reading, "read_resume", parsed)
-    use_model(reply({"skills": [{"lines": [1], "names": ["Pruning"]}]}))
+    answer: dict[str, object] = {"skills": [{"first_line": 1, "last_line": 1}]}
+    use_model(reply(answer), items_reply("Pruning"))
     resume_id = await upload(database, account_id)
 
     with pytest.raises(ResumeTextError):
@@ -544,7 +578,7 @@ async def test_a_result_that_nobody_holds_the_claim_for_is_thrown_away(
         return resume
 
     monkeypatch.setattr(resume_reading, "read_resume", parsed_after_the_change)
-    use_model(reply(ANSWER))
+    use_model(reply(ANSWER), items_reply(*ITEMS))
     resume_id = await upload(database, account_id)
 
     await read(database, resume_id, ai)

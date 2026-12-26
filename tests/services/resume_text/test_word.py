@@ -47,7 +47,7 @@ async def test_headings_bullets_tables_and_breaks_are_read_in_order() -> None:
     assert resume.format == "docx"
     assert resume.page_count is None
     assert resume.text == (
-        "Experience\n• Built billing\n• Python\nPlain\nEngineer 2021\nExample\n"
+        "Experience\n• Built billing\n• Python\nPlain\nEngineer\t2021\nExample\n"
         "Language | Level\nहिन्दी | Native\nSkills\nGo\nWork\nExample Labs"
     )
 
@@ -153,7 +153,7 @@ async def test_alignment_tabs_and_special_characters_keep_words_apart() -> None:
 
     resume = await read_resume(docx(body))
 
-    assert resume.text == "Asha Testperson +91 00000 00000\ne-mail\nNext"
+    assert resume.text == "Asha Testperson\t+91 00000 00000\ne-mail\nNext"
 
 
 async def test_footnotes_and_endnotes_follow_the_document() -> None:

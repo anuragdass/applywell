@@ -354,12 +354,11 @@ class Settings(BaseSettings):
                 "RESUME_READING_RETRY_SECONDS must not exceed RESUME_READING_WAIT_SECONDS"
             )
         parse_seconds = ResumeLimits().timeout_seconds
-        if (
-            self.llm_model
-            and parse_seconds + self.llm_timeout_seconds >= self.slow_task_deadline_seconds
-        ):
+        # Reading a resume asks the model twice: for its facts, then for the items of its lists.
+        longest_reading = parse_seconds + 2 * self.llm_timeout_seconds
+        if self.llm_model and longest_reading >= self.slow_task_deadline_seconds:
             raise ValueError(
-                "SLOW_TASK_DEADLINE_SECONDS must exceed LLM_TIMEOUT_SECONDS plus the "
+                "SLOW_TASK_DEADLINE_SECONDS must exceed twice LLM_TIMEOUT_SECONDS plus the "
                 f"{parse_seconds:g} seconds that reading a resume file may take"
             )
         if self.feed_timeout_seconds >= self.slow_task_deadline_seconds:

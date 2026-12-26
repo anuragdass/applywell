@@ -2,8 +2,12 @@
 
 from dataclasses import dataclass
 
-from applywell.schemas.resume_facts import CheckedResume, PositionFact
+from langchain_core.messages import AIMessage
+
+from applywell.schemas.resume_facts import CheckedResume, DropReason, FactPart, PositionFact
 from applywell.schemas.resumes import ResumeText
+from tests.services.resume_facts.claims import listed, names_in, skill_names
+from tests.services.resume_facts.fake_model import reply
 
 type Facts = frozenset[tuple[str, str]]
 
@@ -14,6 +18,22 @@ class Sample:
     text: str
     answer: dict[str, object]
     expected: Facts
+    dropped: tuple[tuple[FactPart, DropReason], ...] = ()
+    # The other lists whose lines go to the second call, being inside a skills section.
+    also_sent: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def items(self) -> list[dict[str, str]]:
+        """The items of the lines that the second call is given."""
+        items = [item for names in skill_names(self.answer) for item in listed(*names)]
+        for part, kind in self.also_sent:
+            for names in names_in(self.answer, part):
+                items += listed(*names, kind=kind)
+        return items
+
+    @property
+    def items_answer(self) -> AIMessage:
+        return reply({"items": self.items}, "ResumeItems")
 
     @property
     def resume(self) -> ResumeText:
@@ -89,7 +109,7 @@ def _at(first: int, last: int, employer_line: int = 0) -> dict[str, object]:
 
 
 def _names(line: int, *names: str) -> dict[str, object]:
-    return {"lines": [line], "names": list(names)}
+    return {"lines": [line], "first_line": line, "last_line": line, "names": list(names)}
 
 
 US = Sample(
@@ -209,6 +229,7 @@ LANGUAGES: English, Spanish""",
 
 INDIA = Sample(
     name="india",
+    also_sent=(("languages", "spoken_language"),),
     text="""A. K. Raman
 Mobile: +91 00000 12345 | Email: ak.raman@example.com
 Pune, India
@@ -488,6 +509,8 @@ BBA, 2016""",
             ("skill", "Negotiation"),
         }
     ),
+    # A duty shares its line with a skill; the answer leaves it out, which is counted.
+    dropped=((FactPart.HIGHLIGHT, DropReason.UNATTACHED),),
 )
 
 EMBEDDED_INSTRUCTIONS = Sample(

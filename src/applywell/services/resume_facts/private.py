@@ -47,7 +47,7 @@ _CASTE = r"general|obc|sc/st|sc|st|ews"
 _DATE_LABEL = r"(?:date of birth|birth ?date|d\.?o\.?b\.?|born(?: on| in)?)"
 _PARENT_LABEL = r"(?:(?:father|mother|husband|spouse)(?:['\u2019]?s)? name|[sd]/o\.?)"
 _IDENTITY_LABEL = (
-    r"(?:(?:passport|aadhaa?r|pan|ssn|social security|national (?:id|insurance)|identity"
+    r"(?:(?:passport|aadhaa?r|(?-i:PAN|SSN)|social security|national (?:id|insurance)|identity"
     r"|voter id|driving licen[cs]e)(?: card)?(?: no\.?| number| #)?)"
 )
 _ANY_LABEL = (
@@ -119,8 +119,8 @@ _FIELD_START = re.compile(
 _BETWEEN_DETAILS = re.compile(r"[ \t.]*")
 _LABEL_ALONE = re.compile(rf"[\W_]*(?P<label>{_ANY_LABEL})[ \t]*[:\u2013-]*[ \t]*", re.IGNORECASE)
 
-# Parts of a line that one statement can fill; the comma inside "1,200" does not end one.
-_CLAUSE = re.compile(r"(?:[^|;,()\u2022\u00b7\t\n]|,(?=\d))+")
+# The parts one statement can fill, read across wide gaps and then between them.
+_CLAUSES = tuple(re.compile(rf"(?:[^|;,()\u2022\u00b7{gap}\n]|,(?=\d))+") for gap in ("", r"\t"))
 _PLACE = r"[A-Za-z. ]{2,30}?"
 _VISA_KIND = (
     r"(?:u\.?s\.?a?|uk|h-?1b|h-?4|f-?1|l-?[12]|o-?1|j-?1|tn|tier ?\d|schengen|student|work"
@@ -179,6 +179,97 @@ _STATEMENT = re.compile(
 _AROUND_A_CLAUSE = " \t-*\u2013\u25aa\u25cf\u25e6.!"
 
 
+# Wider than what is blanked: a field whose whole label is one of these is kept from the call that
+# takes lists apart. A label that also names work, such as "Visa" or "Salary", is judged with its
+# value, as above.
+_PRIVATE_LABEL = (
+    r"(?:date of birth|birth ?date|d\.?o\.?b\.?|born|gender|sex|(?:marital|civil) status|religion"
+    r"|caste|gotra|blood group|nationality|citizenship(?: status)?|residency status"
+    r"|(?:passport|aadhaa?r|(?-i:PAN|SSN)|social security|national (?:id|insurance)|voter id"
+    r"|driving licen[cs]e)(?: card)?(?: no\.?| number| #)?"
+    r"|(?:father|mother|husband|wife|spouse)(?:['\u2019]?s)?(?: name)?|[sd]/o\.?|age"
+    r"|visa (?:status|type)|work permit(?: status)?|green card|right to work"
+    r"|work authori[sz]\w*(?: status)?|(?:eligible|authori[sz]ed)(?: to work)?"
+    r"|sponsorship (?:required|needed)|(?:current|expected|last drawn) (?:salary|ctc)|[ce]ctc"
+    r"|stipend)"
+)
+_FIELD_BEGINS = re.compile(r"(?:^|[,;|(:\t\u2022\u00b7])[ \t\u2022\u25aa\u25cf\u25e6*\u2013-]*")
+# What stands between a label and its value: a colon, a gap, a table's bar, a slash or a dash.
+_BETWEEN = r" *(?:[ \t]*[:|\t]| / | [-\u2013] )[ \t]*[^\s|]"
+_LABEL_AND_VALUE = re.compile(rf"{_PRIVATE_LABEL}{_BETWEEN}", re.IGNORECASE)
+# A value that says what it is, with no label before it.
+_PRIVATE_VALUE = re.compile(
+    r"(?:(?:male|female|single|married|unmarried|divorced|widowed) *(?=$|[,;|)\t.\u2022\u00b7])"
+    r"|\d{1,2} ?(?:years?|yrs?) old\b)",
+    re.IGNORECASE,
+)
+_AMBIGUOUS_LABEL = r"(?:visa|salary|ctc|sponsorship|work permit)"
+_AMBIGUOUS_GAP = re.compile(rf"({_AMBIGUOUS_LABEL})([ \t]*)[\t|]", re.IGNORECASE)
+_AMBIGUOUS_LABEL_AND_VALUE = re.compile(rf"{_AMBIGUOUS_LABEL}{_BETWEEN}", re.IGNORECASE)
+_PART_END = re.compile(r"[;|\t\u2022\u00b7]")
+_FIELD_END = re.compile(r"[,;|(\t\u2022\u00b7]")
+_FIRST_FIELD = re.compile(r"[^,;|)\t\u2022\u00b7]*")
+_LAST_OF_A_COMMA_LIST = re.compile(r",[^,;|:(\t\u2022\u00b7]*$")
+_WORDS_IN_A_PRIVATE_VALUE = 2
+
+
+def private_parts(line: str) -> list[tuple[int, int]]:
+    """Where the line's fields stand that are written as a private label and its value."""
+    # A gap or bar after a label that also names work is read as its colon: the value decides.
+    flat = _AMBIGUOUS_GAP.sub(r"\1\2:", line).replace("\t", " ")
+    kept = _kept_of(flat)
+    last_taken = max((at for at, char in enumerate(flat) if kept[at] != char), default=-1)
+    parts: list[tuple[int, int]] = []
+    done = 0
+    for begins in _FIELD_BEGINS.finditer(line):
+        start = begins.end()
+        if start < done or start >= len(line):
+            continue
+        if found := _LABEL_AND_VALUE.match(line, start) or _PRIVATE_VALUE.match(line, start):
+            value = found.end() - 1
+        # What follows a label's colon is read as the start of a line is: "Nationality Indian".
+        elif line[: begins.end()].rstrip().endswith(":") and (detail := _detail_at(line, start)):
+            value = detail.end() - 1
+        elif _AMBIGUOUS_LABEL_AND_VALUE.match(line, start) and last_taken >= start:
+            value = last_taken
+        elif kept[start] != flat[start]:
+            value = start
+            while value + 1 < len(line) and (
+                kept[value + 1] != flat[value + 1] or flat[value] == " "
+            ):
+                value += 1
+        else:
+            continue
+        # A comma can stand inside a value, so only a wider break ends a private part.
+        end = _PART_END.search(line, value + 1)
+        done = end.start() if end else len(line)
+        parts.append((start, done))
+    return parts
+
+
+def is_split_private_detail(before: str, line: str) -> bool:
+    """Whether the end of one line and the start of the next are one private detail."""
+    tail = _FIELD_END.split(before)[-1].strip()
+    first = _FIRST_FIELD.match(line)
+    head = first.group().strip() if first else ""
+    if not tail or _kept_of(tail) != tail:
+        return False
+    if not _kept_of(f"{tail} {head}").startswith(tail):
+        return True
+    # An entry of a comma list is no label: "Wok, Oven, Pan".
+    # A value that wrapped, such as "July 4", has a digit, or nothing left once blanked.
+    wrapped_value = not any(map(str.isalpha, head)) or any(map(str.isdigit, head))
+    if _LAST_OF_A_COMMA_LIST.search(before) and not wrapped_value:
+        return False
+    label = re.fullmatch(_PRIVATE_LABEL, tail.rstrip(" :"), re.IGNORECASE)
+    return label is not None and len(head.split()) <= _WORDS_IN_A_PRIVATE_VALUE
+
+
+def _kept_of(text: str) -> str:
+    """The text with what is blanked or left out of the facts as spaces, at the same length."""
+    return without_statements(_without_details(text))
+
+
 def without_personal_details(text: str) -> str:
     written = text.split("\n")
     lines = [_without_details(line) for line in written]
@@ -194,7 +285,9 @@ def without_personal_details(text: str) -> str:
 
 
 def without_statements(text: str) -> str:
-    return _CLAUSE.sub(_blanked_statement, text)
+    for clause in _CLAUSES:
+        text = clause.sub(_blanked_statement, text)
+    return text
 
 
 def is_statement(value: str) -> bool:
@@ -230,4 +323,4 @@ def _is_value_of(label: str, line: str) -> bool:
 
 def _blanked_statement(clause: re.Match[str]) -> str:
     words = clause.group()
-    return " " * len(words) if is_statement(words) else words
+    return " " * len(words) if is_statement(words.replace("\t", " ")) else words
