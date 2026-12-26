@@ -15,7 +15,7 @@ from pydantic import (
     model_validator,
 )
 
-from applywell.schemas.resume_facts import CheckedResume
+from applywell.schemas.resume_facts import CheckedResume, DroppedFact
 from applywell.schemas.resumes import ResumeFormat, ResumeProblem
 
 FILE_NAME_MAX_LENGTH = 200
@@ -119,6 +119,10 @@ class ResumeReading(StoredResumeModel):
             if _UNSTORABLE_TEXT.search(value):
                 raise ValueError("the text holds a character that cannot be stored")
         return self
+
+
+class DroppedFromReading(StoredResumeModel):
+    dropped: tuple[DroppedFact, ...]
 
 
 class ReadingWait(StoredResumeModel):

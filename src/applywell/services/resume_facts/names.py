@@ -7,6 +7,7 @@ from itertools import islice, pairwise
 
 from applywell.schemas.resume_answer import ItemKind, NamedList, ResumeItem
 from applywell.schemas.resume_facts import Doubt, DropReason, Fact, FactPart, SkillFact
+from applywell.services.comparable_text import comparison_key
 from applywell.services.resume_facts.dates import is_only_dates
 from applywell.services.resume_facts.proof import Proof, unique
 from applywell.services.resume_facts.skill_lines import SEPARATORS, RowLabels
@@ -14,7 +15,6 @@ from applywell.services.resume_facts.text_index import (
     Areas,
     Span,
     TextIndex,
-    comparison_key,
     ends_unfinished,
 )
 from applywell.services.resume_facts.wording import (

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from itertools import groupby, pairwise
 
-from applywell.services.resume_facts.folding import fold
+from applywell.services.comparable_text import ComparableText, comparison_key
 from applywell.services.resume_facts.wording import opens_a_remark
 
 BULLETS = tuple("\u2022\u2023\u2043\u2219\u25aa\u25cf\u25e6*-\u2013")
@@ -56,30 +56,10 @@ class Areas:
         return index >= 0 and self.ends[index] > span.start
 
 
-def _clusters(text: str) -> Iterator[tuple[int, int]]:
-    start = 0
-    for index in range(1, len(text)):
-        if not unicodedata.category(text[index]).startswith("M"):
-            yield start, index
-            start = index
-    if text:
-        yield start, len(text)
-
-
 _WORD_BREAK = re.compile(r"(?<=[^\W\d_])[-\u2010]\n(?=[^\W\d_])")
 # A slash at a line's end goes on against the next word, unless it ends a path or a web address,
 # which holds another slash or a dot.
 _SLASH_BREAK = re.compile(r"(?<!\S)([^\s/.]+/)[^\S\n]*\n\s*")
-
-
-def _breaks_a_word(text: str, index: int) -> bool:
-    return (
-        text[index] in "-\u2010"
-        and index > 0
-        and text[index - 1].isalpha()
-        and text[index + 1 : index + 2] == "\n"
-        and text[index + 2 : index + 3].isalpha()
-    )
 
 
 def ends_unfinished(text: str) -> bool:
@@ -100,46 +80,12 @@ def wraps(line: str, following: str) -> bool:
     return ends_unfinished(line) or rest[0].islower() or opens_a_remark(rest)
 
 
-class _Comparable:
-    """The text without layout and letter case, remembering where each character came from."""
-
-    def __init__(self, text: str, *, keep_line_hyphens: bool) -> None:
-        characters: list[str] = []
-        self.starts: list[int] = []
-        self.ends: list[int] = []
-        spaced = False
-        for start, end in _clusters(text):
-            cluster = text[start:end]
-            if cluster.isspace():
-                spaced = True
-                continue
-            if not keep_line_hyphens and _breaks_a_word(text, start):
-                continue
-            for character in fold(cluster):
-                if unicodedata.category(character) == "Cf" or character.isspace():
-                    continue
-                # "1 000" and "1000" differ; other spacing is often a fault of the file.
-                if spaced and characters and characters[-1].isdigit() and character.isdigit():
-                    characters.append(" ")
-                    self.starts.append(start)
-                    self.ends.append(start)
-                spaced = False
-                characters.append(character)
-                self.starts.append(start)
-                self.ends.append(end)
-        self.key = "".join(characters)
-
-
-def comparison_key(text: str) -> str:
-    return _Comparable(text, keep_line_hyphens=False).key
-
-
 class TextIndex:
     def __init__(self, text: str, excluded: tuple[tuple[int, int], ...] = ()) -> None:
         self.text = text
         self.excluded = excluded
         self._variants = tuple(
-            (kept, _Comparable(text, keep_line_hyphens=kept)) for kept in (False, True)
+            (kept, ComparableText(text, keep_line_hyphens=kept)) for kept in (False, True)
         )
 
     @cached_property

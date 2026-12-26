@@ -19,7 +19,6 @@ from applywell.schemas.resume_facts import CheckedResume, Doubt
 from applywell.schemas.stored_resumes import ResumeClaim, ResumeReading
 from applywell.services.profile import (
     confirm_fact,
-    propose_resume_facts,
     read_confirmed_facts,
     read_facts_including_unconfirmed,
     remove_fact,
@@ -28,6 +27,7 @@ from applywell.services.profile import (
 from applywell.services.resume_proposals import not_yet_confirmed, resume_proposals
 from applywell.services.resumes import keep_resume
 from tests.conftest import add_account, eventually, is_blocked_on_a_lock
+from tests.proposed_facts import propose_facts
 from tests.services.checked_resumes import checked, employment, named, position, skill
 
 RESUME = checked(
@@ -353,7 +353,7 @@ async def test_facts_come_back_in_the_resumes_order_whatever_order_the_database_
     proposals = resume_proposals(RESUME).facts
     event.listen(Session, "do_orm_execute", reversing_the_rows)
     try:
-        stored = await propose_resume_facts(account_id, proposals, database=database)
+        stored = await propose_facts(account_id, proposals, database=database)
     finally:
         event.remove(Session, "do_orm_execute", reversing_the_rows)
 
@@ -366,7 +366,7 @@ async def test_discarding_locks_facts_in_the_order_they_are_written(
     resume = checked(experience=(employment("Orchard Works", position()),), skills=(skill("R"),))
     job, ability = resume_proposals(resume).facts
     # The skill is stored first, so that reading the rows as they lie would lock it first.
-    await propose_resume_facts(account_id, [ability, job], database=database)
+    await propose_facts(account_id, [ability, job], database=database)
 
     async def discard() -> None:
         async with database.unit_of_work() as session:
@@ -407,7 +407,7 @@ async def test_doubts_of_a_fact_that_an_account_holds_once_follow_what_replaces_
 ) -> None:
     async def propose(*doubts: Doubt) -> Fact:
         proposal = ProposedFact(value=FullName(name="Asha"), evidence="Asha", doubts=doubts)
-        [stored] = await propose_resume_facts(account_id, [proposal], database=database)
+        [stored] = await propose_facts(account_id, [proposal], database=database)
         return stored
 
     first = await propose(Doubt.LINES_SHARED)

@@ -13,7 +13,9 @@ from applywell.db.models import ResumeRecord
 from applywell.db.profile_facts import discard_unconfirmed_resume_facts, replace_resume_facts
 from applywell.schemas.events import ResumeChanged
 from applywell.schemas.profile import ConfirmedFact, ProposedFact
+from applywell.schemas.resume_facts import DroppedFact
 from applywell.schemas.stored_resumes import (
+    DroppedFromReading,
     NewResume,
     ReadAgainOutcome,
     ReadingWait,
@@ -125,6 +127,16 @@ async def load_resume_reading(session: AsyncSession, account_id: UUID) -> Resume
     return None if row is None else _stored(ResumeReading, row, account_id)
 
 
+async def load_dropped_facts(session: AsyncSession, account_id: UUID) -> tuple[DroppedFact, ...]:
+    result = await session.execute(
+        select(ResumeRecord.facts["dropped"].label("dropped")).where(
+            ResumeRecord.account_id == account_id, ResumeRecord.read_at.is_not(None)
+        )
+    )
+    row = result.one_or_none()
+    return () if row is None else _stored(DroppedFromReading, row, account_id).dropped
+
+
 async def remove_resume(session: AsyncSession, account_id: UUID, resume_id: UUID) -> bool:
     """False when another file has taken the place of the one asked for, and is kept."""
     await require_account(session, account_id)
@@ -233,6 +245,8 @@ async def finish_resume_reading(
     reading: ResumeReading,
     new_facts: Callable[[Sequence[ConfirmedFact]], Sequence[ProposedFact]],
 ) -> bool:
+    # So that nobody saves a fact between the reading of the confirmed ones and the offer.
+    await lock_account(session, claim.account_id, one_at_a_time=True)
     finished = await _update_claimed(
         session,
         claim,
