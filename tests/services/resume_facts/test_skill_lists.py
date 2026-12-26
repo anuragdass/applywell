@@ -10,7 +10,7 @@ from applywell.clients.chat_model import (
 )
 from applywell.config import Settings
 from applywell.schemas.resume_answer import ResumeAnswer
-from applywell.schemas.resume_facts import CheckedResume, DropReason, FactPart
+from applywell.schemas.resume_facts import CheckedResume, Doubt, DropReason, FactPart
 from applywell.schemas.resumes import ResumeText
 from applywell.services.resume_facts import extract_resume_facts, extraction
 from applywell.services.resume_facts.checking import ResumeCheck
@@ -875,6 +875,201 @@ def test_a_line_that_ends_unfinished_runs_on_however_short(body: str, name: str)
     result = skills_of(body, listed(name))
 
     assert values(result) == [name]
+
+
+def doubtful(result: CheckedResume) -> list[str]:
+    return [fact.value for fact in result.skills if Doubt.MAY_BE_A_LABEL in fact.doubts]
+
+
+@pytest.mark.parametrize(
+    ("body", "label", "others"),
+    [
+        (
+            "Tools & Equipment\tChainsaw, wood chipper\nFirst aid\tCPR",
+            "Tools & Equipment",
+            ["Chainsaw", "wood chipper", "CPR"],
+        ),
+        ("Frameworks and Libraries\tSpring, Ktor", "Frameworks and Libraries", ["Spring", "Ktor"]),
+        ("Programming Languages: Go, Rust", "Programming Languages", ["Go", "Rust"]),
+        ("Equipment and Software: lathes, CAD", "Equipment and Software", ["lathes", "CAD"]),
+        ("Databases: MySQL, Redis", "Databases", ["MySQL", "Redis"]),
+        ("Tools\tChisel, mallet", "Tools", ["Chisel", "mallet"]),
+        ("Databases:\tMySQL, Redis", "Databases:", ["MySQL", "Redis"]),
+        ("Skills: Tools: Chisel, mallet", "Tools", ["Chisel", "mallet"]),
+        ("Tools & Equipment:Chainsaw, winch", "Tools & Equipment", ["Chainsaw", "winch"]),
+        ("Tools & Equipment:\nChainsaw\nwinch", "Tools & Equipment", ["Chainsaw", "winch"]),
+        ("Tools & Equipment\tChainsaw / winch", "Tools & Equipment", ["Chainsaw", "winch"]),
+        ("Platforms\uff1aMEWP, scissor lift", "Platforms", ["MEWP", "scissor lift"]),
+    ],
+)
+def test_a_label_of_words_that_are_no_skill_is_not_one(
+    body: str, label: str, others: list[str]
+) -> None:
+    result = skills_of(body, listed(label, *others))
+
+    assert values(result) == others
+    assert drops(result) == [OTHER]
+
+
+@pytest.mark.parametrize(
+    ("body", "label", "others"),
+    [
+        ("Python: Django, Flask", "Python", ["Django", "Flask"]),
+        ("Python: Django, Flask\nJava: Spring", "Python", ["Django", "Flask", "Spring"]),
+        (
+            "Welding\tMIG, TIG\nRigging\tslings, chains",
+            "Welding",
+            ["MIG", "TIG", "slings", "chains"],
+        ),
+        ("Soil\tlime dosing, mulching", "Soil", ["lime dosing", "mulching"]),
+        ("Health & Safety: COSHH, asbestos", "Health & Safety", ["COSHH", "asbestos"]),
+        ("HTML & CSS: Flexbox, Grid\nPython: Django", "HTML & CSS", ["Flexbox", "Grid", "Django"]),
+        ("Health & Safety\tCOSHH, asbestos", "Health & Safety", ["COSHH", "asbestos"]),
+        (
+            "Health & Safety\tCOSHH, asbestos\nWiring\tdomestic, industrial",
+            "Health & Safety",
+            ["COSHH", "asbestos", "domestic", "industrial"],
+        ),
+        (
+            "Planning and Assessment\tKS2, KS3\nPhonics\tblending, segmenting",
+            "Planning and Assessment",
+            ["KS2", "KS3", "blending", "segmenting"],
+        ),
+        (
+            "Bookkeeping and Payroll\tSage\nVAT\tXero, QuickBooks",
+            "Bookkeeping and Payroll",
+            ["Sage", "Xero", "QuickBooks"],
+        ),
+        (
+            "Wound care and dressing\tIV therapy, triage\nCannulation\tECG",
+            "Wound care and dressing",
+            ["IV therapy", "triage", "ECG"],
+        ),
+        ("Testing\tPython\tDocker, Helm", "Testing", ["Python", "Docker", "Helm"]),
+        ("DevOps: Docker, Jenkins", "DevOps", ["Docker", "Jenkins"]),
+        ("Java and Frameworks: Spring, Hibernate", "Java", ["Spring", "Hibernate"]),
+        ("SQL & Databases: Postgres, MySQL", "SQL", ["Postgres", "MySQL"]),
+        ("Python & Libraries\tpandas, numpy", "Python", ["pandas", "numpy"]),
+        ("Tools & Equipment\tChainsaw, winch", "Tools", ["Chainsaw", "winch"]),
+        ("Languages and Literacy: phonics, EAL", "Languages and Literacy", ["phonics", "EAL"]),
+        (
+            "Libraries and Archives: cataloguing, conservation",
+            "Libraries and Archives",
+            ["cataloguing", "conservation"],
+        ),
+        (
+            "Tools and Equipment Maintenance: lathes, saws",
+            "Tools and Equipment Maintenance",
+            ["lathes", "saws"],
+        ),
+        (
+            "Tools and Die Making: jigs, fixtures",
+            "Tools and Die Making",
+            ["jigs", "fixtures"],
+        ),
+        ("Plant & Tools\tWinch, saw", "Plant & Tools", ["Winch", "saw"]),
+        ("Cloud: AWS, Azure", "Cloud", ["AWS", "Azure"]),
+        ("Data\tcleaning, modelling", "Data", ["cleaning", "modelling"]),
+        ("Web: HTML, CSS", "Web", ["HTML", "CSS"]),
+        (
+            "\u2022 Plant & Kit\tWinch\n\u2022 Soil\tlime, peat",
+            "Plant & Kit",
+            ["Winch", "lime", "peat"],
+        ),
+        ("Knives and Pans:boning, filleting", "Knives and Pans", ["boning", "filleting"]),
+        (
+            "\u5de5\u5177\uff1a\u96fb\u92f8\u3001\u7d5e\u8eca",
+            "\u5de5\u5177",
+            ["\u96fb\u92f8", "\u7d5e\u8eca"],
+        ),
+        ("Welding:\nMIG, TIG", "Welding", ["MIG", "TIG"]),
+        ("Rigging\tslings / chains / hooks", "Rigging", ["slings", "chains", "hooks"]),
+    ],
+)
+def test_a_label_that_may_be_a_skill_is_kept_and_marked(
+    body: str, label: str, others: list[str]
+) -> None:
+    result = skills_of(body, listed(label, *others))
+
+    assert values(result) == [label, *others]
+    assert doubtful(result) == [label]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Python\tGo\tRust\nDocker\tHelm\tArgo",
+        "Python, Go, Rust",
+        "Oven: Rational\nGrill: Salamander",
+        "Time and motion, Python\nDocker\tHelm",
+        "Python\tGo\nOven: Rational, Combi",
+        "Python, Go:",
+        "Shifts 9:00, 17:00",
+    ],
+)
+def test_a_name_that_heads_no_list_is_an_unmarked_skill(body: str) -> None:
+    name = body.replace("\t", ",").replace(":", ",").replace("\n", ",").split(",")[0]
+
+    result = skills_of(body, listed(name))
+
+    assert values(result) == [name]
+    assert doubtful(result) == []
+
+
+def test_two_names_joined_in_one_cell_are_both_kept_and_marked() -> None:
+    body = "HTML & CSS\tFlexbox, Grid\nPython\tDjango, Flask"
+    names = ["HTML", "CSS", "Flexbox", "Grid", "Django", "Flask"]
+
+    result = skills_of(body, listed(*names))
+
+    assert values(result) == names
+    assert doubtful(result) == ["HTML", "CSS"]
+
+
+def test_a_level_beside_a_skill_does_not_drop_it() -> None:
+    body = "Testing\tExpert, 6 years\nPython\tAdvanced, 4 years"
+
+    result = skills_of(body, listed("Testing", "Python"))
+
+    assert values(result) == ["Testing", "Python"]
+    assert doubtful(result) == ["Testing", "Python"]
+
+
+@pytest.mark.parametrize(
+    ("body", "name", "kind"),
+    [
+        (
+            "First Aid & CPR\tRed Cross, 2021\nFood Hygiene\tLevel 2, 2020",
+            "First Aid & CPR",
+            "certification",
+        ),
+        ("Platforms: AWS, Azure", "Platforms", "certification"),
+        ("Languages: English, Hindi", "Languages", "spoken_language"),
+    ],
+)
+def test_the_label_rule_never_drops_a_certificate_or_a_spoken_language(
+    body: str, name: str, kind: str
+) -> None:
+    result = skills_of(body, listed(name, kind=kind))
+
+    kept = (*result.certifications, *result.languages)
+    assert [fact.value for fact in kept] == [name]
+
+
+def test_a_label_named_again_as_an_item_is_that_item() -> None:
+    body = "Python: Django, Flask\nScripting: Python, Bash"
+
+    result = skills_of(body, listed("Python", "Django", "Flask", "Bash"))
+
+    assert doubtful(result) == []
+    assert result.skills[0].evidence.text == "Scripting: Python, Bash"
+
+
+def test_what_a_colon_label_heads_is_counted_when_no_item_covers_it() -> None:
+    result = skills_of("Python: Django, Flask", listed("Python", "Flask"))
+
+    assert values(result) == ["Python", "Flask"]
+    assert drops(result) == [NOT_READ]
 
 
 SIDEBAR_SKILLS = [

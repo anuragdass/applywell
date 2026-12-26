@@ -47,7 +47,7 @@ class DropReason(StrEnum):
 
 
 class Doubt(StrEnum):
-    """What the text leaves open about a job or a course. A doubt changes no value."""
+    """What the text leaves open about a fact. A doubt changes no value."""
 
     SEVERAL_DATES = "several_dates"
     DATE_NOT_READ = "date_not_read"
@@ -59,6 +59,7 @@ class Doubt(StrEnum):
     BULLETS_UNDER_A_HEADING = "bullets_under_a_heading"
     UNSURE_BULLET_END = "unsure_bullet_end"
     DATES_NOT_AS_COPIED = "dates_not_as_copied"
+    MAY_BE_A_LABEL = "may_be_a_label"
 
 
 class Model(BaseModel):
@@ -88,6 +89,10 @@ class Evidence(Model):
 class Fact(Model):
     value: Private
     evidence: Evidence
+
+
+class SkillFact(Fact):
+    doubts: tuple[Doubt, ...] = ()
 
 
 class Residence(Model):
@@ -141,7 +146,7 @@ class CheckedResume(Model):
     links: tuple[LinkFact, ...]
     experience: tuple[EmploymentFact, ...]
     education: tuple[EducationFact, ...]
-    skills: tuple[Fact, ...]
+    skills: tuple[SkillFact, ...]
     certifications: tuple[Fact, ...]
     languages: tuple[Fact, ...]
     instructions_found: bool
