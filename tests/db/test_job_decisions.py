@@ -1,0 +1,411 @@
+import asyncio
+from collections.abc import Generator
+from contextlib import contextmanager
+from datetime import datetime
+from itertools import product
+from uuid import UUID, uuid4
+
+import psycopg
+import pytest
+from sqlalchemy import delete, event, func, select
+from sqlalchemy.engine import Connection
+from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from applywell.db.accounts import AccountNotFoundError
+from applywell.db.connection import Database
+from applywell.db.job_decisions import (
+    JobNotFoundError,
+    read_job_state,
+    record_decision,
+    undo_decision,
+)
+from applywell.db.job_postings import add_job_board, save_listing, start_board_read
+from applywell.db.models import AccountRecord, JobDecisionRecord, JobPostingRecord
+from applywell.schemas.job_boards import JobBoardAddress
+from applywell.schemas.job_decisions import DecisionAction, JobState
+from applywell.schemas.jobs import BoardListing, JobPosting
+from applywell.services.job_decisions import decide_on_job
+from applywell.services.job_places import place_listing
+from tests.conftest import add_account, delete_account, eventually, is_blocked_on_a_lock
+
+
+def listing(*external_ids: str, title: str = "Gardener") -> BoardListing:
+    return BoardListing(
+        postings=tuple(
+            JobPosting(
+                platform="greenhouse",
+                board="example-orchard",
+                external_id=external_id,
+                company=None,
+                title=title,
+                locations=(),
+                workplace=None,
+                description="Grow things.",
+                url=f"https://jobs.example.com/{external_id}",
+                published_at=None,
+                updated_at=None,
+            )
+            for external_id in external_ids
+        ),
+        rejected=(),
+    )
+
+
+async def refresh(database: Database, board_id: UUID, found: BoardListing) -> None:
+    placed = await place_listing(found)
+    async with database.unit_of_work() as session:
+        read = await start_board_read(session, board_id)
+    async with database.unit_of_work() as session:
+        await save_listing(session, read, placed)
+
+
+@pytest.fixture
+async def board_id(database: Database) -> UUID:
+    async with database.unit_of_work() as session:
+        address = JobBoardAddress(platform="greenhouse", name="example-orchard")
+        board = await add_job_board(session, address)
+    await refresh(database, board.id, listing("1"))
+    return board.id
+
+
+async def only_posting(database: Database) -> UUID:
+    async with database.unit_of_work() as session:
+        return (await session.scalars(select(JobPostingRecord.id))).one()
+
+
+@pytest.fixture
+async def posting_id(database: Database, board_id: UUID) -> UUID:
+    return await only_posting(database)
+
+
+async def decide(
+    database: Database, account_id: UUID, posting_id: UUID, action: DecisionAction
+) -> JobState:
+    return await decide_on_job(account_id, posting_id, action, database=database)
+
+
+async def state_of(database: Database, account_id: UUID, posting_id: UUID) -> JobState:
+    async with database.unit_of_work() as session:
+        return await read_job_state(session, account_id, posting_id)
+
+
+async def stored(database: Database) -> dict[UUID, tuple[str, datetime]]:
+    async with database.unit_of_work() as session:
+        records = await session.scalars(select(JobDecisionRecord))
+        return {record.account_id: (record.decision, record.decided_at) for record in records}
+
+
+@pytest.mark.parametrize(("action", "state"), [("apply", "will_apply"), ("skip", "skipped")])
+async def test_a_choice_sent_twice_keeps_its_first_time_and_can_be_undone(
+    database: Database,
+    account_id: UUID,
+    posting_id: UUID,
+    action: DecisionAction,
+    state: JobState,
+) -> None:
+    assert await state_of(database, account_id, posting_id) == "undecided"
+    assert await decide(database, account_id, posting_id, action) == state
+    first = await stored(database)
+
+    assert await decide(database, account_id, posting_id, action) == state
+    assert await stored(database) == first
+    assert await state_of(database, account_id, posting_id) == state
+
+    assert await decide(database, account_id, posting_id, "undo") == "undecided"
+    assert await decide(database, account_id, posting_id, "undo") == "undecided"
+    assert await stored(database) == {}
+
+
+async def test_a_new_choice_replaces_the_old_one(
+    database: Database, account_id: UUID, posting_id: UUID
+) -> None:
+    await decide(database, account_id, posting_id, "apply")
+    _, first_time = (await stored(database))[account_id]
+
+    assert await decide(database, account_id, posting_id, "skip") == "skipped"
+
+    decision, decided_at = (await stored(database))[account_id]
+    assert decision == "skip"
+    assert decided_at > first_time
+
+
+@pytest.mark.parametrize("before", [None, "skip"])
+async def test_a_closed_job_cannot_be_set_to_apply(
+    database: Database,
+    account_id: UUID,
+    board_id: UUID,
+    posting_id: UUID,
+    before: DecisionAction | None,
+) -> None:
+    if before:
+        await decide(database, account_id, posting_id, before)
+    unchanged = await stored(database)
+    await refresh(database, board_id, listing())
+
+    assert await decide(database, account_id, posting_id, "apply") == "closed"
+    assert await stored(database) == unchanged
+
+
+async def test_skip_and_undo_on_a_closed_job_say_closed(
+    database: Database, account_id: UUID, board_id: UUID, posting_id: UUID
+) -> None:
+    await refresh(database, board_id, listing())
+
+    assert await decide(database, account_id, posting_id, "skip") == "closed"
+    await refresh(database, board_id, listing("1"))
+    assert await state_of(database, account_id, posting_id) == "skipped"
+
+    await refresh(database, board_id, listing())
+    assert await decide(database, account_id, posting_id, "undo") == "closed"
+    assert await stored(database) == {}
+
+
+async def test_a_job_that_closes_keeps_the_choice_and_shows_it_again_on_reopening(
+    database: Database, account_id: UUID, board_id: UUID, posting_id: UUID
+) -> None:
+    await decide(database, account_id, posting_id, "apply")
+    chosen = await stored(database)
+
+    await refresh(database, board_id, listing())
+    assert await state_of(database, account_id, posting_id) == "closed"
+    assert await decide(database, account_id, posting_id, "apply") == "closed"
+    assert await stored(database) == chosen
+
+    await refresh(database, board_id, listing("1"))
+    assert await state_of(database, account_id, posting_id) == "will_apply"
+
+
+@pytest.mark.parametrize("action", ["apply", "skip", "undo"])
+async def test_an_unknown_job_is_refused(
+    database: Database, account_id: UUID, action: DecisionAction
+) -> None:
+    with pytest.raises(JobNotFoundError):
+        await decide(database, account_id, uuid4(), action)
+    assert await stored(database) == {}
+
+
+async def test_the_database_refuses_an_unknown_decision(
+    database: Database, account_id: UUID, posting_id: UUID
+) -> None:
+    with pytest.raises(IntegrityError, match="ck_job_decisions_known_decision"):
+        async with database.unit_of_work() as session:
+            session.add(
+                JobDecisionRecord(account_id=account_id, posting_id=posting_id, decision="maybe")
+            )
+
+
+async def test_an_account_sees_and_changes_only_its_own_choice(
+    database: Database, account_id: UUID, posting_id: UUID
+) -> None:
+    other_id = await add_account(database, "other@example.com")
+    await decide(database, account_id, posting_id, "apply")
+    mine = (await stored(database))[account_id]
+
+    assert await state_of(database, other_id, posting_id) == "undecided"
+    assert await decide(database, other_id, posting_id, "undo") == "undecided"
+    assert await decide(database, other_id, posting_id, "skip") == "skipped"
+
+    assert (await stored(database))[account_id] == mine
+    assert await state_of(database, account_id, posting_id) == "will_apply"
+
+
+async def test_deleting_an_account_removes_only_its_choices(
+    database: Database, account_id: UUID, posting_id: UUID
+) -> None:
+    other_id = await add_account(database, "other@example.com")
+    await decide(database, account_id, posting_id, "apply")
+    await decide(database, other_id, posting_id, "skip")
+
+    await delete_account(database, account_id)
+
+    assert set(await stored(database)) == {other_id}
+    with pytest.raises(AccountNotFoundError):
+        await decide(database, account_id, posting_id, "apply")
+
+
+@pytest.mark.parametrize("action", ["apply", "undo"])
+async def test_a_choice_made_while_the_account_is_being_deleted_is_refused(
+    database: Database, account_id: UUID, posting_id: UUID, action: DecisionAction
+) -> None:
+    async with database.unit_of_work() as session:
+        await session.execute(delete(AccountRecord).where(AccountRecord.id == account_id))
+        deciding = asyncio.create_task(decide(database, account_id, posting_id, action))
+        await eventually(lambda: is_blocked_on_a_lock(database))
+
+    with pytest.raises(AccountNotFoundError):
+        await deciding
+    assert await stored(database) == {}
+
+
+async def test_a_deletion_waits_for_a_choice_being_made(
+    database: Database, account_id: UUID, posting_id: UUID
+) -> None:
+    async with database.unit_of_work() as session:
+        await record_decision(session, account_id, posting_id, "apply")
+        deleting = asyncio.create_task(delete_account(database, account_id))
+        await eventually(lambda: is_blocked_on_a_lock(database))
+
+    await deleting
+    assert await stored(database) == {}
+
+
+AFTER: dict[DecisionAction, JobState] = {
+    "apply": "will_apply",
+    "skip": "skipped",
+    "undo": "undecided",
+}
+
+
+async def act(
+    session: AsyncSession, account_id: UUID, posting_id: UUID, action: DecisionAction
+) -> JobState:
+    if action == "undo":
+        return await undo_decision(session, account_id, posting_id)
+    return await record_decision(session, account_id, posting_id, action)
+
+
+@pytest.mark.parametrize("before", [None, "apply", "skip"])
+@pytest.mark.parametrize("actions", list(product(AFTER, repeat=2)), ids="-then-".join)
+async def test_two_tabs_take_turns_and_the_later_one_wins(
+    database: Database,
+    account_id: UUID,
+    posting_id: UUID,
+    before: DecisionAction | None,
+    actions: tuple[DecisionAction, DecisionAction],
+) -> None:
+    earlier, later = actions
+    if before:
+        await decide(database, account_id, posting_id, before)
+
+    async with database.unit_of_work() as session:
+        assert await act(session, account_id, posting_id, earlier) == AFTER[earlier]
+        second = asyncio.create_task(decide(database, account_id, posting_id, later))
+        await eventually(lambda: is_blocked_on_a_lock(database))
+
+    assert await second == AFTER[later]
+    assert await state_of(database, account_id, posting_id) == AFTER[later]
+
+
+async def test_a_choice_written_later_is_never_timed_earlier(
+    database: Database, account_id: UUID, posting_id: UUID
+) -> None:
+    async with database.unit_of_work() as session:
+        await session.execute(select(func.now()))
+        await decide(database, account_id, posting_id, "apply")
+        _, replaced_time = (await stored(database))[account_id]
+        await record_decision(session, account_id, posting_id, "skip")
+
+    _, decided_at = (await stored(database))[account_id]
+    assert decided_at > replaced_time
+
+
+@contextmanager
+def closing_before_the_write(database: Database) -> Generator[None]:
+    url = database.engine.url.set(drivername="postgresql").render_as_string(hide_password=False)
+
+    def close(connection: Connection, cursor: object, statement: str, *unused: object) -> None:
+        if statement.startswith("INSERT INTO job_decisions"):
+            with psycopg.connect(url) as other:
+                other.execute("UPDATE job_postings SET closed_at = now()")
+
+    event.listen(database.engine.sync_engine, "before_cursor_execute", close)
+    try:
+        yield
+    finally:
+        event.remove(database.engine.sync_engine, "before_cursor_execute", close)
+
+
+@pytest.mark.parametrize("before", [None, "skip", "apply"])
+async def test_a_job_that_closes_while_apply_is_written_stores_nothing(
+    database: Database,
+    account_id: UUID,
+    posting_id: UUID,
+    before: DecisionAction | None,
+) -> None:
+    if before:
+        await decide(database, account_id, posting_id, before)
+    unchanged = await stored(database)
+
+    with closing_before_the_write(database):
+        assert await decide(database, account_id, posting_id, "apply") == "closed"
+
+    assert await stored(database) == unchanged
+
+
+async def test_a_job_that_closes_while_skip_is_written_keeps_the_skip(
+    database: Database, account_id: UUID, posting_id: UUID
+) -> None:
+    with closing_before_the_write(database):
+        assert await decide(database, account_id, posting_id, "skip") == "closed"
+
+    assert (await stored(database))[account_id][0] == "skip"
+
+
+@contextmanager
+def failing_after_a_write(database: Database) -> Generator[None]:
+    def fail(connection: Connection, cursor: object, statement: str, *unused: object) -> None:
+        if statement.startswith(("INSERT INTO job_decisions", "DELETE FROM job_decisions")):
+            raise psycopg.OperationalError("the connection was lost")
+
+    event.listen(database.engine.sync_engine, "after_cursor_execute", fail)
+    try:
+        yield
+    finally:
+        event.remove(database.engine.sync_engine, "after_cursor_execute", fail)
+
+
+@pytest.mark.parametrize("action", ["skip", "undo"])
+async def test_a_database_failure_half_way_leaves_the_old_choice(
+    database: Database,
+    account_id: UUID,
+    posting_id: UUID,
+    action: DecisionAction,
+) -> None:
+    await decide(database, account_id, posting_id, "apply")
+    before = await stored(database)
+
+    with failing_after_a_write(database), pytest.raises(OperationalError):
+        await decide(database, account_id, posting_id, action)
+
+    assert await stored(database) == before
+
+
+@pytest.mark.parametrize("found", [listing(), listing("1", title="Head gardener")])
+@pytest.mark.parametrize("action", ["apply", "skip", "undo"])
+async def test_a_choice_does_not_wait_for_a_refresh_that_is_saving(
+    database: Database,
+    account_id: UUID,
+    board_id: UUID,
+    found: BoardListing,
+    action: DecisionAction,
+) -> None:
+    posting_id = await only_posting(database)
+    placed = await place_listing(found)
+    async with database.unit_of_work() as session:
+        await save_listing(session, await start_board_read(session, board_id), placed)
+        async with asyncio.timeout(3):
+            assert await decide(database, account_id, posting_id, action) == AFTER[action]
+
+    closed = not found.postings
+    assert await state_of(database, account_id, posting_id) == (
+        "closed" if closed else AFTER[action]
+    )
+
+
+@pytest.mark.parametrize("found", [listing(), listing("1", title="Head gardener")])
+async def test_a_refresh_does_not_wait_for_a_choice_that_is_being_made(
+    database: Database,
+    account_id: UUID,
+    board_id: UUID,
+    posting_id: UUID,
+    found: BoardListing,
+) -> None:
+    async with database.unit_of_work() as session:
+        await record_decision(session, account_id, posting_id, "apply")
+        async with asyncio.timeout(3):
+            await refresh(database, board_id, found)
+
+    assert await state_of(database, account_id, posting_id) == (
+        "will_apply" if found.postings else "closed"
+    )

@@ -14,10 +14,10 @@ from pydantic import (
     model_validator,
 )
 
+from applywell.schemas.job_decisions import JobState
 from applywell.schemas.jobs import HttpsUrl, Workplace
 from applywell.web.hidden_characters import CONTROLS, TURNS_THE_DIRECTION
 
-type JobState = Literal["undecided", "will_apply", "skipped", "closed"]
 type CompanyColour = Literal["clay", "moss", "plum", "lagoon", "sand"]
 
 COMPANY_COLOURS: Final[tuple[CompanyColour, ...]] = ("clay", "moss", "plum", "lagoon", "sand")
