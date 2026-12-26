@@ -1638,6 +1638,7 @@ html:not(.can-upload) .file[data-view="empty"]:not([data-state]) .file__body {
 }
 
 .jobs {
+  overflow-anchor: none;
   margin-top: var(--space-4);
   border-bottom: var(--border);
 }

@@ -30,10 +30,9 @@
 </ul>
 {% endmacro %}
 
-{% macro job_card(job, csrf_token, level=3, saving=none, not_saved=false) %}
+{% macro job_card(job, csrf_token, level=3, saving=none) %}
 {% set possible = {"undecided": ("apply", "skip"), "will_apply": ("undo",), "skipped": ("undo",), "closed": ()}[job.state] %}
 {% if saving is not none and saving not in possible %}{{ reject("A job that is " ~ job.state ~ " cannot be saving: " ~ saving) }}{% endif %}
-{% if not_saved and (saving or job.state == "closed") %}{{ reject("Only a choice that has ended can have failed") }}{% endif %}
 <li class="job job--{{ job.state|replace("_", "-") }}" id="{{ job.element_id }}">
   <div class="job__head">
     {{ ui.company_mark(job.company) }}
@@ -58,14 +57,13 @@
   </div>
   {% endif %}
   <div class="job__decision">
-    {% if not_saved %}
-    {{ ui.notice("Nothing has changed. Try again in a moment.", tone="danger", title="Your choice was not saved", announce=true) }}
-    {% endif %}
     {% if job.state == "closed" %}
     {{ _closed(job) }}
     {% else %}
+    <div class="job__notices" id="{{ job.element_id }}-notices" role="alert"></div>
     {% call forms.form(job.element_id ~ "-form", job.decision_path, csrf_token, attributes={
-      "hx-post": job.decision_path, "hx-target": "#" ~ job.element_id, "hx-swap": "outerHTML", "hx-sync": "this:drop"
+      "hx-post": job.decision_path, "hx-target": "#" ~ job.element_id, "hx-swap": "outerHTML", "hx-sync": "this:drop",
+      "data-notices": job.element_id ~ "-notices"
     }) %}
       {% if job.state == "undecided" %}
       <div class="job__actions">

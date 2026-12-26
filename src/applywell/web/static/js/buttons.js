@@ -107,14 +107,27 @@ function isQuiet(form, event) {
   return event.timeStamp < quietUntil.get(form.getAttribute("id"));
 }
 
-function showNotice(id) {
+function noticesOf(form) {
+  return document.getElementById(form.dataset.notices ?? "notices");
+}
+
+function showNotice(id, place = document.getElementById("notices")) {
   const notice = document.getElementById(id).content.firstElementChild.cloneNode(true);
-  document.getElementById("notices").replaceChildren(notice);
+  place.replaceChildren(notice);
   return notice;
 }
 
-function showNoAnswer() {
-  showNotice("no-answer");
+// Only a form with a place of its own is brought into view, its button too if there is room.
+function reveal(form) {
+  if (form.dataset.notices) {
+    form.scrollIntoView({ block: "nearest" });
+    noticesOf(form).scrollIntoView({ block: "nearest" });
+  }
+}
+
+function showNoAnswer(form) {
+  showNotice("no-answer", noticesOf(form));
+  reveal(form);
 }
 
 // A page that is asked for and never opens raises no event either.
@@ -247,8 +260,8 @@ document.addEventListener("htmx:beforeRequest", (event) => {
     // htmx reports on the form that sent the request, which a live refresh may have removed.
     // A file that did not arrive is reported at its field.
     if (!sendsFile(elt)) {
-      xhr.addEventListener("timeout", showNoAnswer);
-      xhr.addEventListener("error", showNoAnswer);
+      xhr.addEventListener("timeout", () => showNoAnswer(elt));
+      xhr.addEventListener("error", () => showNoAnswer(elt));
     }
     xhr.addEventListener("loadend", () => {
       if (xhr.getResponseHeader("HX-Redirect")) {
@@ -262,13 +275,22 @@ document.addEventListener("htmx:beforeRequest", (event) => {
 });
 
 document.addEventListener("htmx:beforeSwap", (event) => {
-  const { target } = event.detail;
+  const { requestConfig, target } = event.detail;
   formsBeforeSwap = formIds();
+  // An error is sent for the top of the page. A form with a place of its own has it shown there.
+  if (target.id === "notices") {
+    event.detail.target = noticesOf(requestConfig.elt);
+  }
   areaWithFocus = target.contains(document.activeElement) ? target : null;
 });
 
 document.addEventListener("htmx:afterSwap", (event) => {
   quietNewForms(event.target, isSubmission(event.detail.requestConfig));
+  // htmx reports an inner swap on the element that was swapped into, not on what arrived.
+  const { elt } = event.detail.requestConfig;
+  if (event.target.id === elt.dataset.notices) {
+    reveal(elt);
+  }
   if (document.activeElement === document.body) {
     areaWithFocus?.querySelector(".status__label")?.focus();
   }

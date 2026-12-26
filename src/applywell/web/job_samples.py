@@ -82,7 +82,6 @@ def job_card_samples(theme: str) -> dict[str, JobCard]:
         "both": job("both"),
         "saving_apply": job("saving_apply"),
         "saving_skip": job("saving_skip"),
-        "not_saved": job("not_saved"),
         "for": job("for", company="Kestrel Labs", reasons_against=()),
         "against": job(
             "against",

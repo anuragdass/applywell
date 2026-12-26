@@ -17,7 +17,7 @@ from applywell.web.job_cards import (
 )
 from applywell.web.job_samples import MANY_PLACES, job_card_samples, job_list_samples
 from applywell.web.templating import environment
-from tests.web.markup import assert_ids_are_distinct, elements
+from tests.web.markup import assert_ids_are_distinct, element, elements
 
 SAMPLES = job_card_samples("test")
 LISTS = job_list_samples("test")
@@ -207,13 +207,13 @@ def test_each_kind_of_reason_has_its_own_sign_and_keeps_its_direction_to_itself(
 
 
 @pytest.mark.parametrize("state", ["undecided", "will_apply", "skipped"])
-def test_a_choice_that_was_not_saved_is_told_at_once(state: str) -> None:
-    page = card(changed(state=state), ", not_saved=true")
-    alerts = [item for item in elements(page) if item.attributes.get("role") == "alert"]
+def test_a_card_has_its_own_place_for_a_failure(state: str) -> None:
+    page = card(changed(state=state))
+    place = f"job-{BOTH.id}-notices"
 
-    assert len(alerts) == 1
-    assert "Your choice was not saved Nothing has changed. Try again in a moment." in words(page)
-    assert "not saved" not in card(changed(state=state))
+    [form] = [item for item in elements(page) if item.tag == "form"]
+    assert form.attributes["data-notices"] == place
+    assert element(page, place).attributes["role"] == "alert"
 
 
 def test_no_card_shows_a_score() -> None:
@@ -226,7 +226,6 @@ def test_no_card_shows_a_score() -> None:
     [
         (', saving="undo"', "cannot be saving: undo"),
         (', saving="later"', "cannot be saving: later"),
-        (', saving="skip", not_saved=true', "have failed"),
     ],
 )
 def test_a_card_in_a_state_that_cannot_be_is_refused(call: str, message: str) -> None:
