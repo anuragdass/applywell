@@ -6,6 +6,7 @@ import pytest
 from applywell.chains.model_check import answers_correctly
 from applywell.chains.resume_facts import resume_facts_chain
 from applywell.clients.chat_model import (
+    CutOffAnswerError,
     EmptyAnswerError,
     InvalidModelAnswerError,
     ModelProviderError,
@@ -26,7 +27,12 @@ OTHER_MODELS = (
     "ollama:family:7b",
 )
 RESUME = {"resume": "1: Asha Testperson", "nonce": "n1"}
+OUT_OF_ROOM = "max completion tokens reached before generating a valid document"
 NO_DOCUMENT = "Failed to validate JSON. Please adjust your prompt. See 'failed_generation'."
+OUT_OF_ROOM_AT_OPENAI = (
+    "Could not finish the message because max_tokens or model output limit was reached. "
+    "Please try again with higher max_tokens."
+)
 MODELS_WITH_AN_EFFORT = (
     "groq:openai/gpt-oss-20b",
     "groq:qwen/qwen3.8-27b",
@@ -301,6 +307,33 @@ def rejected(message: str, generation: str | None) -> dict[str, object]:
     return error
 
 
+@pytest.mark.parametrize("method", ["", "json_mode", "function_calling"])
+@pytest.mark.parametrize(
+    ("model", "error"),
+    [
+        (GPT_OSS, rejected(OUT_OF_ROOM, "Asha Testperson")),
+        (GPT_OSS, rejected(NO_DOCUMENT, OUT_OF_ROOM)),
+        ("openai:gpt-5.4", rejected(OUT_OF_ROOM_AT_OPENAI, None)),
+    ],
+    ids=["groq message", "groq generation", "openai"],
+)
+async def test_a_refusal_for_lack_of_room_is_named_and_not_asked_again(
+    monkeypatch: pytest.MonkeyPatch,
+    server: ModelServer,
+    model: str,
+    error: dict[str, object],
+    method: str,
+) -> None:
+    server.status, server.error = 400, error
+    settings = configure(monkeypatch, server, model, LLM_STRUCTURED_OUTPUT_METHOD=method)
+
+    with pytest.raises(CutOffAnswerError) as raised:
+        await resume_facts_chain(settings).ainvoke(RESUME)
+
+    assert "Asha" not in str(raised.value)
+    assert len(server.requests) == 1
+
+
 @pytest.mark.parametrize(
     ("generation", "kind"),
     [
@@ -322,6 +355,34 @@ async def test_another_refusal_of_an_answer_is_not_called_cut_off(
         await resume_facts_chain(settings).ainvoke(RESUME)
 
     assert type(raised.value) is kind
+    assert len(server.requests) == 2
+
+
+@pytest.mark.parametrize("status", [429, 413])
+async def test_a_cut_off_answer_is_reported_without_asking_into_a_used_up_allowance(
+    monkeypatch: pytest.MonkeyPatch, server: ModelServer, status: int
+) -> None:
+    server.status, server.error = 400, rejected(NO_DOCUMENT, OUT_OF_ROOM)
+    server.later_statuses = [status]
+    settings = configure(monkeypatch, server, GPT_OSS)
+
+    with pytest.raises(CutOffAnswerError):
+        await resume_facts_chain(settings).ainvoke(RESUME)
+
+    assert len(server.requests) == 1
+
+
+@pytest.mark.parametrize("status", [429, 413])
+async def test_a_refused_second_try_does_not_hide_what_the_first_answer_was(
+    monkeypatch: pytest.MonkeyPatch, server: ModelServer, status: int
+) -> None:
+    server.answer, server.later_statuses = "not the answer", [status]
+    server.error = {"message": TOO_LARGE, "type": "tokens", "code": "rate_limit_exceeded"}
+    settings = configure(monkeypatch, server, GPT_OSS)
+
+    with pytest.raises(InvalidModelAnswerError):
+        await resume_facts_chain(settings).ainvoke(RESUME)
+
     assert len(server.requests) == 2
 
 

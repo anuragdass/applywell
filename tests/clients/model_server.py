@@ -30,6 +30,7 @@ class ModelServer:
     refusal: str | None = None
     tool_name: str = "Job"
     status: int = 200
+    later_statuses: list[int] = field(default_factory=list)
     error: dict[str, object] = field(default_factory=lambda: {"message": "broken"})
     headers: list[tuple[str, str]] = field(default_factory=list)
     behaviour: Literal["reply", "drip", "hang_up"] = "reply"
@@ -198,6 +199,8 @@ def model_server() -> Generator[ModelServer]:
             for name, value in server.headers:
                 self.send_header(name, value)
             self.end_headers()
+            if server.later_statuses:
+                server.status = server.later_statuses.pop(0)
             if server.behaviour == "drip":
                 self.drip(data)
             else:
