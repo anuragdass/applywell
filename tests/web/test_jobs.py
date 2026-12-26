@@ -82,7 +82,8 @@ async def test_the_page_lists_the_open_jobs_and_claims_nothing_more(
     page = response.text
     assert response.status_code == 200
     assert titles(page) == ["Newest", "Older"]
-    assert "2 jobs for you" in page
+    assert "2 open jobs" in page
+    assert "jobs for you" not in page
     assert "Applying is still to come" in page
     assert "Grow things." not in page
     assert "no reasons" not in page
@@ -97,28 +98,97 @@ async def test_the_page_lists_the_open_jobs_and_claims_nothing_more(
     ]
 
 
-@pytest.mark.parametrize(
-    ("saved", "words"),
-    [(False, "Tell Applywell which jobs you want"), (True, "Change which jobs you want")],
-)
-async def test_the_list_leads_to_the_job_preferences_it_does_not_use_yet(
-    app: RunningApp, database: Database, saved: bool, words: str
+def preferring(role: str, *avoid: str) -> JobPreferences:
+    return PREFERENCES.model_copy(update={"roles": (role,), "companies_to_avoid": avoid})
+
+
+def links(page: str) -> list[str]:
+    return [item.attributes.get("href") or "" for item in elements(page) if item.tag == "a"]
+
+
+async def test_without_preferences_the_page_asks_which_jobs_are_wanted(
+    app: RunningApp, database: Database
 ) -> None:
     await app.complete_setup()
-    if saved:
-        account_id = await app.create_account()
-        await save_job_preferences(account_id, PREFERENCES, database=database)
     await add_jobs(database, "Gardener")
     async with app.signed_in_client() as (client, _):
         page = (await client.get("/jobs")).text
 
-    [link] = [
-        item for item in elements(page) if item.attributes.get("href") == JOB_PREFERENCES.path
-    ]
-    assert link.tag == "a"
-    assert words in page
-    assert "This list does not use your job preferences yet." in page
+    assert "Showing all open jobs in your countries." in page
+    assert "Tell Applywell which jobs you want" in page
+    assert JOB_PREFERENCES.path in links(page)
+    assert "/jobs?show=all" not in links(page)
     assert titles(page) == ["Gardener"]
+
+
+async def test_the_page_says_it_shows_the_preferred_roles_and_leads_to_all_jobs_and_back(
+    app: RunningApp, database: Database
+) -> None:
+    await app.complete_setup()
+    account_id = await app.create_account()
+    await save_job_preferences(account_id, preferring("Gardener"), database=database)
+    await add_jobs(database, "Gardener", "Baker")
+    async with app.signed_in_client() as (client, _):
+        matching = (await client.get("/jobs")).text
+        every = (await client.get("/jobs?show=all")).text
+
+    assert titles(matching) == ["Gardener"]
+    assert "title fits one of your preferred roles" in matching
+    assert "1 job for you" in matching
+    assert "2 open jobs" in every
+    assert "for you" not in every
+    assert "Level, workplace and city are not used yet." in matching
+    assert "/jobs?show=all" in links(matching)
+    assert titles(every) == ["Gardener", "Baker"]
+    assert "whatever the role" in every
+    assert "Show only jobs for my roles" in every
+    assert links(every).count("/jobs") >= 2
+    for page in (matching, every):
+        assert "Change which jobs you want" in page
+        assert "does not use your job preferences" not in page
+        assert "Companies you asked to avoid" not in page
+
+
+async def test_when_no_job_fits_the_page_offers_all_jobs_and_the_preferences(
+    app: RunningApp, database: Database
+) -> None:
+    await app.complete_setup()
+    account_id = await app.create_account()
+    await save_job_preferences(
+        account_id, preferring("Florist", "Example Forge"), database=database
+    )
+    await add_jobs(database, "Gardener")
+    async with app.signed_in_client() as (client, _):
+        page = (await client.get("/jobs")).text
+
+    assert titles(page) == []
+    assert "No jobs for your preferred roles are waiting" in page
+    assert "Companies you asked to avoid are left out." in page
+    assert links(page).count("/jobs?show=all") == 1
+    assert links(page).count(JOB_PREFERENCES.path) == 1
+
+
+@pytest.mark.usefixtures("pages_of_two")
+async def test_the_view_stays_in_the_address_from_page_to_page(
+    app: RunningApp, database: Database
+) -> None:
+    await app.complete_setup()
+    account_id = await app.create_account()
+    await save_job_preferences(account_id, preferring("Florist"), database=database)
+    await add_jobs(database, "One", "Two", "Three")
+    async with app.signed_in_client() as (client, _):
+        first = (await client.get("/jobs?show=all")).text
+        [older] = [path for path in links(first) if "cursor=" in path]
+        second = (await client.get(older)).text
+        damaged = await client.get("/jobs?show=all&cursor=x")
+        unknown = await client.get("/jobs?show=everything")
+
+    assert older.startswith("/jobs?show=all&cursor=")
+    assert titles(second) == ["Three"]
+    assert "Back to the newest jobs" in second
+    assert "/jobs?show=all" in links(second)
+    assert (damaged.status_code, damaged.headers["location"]) == (303, "/jobs?show=all")
+    assert (unknown.status_code, unknown.headers["location"]) == (303, "/jobs")
 
 
 async def test_an_empty_list_says_to_look_again_later(app: RunningApp, database: Database) -> None:
@@ -158,7 +228,7 @@ async def test_first_middle_last_and_emptied_pages_each_say_what_is_so(
     assert "This page shows 1 older job of 5." in last
     assert "Show older jobs" not in last
     assert titles(emptied) == []
-    assert "4 jobs for you" in emptied
+    assert "4 open jobs" in emptied
     assert "No older jobs are left to decide on." in emptied
     assert "Back to the newest jobs" in emptied
     assert "This page shows" not in emptied

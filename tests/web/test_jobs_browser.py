@@ -12,10 +12,11 @@ from applywell.db.models import JobDecisionRecord, JobPostingRecord
 from applywell.schemas.job_decisions import Decision, DecisionAction
 from applywell.services import open_jobs
 from applywell.services.job_decisions import decide_on_job
+from applywell.services.profile import save_job_preferences
 from applywell.web.routes import jobs
 from tests.web.conftest import EMAIL, RunningApp, after_the_quiet_moment
 from tests.web.test_browser import fill_access_form
-from tests.web.test_jobs import add_jobs
+from tests.web.test_jobs import PREFERENCES, add_jobs
 
 SIDEWAYS_OVERFLOW = "document.documentElement.scrollWidth - document.documentElement.clientWidth"
 LONG_TITLE = "Senior Donaudampfschifffahrtsgesellschaftskapitänsausbildungsleiter " * 3
@@ -79,7 +80,26 @@ async def test_a_person_decides_on_jobs_and_takes_a_choice_back(
 
     await expect(page.get_by_role("heading", level=3)).to_have_count(1)
     await expect(page.get_by_role("heading", level=3)).to_contain_text("Cooper")
-    await expect(page.get_by_role("heading", level=2, name="1 job for you")).to_be_visible()
+    await expect(page.get_by_role("heading", level=2, name="1 open job")).to_be_visible()
+
+
+async def test_without_javascript_a_person_goes_to_all_jobs_and_back(
+    chromium: Browser, quiet_app: RunningApp, database: Database
+) -> None:
+    await three_jobs(quiet_app, database)
+    account_id = await quiet_app.create_account(EMAIL)
+    await save_job_preferences(account_id, PREFERENCES, database=database)
+    page = await open_jobs_page(chromium, quiet_app, javascript=False)
+    headings = page.get_by_role("heading", level=3)
+    await expect(headings).to_have_count(1)
+
+    await page.get_by_role("link", name="Show all open jobs in my countries").click()
+    await expect(page).to_have_url(f"{quiet_app.url}/jobs?show=all")
+    await expect(headings).to_have_count(3)
+
+    await page.get_by_role("link", name="Show only jobs for my roles").press("Enter")
+    await expect(page).to_have_url(f"{quiet_app.url}/jobs")
+    await expect(headings).to_have_count(1)
 
 
 async def test_two_tabs_on_one_job_end_in_the_state_chosen_last(

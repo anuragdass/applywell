@@ -1,13 +1,17 @@
 {% import "macros/ui.html" as ui %}
 {% import "macros/forms.html" as forms %}
 
-{% macro job_list(list, csrf_token, id="jobs", level=2) %}
+{% macro job_list(list, csrf_token, id="jobs", level=2, every_job=false) %}
 <section class="job-list" aria-labelledby="{{ id }}-heading">
   {% if not list.total %}
-  <h{{ level }} class="job-list__heading" id="{{ id }}-heading">Jobs for you</h{{ level }}>
-  {{ ui.empty_state("inbox", "No jobs are waiting for your choice", "New jobs do not appear here by themselves yet. Look again later.") }}
+  <h{{ level }} class="job-list__heading" id="{{ id }}-heading">{{ "Open jobs" if every_job else "Jobs for you" }}</h{{ level }}>
+  {% if caller is defined %}
+  {{ caller() }}
   {% else %}
-  <h{{ level }} class="job-list__heading" id="{{ id }}-heading">{{ list.total }} job{{ "s" if list.total != 1 }} for you</h{{ level }}>
+  {{ ui.empty_state("inbox", "No jobs are waiting for your choice", "New jobs do not appear here by themselves yet. Look again later.") }}
+  {% endif %}
+  {% else %}
+  <h{{ level }} class="job-list__heading" id="{{ id }}-heading">{{ list.total }} {{ "open " if every_job }}job{{ "s" if list.total != 1 }}{{ "" if every_job else " for you" }}</h{{ level }}>
   {% if list.jobs %}
   <p class="job-list__lead">{% if list.newest_path %}These are older jobs. {% endif %}A title opens the job on the employer’s own page.</p>
   {% call job_items() %}
