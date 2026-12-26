@@ -82,14 +82,14 @@ async def save_job_preferences(
 
 async def read_job_preferences(account_id: UUID, *, database: Database) -> JobPreferences | None:
     confirmed = await read_confirmed_facts(account_id, database=database)
-    return _job_preferences(confirmed)
+    return saved_job_preferences(confirmed)
 
 
 async def should_ask_for_job_preferences(account_id: UUID, *, database: Database) -> bool:
     async with database.consistent_reads() as session:
         confirmed = await profile_facts.list_confirmed_facts(session, account_id)
         skipped = await skipped_questions.list_skipped_questions(session, account_id)
-    return _job_preferences(confirmed) is None and JOB_PREFERENCES_KIND not in skipped.kinds
+    return saved_job_preferences(confirmed) is None and JOB_PREFERENCES_KIND not in skipped.kinds
 
 
 async def propose_resume_facts(
@@ -165,7 +165,7 @@ async def find_work_eligibility_to_ask(
     )
 
 
-def _job_preferences(confirmed: Sequence[ConfirmedFact]) -> JobPreferences | None:
+def saved_job_preferences(confirmed: Sequence[ConfirmedFact]) -> JobPreferences | None:
     return next((fact.value for fact in confirmed if isinstance(fact.value, JobPreferences)), None)
 
 

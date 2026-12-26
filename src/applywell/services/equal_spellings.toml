@@ -1,0 +1,126 @@
+# Different ways to write one thing in a job title. Each is normalised like a title before use.
+
+[[group]]
+spellings = ["backend", "back end"]
+
+[[group]]
+spellings = ["frontend", "front end"]
+
+[[group]]
+spellings = ["fullstack", "full stack"]
+
+[[group]]
+spellings = ["devops", "dev ops"]
+
+[[group]]
+spellings = ["software engineer", "software developer", "software development engineer", "sde", "swe"]
+
+[[group]]
+spellings = ["ai", "artificial intelligence"]
+
+[[group]]
+spellings = ["genai", "gen ai", "generative ai"]
+
+[[group]]
+spellings = ["ml", "machine learning"]
+
+[[group]]
+spellings = ["js", "javascript"]
+
+[[group]]
+spellings = ["nodejs", "node js"]
+
+[[group]]
+spellings = ["dotnet", "dot net"]
+
+[[group]]
+spellings = ["cpp", "c plus plus"]
+
+[[group]]
+spellings = ["sr", "snr", "senior"]
+
+[[group]]
+spellings = ["jr", "junior"]
+
+[[group]]
+spellings = ["vp", "vice president"]
+
+[[group]]
+spellings = ["qa", "quality assurance"]
+
+[[group]]
+spellings = ["ui", "user interface"]
+
+[[group]]
+spellings = ["ux", "user experience"]
+
+[[group]]
+spellings = ["rnd", "research and development"]
+
+[[group]]
+spellings = ["rn", "rns", "registered nurse"]
+
+[[group]]
+spellings = ["lpn", "licensed practical nurse"]
+
+[[group]]
+spellings = ["hr", "human resources"]
+
+[[group]]
+spellings = ["csr", "customer service representative"]
+
+[[group]]
+spellings = ["cpa", "certified public accountant"]
+
+[[group]]
+spellings = ["bookkeeper", "book keeper"]
+
+[[group]]
+spellings = ["preschool", "pre school"]
+
+[[group]]
+spellings = ["healthcare", "health care"]
+
+[[group]]
+spellings = ["ecommerce", "e commerce"]
+
+[[group]]
+spellings = ["golang", "go"]
+
+[[group]]
+spellings = ["react", "reactjs", "react js"]
+
+[[group]]
+spellings = ["housekeeper", "house keeper"]
+
+[[group]]
+spellings = ["caregiver", "care giver"]
+
+[[group]]
+spellings = ["babysitter", "baby sitter"]
+
+[[group]]
+spellings = ["cna", "certified nursing assistant"]
+
+[[group]]
+spellings = ["bi", "business intelligence"]
+
+[usually_equal]
+# Two words for one job, except beside the words listed, where they are different jobs, and
+# except in a role that says nothing more than one of them and a level. Written straight before
+# one of the says_who_it_serves_before words, the other word names an audience and not the job.
+words = ["engineer", "developer"]
+different_jobs_beside = [
+    "sales", "business", "estate", "property", "land", "curriculum", "course", "instructional",
+    "content", "project", "market", "fundraising", "talent", "community", "channel",
+    "partnership",
+]
+says_who_it_serves_before = [
+    "tool", "platform", "experience", "support", "advocate", "advocacy", "evangelist", "relation",
+    "marketing", "infrastructure", "productivity", "education", "documentation", "success",
+    "program", "ecosystem", "portal", "community", "enablement",
+]
+levels = [
+    "intern", "trainee", "junior", "jr", "senior", "sr", "snr", "lead", "staff", "principal",
+    "associate", "chief", "head", "ii", "iii", "iv",
+]
