@@ -1,0 +1,4 @@
+{% import "macros/ui.html" as ui %}
+<div id="connection" role="status" hidden>
+  {{ ui.notice("Trying to reconnect. What you see may be out of date.", tone="warning", title="Lost contact with " ~ product_name) }}
+</div>

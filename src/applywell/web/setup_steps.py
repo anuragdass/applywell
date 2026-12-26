@@ -2,6 +2,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from uuid import UUID
 
+from applywell import PRODUCT_NAME
 from applywell.db.connection import Database
 from applywell.services.profile import find_missing_basics, find_work_eligibility_to_ask
 from applywell.services.resumes import has_resume_or_skipped_it
@@ -16,6 +17,7 @@ class SetupStep:
     template: str
     is_complete: Callable[[UUID, Database], Awaitable[bool]]
     holds_setup_open: bool = True
+    skip_note: str = ""
 
     @property
     def path(self) -> str:
@@ -47,12 +49,17 @@ RESUME = SetupStep(
     template="setup_resume.html",
     is_complete=_has_dealt_with_the_resume,
     holds_setup_open=False,
+    skip_note=f"{PRODUCT_NAME} needs your resume before it can apply to a job that asks for one.",
 )
 WORK_ELIGIBILITY = SetupStep(
     key="work-eligibility",
     title="Work permission",
     template="setup_work_eligibility.html",
     is_complete=_has_nothing_to_ask_about_work,
+    skip_note=(
+        f"Skipping saves nothing from this page. {PRODUCT_NAME} needs your answer before it can "
+        "apply to a job that asks."
+    ),
 )
 SETUP_STEPS = (BASICS, RESUME, WORK_ELIGIBILITY)
 

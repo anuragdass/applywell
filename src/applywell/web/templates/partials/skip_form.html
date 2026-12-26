@@ -1,0 +1,6 @@
+{% import "macros/ui.html" as ui %}
+{% import "macros/forms.html" as forms %}
+{% call forms.form(step.key ~ "-skip-form", skip_path, session_csrf_token, class="stack") %}
+<p class="muted">{{ step.skip_note }}</p>
+{{ ui.button("Skip for now", variant="secondary", busy_label="Skipping") }}
+{% endcall %}
