@@ -2,7 +2,10 @@ from collections.abc import Sequence
 from collections.abc import Set as AbstractSet
 from uuid import UUID
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from applywell.db import profile_facts, skipped_questions
+from applywell.db.accounts import require_account
 from applywell.db.connection import Database
 from applywell.schemas.profile import (
     JOB_PREFERENCES_KIND,
@@ -22,6 +25,13 @@ from applywell.schemas.profile import (
     WorkEligibilityToAsk,
     work_eligibility_kind,
 )
+from applywell.services.fact_repeats import is_known_by_name, repeat_key
+
+
+class RepeatedFactError(Exception):
+    def __init__(self, existing_id: UUID) -> None:
+        super().__init__("the profile already has this")
+        self.existing_id = existing_id
 
 
 class RepeatedMarketError(Exception):
@@ -47,7 +57,10 @@ async def save_user_fact(
     account_id: UUID, value: FactValue, *, database: Database
 ) -> ConfirmedFact:
     async with database.unit_of_work() as session:
-        return await profile_facts.save_user_fact(session, account_id, value)
+        await require_account(session, account_id, one_at_a_time=True)
+        saved = await profile_facts.save_user_fact(session, account_id, value)
+        await _refuse_repeat(session, account_id, saved)
+    return saved
 
 
 async def save_basics(account_id: UUID, basics: Basics, *, database: Database) -> None:
@@ -99,7 +112,10 @@ async def confirm_fact(
     database: Database,
 ) -> ConfirmedFact:
     async with database.unit_of_work() as session:
-        return await profile_facts.confirm_fact(session, account_id, fact_id, correction)
+        await require_account(session, account_id, one_at_a_time=True)
+        confirmed = await profile_facts.confirm_fact(session, account_id, fact_id, correction)
+        await _refuse_repeat(session, account_id, confirmed)
+    return confirmed
 
 
 async def remove_fact(account_id: UUID, fact_id: UUID, *, database: Database) -> None:
@@ -155,6 +171,16 @@ async def find_work_eligibility_to_ask(
             if questions.answer_for(market) is None and market not in questions.skipped
         )
     )
+
+
+async def _refuse_repeat(session: AsyncSession, account_id: UUID, written: ConfirmedFact) -> None:
+    """Raised inside the unit of work that wrote the fact, which takes the write back."""
+    if not is_known_by_name(written.value):
+        return
+    key = repeat_key(written.value)
+    for other in await profile_facts.list_facts_including_unconfirmed(session, account_id):
+        if other.id != written.id and repeat_key(other.value) == key:
+            raise RepeatedFactError(other.id)
 
 
 def saved_job_preferences(confirmed: Sequence[ConfirmedFact]) -> JobPreferences | None:

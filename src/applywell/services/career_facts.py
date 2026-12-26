@@ -1,0 +1,63 @@
+"""What a person looks through to check what was read of their work and study."""
+
+from collections import Counter
+from collections.abc import Collection, Sequence
+from typing import Final
+from uuid import UUID
+
+from applywell.db import profile_facts, resumes
+from applywell.db.accounts import require_existing_account
+from applywell.db.connection import Database
+from applywell.schemas.career import (
+    CareerValue,
+    Certification,
+    Education,
+    Job,
+    Language,
+    Link,
+    Skill,
+)
+from applywell.schemas.career_facts import CareerFacts, CertainConfirmation
+from applywell.schemas.profile import Fact
+from applywell.schemas.resume_facts import FactPart
+
+# Far beyond what the longest resume that is read can list.
+CONFIRMED_AT_ONCE_MAX: Final = 2000
+
+
+class TooManyFactsError(Exception):
+    def __init__(self) -> None:
+        super().__init__("too many facts were named to confirm at once")
+
+
+async def read_career_facts(account_id: UUID, *, database: Database) -> CareerFacts:
+    async with database.consistent_reads() as session:
+        await require_existing_account(session, account_id)
+        facts = await profile_facts.list_facts_including_unconfirmed(session, account_id)
+        resume = await resumes.find_resume_summary(session, account_id)
+        dropped = await resumes.load_dropped_facts(session, account_id)
+    unkept = Counter(drop.part for drop in dropped)
+    return CareerFacts(
+        jobs=_of(facts, Job),
+        education=_of(facts, Education),
+        skills=_of(facts, Skill),
+        certifications=_of(facts, Certification),
+        languages=_of(facts, Language),
+        links=_of(facts, Link),
+        resume=resume,
+        unkept={part: unkept[part] for part in FactPart if unkept[part]},
+    )
+
+
+async def confirm_certain_facts(
+    account_id: UUID, fact_ids: Collection[UUID], *, database: Database
+) -> CertainConfirmation:
+    """Confirms those of the named facts that wait and carry no doubt, and no others."""
+    if len(fact_ids) > CONFIRMED_AT_ONCE_MAX:
+        raise TooManyFactsError
+    async with database.unit_of_work() as session:
+        return await profile_facts.confirm_certain_facts(session, account_id, fact_ids)
+
+
+def _of(facts: Sequence[Fact], kind: type[CareerValue]) -> tuple[Fact, ...]:
+    return tuple(fact for fact in facts if isinstance(fact.value, kind))
