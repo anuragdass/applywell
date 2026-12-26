@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from pydantic import (
+    AfterValidator,
     AnyUrl,
     AwareDatetime,
     BaseModel,
@@ -32,7 +33,21 @@ BoardName = Annotated[
     ),
 ]
 NumericId = Annotated[StrictInt, Field(ge=0, lt=2**63)]
-HttpsUrl = Annotated[AnyUrl, UrlConstraints(allowed_schemes=["https"], max_length=2083)]
+URL_MAX_LENGTH = 2083
+
+
+def _short_enough_as_stored(url: AnyUrl) -> AnyUrl:
+    # UrlConstraints measures the text as given; encoding can make what gets stored longer.
+    if len(str(url)) > URL_MAX_LENGTH:
+        raise ValueError(f"URL is longer than {URL_MAX_LENGTH} characters once encoded")
+    return url
+
+
+HttpsUrl = Annotated[
+    AnyUrl,
+    UrlConstraints(allowed_schemes=["https"], max_length=URL_MAX_LENGTH),
+    AfterValidator(_short_enough_as_stored),
+]
 
 REJECTION_REASON_LENGTH = 150
 
