@@ -1390,6 +1390,48 @@ def test_a_title_listed_inside_another_takes_no_bullet_from_it() -> None:
 
 
 @pytest.mark.parametrize(
+    ("text", "title"),
+    [
+        ("Freelance Tutor\tMar 2019 - Present", "Freelance Tutor"),
+        ("Freelance Tutor, 2019 - 2021\nTaught algebra to adults.", "Freelance Tutor"),
+        (
+            "Self Employed Gardener\n\u2022 Worked as a self employed gardener.",
+            "Self Employed Gardener",
+        ),
+    ],
+)
+def test_an_employer_that_is_only_the_title_is_left_out(text: str, title: str) -> None:
+    job = entry(1, text.count("\n") + 1, 1, employer=title, title=title)
+
+    result = check(text, experience=[job])
+
+    [employment] = result.experience
+    assert employment.employer is None
+    assert [position.title for position in employment.positions] == [title]
+    assert (FactPart.EMPLOYER, DropReason.ALREADY_ANOTHER_FACT) in drops(result)
+
+
+@pytest.mark.parametrize(
+    ("text", "first", "employer_line"),
+    [
+        ("Night Porter\nNight Porter\t2019 - 2021", 1, 1),
+        ("Night Porter, Night Porter, 2019 - 2021", 1, 1),
+        ("Night Porter\nLeeds\nNight Porter\t2019 - 2021", 1, 1),
+        ("Night Porter\nNight Porter\t2019 - 2021", 2, 1),
+    ],
+)
+def test_a_company_named_like_the_title_and_written_separately_stays(
+    text: str, first: int, employer_line: int
+) -> None:
+    last = text.count("\n") + 1
+    job = entry(first, last, employer_line, employer="Night Porter", title="Night Porter")
+
+    result = check(text, experience=[job])
+
+    assert [employment.employer for employment in result.experience] == ["Night Porter"]
+
+
+@pytest.mark.parametrize(
     ("first", "second", "written"),
     [
         ("Built the shop at https://example.com/", "and ran it.", "https://example.com/ and"),
@@ -1410,3 +1452,46 @@ def test_only_a_slash_that_ends_no_address_or_path_joins_the_next_word(
 
     [highlight] = result.experience[0].positions[0].highlights
     assert written in highlight.value
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Night Porter\nNight Porter Mar 2019 - Present",
+        "Night Porter, Night Porter Mar 2019 - 2021",
+        "Night Porter at Night Porter Mar 2019",
+        "Night Porter\nNight Porter since 2019",
+        "Night Porter\nNight Porter Leeds",
+        "Night Porter / Night Porter, 2019",
+        "Night Porter by Night Porter, 2019",
+        "Night Porter for Night Porter, 2019",
+        "Night Porter with Night Porter, 2019",
+        "Night Porter At Night Porter, 2019",
+        "Night Porter bei Night Porter, 2019",
+        "Night Porter at Night Porter, 2019",
+        "Night Porter \u2014 Night Porter | 2019",
+    ],
+)
+def test_a_company_named_beside_the_title_stays(text: str) -> None:
+    job = entry(1, text.count("\n") + 1, 1, employer="Night Porter", title="Night Porter")
+
+    result = check(text, experience=[job])
+
+    assert [employment.employer for employment in result.experience] == ["Night Porter"]
+
+
+def test_a_title_that_names_the_employer_of_another_keeps_one_employment() -> None:
+    text = "Freelance Designer\t2019 - 2021\nPoster Designer\t2021 - 2023"
+    jobs = [
+        entry(1, 1, 1, employer="Freelance Designer", title="Freelance Designer"),
+        entry(2, 2, 1, employer="Freelance Designer", title="Poster Designer"),
+    ]
+
+    result = check(text, experience=jobs)
+
+    [employment] = result.experience
+    assert employment.employer == "Freelance Designer"
+    assert [position.title for position in employment.positions] == [
+        "Freelance Designer",
+        "Poster Designer",
+    ]
