@@ -5,9 +5,9 @@ import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from applywell.schemas.profile import (
-    CITY_MAX_LENGTH,
     EVIDENCE_MAX_LENGTH,
     NAME_MAX_LENGTH,
+    SHORT_NAME_MAX_LENGTH,
     SINGLE_VALUE_KINDS,
     SKIPPABLE_KINDS,
     BasicFact,
@@ -121,23 +121,23 @@ def test_markets_are_a_non_empty_set_of_known_ones(markets: object) -> None:
 
 def test_lengths_are_limited() -> None:
     assert FullName(name="a" * NAME_MAX_LENGTH)
-    assert Residence(city="a" * CITY_MAX_LENGTH, country="IN")
+    assert Residence(city="a" * SHORT_NAME_MAX_LENGTH, country="IN")
     assert ProposedFact(value=FullName(name="A"), evidence="a" * EVIDENCE_MAX_LENGTH)
     with pytest.raises(ValidationError):
         FullName(name="a" * (NAME_MAX_LENGTH + 1))
     with pytest.raises(ValidationError):
-        Residence(city="a" * (CITY_MAX_LENGTH + 1), country="IN")
+        Residence(city="a" * (SHORT_NAME_MAX_LENGTH + 1), country="IN")
     with pytest.raises(ValidationError):
         ProposedFact(value=FullName(name="A"), evidence="a" * (EVIDENCE_MAX_LENGTH + 1))
 
 
-@pytest.mark.parametrize("limit", [NAME_MAX_LENGTH, CITY_MAX_LENGTH, EVIDENCE_MAX_LENGTH])
+@pytest.mark.parametrize("limit", [NAME_MAX_LENGTH, SHORT_NAME_MAX_LENGTH, EVIDENCE_MAX_LENGTH])
 def test_what_is_far_too_long_is_refused_before_it_is_cleaned(limit: int) -> None:
     padded = "a" + "\u200b" * (limit * 4)
     value: dict[str, object] = {"kind": "full_name", "name": "A"}
     if limit == NAME_MAX_LENGTH:
         value["name"] = padded
-    if limit == CITY_MAX_LENGTH:
+    if limit == SHORT_NAME_MAX_LENGTH:
         value = {"kind": "residence", "city": padded, "country": "IN"}
     evidence = padded if limit == EVIDENCE_MAX_LENGTH else "quote"
 

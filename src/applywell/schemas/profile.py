@@ -19,7 +19,7 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 NAME_MAX_LENGTH = 200
-CITY_MAX_LENGTH = 100
+SHORT_NAME_MAX_LENGTH = 100
 PHONE_MAX_LENGTH = 32
 EVIDENCE_MAX_LENGTH = 2000
 # Cleaning costs time, so what is far too long is refused before it, with room for what it removes.
@@ -111,12 +111,12 @@ type PersonName = Annotated[
     AfterValidator(_require_letter),
     Field(max_length=NAME_MAX_LENGTH),
 ]
-type CityName = Annotated[
+type ShortName = Annotated[
     str,
-    StringConstraints(max_length=CITY_MAX_LENGTH * _UNCLEANED_FACTOR),
+    StringConstraints(max_length=SHORT_NAME_MAX_LENGTH * _UNCLEANED_FACTOR),
     AfterValidator(_clean_line),
     AfterValidator(_require_letter),
-    Field(max_length=CITY_MAX_LENGTH),
+    Field(max_length=SHORT_NAME_MAX_LENGTH),
 ]
 type CountryCode = Annotated[
     str,
@@ -169,7 +169,7 @@ class Phone(ProfileModel):
 
 class Residence(ProfileModel):
     kind: Literal["residence"] = "residence"
-    city: CityName = Field(repr=False)
+    city: ShortName = Field(repr=False)
     country: CountryCode = Field(repr=False)
 
 
