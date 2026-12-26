@@ -3,21 +3,28 @@
 
 {% macro job_list(list, csrf_token, id="jobs", level=2) %}
 <section class="job-list" aria-labelledby="{{ id }}-heading">
-  {% if not list.jobs %}
-  <h{{ level }} class="job-list__heading" id="{{ id }}-heading">New jobs</h{{ level }}>
-  {{ ui.empty_state("inbox", "No new jobs right now", product_name ~ " keeps looking. New jobs appear here by themselves, so there is nothing you need to do.") }}
+  {% if not list.total %}
+  <h{{ level }} class="job-list__heading" id="{{ id }}-heading">Jobs for you</h{{ level }}>
+  {{ ui.empty_state("inbox", "No jobs are waiting for your choice", "New jobs do not appear here by themselves yet. Look again later.") }}
   {% else %}
-  <h{{ level }} class="job-list__heading" id="{{ id }}-heading">{{ list.total }} new job{{ "s" if list.total != 1 }} for you</h{{ level }}>
-  <p class="job-list__lead">A title opens the job on the employer’s own page.</p>
+  <h{{ level }} class="job-list__heading" id="{{ id }}-heading">{{ list.total }} job{{ "s" if list.total != 1 }} for you</h{{ level }}>
+  {% if list.jobs %}
+  <p class="job-list__lead">{% if list.newest_path %}These are older jobs. {% endif %}A title opens the job on the employer’s own page.</p>
   {% call job_items() %}
     {% for job in list.jobs %}
     {{ job_card(job, csrf_token, level=level + 1) }}
     {% endfor %}
   {% endcall %}
-  {% if list.more_path %}
+  {% else %}
+  <p class="job-list__lead">No older jobs are left to decide on.</p>
+  {% endif %}
+  {% if list.older_path or list.newest_path %}
   <div class="job-list__more">
-    {{ ui.button("Show more jobs", variant="secondary", href=list.more_path) }}
-    <p class="muted">You are seeing {{ list.jobs|length }} of {{ list.total }}.</p>
+    {% if list.older_path %}{{ ui.button("Show older jobs", variant="secondary", href=list.older_path) }}{% endif %}
+    {% if list.newest_path %}{{ ui.button("Back to the newest jobs", variant="quiet" if list.jobs else "primary", href=list.newest_path) }}{% endif %}
+    {% if list.jobs and list.jobs|length < list.total %}
+    <p class="muted">This page shows {% if list.newest_path %}{{ list.jobs|length }} older job{{ "s" if list.jobs|length != 1 }}{% else %}the newest {{ list.jobs|length }}{% endif %} of {{ list.total }}.</p>
+    {% endif %}
   </div>
   {% endif %}
   {% endif %}
@@ -30,10 +37,9 @@
 </ul>
 {% endmacro %}
 
-{% macro job_card(job, csrf_token, level=3, saving=none, not_saved=false) %}
+{% macro job_card(job, csrf_token, level=3, saving=none) %}
 {% set possible = {"undecided": ("apply", "skip"), "will_apply": ("undo",), "skipped": ("undo",), "closed": ()}[job.state] %}
 {% if saving is not none and saving not in possible %}{{ reject("A job that is " ~ job.state ~ " cannot be saving: " ~ saving) }}{% endif %}
-{% if not_saved and (saving or job.state == "closed") %}{{ reject("Only a choice that has ended can have failed") }}{% endif %}
 <li class="job job--{{ job.state|replace("_", "-") }}" id="{{ job.element_id }}">
   <div class="job__head">
     {{ ui.company_mark(job.company) }}
@@ -43,12 +49,15 @@
       </h{{ level }}>
       <p>{% if job.company %}<bdi>{{ job.company }}</bdi>{% else %}<span class="muted">Company not given</span>{% endif %}</p>
       {{ _place(job) }}
+      {% if job.place_unclear and job.state != "closed" %}
+      <p class="job__check">{{ ui.icon("circle-alert", size="sm") }}<span>Check the place: {{ product_name }} cannot tell whether this job is in a country you chose.</span></p>
+      {% endif %}
       {% if job.published %}
       <p class="job__published">Published {{ job.published.age_words ~ "," if job.published.age_words else "on" }} <time datetime="{{ job.published.day.isoformat() }}">{{ job.published.date_words }}</time></p>
       {% endif %}
     </div>
   </div>
-  {% if job.state != "closed" %}
+  {% if job.compared and job.state != "closed" %}
   <div class="job__reasons">
     {{ _reasons(job.element_id ~ "-for", "Why it fits", "it fits", "check", job.reasons_for) }}
     {{ _reasons(job.element_id ~ "-against", "Why it may not fit", "it may not fit", "minus", job.reasons_against) }}
@@ -58,22 +67,21 @@
   </div>
   {% endif %}
   <div class="job__decision">
-    {% if not_saved %}
-    {{ ui.notice("Nothing has changed. Try again in a moment.", tone="danger", title="Your choice was not saved", announce=true) }}
-    {% endif %}
     {% if job.state == "closed" %}
     {{ _closed(job) }}
     {% else %}
+    <div class="job__notices" id="{{ job.element_id }}-notices" role="alert"></div>
     {% call forms.form(job.element_id ~ "-form", job.decision_path, csrf_token, attributes={
-      "hx-post": job.decision_path, "hx-target": "#" ~ job.element_id, "hx-swap": "outerHTML", "hx-sync": "this:drop"
+      "hx-post": job.decision_path, "hx-target": "#" ~ job.element_id, "hx-swap": "outerHTML", "hx-sync": "this:drop",
+      "data-notices": job.element_id ~ "-notices"
     }) %}
       {% if job.state == "undecided" %}
       <div class="job__actions">
-        {{ _choice(job, "apply", "Apply for me", "Applying", "as " ~ job.spoken_name, "primary", saving) }}
+        {{ _choice(job, "apply", "Apply for me", "Saving", "as " ~ job.spoken_name, "primary", saving) }}
         {{ _choice(job, "skip", "Skip", "Skipping", job.spoken_name, "secondary", saving) }}
       </div>
       {% elif job.state == "will_apply" %}
-      {{ _outcome(job, "check", product_name ~ " will apply", _undo(job, "apply", saving)) }}
+      {{ _outcome(job, "check", "Saved: you want to apply", _undo(job, "apply", saving)) }}
       {% else %}
       {{ _outcome(job, "x", "Skipped", _undo(job, "skip", saving)) }}
       {% endif %}

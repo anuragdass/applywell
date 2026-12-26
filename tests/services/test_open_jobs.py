@@ -14,13 +14,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from applywell.db import open_jobs as db_open_jobs
 from applywell.db.accounts import AccountNotFoundError
 from applywell.db.connection import Database
+from applywell.db.job_decisions import JobNotFoundError
 from applywell.db.models import JobBoardRecord, JobPostingRecord
 from applywell.schemas.job_decisions import Decision
-from applywell.schemas.open_jobs import OpenJob, OpenJobsPage
+from applywell.schemas.open_jobs import JobSummary, OpenJobsPage
 from applywell.schemas.profile import Market, Markets, ProposedFact
 from applywell.services import open_jobs
 from applywell.services.job_decisions import decide_on_job
-from applywell.services.open_jobs import InvalidCursorError, NoMarketsChosenError, read_open_jobs
+from applywell.services.open_jobs import (
+    InvalidCursorError,
+    NoMarketsChosenError,
+    read_job,
+    read_open_jobs,
+)
 from applywell.services.profile import propose_resume_facts, save_user_fact
 from tests.conftest import add_account
 
@@ -122,7 +128,7 @@ async def test_a_listed_job_carries_what_a_card_shows(
 
     assert page == OpenJobsPage(
         jobs=(
-            OpenJob(
+            JobSummary(
                 id=job_id,
                 title="Gardener",
                 company="Example Orchard",
@@ -474,3 +480,41 @@ async def test_the_description_is_never_loaded(
         await read(database, american)
     assert any("job_postings" in statement for statement in statements)
     assert not any("description" in statement for statement in statements)
+
+
+async def test_one_job_is_read_with_its_state_whatever_it_is(
+    database: Database, american: UUID, board_id: UUID
+) -> None:
+    open_one = await add_job(database, board_id, "Open")
+    skipped = await add_job(database, board_id, "Skipped")
+    closed = await add_job(database, board_id, "Closed", Job(closed=True))
+    elsewhere = await add_job(database, board_id, "Elsewhere", Job(markets=("india",)))
+    unsure = await add_job(database, board_id, "Unsure", Job(markets=(), unplaced=True))
+    await decide(database, american, skipped, "skip")
+
+    found = [
+        await read_job(american, job_id, database=database)
+        for job_id in (open_one, skipped, closed, elsewhere, unsure)
+    ]
+
+    assert [(item.job.title, item.state, item.job.place_unclear) for item in found] == [
+        ("Open", "undecided", False),
+        ("Skipped", "skipped", False),
+        ("Closed", "closed", False),
+        ("Elsewhere", "undecided", False),
+        ("Unsure", "undecided", True),
+    ]
+
+
+async def test_one_job_is_refused_when_it_or_the_countries_are_missing(
+    database: Database, account_id: UUID, board_id: UUID
+) -> None:
+    job_id = await add_job(database, board_id, "Gardener")
+
+    with pytest.raises(NoMarketsChosenError):
+        await read_job(account_id, job_id, database=database)
+    await choose(database, account_id, "us")
+    with pytest.raises(JobNotFoundError):
+        await read_job(account_id, uuid4(), database=database)
+    with pytest.raises(AccountNotFoundError):
+        await read_job(uuid4(), job_id, database=database)

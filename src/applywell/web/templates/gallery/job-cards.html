@@ -10,14 +10,18 @@
     {{ jobs.job_list(job_lists[theme].list, "sample", id=theme ~ "-list", level=4) }}
     {{ jobs.job_list(job_lists[theme].one, "sample", id=theme ~ "-one", level=4) }}
     {{ jobs.job_list(job_lists[theme].none, "sample", id=theme ~ "-none", level=4) }}
+    {{ jobs.job_list(job_lists[theme].middle, "sample", id=theme ~ "-middle", level=4) }}
+    {{ jobs.job_list(job_lists[theme].last, "sample", id=theme ~ "-last", level=4) }}
+    {{ jobs.job_list(job_lists[theme].emptied, "sample", id=theme ~ "-emptied", level=4) }}
     {% for name, sample, options in (
       ("Reasons for and against", "both", {}),
       ("Only reasons for", "for", {}),
       ("Only reasons against", "against", {}),
       ("No reasons", "unmatched", {}),
+      ("Not compared", "not_compared", {}),
+      ("Place unclear", "place_unclear", {}),
       ("Saving: apply", "saving_apply", {"saving": "apply"}),
       ("Saving: skip", "saving_skip", {"saving": "skip"}),
-      ("Choice not saved", "not_saved", {"not_saved": true}),
       ("Will apply", "will_apply", {}),
       ("Skipped", "skipped", {}),
       ("Saving: undo", "saving_undo", {"saving": "undo"}),

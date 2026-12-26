@@ -17,7 +17,7 @@ from applywell.web.job_cards import (
 )
 from applywell.web.job_samples import MANY_PLACES, job_card_samples, job_list_samples
 from applywell.web.templating import environment
-from tests.web.markup import assert_ids_are_distinct, elements
+from tests.web.markup import assert_ids_are_distinct, element, elements
 
 SAMPLES = job_card_samples("test")
 LISTS = job_list_samples("test")
@@ -207,13 +207,13 @@ def test_each_kind_of_reason_has_its_own_sign_and_keeps_its_direction_to_itself(
 
 
 @pytest.mark.parametrize("state", ["undecided", "will_apply", "skipped"])
-def test_a_choice_that_was_not_saved_is_told_at_once(state: str) -> None:
-    page = card(changed(state=state), ", not_saved=true")
-    alerts = [item for item in elements(page) if item.attributes.get("role") == "alert"]
+def test_a_card_has_its_own_place_for_a_failure(state: str) -> None:
+    page = card(changed(state=state))
+    place = f"job-{BOTH.id}-notices"
 
-    assert len(alerts) == 1
-    assert "Your choice was not saved Nothing has changed. Try again in a moment." in words(page)
-    assert "not saved" not in card(changed(state=state))
+    [form] = [item for item in elements(page) if item.tag == "form"]
+    assert form.attributes["data-notices"] == place
+    assert element(page, place).attributes["role"] == "alert"
 
 
 def test_no_card_shows_a_score() -> None:
@@ -226,7 +226,6 @@ def test_no_card_shows_a_score() -> None:
     [
         (', saving="undo"', "cannot be saving: undo"),
         (', saving="later"', "cannot be saving: later"),
-        (', saving="skip", not_saved=true', "have failed"),
     ],
 )
 def test_a_card_in_a_state_that_cannot_be_is_refused(call: str, message: str) -> None:
@@ -255,33 +254,84 @@ def test_shared_parts_refuse_to_be_without_words(call: str, message: str) -> Non
 
 
 @pytest.mark.parametrize(
-    ("shown", "total", "more_path"),
-    [(1, 0, None), (1, 2, None), (1, 1, "/jobs?shown=2"), (0, 5, "/jobs?shown=5")],
+    ("shown", "total", "older_path", "newest_path"),
+    [
+        (1, 0, None, None),
+        (1, 2, None, None),
+        (0, 5, None, None),
+        (1, 1, "/jobs?cursor=a", None),
+        (0, 5, "/jobs?cursor=a", "/jobs"),
+    ],
 )
 def test_a_list_that_hides_or_invents_jobs_is_refused(
-    shown: int, total: int, more_path: str | None
+    shown: int, total: int, older_path: str | None, newest_path: str | None
 ) -> None:
     with pytest.raises(ValidationError):
-        JobList(jobs=(BOTH,) * shown, total=total, more_path=more_path)
+        JobList(jobs=(BOTH,) * shown, total=total, older_path=older_path, newest_path=newest_path)
 
 
-def test_the_list_counts_its_jobs_and_leads_to_the_rest() -> None:
-    many = render("job_list(list, token)", list=LISTS["list"])
-    one = render("job_list(list, token)", list=LISTS["one"])
+@pytest.mark.parametrize(
+    ("name", "said", "unsaid"),
+    [
+        (
+            "list",
+            ["48 jobs for you", "This page shows the newest 3 of 48.", "Show older jobs"],
+            ["Back to the newest jobs", "older jobs."],
+        ),
+        ("one", ["1 job for you"], ["Show older", "This page shows", "Back to the newest"]),
+        (
+            "middle",
+            ["These are older jobs.", "This page shows 1 older job of 48.", "Show older jobs"],
+            ["the newest 1"],
+        ),
+        ("last", ["This page shows 1 older job of 48.", "Back to the newest jobs"], ["Show older"]),
+        (
+            "emptied",
+            ["25 jobs for you", "No older jobs are left to decide on.", "Back to the newest jobs"],
+            ["This page shows", "A title opens", "Show older"],
+        ),
+    ],
+)
+def test_each_page_of_the_list_says_only_what_is_so(
+    name: str, said: list[str], unsaid: list[str]
+) -> None:
+    page = words(render("job_list(list, token)", list=LISTS[name]))
 
-    assert "48 new jobs for you" in many
-    assert "You are seeing 3 of 48." in many
-    assert 'href="/gallery?shown=6"' in many
-    assert "1 new job for you" in one
-    assert "Show more" not in one
-    assert_ids_are_distinct(many)
+    assert [text for text in said if text not in page] == []
+    assert [text for text in unsaid if text in page] == []
+
+
+def test_the_list_leads_to_older_jobs_by_a_link() -> None:
+    page = render("job_list(list, token)", list=LISTS["list"])
+
+    assert 'href="/gallery?page=older"' in page
+    assert_ids_are_distinct(page)
 
 
 def test_an_empty_list_says_what_happens_next() -> None:
     page = words(render("job_list(list, token)", list=LISTS["none"]))
 
-    assert "No new jobs right now" in page
-    assert "New jobs appear here by themselves" in page
+    assert "No jobs are waiting for your choice" in page
+    assert "Look again later." in page
+    assert "by themselves yet" in page
+
+
+def test_a_job_that_was_never_compared_says_nothing_about_reasons() -> None:
+    page = words(card(SAMPLES["not_compared"]))
+
+    assert "reasons" not in page
+    assert "Why it" not in page
+
+
+def test_only_a_compared_job_has_reasons() -> None:
+    with pytest.raises(ValidationError):
+        changed(compared=False)
+
+
+def test_an_unclear_place_is_said_while_the_job_is_open() -> None:
+    assert "Check the place:" in card(SAMPLES["place_unclear"])
+    assert "Check the place:" not in card(BOTH)
+    assert "Check the place:" not in card(changed(place_unclear=True, state="closed"))
 
 
 @pytest.mark.parametrize(

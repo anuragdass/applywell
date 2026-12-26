@@ -3,10 +3,15 @@
 // Stopping a navigation raises no event, so a form is freed after this long whatever happened.
 const RELEASE_AFTER_MS = 30000;
 const COPIED_SHOWN_MS = 4000;
+// Longer than a double press, which systems allow 500 ms, and shorter than reading what changed.
+const QUIET_AFTER_SWAP_MS = 700;
 const HTMX_ACTION = /^hx-(get|post|put|patch|delete)$/;
 const announcer = document.getElementById("announcer");
 // A live refresh can replace a form while its request is open, so requests are kept by name.
 const openRequests = new Map();
+// By id, so that a live refresh that draws a form again does not end its quiet moment.
+const quietUntil = new Map();
+let formsBeforeSwap = new Set();
 let copied = { id: null, state: null, timer: null };
 let areaWithFocus = null;
 let nextPageNotice = null;
@@ -83,14 +88,46 @@ function sendsFile(form) {
   return form.enctype === "multipart/form-data";
 }
 
-function showNotice(id) {
+function formIds() {
+  return new Set([...document.forms].map((form) => form.getAttribute("id")));
+}
+
+// A button that a swap has just put here must not take the press meant for the one before it.
+function quietNewForms(area, answersPress) {
+  const forms = area.matches("form") ? [area] : area.querySelectorAll("form");
+  for (const form of forms) {
+    const id = form.getAttribute("id");
+    if (answersPress || !formsBeforeSwap.has(id)) {
+      quietUntil.set(id, performance.now() + QUIET_AFTER_SWAP_MS);
+    }
+  }
+}
+
+function isQuiet(form, event) {
+  return event.timeStamp < quietUntil.get(form.getAttribute("id"));
+}
+
+function noticesOf(form) {
+  return document.getElementById(form.dataset.notices ?? "notices");
+}
+
+function showNotice(id, place = document.getElementById("notices")) {
   const notice = document.getElementById(id).content.firstElementChild.cloneNode(true);
-  document.getElementById("notices").replaceChildren(notice);
+  place.replaceChildren(notice);
   return notice;
 }
 
-function showNoAnswer() {
-  showNotice("no-answer");
+// Only a form with a place of its own is brought into view, its button too if there is room.
+function reveal(form) {
+  if (form.dataset.notices) {
+    form.scrollIntoView({ block: "nearest" });
+    noticesOf(form).scrollIntoView({ block: "nearest" });
+  }
+}
+
+function showNoAnswer(form) {
+  showNotice("no-answer", noticesOf(form));
+  reveal(form);
 }
 
 // A page that is asked for and never opens raises no event either.
@@ -161,8 +198,32 @@ document.addEventListener(
 document.addEventListener(
   "submit",
   (event) => {
-    if (isBusy(event.target) || isUnavailable(event.target, event.submitter)) {
+    const { target, submitter } = event;
+    if (isBusy(target) || isUnavailable(target, submitter) || isQuiet(target, event)) {
       stop(event);
+    }
+  },
+  true,
+);
+
+// Refusing the press itself leaves the focus where it was.
+document.addEventListener(
+  "mousedown",
+  (event) => {
+    const form = event.target.closest("button[type=submit]")?.form;
+    if (form && isQuiet(form, event)) {
+      event.preventDefault();
+    }
+  },
+  true,
+);
+
+// A key held down presses the button again and again, also the one that takes its place.
+document.addEventListener(
+  "keydown",
+  (event) => {
+    if (event.key === "Enter" && event.repeat && event.target.closest("button[type=submit]")) {
+      event.preventDefault();
     }
   },
   true,
@@ -199,8 +260,8 @@ document.addEventListener("htmx:beforeRequest", (event) => {
     // htmx reports on the form that sent the request, which a live refresh may have removed.
     // A file that did not arrive is reported at its field.
     if (!sendsFile(elt)) {
-      xhr.addEventListener("timeout", showNoAnswer);
-      xhr.addEventListener("error", showNoAnswer);
+      xhr.addEventListener("timeout", () => showNoAnswer(elt));
+      xhr.addEventListener("error", () => showNoAnswer(elt));
     }
     xhr.addEventListener("loadend", () => {
       if (xhr.getResponseHeader("HX-Redirect")) {
@@ -214,11 +275,22 @@ document.addEventListener("htmx:beforeRequest", (event) => {
 });
 
 document.addEventListener("htmx:beforeSwap", (event) => {
-  const { target } = event.detail;
+  const { requestConfig, target } = event.detail;
+  formsBeforeSwap = formIds();
+  // An error is sent for the top of the page. A form with a place of its own has it shown there.
+  if (target.id === "notices") {
+    event.detail.target = noticesOf(requestConfig.elt);
+  }
   areaWithFocus = target.contains(document.activeElement) ? target : null;
 });
 
-document.addEventListener("htmx:afterSwap", () => {
+document.addEventListener("htmx:afterSwap", (event) => {
+  quietNewForms(event.target, isSubmission(event.detail.requestConfig));
+  // htmx reports an inner swap on the element that was swapped into, not on what arrived.
+  const { elt } = event.detail.requestConfig;
+  if (event.target.id === elt.dataset.notices) {
+    reveal(elt);
+  }
   if (document.activeElement === document.body) {
     areaWithFocus?.querySelector(".status__label")?.focus();
   }

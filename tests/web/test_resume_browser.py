@@ -19,7 +19,7 @@ from applywell.schemas.resumes import MEBIBYTE
 from applywell.web.file_rules import RESUME_FILE
 from applywell.web.middleware.body_limit import UploadRefusal, UploadRefusedError
 from applywell.web.resume_wording import NO_FILE, refusal_sentence
-from tests.web.conftest import RunningApp, running_app
+from tests.web.conftest import RunningApp, after_the_quiet_moment, running_app
 from tests.web.test_browser import fill_access_form, fill_basics
 from tests.web.test_fields_browser import SIDEWAYS
 from tests.web.test_upload_browser import UploadSpeed
@@ -95,6 +95,7 @@ async def test_a_person_sends_replaces_removes_and_skips_a_resume(
         await assert_fits(page)
         await press(page, "Send and continue")
         await expect(page.locator("#resume-error")).to_contain_text(NO_FILE)
+        await after_the_quiet_moment(page)
         await choose(page, TEXT_AS_PDF)
         await press(page, "Send and continue")
         await expect(page.locator("#resume-error")).to_contain_text(RESUME_FILE.wrong_kind)
@@ -102,6 +103,7 @@ async def test_a_person_sends_replaces_removes_and_skips_a_resume(
         await assert_fits(page)
 
         await choose(page, PDF)
+        await after_the_quiet_moment(page)
         await press(page, "Send and continue")
         await expect(page).to_have_url(work_url)
 
@@ -121,6 +123,7 @@ async def test_a_person_sends_replaces_removes_and_skips_a_resume(
         await assert_fits(page)
         await remove.click()
         await expect(page.get_by_text(WORD["name"])).to_have_count(0)
+        await after_the_quiet_moment(page)
 
         await press(page, "Skip for now")
         await expect(page).to_have_url(work_url)
