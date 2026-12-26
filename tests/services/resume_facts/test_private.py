@@ -315,3 +315,19 @@ def _blanked(line: str, expected: str, marks: str) -> str:
     return "".join(
         " " if mark in marks else written for written, mark in zip(line, expected, strict=True)
     )
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Expected salary:\t$90,000",
+        "Work authorization:\tUS citizen",
+        "Visa status:\tH-1B",
+    ],
+)
+def test_a_statement_parted_from_its_label_by_a_wide_gap_is_still_blanked(line: str) -> None:
+    assert not without_statements(line).strip(" \t")
+
+
+def test_a_statement_in_the_next_cell_is_blanked_alone() -> None:
+    assert without_statements("Python\tgreen card").rstrip() == "Python"

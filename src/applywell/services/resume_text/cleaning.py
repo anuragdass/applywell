@@ -22,6 +22,9 @@ _REPLACEMENTS = str.maketrans(
 )
 _PRESENTATION_LIGATURES = re.compile("[\ufb00-\ufb06]")
 _EXTRA_BLANK_LINES = re.compile(r"\n{3,}")
+# Stands for a tab or a wide gap within a line: two cells or columns, not two words.
+GAP = "\t"
+_GAP_AFTER_A_BULLET = re.compile(rf"^([\u2022\u2023\u2043\u2219\u25aa\u25cf\u25e6\u2013*-]){GAP}")
 _PATH_START = re.compile(r"(?=[/?#])")
 
 
@@ -35,8 +38,13 @@ def clean_text(text: str) -> str:
     text = _PRESENTATION_LIGATURES.sub(
         lambda match: unicodedata.normalize("NFKC", match.group()), text
     )
-    lines = (" ".join(line.split()) for line in unicodedata.normalize("NFC", text).split("\n"))
+    lines = (_clean_line(line) for line in unicodedata.normalize("NFC", text).split("\n"))
     return _EXTRA_BLANK_LINES.sub("\n\n", "\n".join(lines)).strip()
+
+
+def _clean_line(line: str) -> str:
+    cells = (" ".join(cell.split()) for cell in line.split(GAP))
+    return _GAP_AFTER_A_BULLET.sub(r"\1 ", GAP.join(filter(None, cells)))
 
 
 def comparable_link(address: str) -> str:

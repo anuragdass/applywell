@@ -119,8 +119,8 @@ _FIELD_START = re.compile(
 _BETWEEN_DETAILS = re.compile(r"[ \t.]*")
 _LABEL_ALONE = re.compile(rf"[\W_]*(?P<label>{_ANY_LABEL})[ \t]*[:\u2013-]*[ \t]*", re.IGNORECASE)
 
-# Parts of a line that one statement can fill; the comma inside "1,200" does not end one.
-_CLAUSE = re.compile(r"(?:[^|;,()\u2022\u00b7\t\n]|,(?=\d))+")
+# The parts one statement can fill, read across wide gaps and then between them.
+_CLAUSES = tuple(re.compile(rf"(?:[^|;,()\u2022\u00b7{gap}\n]|,(?=\d))+") for gap in ("", r"\t"))
 _PLACE = r"[A-Za-z. ]{2,30}?"
 _VISA_KIND = (
     r"(?:u\.?s\.?a?|uk|h-?1b|h-?4|f-?1|l-?[12]|o-?1|j-?1|tn|tier ?\d|schengen|student|work"
@@ -194,7 +194,9 @@ def without_personal_details(text: str) -> str:
 
 
 def without_statements(text: str) -> str:
-    return _CLAUSE.sub(_blanked_statement, text)
+    for clause in _CLAUSES:
+        text = clause.sub(_blanked_statement, text)
+    return text
 
 
 def is_statement(value: str) -> bool:
@@ -230,4 +232,4 @@ def _is_value_of(label: str, line: str) -> bool:
 
 def _blanked_statement(clause: re.Match[str]) -> str:
     words = clause.group()
-    return " " * len(words) if is_statement(words) else words
+    return " " * len(words) if is_statement(words.replace("\t", " ")) else words
