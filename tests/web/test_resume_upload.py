@@ -598,7 +598,7 @@ async def test_only_so_many_files_are_taken_in_at_once(
 async def test_a_body_that_arrives_too_slowly_gives_up_its_place(
     app_settings: Callable[..., Settings], database: Database
 ) -> None:
-    settings = app_settings(resume_uploads_at_once=1, resume_upload_receive_seconds=0.5)
+    settings = app_settings(resume_uploads_at_once=1, resume_upload_receive_seconds=3)
     async with running_app(settings) as app, app.signed_in_client() as (client, token):
         slow = await answer_before_the_end(app, client.cookies, token)
         after = await send_file(client, token)

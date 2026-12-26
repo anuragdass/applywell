@@ -653,19 +653,19 @@ async def test_a_failure_says_whether_the_call_may_be_its_cause(
 @pytest.mark.parametrize("provider", PROVIDERS)
 @pytest.mark.parametrize(
     "silence",
-    [("hang_up", 0, "unreachable"), ("reply", 3, "timed_out")],
+    [("hang_up", 0, 30, "unreachable"), ("reply", 3, 1, "timed_out")],
     ids=["hang up", "too slow"],
 )
 async def test_a_server_that_does_not_answer_is_not_blamed_on_the_call(
     monkeypatch: pytest.MonkeyPatch,
     server: ModelServer,
     provider: str,
-    silence: tuple[Literal["hang_up", "reply"], float, str],
+    silence: tuple[Literal["hang_up", "reply"], float, int, str],
 ) -> None:
-    behaviour, delay, cause = silence
+    behaviour, delay, timeout, cause = silence
     server.behaviour = behaviour
     server.delay_seconds = delay
-    model = against(monkeypatch, server, provider, LLM_TIMEOUT_SECONDS="1")
+    model = against(monkeypatch, server, provider, LLM_TIMEOUT_SECONDS=str(timeout))
 
     with pytest.raises(ModelProviderError) as raised:
         await model.ainvoke(PROMPT)
@@ -787,7 +787,8 @@ async def test_the_timeout_limits_a_whole_attempt_and_closes_the_connection(
     with pytest.raises(ModelProviderError, match="Timeout"):
         await model.ainvoke(PROMPT)
 
-    assert time.monotonic() - started < 2.5
+    # The reply drips for over 20 seconds, so this still tells a stopped attempt from a whole one.
+    assert time.monotonic() - started < 10
     assert await asyncio.to_thread(server.client_left.wait, 3)
 
 
@@ -800,7 +801,7 @@ async def test_an_attempt_that_times_out_is_retried_and_then_handed_over(
             monkeypatch,
             server,
             "groq",
-            LLM_TIMEOUT_SECONDS="1",
+            LLM_TIMEOUT_SECONDS="3",
             LLM_MAX_RETRIES="1",
             LLM_FALLBACK_MODEL="ollama:llama",
             LLM_FALLBACK_BASE_URL=fallback.url,

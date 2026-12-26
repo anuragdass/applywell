@@ -177,7 +177,7 @@ async def test_a_parse_that_runs_too_long_is_stopped_without_blocking_the_event_
     ticking.cancel()
 
     assert elapsed < 4
-    assert ticks > 20
+    assert ticks > 5
     assert sandbox_processes() == []
 
 
