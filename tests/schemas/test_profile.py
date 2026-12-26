@@ -5,13 +5,18 @@ import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from applywell.schemas.profile import (
+    CITIES_MAX_COUNT,
+    COMPANIES_TO_AVOID_MAX_COUNT,
     EVIDENCE_MAX_LENGTH,
     NAME_MAX_LENGTH,
+    ROLES_MAX_COUNT,
     SHORT_NAME_MAX_LENGTH,
     SINGLE_VALUE_KINDS,
     SKIPPABLE_KINDS,
     BasicFact,
     FullName,
+    JobPreferences,
+    Level,
     Market,
     Markets,
     Phone,
@@ -219,7 +224,7 @@ def test_a_validation_error_does_not_quote_what_was_refused(value: dict[str, obj
 
 
 def test_every_declared_kind_belongs_to_a_model() -> None:
-    models = (FullName, Phone, Residence, Markets)
+    models = (FullName, Phone, Residence, Markets, JobPreferences)
     kinds = {model.model_fields["kind"].default for model in models}
 
     assert set(SINGLE_VALUE_KINDS) <= kinds | set(get_args(WorkEligibilityKind.__value__))
@@ -300,14 +305,203 @@ def test_a_proposal_cannot_hold_an_eligibility_answer(market: Market, as_data: b
     assert "Secret" not in str(refused.value)
 
 
-def test_work_eligibility_and_the_resume_are_what_can_be_skipped() -> None:
+def test_only_what_is_asked_for_later_can_be_skipped() -> None:
     kind = TypeAdapter[SkippableKind](SkippableKind)
 
     assert [kind.validate_python(value) for value in SKIPPABLE_KINDS] == list(SKIPPABLE_KINDS)
-    assert set(SKIPPABLE_KINDS) == {*get_args(WorkEligibilityKind.__value__), "resume"}
+    assert set(SKIPPABLE_KINDS) == {
+        *get_args(WorkEligibilityKind.__value__),
+        "job_preferences",
+        "resume",
+    }
 
 
 @pytest.mark.parametrize("kind", [*BasicFact, "work_eligibility_uk"])
 def test_a_question_of_basics_cannot_be_skipped(kind: str) -> None:
     with pytest.raises(ValidationError):
         SkippedQuestions.model_validate({"kinds": {kind}})
+
+
+def preferences(**changes: object) -> JobPreferences:
+    written: dict[str, object] = {
+        "roles": ["Data Engineer"],
+        "workplaces": ["remote"],
+        "open_to_relocation": False,
+    }
+    return JobPreferences.model_validate(written | changes)
+
+
+LISTS = [
+    ("roles", ROLES_MAX_COUNT),
+    ("cities", CITIES_MAX_COUNT),
+    ("companies_to_avoid", COMPANIES_TO_AVOID_MAX_COUNT),
+]
+
+
+def test_preferences_need_only_a_role_a_workplace_and_a_word_on_relocation() -> None:
+    stated = preferences()
+
+    assert (stated.levels, stated.cities, stated.companies_to_avoid) == (frozenset(), (), ())
+
+
+@pytest.mark.parametrize("field", [name for name, _ in LISTS])
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "C++ Developer",
+        ".NET Engineer",
+        "डेटा इंजीनियर",
+        "Développeur confirmé",
+        "क्\u200dष",
+    ],
+)
+def test_an_entry_in_any_script_or_with_symbols_is_kept_as_written(field: str, entry: str) -> None:
+    stored = preferences(**{field: [entry]}).model_dump()[field]
+
+    assert stored == (unicodedata.normalize("NFC", entry),)
+
+
+@pytest.mark.parametrize("field", [name for name, _ in LISTS])
+def test_entries_are_cleaned_and_a_repeat_is_kept_once_as_first_written(field: str) -> None:
+    written = [
+        " Zeta\u200b   Works ",
+        "Caf\u0065\u0301",
+        "zeta works",
+        "CAF\u00c9",
+        "ZETA\tWORKS",
+        "Alpha",
+        "ZetaWorks",
+    ]
+
+    stored = preferences(**{field: written}).model_dump()[field]
+
+    assert stored == ("Zeta Works", "Caf\u00e9", "Alpha", "ZetaWorks")
+
+
+@pytest.mark.parametrize(("field", "count"), LISTS)
+def test_a_list_takes_up_to_its_limits_and_no_more(field: str, count: int) -> None:
+    full = [f"Entry {number}" for number in range(count)]
+
+    assert preferences(**{field: full * 4}).model_dump()[field] == tuple(full)
+    assert preferences(**{field: ["a" * SHORT_NAME_MAX_LENGTH]})
+    for too_much in ([*full, "One more"], ["a"] * (count * 4 + 1)):
+        with pytest.raises(ValidationError) as refused:
+            preferences(**{field: too_much})
+        assert [error["loc"] for error in refused.value.errors()] == [(field,)]
+    for too_long in (
+        "a" * (SHORT_NAME_MAX_LENGTH + 1),
+        "a" + "\u200b" * (SHORT_NAME_MAX_LENGTH * 4),
+    ):
+        with pytest.raises(ValidationError) as refused:
+            preferences(**{field: ["Fine", too_long]})
+        assert [error["loc"] for error in refused.value.errors()] == [(field, 1)]
+
+
+@pytest.mark.parametrize("field", [name for name, _ in LISTS])
+@pytest.mark.parametrize(
+    "entry",
+    ["", "   ", "\u200b\u202e", "++", "#!?", "123", "Secret\x00", "Secret\x07", "Secret\ue000", 7],
+)
+def test_an_entry_that_is_no_name_is_refused_at_its_place(field: str, entry: object) -> None:
+    with pytest.raises(ValidationError) as refused:
+        preferences(**{field: ["Fine", entry]})
+
+    assert [error["loc"] for error in refused.value.errors()] == [(field, 1)]
+    assert "Secret" not in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    ("field", "given"),
+    [
+        ("roles", []),
+        ("roles", "Secret"),
+        ("levels", ["Secret"]),
+        ("levels", "senior"),
+        ("workplaces", []),
+        ("workplaces", ["Secret"]),
+        ("cities", None),
+        ("open_to_relocation", "yes"),
+        ("open_to_relocation", 1),
+        ("open_to_relocation", None),
+        ("salary", "Secret"),
+    ],
+)
+def test_refused_preferences_name_the_field_and_not_the_value(field: str, given: object) -> None:
+    with pytest.raises(ValidationError) as refused:
+        preferences(**{field: given})
+
+    assert {error["loc"][0] for error in refused.value.errors()} == {field}
+    assert "Secret" not in str(refused.value)
+
+
+@pytest.mark.parametrize("field", ["roles", "workplaces", "open_to_relocation"])
+def test_what_has_no_default_is_never_assumed(field: str) -> None:
+    written = preferences().model_dump()
+    del written[field]
+
+    with pytest.raises(ValidationError) as refused:
+        JobPreferences.model_validate(written)
+
+    assert [error["loc"] for error in refused.value.errors()] == [(field,)]
+
+
+def test_every_level_and_workplace_is_accepted_and_stored_in_one_order() -> None:
+    levels = get_args(Level.__value__)
+
+    stored = preferences(levels=levels, workplaces=["remote", "onsite", "hybrid"]).model_dump(
+        mode="json"
+    )
+
+    assert stored["levels"] == sorted(levels)
+    assert stored["workplaces"] == ["hybrid", "onsite", "remote"]
+
+
+def test_preferences_do_not_show_in_their_repr() -> None:
+    stated = preferences(
+        roles=["Secret role"],
+        levels=["senior"],
+        cities=["Secretville"],
+        companies_to_avoid=["Secret Company"],
+    )
+
+    for shown in (repr(stated), str(stated)):
+        for hidden in ("Secret", "senior", "remote", "False"):
+            assert hidden not in shown
+
+
+@pytest.mark.parametrize("as_data", [False, True])
+def test_a_proposal_cannot_hold_preferences(as_data: bool) -> None:
+    stated = preferences(roles=["Secret role"])
+    value = stated.model_dump() if as_data else stated
+
+    with pytest.raises(ValidationError, match="union_tag_invalid") as refused:
+        ProposedFact.model_validate({"value": value, "evidence": "Secret quote"})
+
+    assert "Secret" not in str(refused.value)
+
+
+@pytest.mark.parametrize("field", [name for name, _ in LISTS])
+@pytest.mark.parametrize(
+    ("first", "again"),
+    [("Stra\u00dfe", "STRASSE"), ("\u0390", "\u03aa\u0301")],
+)
+def test_a_repeat_is_known_however_its_case_is_written(field: str, first: str, again: str) -> None:
+    stored = preferences(**{field: [first, again]}).model_dump()[field]
+
+    assert stored == (first,)
+
+
+@pytest.mark.parametrize("field", [name for name, _ in LISTS])
+@pytest.mark.parametrize(
+    "entries",
+    [["+++"], ["", ""], ["a" * (SHORT_NAME_MAX_LENGTH + 1)]],
+)
+def test_entries_that_are_all_refused_are_not_also_called_missing(
+    field: str, entries: list[str]
+) -> None:
+    with pytest.raises(ValidationError) as refused:
+        preferences(**{field: entries})
+
+    assert [error["loc"] for error in refused.value.errors()] == [
+        (field, place) for place in range(len(entries))
+    ]
