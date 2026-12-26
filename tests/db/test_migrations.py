@@ -17,6 +17,8 @@ SHARED_STATE_REVISION = "bd24539338ec"
 BEFORE_ELIGIBILITY_REVISION = "bcd98a5c5385"
 # The last revision without resumes.
 BEFORE_RESUMES_REVISION = "5cd4e6fae7a0"
+# The last revision without the words of job titles and company names.
+BEFORE_WORDS_REVISION = "75eca0c76254"
 # The last revision without the places of job postings.
 BEFORE_PLACES_REVISION = "d99cd0bca2cf"
 
@@ -122,6 +124,38 @@ async def test_postings_stored_before_places_were_read_are_unclear(database: Dat
         async with database.unit_of_work() as session:
             row = await session.execute(text("SELECT markets, has_unplaced_text FROM job_postings"))
             assert row.one() == ([], True)
+    finally:
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+
+async def test_postings_already_stored_can_be_matched_right_after_the_upgrade(
+    database: Database,
+) -> None:
+    config = Config(ROOT / "alembic.ini")
+    await asyncio.to_thread(command.downgrade, config, BEFORE_WORDS_REVISION)
+    try:
+        async with database.unit_of_work() as session:
+            await session.execute(
+                text(
+                    "WITH board AS (INSERT INTO job_boards (platform, name, company) "
+                    "VALUES ('ashby', 'example-orchard', 'Example Orchard, Inc.') RETURNING id) "
+                    "INSERT INTO job_postings (board_id, external_id, title, locations, "
+                    "description, url, first_seen_at, last_seen_at) SELECT id, '1', "
+                    "'Head Gardeners', '{Pune}', '', 'https://jobs.example.com/1', now(), now() "
+                    "FROM board"
+                )
+            )
+
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+        async with database.unit_of_work() as session:
+            row = await session.execute(
+                text(
+                    "SELECT title_words, job_boards.company_key, job_postings.company_key "
+                    "FROM job_postings JOIN job_boards ON job_boards.id = board_id"
+                )
+            )
+            assert row.one() == (["head", "gardener"], "example orchard", None)
     finally:
         await asyncio.to_thread(command.upgrade, config, "head")
 
