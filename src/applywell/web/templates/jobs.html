@@ -5,9 +5,37 @@
 {% block heading %}<h1>Jobs</h1>{% endblock %}
 {% block content %}
 {% include "partials/applying_notice.html" %}
+{% set change_label = "Change which jobs you want" if page.preferences_saved else "Tell " ~ product_name ~ " which jobs you want" %}
 <div class="jobs-preferences">
-  <p class="muted">This list does not use your job preferences yet.</p>
-  {{ ui.button("Change which jobs you want" if preferences_saved else "Tell " ~ product_name ~ " which jobs you want", variant="secondary", href=preferences_step.path) }}
+  <p class="muted">
+    {%- if page.view == "matching" %}Showing jobs whose title fits one of your preferred roles.
+    {%- elif page.preferences_saved %}Showing all open jobs in your countries, whatever the role.
+    {%- else %}Showing all open jobs in your countries.
+    {%- endif %}
+    {%- if page.companies_avoided %} Companies you asked to avoid are left out.{% endif %}
+    {%- if page.preferences_saved %} Level, workplace and city are not used yet.{% endif -%}
+  </p>
+  {% if page.view != "matching" or list.total %}
+  {% call ui.button_row() %}
+    {% if page.view == "matching" %}
+    {{ ui.button("Show all open jobs in my countries", variant="secondary", href=all_jobs_path) }}
+    {% elif page.preferences_saved %}
+    {{ ui.button("Show only jobs for my roles", variant="secondary", href=matching_path) }}
+    {% endif %}
+    {{ ui.button(change_label, variant="quiet" if page.preferences_saved else "secondary", href=preferences_step.path) }}
+  {% endcall %}
+  {% endif %}
 </div>
-{{ jobs.job_list(list, session_csrf_token) }}
+{% if page.view == "matching" %}
+{% call jobs.job_list(list, session_csrf_token) %}
+  {% call ui.empty_state("inbox", "No jobs for your preferred roles are waiting", "Look at all open jobs in your countries, or change your preferred roles.") %}
+    {% call ui.button_row() %}
+      {{ ui.button("Show all open jobs", href=all_jobs_path) }}
+      {{ ui.button("Change my preferred roles", variant="secondary", href=preferences_step.path) }}
+    {% endcall %}
+  {% endcall %}
+{% endcall %}
+{% else %}
+{{ jobs.job_list(list, session_csrf_token, every_job=true) }}
+{% endif %}
 {% endblock %}

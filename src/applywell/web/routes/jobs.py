@@ -7,10 +7,9 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from starlette.responses import RedirectResponse, Response
 
 from applywell.schemas.job_decisions import DecisionForm, JobState
-from applywell.schemas.open_jobs import JobSummary
+from applywell.schemas.open_jobs import JobSummary, JobView
 from applywell.services.job_decisions import decide_on_job
 from applywell.services.open_jobs import InvalidCursorError, read_job, read_open_jobs
-from applywell.services.profile import read_job_preferences
 from applywell.web.dependencies import Context, CurrentSession
 from applywell.web.errors import error_response
 from applywell.web.job_cards import JobCard, JobList, PublishedDay
@@ -18,6 +17,7 @@ from applywell.web.setup_steps import JOB_PREFERENCES, SETUP_PATH
 from applywell.web.templating import templates
 
 JOBS_PATH: Final = "/jobs"
+ALL_JOBS: Final = "all"
 
 router = APIRouter()
 
@@ -65,30 +65,47 @@ async def handle_no_markets(request: Request, _: Exception) -> Response:
     return RedirectResponse(SETUP_PATH, status_code=303)
 
 
+def list_path(view: JobView, cursor: str | None = None) -> str:
+    query = {"show": ALL_JOBS} if view == "all" else {}
+    if cursor is not None:
+        query["cursor"] = cursor
+    return f"{JOBS_PATH}?{urlencode(query)}" if query else JOBS_PATH
+
+
 @router.get(JOBS_PATH)
 async def show_jobs(
-    request: Request, context: Context, user: CurrentSession, cursor: str | None = None
+    request: Request,
+    context: Context,
+    user: CurrentSession,
+    cursor: str | None = None,
+    show: str | None = None,
 ) -> Response:
-    try:
-        page = await read_open_jobs(user.account.id, cursor=cursor, database=context.database)
-    except InvalidCursorError:
+    if show not in (None, ALL_JOBS):
         return RedirectResponse(JOBS_PATH, status_code=303)
+    view: JobView = "matching" if show is None else "all"
+    try:
+        page = await read_open_jobs(
+            user.account.id, view=view, cursor=cursor, database=context.database
+        )
+    except InvalidCursorError:
+        return RedirectResponse(list_path(view), status_code=303)
     now = datetime.now(UTC)
     older = page.next_cursor
     jobs = JobList(
         jobs=tuple(job_card(job, "undecided", now) for job in page.jobs),
         total=page.total,
-        older_path=f"{JOBS_PATH}?{urlencode({'cursor': older})}" if older else None,
-        newest_path=None if cursor is None else JOBS_PATH,
+        older_path=list_path(view, older) if older else None,
+        newest_path=None if cursor is None else list_path(view),
     )
-    preferences = await read_job_preferences(user.account.id, database=context.database)
     return templates.TemplateResponse(
         request,
         "jobs.html",
         {
             "list": jobs,
+            "page": page,
             "preferences_step": JOB_PREFERENCES,
-            "preferences_saved": preferences is not None,
+            "matching_path": list_path("matching"),
+            "all_jobs_path": list_path("all"),
         },
     )
 

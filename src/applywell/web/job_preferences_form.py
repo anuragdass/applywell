@@ -11,12 +11,11 @@ from applywell.schemas.profile import (
     CITIES_MAX_COUNT,
     COMPANIES_TO_AVOID_MAX_COUNT,
     ROLES_MAX_COUNT,
-    SHORT_NAME_MAX_LENGTH,
-    UNCLEANED_FACTOR,
     JobPreferences,
     JobPreferencesForm,
     Level,
 )
+from applywell.schemas.profile_text import SHORT_NAME_MAX_LENGTH, UNCLEANED_FACTOR
 from applywell.web.job_cards import clean_text
 from applywell.web.refused_form import TOO_LONG_TYPES, RefusedForm
 

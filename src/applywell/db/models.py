@@ -26,6 +26,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from applywell.db.base import Base
+from applywell.db.search_words import company_key, title_words
 from applywell.schemas.accounts import EMAIL_MAX_LENGTH
 from applywell.schemas.profile import (
     MARKETS,
@@ -101,6 +102,9 @@ class ProfileFactRecord(Base):
         ),
         CheckConstraint("source = 'resume' OR confirmed_at IS NOT NULL", name="user_confirmed"),
         CheckConstraint("jsonb_typeof(value) = 'object'", name="value_object"),
+        CheckConstraint(
+            "confirmed_at IS NULL OR cardinality(doubts) = 0", name="confirmed_without_doubts"
+        ),
         # One constraint and one index per kind: autogenerate compares their names only.
         *(
             CheckConstraint(
@@ -127,6 +131,7 @@ class ProfileFactRecord(Base):
     value: Mapped[dict[str, object]] = mapped_column(JSONB)
     source: Mapped[str] = mapped_column(String(8))
     evidence: Mapped[str | None] = mapped_column(Text)
+    doubts: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -222,6 +227,9 @@ class JobBoardRecord(Base):
     name: Mapped[str] = mapped_column(String(100))
     region: Mapped[str | None] = mapped_column(String(8))
     company: Mapped[str | None] = mapped_column(String(100))
+    company_key: Mapped[str | None] = mapped_column(
+        Text, Computed(company_key(column("company", Text)), persisted=True)
+    )
     last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_succeeded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_failure: Mapped[str | None] = mapped_column(String(32))
@@ -244,6 +252,18 @@ class JobPostingRecord(Base):
             column("markets", ARRAY(Text)).contained_by(list(MARKETS)),
             name=f"known_markets_{crc32(' '.join(sorted(MARKETS)).encode()):08x}",
         ),
+        Index(
+            "ix_job_postings_open_listed_at_id",
+            "listed_at",
+            "id",
+            postgresql_where=column("closed_at").is_(None),
+        ),
+        Index(
+            None,
+            "title_words",
+            postgresql_using="gin",
+            postgresql_where=column("closed_at").is_(None),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, server_default=func.uuidv7())
@@ -251,6 +271,12 @@ class JobPostingRecord(Base):
     external_id: Mapped[str] = mapped_column(String(200))
     company: Mapped[str | None] = mapped_column(Text)
     title: Mapped[str] = mapped_column(Text)
+    title_words: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), Computed(title_words(column("title", Text)), persisted=True)
+    )
+    company_key: Mapped[str | None] = mapped_column(
+        Text, Computed(company_key(column("company", Text)), persisted=True)
+    )
     locations: Mapped[list[str]] = mapped_column(ARRAY(Text))
     markets: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
     has_unplaced_text: Mapped[bool] = mapped_column(server_default=true())
@@ -276,12 +302,6 @@ class JobPostingRecord(Base):
 
 
 JOB_PUBLISHED_AT = case((_PUBLICATION_BELIEVED, JobPostingRecord.source_published_at))
-Index(
-    "ix_job_postings_open_listed_at_id",
-    JobPostingRecord.listed_at,
-    JobPostingRecord.id,
-    postgresql_where=JobPostingRecord.closed_at.is_(None),
-)
 
 
 class JobDecisionRecord(Base):

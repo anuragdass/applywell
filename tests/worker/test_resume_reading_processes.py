@@ -18,6 +18,7 @@ from applywell.config import Settings
 from applywell.db.connection import Database
 from applywell.db.models import ResumeRecord
 from applywell.schemas.stored_resumes import ReadingFailure
+from applywell.services.profile import read_facts_including_unconfirmed
 from applywell.worker.resume_tasks import READ_RESUME_TASK, SWEEP_RESUMES_TASK
 from applywell.worker.tasks import HEARTBEAT_TASK, REFRESH_BOARD_TASK
 from tests.clients.model_server import ModelServer, model_server
@@ -202,6 +203,10 @@ async def test_the_sweep_alone_gets_a_pdf_and_a_word_file_read(rig: Rig) -> None
             assert stored.facts is not None
             assert [skill.value for skill in stored.facts.skills] == ["Pruning", "Grafting"]
             assert stored.failure is None
+        for owner in (rig.account_id, other_id):
+            offered = await read_facts_including_unconfirmed(owner, database=rig.database)
+            assert len(offered) == 3
+            assert [fact.confirmed_at for fact in offered] == [None] * 3
         await logged(logs[1], "succeeded in", 2)
 
     assert len(rig.server.requests) == 4

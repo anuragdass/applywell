@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -21,6 +21,7 @@ _REPLACED = (
     ProfileFactRecord.value,
     ProfileFactRecord.source,
     ProfileFactRecord.evidence,
+    ProfileFactRecord.doubts,
     ProfileFactRecord.confirmed_at,
     ProfileFactRecord.updated_at,
 )
@@ -70,7 +71,7 @@ async def save_user_fact(
     session: AsyncSession, account_id: UUID, value: FactValue
 ) -> ConfirmedFact:
     await require_account(session, account_id)
-    written = await _write(session, account_id, value, evidence=None)
+    written = await _write(session, account_id, value, proposal=None)
     if written is not None:
         return _read(ConfirmedFact, written)
     stored = await session.scalars(_single_fact(account_id, value.kind))
@@ -89,16 +90,17 @@ async def add_proposed_facts(
     session: AsyncSession, account_id: UUID, proposals: Sequence[ProposedFact]
 ) -> tuple[Fact, ...]:
     await require_account(session, account_id)
+    single = [proposal for proposal in proposals if proposal.value.kind in SINGLE_VALUE_KINDS]
+    many = [proposal for proposal in proposals if proposal.value.kind not in SINGLE_VALUE_KINDS]
     stored: list[Fact] = []
     taken: set[str] = set()
     # One order for every batch, so two of them cannot each hold the row the other waits for.
-    for proposal in sorted(proposals, key=lambda proposal: proposal.value.kind):
+    for proposal in sorted(single, key=lambda proposal: proposal.value.kind):
         kind = proposal.value.kind
         if kind in taken:
             continue
-        if kind in SINGLE_VALUE_KINDS:
-            taken.add(kind)
-        written = await _write(session, account_id, proposal.value, evidence=proposal.evidence)
+        taken.add(kind)
+        written = await _write(session, account_id, proposal.value, proposal)
         if written is None:
             unconfirmed = _single_fact(account_id, kind).where(
                 ProfileFactRecord.confirmed_at.is_(None)
@@ -106,7 +108,36 @@ async def add_proposed_facts(
             written = await session.scalar(unconfirmed)
         if written is not None:
             stored.append(_read(Fact, written))
-    return tuple(stored)
+    return (*stored, *await _add_all(session, account_id, many))
+
+
+async def replace_resume_facts(
+    session: AsyncSession,
+    account_id: UUID,
+    new_facts: Callable[[Sequence[ConfirmedFact]], Sequence[ProposedFact]],
+) -> None:
+    """`new_facts` is given what is confirmed, so that it can leave out what that covers."""
+    await discard_unconfirmed_resume_facts(session, account_id)
+    confirmed = await list_confirmed_facts(session, account_id)
+    await add_proposed_facts(session, account_id, new_facts(confirmed))
+
+
+async def discard_unconfirmed_resume_facts(session: AsyncSession, account_id: UUID) -> None:
+    await require_account(session, account_id)
+    # Locked in the order facts are written in, so that a save and this cannot deadlock.
+    unconfirmed = await session.scalars(
+        select(ProfileFactRecord.id)
+        .where(
+            ProfileFactRecord.account_id == account_id,
+            ProfileFactRecord.source == "resume",
+            ProfileFactRecord.confirmed_at.is_(None),
+        )
+        .order_by(ProfileFactRecord.kind, ProfileFactRecord.id)
+        .with_for_update()
+    )
+    await session.execute(
+        delete(ProfileFactRecord).where(ProfileFactRecord.id.in_(unconfirmed.all()))
+    )
 
 
 async def confirm_fact(
@@ -165,23 +196,33 @@ async def _confirm(
     changed = await session.scalars(
         update(ProfileFactRecord)
         .where(ProfileFactRecord.id == fact_id)
-        .values(**changes, confirmed_at=func.now(), updated_at=func.now())
+        .values(**changes, doubts=[], confirmed_at=func.now(), updated_at=func.now())
         .returning(ProfileFactRecord),
         execution_options={"populate_existing": True, "synchronize_session": False},
     )
     return _read(ConfirmedFact, changed.one())
 
 
+async def _add_all(
+    session: AsyncSession, account_id: UUID, proposals: Sequence[ProposedFact]
+) -> list[Fact]:
+    if not proposals:
+        return []
+    records = await session.scalars(
+        insert(ProfileFactRecord).returning(ProfileFactRecord),
+        [_columns(account_id, proposal.value, proposal) for proposal in proposals],
+    )
+    # One statement returns rows in any order, but their ids increase in the order given.
+    return [_read(Fact, record) for record in sorted(records, key=lambda record: record.id)]
+
+
 async def _write(
-    session: AsyncSession, account_id: UUID, value: FactValue, *, evidence: str | None
+    session: AsyncSession, account_id: UUID, value: FactValue, proposal: ProposedFact | None
 ) -> ProfileFactRecord | None:
-    typed_by_the_person = evidence is None
+    """Without a proposal the value is what the person typed, and so confirmed."""
+    typed_by_the_person = proposal is None
     statement = insert(ProfileFactRecord).values(
-        account_id=account_id,
-        kind=value.kind,
-        value=_stored_value(value),
-        source="user" if typed_by_the_person else "resume",
-        evidence=evidence,
+        **_columns(account_id, value, proposal),
         confirmed_at=func.now() if typed_by_the_person else None,
     )
     if value.kind in SINGLE_VALUE_KINDS:
@@ -189,7 +230,11 @@ async def _write(
         other_value = ProfileFactRecord.value.is_distinct_from(offered["value"])
         other_proposal = and_(
             ProfileFactRecord.confirmed_at.is_(None),
-            or_(other_value, ProfileFactRecord.evidence.is_distinct_from(offered["evidence"])),
+            or_(
+                other_value,
+                ProfileFactRecord.evidence.is_distinct_from(offered["evidence"]),
+                ProfileFactRecord.doubts.is_distinct_from(offered["doubts"]),
+            ),
         )
         # A row that is not updated is still locked, so it can be read back as it is.
         statement = statement.on_conflict_do_update(
@@ -201,6 +246,19 @@ async def _write(
             where=other_value if typed_by_the_person else other_proposal,
         )
     return await session.scalar(statement.returning(ProfileFactRecord))
+
+
+def _columns(
+    account_id: UUID, value: FactValue, proposal: ProposedFact | None
+) -> dict[str, object]:
+    return {
+        "account_id": account_id,
+        "kind": value.kind,
+        "value": _stored_value(value),
+        "source": "user" if proposal is None else "resume",
+        "evidence": None if proposal is None else proposal.evidence,
+        "doubts": [] if proposal is None else [doubt.value for doubt in proposal.doubts],
+    }
 
 
 def _stored_value(value: FactValue) -> dict[str, object]:
@@ -215,6 +273,7 @@ def _read[FactT: Fact](model: type[FactT], record: ProfileFactRecord) -> FactT:
                 "value": {**record.value, "kind": record.kind},
                 "source": record.source,
                 "evidence": record.evidence,
+                "doubts": record.doubts,
                 "confirmed_at": record.confirmed_at,
                 "created_at": record.created_at,
                 "updated_at": record.updated_at,

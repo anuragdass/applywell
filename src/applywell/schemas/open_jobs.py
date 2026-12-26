@@ -5,6 +5,52 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from applywell.schemas.job_decisions import JobState
 from applywell.schemas.jobs import FeedMoment, HttpsUrl, Workplace
+from applywell.schemas.profile import Market
+
+type JobView = Literal["matching", "all"]
+type WordSet = tuple[str, ...]
+
+
+class Spelling(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+    words: WordSet = Field(min_length=1, repr=False)
+    not_right_after: WordSet = ()
+    not_right_before: WordSet = ()
+
+
+type Term = tuple[Spelling, ...]
+type RoleTerms = tuple[Term, ...]
+
+
+class SpellingGroup(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    spellings: tuple[str, ...] = Field(min_length=2)
+
+
+class UsuallyEqualWords(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    words: tuple[str, str]
+    different_jobs_beside: tuple[str, ...] = Field(min_length=1)
+    says_who_it_serves_before: tuple[str, ...] = Field(min_length=1)
+    levels: tuple[str, ...] = Field(min_length=1)
+
+
+class EqualSpellings(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    group: tuple[SpellingGroup, ...] = Field(min_length=1)
+    usually_equal: UsuallyEqualWords
+
+
+class JobFilter(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+    markets: tuple[Market, ...] = Field(repr=False)
+    roles: tuple[RoleTerms, ...] | None = Field(default=None, repr=False)
+    avoided_companies: tuple[str, ...] = Field(default=(), repr=False)
 
 
 class OpenJobsPosition(BaseModel):
@@ -48,3 +94,6 @@ class OpenJobsPage(BaseModel):
     jobs: tuple[JobSummary, ...]
     total: int = Field(ge=0)
     next_cursor: str | None
+    view: JobView
+    preferences_saved: bool
+    companies_avoided: bool
