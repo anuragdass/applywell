@@ -67,6 +67,9 @@ def _clusters(text: str) -> Iterator[tuple[int, int]]:
 
 
 _WORD_BREAK = re.compile(r"(?<=[^\W\d_])[-\u2010]\n(?=[^\W\d_])")
+# A slash at a line's end goes on against the next word, unless it ends a path or a web address,
+# which holds another slash or a dot.
+_SLASH_BREAK = re.compile(r"(?<!\S)([^\s/.]+/)[^\S\n]*\n\s*")
 
 
 def _breaks_a_word(text: str, index: int) -> bool:
@@ -242,7 +245,7 @@ class TextIndex:
         """The words of a span as the resume writes them, on one line."""
         piece = self.text[span.start : span.end]
         hyphen = "-" if span.line_hyphens_kept else ""
-        return " ".join(_WORD_BREAK.sub(hyphen, piece).split())
+        return " ".join(_SLASH_BREAK.sub(r"\1", _WORD_BREAK.sub(hyphen, piece)).split())
 
     def is_whole(self, span: Span) -> bool:
         return not (

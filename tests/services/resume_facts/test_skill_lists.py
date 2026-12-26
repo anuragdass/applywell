@@ -857,7 +857,14 @@ def test_an_item_does_not_run_on_into_a_line_that_begins_with_a_label() -> None:
 
 @pytest.mark.parametrize(
     ("body", "name"),
-    [("Research &\nDevelopment", "Research & Development"), ("HTML/\nCSS", "HTML/ CSS")],
+    [
+        ("Research &\nDevelopment", "Research & Development"),
+        ("HTML/\nCSS", "HTML/CSS"),
+        ("HTML /\nCSS", "HTML / CSS"),
+        ("HTML / CSS", "HTML / CSS"),
+        ("CI/\nCD", "CI/CD"),
+        ("TCP/\nIP", "TCP/IP"),
+    ],
 )
 def test_a_line_that_ends_unfinished_runs_on_however_short(body: str, name: str) -> None:
     result = skills_of(body, listed(name))

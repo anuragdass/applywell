@@ -1387,3 +1387,26 @@ def test_a_title_listed_inside_another_takes_no_bullet_from_it() -> None:
     result = check(text, experience=claims)
 
     assert values(roles(result)[0].highlights) == ["Planned menus.", "Ran the pass."]
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "written"),
+    [
+        ("Built the shop at https://example.com/", "and ran it.", "https://example.com/ and"),
+        ("Built https://example.com/shop/", "See the page.", "/shop/ See"),
+        ("Kept logs under /var/log/", "and rotated them", "/var/log/ and"),
+        ("Ran the pages of www.example.org/", "and others", "example.org/ and"),
+        ("Offered and/", "or swapped the stock", "and/or"),
+        ("Worked as Cook/", "Waiter on weekends", "Cook/Waiter"),
+        ("Audited the books for 2019/", "2020 in full", "2019/2020"),
+    ],
+)
+def test_only_a_slash_that_ends_no_address_or_path_joins_the_next_word(
+    first: str, second: str, written: str
+) -> None:
+    claim = entry(1, 3, title="Clerk", highlights=[[2, 3]])
+
+    result = check(f"Clerk\n{first}\n{second}", experience=[claim])
+
+    [highlight] = result.experience[0].positions[0].highlights
+    assert written in highlight.value
