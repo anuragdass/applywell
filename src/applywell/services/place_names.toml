@@ -1,0 +1,259 @@
+# Names that pycountry does not hold. A city that several countries share goes under [shared].
+# US state codes that stay unclear on their own, because a job post may mean something else.
+doubtful_state_codes = ["AR", "CA", "CO", "DE", "ID", "IL", "IN", "ME", "MT", "TN"]
+
+[cities]
+US = [
+  "New York", "New York City", "NYC", "San Francisco", "San Fransisco", "SF",
+  "South San Francisco", "Los Angeles", "Seattle", "Bellevue", "Redmond", "Kirkland", "Boston",
+  "Somerville", "Chicago", "Austin", "Dallas", "Plano", "Houston", "San Antonio", "Denver",
+  "Boulder", "Colorado Springs", "Atlanta", "Miami", "Orlando", "Tampa", "Jacksonville",
+  "Raleigh", "Durham", "Charlotte", "Nashville", "Pittsburgh", "Philadelphia", "Baltimore",
+  "Arlington", "McLean", "Reston", "Herndon", "Washington DC", "Jersey City", "Princeton",
+  "Newark", "Detroit", "Ann Arbor", "Columbus", "Cincinnati", "Cleveland", "Indianapolis",
+  "Milwaukee", "Madison", "Minneapolis", "St Louis", "Kansas City", "Salt Lake City", "Lehi",
+  "Phoenix", "Scottsdale", "Tempe", "Las Vegas", "Reno", "Portland", "Sacramento", "Oakland",
+  "Berkeley", "Emeryville", "Palo Alto", "Menlo Park", "Mountain View", "Sunnyvale",
+  "Santa Clara", "Cupertino", "Redwood City", "San Mateo", "Foster City", "Milpitas", "Fremont",
+  "Pleasanton", "San Ramon", "Los Gatos", "Santa Monica", "Santa Barbara", "Culver City",
+  "El Segundo", "Irvine", "Costa Mesa", "Orange County", "San Diego", "Honolulu", "Anchorage",
+  "Omaha", "Huntsville", "Manhattan", "Brooklyn", "Silicon Valley", "Tysons",
+]
+IN = [
+  "Bengaluru", "Bangalore", "Gurugram", "Gurgaon", "Mumbai", "Bombay", "Navi Mumbai", "Thane",
+  "Pune", "Panaji", "Panjim", "New Delhi", "Delhi NCR", "NCR Delhi", "Noida", "Greater Noida", "Ghaziabad",
+  "Faridabad", "Chennai", "Madras", "Kolkata", "Calcutta", "Ahmedabad", "Jaipur", "Kochi",
+  "Cochin", "Coimbatore", "Indore", "Lucknow", "Kanpur", "Nagpur", "Surat", "Vadodara",
+  "Visakhapatnam", "Vizag", "Vijayawada", "Mysuru", "Mysore", "Mangaluru", "Mangalore",
+  "Trivandrum", "Thiruvananthapuram", "Bhubaneswar", "Bhubaneshwar", "Patna", "Ranchi", "Raipur",
+  "Bhopal", "Ludhiana", "Amritsar", "Mohali", "Dehradun", "Guwahati", "Varanasi", "Agra",
+  "Meerut", "Mathura", "Madurai", "Tirupati", "Guntur", "Rajkot", "Jodhpur", "Udaipur", "Nashik",
+  "Aurangabad", "Hubli", "Belgaum", "Rohtak", "Haridwar",
+]
+CA = [
+  "Toronto", "Montreal", "Ottawa", "Calgary", "Edmonton", "Kitchener", "Waterloo", "Mississauga",
+  "Winnipeg",
+]
+GB = [
+  "Manchester", "Edinburgh", "Glasgow", "Bristol", "Leeds", "Belfast", "Oxford",
+]
+IE = [
+  "Cork", "Galway",
+]
+DE = [
+  "Berlin", "Munich", "Hamburg", "Frankfurt", "Cologne", "Stuttgart", "Düsseldorf",
+]
+FR = [
+  "Paris", "Lyon",
+]
+NL = [
+  "Amsterdam", "Rotterdam", "Utrecht",
+]
+ES = [
+  "Madrid", "Barcelona", "Malaga", "Valencia",
+]
+IT = [
+  "Milan", "Rome",
+]
+PL = [
+  "Warsaw", "Wroclaw", "Krakow", "Gdansk",
+]
+PT = [
+  "Lisbon", "Porto",
+]
+SE = [
+  "Stockholm",
+]
+NO = [
+  "Oslo",
+]
+DK = [
+  "Copenhagen", "Aarhus",
+]
+FI = [
+  "Helsinki",
+]
+CH = [
+  "Zurich", "Basel", "Geneva", "Lausanne",
+]
+AT = [
+  "Vienna",
+]
+BE = [
+  "Brussels",
+]
+CZ = [
+  "Prague", "Brno",
+]
+HU = [
+  "Budapest",
+]
+RO = [
+  "Bucharest", "Cluj",
+]
+RS = [
+  "Belgrade",
+]
+LT = [
+  "Vilnius",
+]
+EE = [
+  "Tallinn",
+]
+LV = [
+  "Riga",
+]
+UA = [
+  "Kyiv",
+]
+TR = [
+  "Istanbul",
+]
+IL = [
+  "Tel Aviv", "Haifa", "Herzliya",
+]
+AE = [
+  "Dubai", "Abu Dhabi",
+]
+SA = [
+  "Riyadh",
+]
+EG = [
+  "Cairo",
+]
+KE = [
+  "Nairobi",
+]
+ZA = [
+  "Cape Town", "Johannesburg",
+]
+NG = [
+  "Lagos",
+]
+JP = [
+  "Tokyo", "Osaka", "Hiroshima",
+]
+KR = [
+  "Seoul", "Busan",
+]
+CN = [
+  "Beijing", "Shanghai", "Shenzhen", "Chengdu", "Guangzhou", "Hangzhou",
+]
+TW = [
+  "Taipei",
+]
+PH = [
+  "Manila",
+]
+ID = [
+  "Jakarta",
+]
+MY = [
+  "Kuala Lumpur",
+]
+TH = [
+  "Bangkok",
+]
+VN = [
+  "Ho Chi Minh City", "Hanoi",
+]
+AU = [
+  "Sydney", "Brisbane", "Canberra", "Adelaide",
+]
+NZ = [
+  "Auckland", "Wellington",
+]
+MX = [
+  "Mexico City", "Guadalajara", "Monterrey",
+]
+BR = [
+  "São Paulo", "Rio de Janeiro",
+]
+AR = [
+  "Buenos Aires",
+]
+CO = [
+  "Bogota", "Medellin",
+]
+CL = [
+  "Santiago de Chile",
+]
+PK = [
+  "Karachi", "Lahore", "Islamabad",
+]
+BD = [
+  "Dhaka",
+]
+LK = [
+  "Colombo",
+]
+
+[regions]
+US = [
+  "US", "USA", "United States of America", "United States",
+]
+GB = [
+  "UK", "England", "Scotland", "Wales", "Northern Ireland", "Great Britain",
+]
+AE = [
+  "UAE",
+]
+SA = [
+  "KSA",
+]
+CA = [
+  "Quebec", "British Columbia", "Alberta", "Manitoba", "Nova Scotia", "Saskatchewan",
+  "New Brunswick",
+]
+AU = [
+  "New South Wales", "Queensland", "NSW", "QLD", "Western Australia", "South Australia",
+  "Australian Capital Territory",
+]
+DE = [
+  "Bavaria", "Baden Württemberg", "North Rhine Westphalia", "Hesse",
+]
+IN = [
+  "Orissa", "Uttaranchal", "Pondicherry",
+]
+CZ = [
+  "Czech Republic",
+]
+TR = [
+  "Turkey",
+]
+
+# Two letters that mean a place only beside another name of that country.
+[codes]
+CA = [
+  "BC", "ON", "QC", "AB",
+]
+
+# Short forms that are also other words, read only beside another name of that country.
+[abbreviations]
+US = [
+  "SEA", "SSF", "CHI", "ATL",
+]
+CA = [
+  "TOR",
+]
+
+# Names that several countries share. 'usual' is what a job post means when nothing else says.
+[shared]
+NCR = { countries = ["IN", "PH"], is_city = true }
+"U.S. Virgin Islands" = { countries = ["US", "VI"], is_city = false }
+London = { countries = ["GB", "CA", "US"], usual = "GB", is_city = true }
+Dublin = { countries = ["IE", "US"], usual = "IE", is_city = true }
+Paris = { countries = ["FR", "US"], usual = "FR", is_city = true }
+Berlin = { countries = ["DE", "US"], usual = "DE", is_city = true }
+Melbourne = { countries = ["AU", "US"], usual = "AU", is_city = true }
+Vancouver = { countries = ["CA", "US"], usual = "CA", is_city = true }
+"San Jose" = { countries = ["US", "CR"], usual = "US", is_city = true }
+Hyderabad = { countries = ["IN", "PK"], usual = "IN", is_city = true }
+Delhi = { countries = ["IN", "US", "CA"], usual = "IN", is_city = true }
+Cambridge = { countries = ["US", "GB", "CA"], is_city = true }
+Birmingham = { countries = ["GB", "US"], is_city = true }
+Perth = { countries = ["AU", "GB"], usual = "AU", is_city = true }
+Punjab = { countries = ["IN", "PK"], is_city = false }
+Georgia = { countries = ["US", "GE"], is_city = false }
+Ontario = { countries = ["CA", "US"], usual = "CA", is_city = false }
+Victoria = { countries = ["AU", "CA"], is_city = false }
