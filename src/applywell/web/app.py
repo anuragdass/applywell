@@ -14,14 +14,16 @@ from applywell.web.dependencies import verify_csrf_token
 from applywell.web.errors import register_error_handlers
 from applywell.web.file_rules import RESUME_FILE
 from applywell.web.middleware.access import AccessMiddleware, handle_missing_account
-from applywell.web.middleware.body_limit import BodyLimitMiddleware
+from applywell.web.middleware.body_limit import BodyLimitMiddleware, PathLimit
 from applywell.web.middleware.headers import SecurityHeadersMiddleware
 from applywell.web.routes import auth, events, gallery, health, overview, resume, setup
-from applywell.web.setup_steps import RESUME
+from applywell.web.setup_steps import JOB_PREFERENCES, RESUME
 from applywell.web.templating import STATIC_DIRECTORY
 
 MAX_BODY_BYTES = 16 * 1024
 MAX_UPLOAD_BYTES = RESUME_FILE.max_bytes + MAX_BODY_BYTES
+# Room for the longest job preferences in a script that is sent as nine bytes a letter.
+MAX_JOB_PREFERENCES_BYTES = 128 * 1024
 
 logger = logging.getLogger(__name__)
 
@@ -62,8 +64,8 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
     app.add_middleware(
         BodyLimitMiddleware,
         max_body_bytes=MAX_BODY_BYTES,
-        upload_path=RESUME.path,
-        max_upload_bytes=MAX_UPLOAD_BYTES,
+        upload=PathLimit(RESUME.path, MAX_UPLOAD_BYTES),
+        long_form=PathLimit(JOB_PREFERENCES.path, MAX_JOB_PREFERENCES_BYTES),
     )
     app.add_middleware(AccessMiddleware)
     app.add_middleware(

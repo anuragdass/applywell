@@ -1,4 +1,6 @@
 import logging
+from collections.abc import AsyncGenerator
+from urllib.parse import urlencode
 from uuid import UUID
 
 import httpx2
@@ -12,6 +14,7 @@ from applywell.services.profile import (
     should_ask_for_job_preferences,
     skip_questions,
 )
+from applywell.web.app import MAX_JOB_PREFERENCES_BYTES
 from applywell.web.job_preferences_form import NO_ROLE
 from applywell.web.routes import setup
 from tests.web.conftest import EMAIL, RunningApp
@@ -21,6 +24,7 @@ from tests.web.test_setup import marked, summary_links
 
 PATH = "/setup/job-preferences"
 SKIP_PATH = "/setup/job-preferences/skip"
+FORM_TYPE = {"Content-Type": "application/x-www-form-urlencoded"}
 ANSWERS: dict[str, object] = {
     "roles": "Glassblower\r\nBeekeeper",
     "levels": ["mid", "senior"],
@@ -194,6 +198,66 @@ async def test_the_overview_does_not_point_here_while_basics_are_missing(
         overview = (await client.get("/")).text
 
     assert links_here(overview) == 0
+
+
+def longest(count: int) -> str:
+    # Consonant and vowel pairs, all different: every letter encodes to nine bytes.
+    letters = [chr(code) for code in range(0x0915, 0x0939)]
+    return "\r\n".join(
+        letters[number // len(letters)] + letters[number % len(letters)] + "क" * 98
+        for number in range(count)
+    )
+
+
+async def test_the_largest_preferences_in_devanagari_are_saved(app: RunningApp) -> None:
+    answers = {
+        **ANSWERS,
+        "roles": longest(10),
+        "cities": longest(20),
+        "companies_to_avoid": longest(100),
+        "levels": ["intern", "entry", "mid", "senior", "lead", "manager", "director", "executive"],
+        "workplaces": ["remote", "hybrid", "onsite"],
+    }
+
+    async with app.signed_in_client() as (client, token):
+        body = urlencode({**answers, "csrf_token": token}, doseq=True)
+        response = await client.post(PATH, content=body, headers=FORM_TYPE)
+
+    assert 100 * 1024 < len(body) < MAX_JOB_PREFERENCES_BYTES
+    assert response.status_code == 303
+    stored = await saved(app)
+    assert stored is not None
+    assert (len(stored.roles), len(stored.cities), len(stored.companies_to_avoid)) == (10, 20, 100)
+
+
+@pytest.mark.parametrize("chunked", [False, True])
+async def test_a_request_past_the_larger_limit_is_refused_as_too_large(
+    app: RunningApp, chunked: bool
+) -> None:
+    async with app.signed_in_client() as (client, token):
+        body = urlencode({"csrf_token": token, "roles": "a" * MAX_JOB_PREFERENCES_BYTES}).encode()
+
+        async def pieces() -> AsyncGenerator[bytes]:
+            yield body
+
+        response = await client.post(PATH, content=pieces() if chunked else body, headers=FORM_TYPE)
+
+    assert response.status_code == 413
+    assert await saved(app) is None
+
+
+async def test_only_a_signed_in_post_to_this_path_gets_the_larger_limit(app: RunningApp) -> None:
+    larger = b"x" * (16 * 1024 + 1)
+
+    async with app.client() as client:
+        anonymous = await client.post(PATH, content=larger)
+    async with app.signed_in_client() as (client, _):
+        skipping = await client.post(SKIP_PATH, content=larger)
+        beside = await client.post(f"{PATH}/", content=larger)
+        other_method = await client.put(PATH, content=larger)
+
+    assert anonymous.headers["location"] == "/login"
+    assert [skipping.status_code, beside.status_code, other_method.status_code] == [413] * 3
 
 
 @pytest.mark.parametrize("path", [PATH, SKIP_PATH])

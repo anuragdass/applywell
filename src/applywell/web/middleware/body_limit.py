@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from dataclasses import dataclass
 from enum import StrEnum
 from http import HTTPStatus
 
@@ -76,22 +77,29 @@ def declares_more_than(request: Request, max_bytes: int) -> bool:
     return value.isascii() and value.isdigit() and int(value) > max_bytes
 
 
+@dataclass(frozen=True)
+class PathLimit:
+    path: str
+    max_bytes: int
+
+
 class BodyLimitMiddleware:
     def __init__(
-        self, app: ASGIApp, max_body_bytes: int, upload_path: str, max_upload_bytes: int
+        self, app: ASGIApp, max_body_bytes: int, upload: PathLimit, long_form: PathLimit
     ) -> None:
         self.app = app
         self.limited = RequestBodyLimitMiddleware(app, max_body_size=max_body_bytes)
-        self.upload_path = upload_path
-        self.max_upload_bytes = max_upload_bytes
+        self.upload = upload
         self.uploads_in_hand = 0
+        self.long_form_path = long_form.path
+        self.long_form = RequestBodyLimitMiddleware(app, max_body_size=long_form.max_bytes)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and (scope["method"], scope["path"]) == (
-            "POST",
-            self.upload_path,
-        ):
+        posted_to = scope["path"] if scope["type"] == "http" and scope["method"] == "POST" else None
+        if posted_to == self.upload.path:
             await self.take_upload(scope, receive, send)
+        elif posted_to == self.long_form_path:
+            await self.long_form(scope, receive, send)
         else:
             await self.limited(scope, receive, send)
 
@@ -108,7 +116,7 @@ class BodyLimitMiddleware:
             incoming = (
                 refusing(refused)
                 if refused
-                else bounded(receive, self.max_upload_bytes, settings.resume_upload_receive_seconds)
+                else bounded(receive, self.upload.max_bytes, settings.resume_upload_receive_seconds)
             )
             await self.app(scope, incoming, send)
         finally:
@@ -125,6 +133,6 @@ class BodyLimitMiddleware:
         except AttemptLimitsUnavailableError as error:
             logger.warning("Upload refused: the attempt could not be counted (%s)", error)
             return UploadRefusedError(UploadRefusal.NOT_COUNTED)
-        if declares_more_than(request, self.max_upload_bytes):
+        if declares_more_than(request, self.upload.max_bytes):
             return UploadRefusedError(UploadRefusal.TOO_LARGE)
         return None
