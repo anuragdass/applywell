@@ -5,7 +5,7 @@ from http import HTTPStatus
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, File, Request, UploadFile
+from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException
@@ -28,6 +28,7 @@ from applywell.web.middleware.body_limit import UploadRefusedError
 from applywell.web.resume_wording import (
     NO_FILE,
     ONE_FILE,
+    REPLACED_MEANWHILE,
     UNRECEIVED,
     failure_sentence,
     refusal_sentence,
@@ -39,6 +40,7 @@ from applywell.web.templating import templates
 
 FORM_TEMPLATE = "partials/resume_form.html"
 REMOVE_PATH = f"{RESUME.path}/remove"
+REPLACED_PATH = f"{RESUME.path}?replaced=1"
 
 
 @dataclass(frozen=True)
@@ -49,12 +51,17 @@ class Refused:
 
 
 async def resume_page(
-    request: Request, context: AppContext, account_id: UUID, refused: Refused | None = None
+    request: Request,
+    context: AppContext,
+    account_id: UUID,
+    refused: Refused | None = None,
+    notice: str | None = None,
 ) -> Response:
     stored = await find_resume(account_id, database=context.database)
     replaces_only_the_form = refused is not None and "hx-request" in request.headers
     fields: dict[str, object] = {
         "stored": stored,
+        "notice": notice,
         "size": shown_size(stored.size_bytes) if stored else None,
         "status": state_sentence(stored) if stored else None,
         "rules": RESUME_FILE,
@@ -105,8 +112,11 @@ uploads = APIRouter(route_class=UploadRoute)
 
 
 @router.get(RESUME.path)
-async def show_resume(request: Request, context: Context, user: CurrentSession) -> Response:
-    return await resume_page(request, context, user.account.id)
+async def show_resume(
+    request: Request, context: Context, user: CurrentSession, replaced: bool = False
+) -> Response:
+    notice = REPLACED_MEANWHILE if replaced else None
+    return await resume_page(request, context, user.account.id, notice=notice)
 
 
 @uploads.post(RESUME.path, form_limits={"max_files": 4, "max_fields": 4, "max_part_size": 1024})
@@ -146,6 +156,8 @@ async def skip_resume(context: Context, user: CurrentSession) -> Response:
 
 
 @router.post(REMOVE_PATH)
-async def delete_resume(user: CurrentSession, session: DatabaseSession) -> Response:
-    await remove_resume(session, user.account.id)
-    return RedirectResponse(RESUME.path, status_code=303)
+async def delete_resume(
+    user: CurrentSession, session: DatabaseSession, resume_id: Annotated[UUID, Form()]
+) -> Response:
+    removed = await remove_resume(session, user.account.id, resume_id)
+    return RedirectResponse(RESUME.path if removed else REPLACED_PATH, status_code=303)

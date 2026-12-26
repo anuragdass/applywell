@@ -7,12 +7,14 @@
 {% block answers %}
 {% if stored %}
 <section class="panel stack" aria-labelledby="stored-resume-heading">
+  {% if notice|default(none) %}{{ ui.notice(notice, tone="warning", announce=true) }}{% endif %}
   <h2 class="section-title" id="stored-resume-heading">Your resume</h2>
   <p><bdi>{{ stored.file_name }}</bdi><br><span class="muted">{{ size }}</span></p>
   <p>{{ status }}</p>
   {{ ui.button("Continue", href=continue_path) }}
   {% call ui.disclosure("Remove this resume") %}
   {% call forms.form("resume-remove-form", remove_path, session_csrf_token, class="stack") %}
+    {{ forms.hidden_field("resume_id", stored.id) }}
     <p>This deletes the file from {{ product_name }}. You can send one again later.</p>
     {{ ui.button("Yes, remove it", variant="destructive", busy_label="Removing") }}
   {% endcall %}

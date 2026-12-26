@@ -20,6 +20,10 @@ UNRECEIVED = (
 )
 RELOAD = "Reload this page to see how far it is."
 
+REPLACED_MEANWHILE = (
+    "Your resume was replaced meanwhile, so nothing was removed. The new file is shown here."
+)
+
 STATE_SENTENCES: dict[ResumeState, str] = {
     ResumeState.WAITING: (
         "Waiting to be read. This can take a while. You do not need to send it again or wait "

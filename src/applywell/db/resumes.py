@@ -116,13 +116,19 @@ async def load_resume_reading(session: AsyncSession, account_id: UUID) -> Resume
     return None if row is None else _stored(ResumeReading, row, account_id)
 
 
-async def remove_resume(session: AsyncSession, account_id: UUID) -> None:
+async def remove_resume(session: AsyncSession, account_id: UUID, resume_id: UUID) -> bool:
+    """False when another file has taken the place of the one asked for, and is kept."""
     await require_account(session, account_id)
     removed = await session.scalar(
-        delete(ResumeRecord).where(ResumeRecord.account_id == account_id).returning(ResumeRecord.id)
+        delete(ResumeRecord)
+        .where(ResumeRecord.account_id == account_id, ResumeRecord.id == resume_id)
+        .returning(ResumeRecord.id)
     )
     if removed is not None:
         await publish_event(session, account_id, ResumeChanged())
+        return True
+    stored = select(ResumeRecord.id).where(ResumeRecord.account_id == account_id)
+    return await session.scalar(stored) is None
 
 
 async def due_resume_ids(session: AsyncSession, limit: int) -> Sequence[UUID]:

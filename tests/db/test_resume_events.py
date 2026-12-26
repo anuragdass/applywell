@@ -95,6 +95,15 @@ async def test_only_news_about_a_file_is_an_event(database: Database, account_id
     assert await event_count(database) == 3
 
 
+async def test_a_removal_that_is_refused_is_no_event(database: Database, account_id: UUID) -> None:
+    old = await keep(database, account_id)
+    await keep(database, account_id, SECOND)
+
+    assert not await remove(database, account_id, old.id)
+
+    assert await event_count(database) == 2
+
+
 async def upload_again(database: Database, held: ResumeClaim) -> None:
     await keep(database, held.account_id, SECOND)
 
