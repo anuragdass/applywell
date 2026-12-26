@@ -1,9 +1,13 @@
+import math
+import signal
 import time
+from types import FrameType
 
 import pytest
 
 from applywell.schemas.profile import EVIDENCE_MAX_LENGTH
 from applywell.schemas.resume_facts import CheckedResume, Doubt, DropReason, FactPart
+from applywell.services.resume_facts import dates
 from applywell.services.resume_facts.private import without_personal_details
 from tests.services.resume_facts.claims import check, drops, entry, month, names, stated
 from tests.services.resume_facts.samples import SAMPLES, Sample, facts_of
@@ -574,13 +578,11 @@ HOSTILE = [
 ]
 
 
-@pytest.mark.parametrize("size", [10_000, 40_000])
-@pytest.mark.parametrize("unit", HOSTILE + [f"{unit}\n" for unit in HOSTILE])
-def test_no_hostile_text_takes_long(unit: str, size: int) -> None:
+def hostile_resume(unit: str, size: int) -> tuple[str, dict[str, object]]:
     text = (unit * size)[:size]
     lines = text.count("\n") + 1
     word = unit.strip() or "a"
-    answer = {
+    answer: dict[str, object] = {
         "full_name": stated(word, 1),
         "email": stated("a@a.com", 1),
         "phone": stated("1111111111", 1),
@@ -591,11 +593,56 @@ def test_no_hostile_text_takes_long(unit: str, size: int) -> None:
         "education": [entry(1, lines, degree=word, dates="2019")] * 20,
         "skills": [names(1, *[word] * 200)] * 2,
     }
+    return text, answer
+
+
+ORDINARY_SENTENCE = "Cooked for a cafe. "
+ORDINARY_ANSWER: dict[str, object] = {"experience": [entry(1, 1, title="Cooked")]}
+MOST_TIMES_ORDINARY = 20
+
+
+class OutOfTime(BaseException):
+    pass
+
+
+def stop_checking(signal_number: int, frame: FrameType | None) -> None:
+    raise OutOfTime
+
+
+def seconds_to_check(text: str, answer: dict[str, object]) -> float:
     started = time.process_time()
-
     check(without_personal_details(text), **answer)
+    return time.process_time() - started
 
-    assert time.process_time() - started < 2
+
+def checks_within(seconds: float, text: str, answer: dict[str, object]) -> bool:
+    previous = signal.signal(signal.SIGPROF, stop_checking)
+    try:
+        signal.setitimer(signal.ITIMER_PROF, seconds)
+        check(without_personal_details(text), **answer)
+        signal.setitimer(signal.ITIMER_PROF, 0)
+    except OutOfTime:
+        return False
+    finally:
+        signal.setitimer(signal.ITIMER_PROF, 0)
+        signal.signal(signal.SIGPROF, previous)
+    return True
+
+
+def assert_costs_like_ordinary_work(text: str, answer: dict[str, object]) -> None:
+    """Measured against ordinary work beside it, so a slow machine counts alike on both."""
+    resume = (ORDINARY_SENTENCE * len(text))[: len(text)]
+    ordinary = math.inf
+    for _ in range(3):
+        ordinary = min(ordinary, seconds_to_check(resume, ORDINARY_ANSWER))
+        if checks_within(MOST_TIMES_ORDINARY * ordinary, text, answer):
+            return
+    pytest.fail(f"cost over {MOST_TIMES_ORDINARY} times an ordinary resume of the same length")
+
+
+@pytest.mark.parametrize("unit", HOSTILE + [f"{unit}\n" for unit in HOSTILE])
+def test_no_hostile_text_takes_long(unit: str) -> None:
+    assert_costs_like_ordinary_work(*hostile_resume(unit, 40_000))
 
 
 def test_nothing_is_taken_from_the_lines_of_an_order() -> None:
@@ -696,19 +743,33 @@ def test_a_statement_behind_a_label_of_its_own_is_still_not_a_skill() -> None:
     assert drops(result) == [(FactPart.SKILL, DropReason.PRIVATE_DETAIL)]
 
 
-def test_a_long_line_of_dates_is_not_read_again_for_every_entry() -> None:
-    text = "Cook " + "2019 - 2021 " * 3300
+def test_a_long_line_of_dates_is_not_read_again_for_every_entry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Long enough that work which grows with the square of the dates stands out.
+    text = "Cook " + "2019 - 2021 " * 13_200
     experience = [
         entry(1, 1, title="Cook", location=str(number), dates="2019 - 2021") for number in range(50)
     ]
     education = [
         entry(1, 1, degree="Cook", result=str(number), dates="2019 - 2021") for number in range(20)
     ]
-    started = time.process_time()
+    assert_costs_like_ordinary_work(text, {"experience": experience, "education": education})
+
+    read: list[int] = []
+    find_mentions = dates._mentions
+
+    def counted(text: str) -> object:
+        read.append(len(text))
+        return find_mentions(text)
+
+    monkeypatch.setattr(dates, "_mentions", counted)
 
     check(text, experience=experience, education=education)
 
-    assert time.process_time() - started < 2
+    # The line once as a whole, and for each entry only the words around its date.
+    a_check = 2 * len(text) + 2_500 * len(experience + education)
+    assert len(text) <= sum(read) < a_check
 
 
 @pytest.mark.parametrize(
