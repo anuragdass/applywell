@@ -6,21 +6,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from applywell.db.accounts import require_account
 from applywell.db.deletes import delete_backlog
 from applywell.db.models import EventRecord
-from applywell.schemas.events import AgentStateChanged, Event, EventKind
+from applywell.schemas.events import EVENT, Event, EventPayload
 
 EVENTS_CHANNEL = "applywell_events"
 HEARTBEAT_CHANNEL = "applywell_heartbeat"
 EVENT_WRITE_LOCK_KEY = 0x6A6F625F6576
 
 
-async def publish_event(
-    session: AsyncSession, account_id: UUID, kind: EventKind, payload: AgentStateChanged
-) -> int:
+async def publish_event(session: AsyncSession, account_id: UUID, payload: EventPayload) -> int:
     # Waiting for a deletion of the account under the lock below would hold up every writer.
     await require_account(session, account_id)
     # Ids are allocated before commit; holding this lock until commit makes id order commit order.
     await session.execute(select(func.pg_advisory_xact_lock(EVENT_WRITE_LOCK_KEY)))
-    record = EventRecord(account_id=account_id, kind=kind, payload=payload.model_dump(mode="json"))
+    record = EventRecord(
+        account_id=account_id, kind=payload.kind, payload=payload.model_dump(mode="json")
+    )
     session.add(record)
     await session.flush()
     await session.execute(select(func.pg_notify(EVENTS_CHANNEL, str(record.id))))
@@ -32,7 +32,8 @@ async def send_heartbeat(session: AsyncSession) -> None:
 
 
 async def _read(session: AsyncSession, query: Select[EventRecord]) -> list[Event]:
-    return [Event.model_validate(record) for record in await session.scalars(query)]
+    records = await session.scalars(query)
+    return [EVENT.validate_python(record, from_attributes=True) for record in records]
 
 
 async def events_of_all_accounts_after(session: AsyncSession, last_id: int) -> list[Event]:

@@ -21,9 +21,7 @@ WRITERS = 25
 
 async def write_event(database: Database, account_id: UUID, hold_seconds: float = 0) -> int:
     async with database.unit_of_work() as session:
-        event_id = await publish_event(
-            session, account_id, "agent_state_changed", AgentStateChanged(paused=True)
-        )
+        event_id = await publish_event(session, account_id, AgentStateChanged(paused=True))
         await asyncio.sleep(hold_seconds)
     return event_id
 
@@ -36,9 +34,7 @@ async def test_a_later_writer_cannot_commit_a_higher_id_first(
 
     async def slow_writer() -> int:
         async with database.unit_of_work() as session:
-            event_id = await publish_event(
-                session, account_id, "agent_state_changed", AgentStateChanged(paused=True)
-            )
+            event_id = await publish_event(session, account_id, AgentStateChanged(paused=True))
             first_has_id.set()
             await release.wait()
         return event_id
@@ -140,4 +136,4 @@ async def test_pausing_twice_at_once_records_one_change(
     assert list(await asyncio.gather(pause(), pause())) == [True, True]
     async with database.unit_of_work() as session:
         events = await events_of_all_accounts_after(session, 0)
-        assert [event.payload.paused for event in events] == [True]
+        assert [event.payload for event in events] == [AgentStateChanged(paused=True)]

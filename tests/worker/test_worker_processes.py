@@ -393,9 +393,7 @@ async def test_pruning_applies_the_retention_setting(
 ) -> None:
     async with database.unit_of_work() as session:
         for _ in range(5):
-            await publish_event(
-                session, account_id, "agent_state_changed", AgentStateChanged(paused=True)
-            )
+            await publish_event(session, account_id, AgentStateChanged(paused=True))
 
     log = tmp_path / "worker.log"
     async with running_worker(celery_app, log):

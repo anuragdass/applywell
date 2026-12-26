@@ -4,7 +4,7 @@ from applywell.db.events import (
     events_of_all_accounts_after,
     latest_event_id_of_all_accounts,
 )
-from applywell.web.live.broker import Broker, LiveMessage
+from applywell.web.live.broker import Broker, message_for
 from applywell.web.live.presence import WorkerPresence
 
 
@@ -36,5 +36,5 @@ class EventFeed:
         async with self._database.unit_of_work() as session:
             events = await events_of_all_accounts_after(session, last_id)
         for event in events:
-            self._broker.publish(event.account_id, LiveMessage(event="state", id=event.id))
+            self._broker.publish(event.account_id, message_for(event))
             self._last_id = event.id

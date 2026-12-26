@@ -67,9 +67,7 @@ async def write_event_then(
     database: Database, account_id: UUID, step: Callable[[], object]
 ) -> None:
     async with database.unit_of_work() as session:
-        await publish_event(
-            session, account_id, "agent_state_changed", AgentStateChanged(paused=True)
-        )
+        await publish_event(session, account_id, AgentStateChanged(paused=True))
         step()
         await session.execute(text("SELECT pg_sleep(30)"))
 

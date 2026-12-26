@@ -12,7 +12,7 @@ from applywell.db.events import events_resuming_after, latest_event_id
 from applywell.web.context import AppContext
 from applywell.web.cookies import session_token
 from applywell.web.dependencies import Context, CurrentSession
-from applywell.web.live.broker import LiveMessage, Subscription
+from applywell.web.live.broker import LiveMessage, Subscription, message_for
 
 MAX_EVENT_ID_DIGITS = 18
 
@@ -46,7 +46,7 @@ async def missed_messages(
         )
         if missed is None:
             return [LiveMessage(event="refresh", id=await latest_event_id(session, account_id))]
-        return [LiveMessage(event="state", id=event.id) for event in missed]
+        return [message_for(event) for event in missed]
 
 
 async def session_has_ended(context: AppContext, request: Request) -> bool:

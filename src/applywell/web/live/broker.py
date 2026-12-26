@@ -1,12 +1,13 @@
 import asyncio
-from typing import Literal
+from typing import Literal, assert_never
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
 from applywell.schemas.accounts import AccountSession
+from applywell.schemas.events import AgentStateEvent, Event, ResumeEvent
 
-type LiveEventName = Literal["ready", "state", "worker", "refresh", "session-expired"]
+type LiveEventName = Literal["ready", "state", "resume", "worker", "refresh", "session-expired"]
 
 
 class LiveMessage(BaseModel):
@@ -14,6 +15,18 @@ class LiveMessage(BaseModel):
 
     event: LiveEventName
     id: int | None = None
+
+
+def message_for(event: Event) -> LiveMessage:
+    name: LiveEventName
+    match event:
+        case AgentStateEvent():
+            name = "state"
+        case ResumeEvent():
+            name = "resume"
+        case _:
+            assert_never(event)
+    return LiveMessage(event=name, id=event.id)
 
 
 class Subscription:
