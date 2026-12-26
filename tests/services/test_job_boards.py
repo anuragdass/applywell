@@ -25,8 +25,14 @@ from applywell.db.job_postings import (
 )
 from applywell.db.models import JobBoardRecord, JobPostingRecord
 from applywell.schemas.job_boards import JobBoard, JobBoardAddress, RefreshSummary
+from applywell.services import job_boards
 from applywell.services.job_board_links import UnsupportedSiteError
-from applywell.services.job_boards import add_job_board_from_link, refresh_job_board
+from applywell.services.job_boards import (
+    add_job_board_from_link,
+    add_starter_boards,
+    refresh_job_board,
+)
+from applywell.services.starter_companies import starter_companies
 from tests.conftest import eventually
 from tests.job_feeds import greenhouse_job
 
@@ -753,3 +759,46 @@ async def test_a_board_whose_postings_cannot_be_saved_is_not_stored(
             await add_from_link(saver, settings, LINK, feed(greenhouse_job(1)))
 
     assert await stored_boards(database) == []
+
+
+async def board_names(database: Database) -> dict[tuple[str, str | None, str], str | None]:
+    async with database.unit_of_work() as session:
+        rows = await session.scalars(select(JobBoardRecord))
+        return {(row.platform, row.region, row.name): row.company for row in rows}
+
+
+async def test_every_shipped_company_is_stored_once_under_its_name(
+    database: Database, settings: Settings
+) -> None:
+    assert await add_starter_boards(database=database, settings=settings) == len(
+        starter_companies()
+    )
+    assert await add_starter_boards(database=database, settings=settings) == 0
+
+    assert await board_names(database) == {
+        (it.address.platform, it.address.region, it.address.name): it.company
+        for it in starter_companies()
+    }
+
+
+async def test_no_starter_company_is_stored_when_the_setting_is_off(
+    database: Database, settings: Settings
+) -> None:
+    off = settings.model_copy(update={"starter_companies": False})
+
+    assert await add_starter_boards(database=database, settings=off) == 0
+
+    assert await board_names(database) == {}
+
+
+async def test_a_company_taken_off_the_list_keeps_its_board(
+    database: Database, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await add_starter_boards(database=database, settings=settings)
+    stored = await board_names(database)
+    shorter = starter_companies()[1:]
+    monkeypatch.setattr(job_boards, "starter_companies", lambda: shorter)
+
+    assert await add_starter_boards(database=database, settings=settings) == 0
+
+    assert await board_names(database) == stored

@@ -134,6 +134,7 @@ class Settings(BaseSettings):
     board_refresh_interval_seconds: int = Field(default=14_400, ge=1, le=604_800)
     board_retry_interval_seconds: int = Field(default=900, ge=1, le=86_400)
     board_refresh_lease_seconds: int = Field(default=300, ge=2, le=86_400)
+    starter_companies: bool = True
     slow_task_deadline_seconds: float = Field(default=240, ge=0.1, le=3600)
     slow_task_soft_time_limit_seconds: int = Field(default=255, ge=1, le=3600)
     slow_task_time_limit_seconds: int = Field(default=270, ge=2, le=7200)
