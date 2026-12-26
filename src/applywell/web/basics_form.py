@@ -17,7 +17,7 @@ from applywell.schemas.profile import (
     Residence,
 )
 from applywell.services.countries import dialing_codes
-from applywell.web.refused_form import RefusedForm
+from applywell.web.refused_form import TOO_LONG_TYPES, RefusedForm
 
 MARKET_NAMES: Final[dict[Market, str]] = {"us": "United States", "india": "India"}
 
@@ -42,8 +42,6 @@ WRONG_INTERNATIONAL_PHONE = (
     "This is not a valid phone number. Check the country code after + and the digits that follow."
 )
 
-# Pydantic names a length limit differently before and after the text is cleaned.
-_TOO_LONG_TYPES = ("string_too_long", "too_long")
 # The domain models name some of these differently from the form.
 _FORM_FIELDS = {"name": "full_name", "number": "phone"}
 
@@ -117,7 +115,7 @@ def _message(form: BasicsForm, field: str, error_type: str) -> str | None:
         return MISSING[field]
     if field == "phone":
         return _phone_message(form, error_type)
-    return TOO_LONG[field] if error_type in _TOO_LONG_TYPES else UNUSABLE[field]
+    return TOO_LONG[field] if error_type in TOO_LONG_TYPES else UNUSABLE[field]
 
 
 def _phone_message(form: BasicsForm, error_type: str) -> str | None:
