@@ -96,7 +96,9 @@ class ModelServer:
         elif offers_tools:
             item = {"type": "function_call", "id": "fc", "call_id": "t", "status": status}
             item |= {"name": self.tool_name, "arguments": self.answer}
+        incomplete = {"reason": "max_output_tokens"} if status == "incomplete" else None
         return {
+            "incomplete_details": incomplete,
             "id": "r",
             "object": "response",
             "created_at": 1,

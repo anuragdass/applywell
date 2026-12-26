@@ -5,7 +5,11 @@ from uuid import UUID
 from celery import shared_task
 from celery.exceptions import SoftTimeLimitExceeded
 
-from applywell.clients.chat_model import ModelProviderError
+from applywell.clients.chat_model import (
+    CutOffAnswerError,
+    EmptyAnswerError,
+    ModelProviderError,
+)
 from applywell.db.connection import DATABASE_UNAVAILABLE
 from applywell.db.resumes import claim_resume_reading, due_resume_ids
 from applywell.schemas.stored_resumes import ResumeClaim
@@ -65,6 +69,10 @@ async def _sweep_resumes(runtime: WorkerRuntime) -> None:
 def _log_problem(resume_id: UUID, problem: Exception) -> None:
     level, kind = logging.WARNING, type(problem).__name__
     match problem:
+        case CutOffAnswerError():
+            kind = f"{kind}, see LLM_MAX_OUTPUT_TOKENS"
+        case EmptyAnswerError():
+            kind = f"{kind}, perhaps out of room: see LLM_MAX_OUTPUT_TOKENS"
         case ModelProviderError():
             kind = f"{kind}, {problem.cause}"
             if problem.raised_at:

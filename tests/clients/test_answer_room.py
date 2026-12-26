@@ -5,7 +5,13 @@ import pytest
 
 from applywell.chains.model_check import answers_correctly
 from applywell.chains.resume_facts import resume_facts_chain
-from applywell.clients.chat_model import structured_model
+from applywell.clients.chat_model import (
+    EmptyAnswerError,
+    InvalidModelAnswerError,
+    ModelProviderError,
+    QuotaUsedUpError,
+    structured_model,
+)
 from applywell.config import ConfigurationError, Settings, load_settings
 from applywell.schemas.llm import ReasoningEffort, SumAnswer
 from tests.clients.model_server import ModelServer, model_server
@@ -20,6 +26,7 @@ OTHER_MODELS = (
     "ollama:family:7b",
 )
 RESUME = {"resume": "1: Asha Testperson", "nonce": "n1"}
+NO_DOCUMENT = "Failed to validate JSON. Please adjust your prompt. See 'failed_generation'."
 MODELS_WITH_AN_EFFORT = (
     "groq:openai/gpt-oss-20b",
     "groq:qwen/qwen3.8-27b",
@@ -33,6 +40,10 @@ MODELS_WITHOUT_AN_EFFORT = (
     "openai:gpt-4o-mini",
     "anthropic:claude-haiku-4-5",
     "google_genai:gemini-2.5-flash",
+)
+TOO_LARGE = (
+    "Request too large for model `openai/gpt-oss-120b` on tokens per minute (TPM): "
+    "Limit 8000, Requested 8588, please reduce your message size and try again."
 )
 
 
@@ -281,3 +292,49 @@ def test_a_wrong_limit_or_effort_is_named(
 ) -> None:
     with pytest.raises(ConfigurationError, match=name):
         configure(monkeypatch, server, GPT_OSS, **{name: value})
+
+
+def rejected(message: str, generation: str | None) -> dict[str, object]:
+    error: dict[str, object] = {"message": message, "type": "invalid_request_error"}
+    if generation is not None:
+        error |= {"code": "json_validate_failed", "failed_generation": generation}
+    return error
+
+
+@pytest.mark.parametrize(
+    ("generation", "kind"),
+    [
+        ('{"skills": [{"names": "max completion tokens reached', InvalidModelAnswerError),
+        ("", EmptyAnswerError),
+    ],
+    ids=["malformed", "empty"],
+)
+async def test_another_refusal_of_an_answer_is_not_called_cut_off(
+    monkeypatch: pytest.MonkeyPatch,
+    server: ModelServer,
+    generation: str,
+    kind: type[InvalidModelAnswerError],
+) -> None:
+    server.status, server.error = 400, rejected(NO_DOCUMENT, generation)
+    settings = configure(monkeypatch, server, GPT_OSS)
+
+    with pytest.raises(InvalidModelAnswerError) as raised:
+        await resume_facts_chain(settings).ainvoke(RESUME)
+
+    assert type(raised.value) is kind
+    assert len(server.requests) == 2
+
+
+async def test_a_request_too_large_for_the_minute_is_left_to_be_tried_later(
+    monkeypatch: pytest.MonkeyPatch, server: ModelServer
+) -> None:
+    server.status = 413
+    server.error = {"message": TOO_LARGE, "type": "tokens", "code": "rate_limit_exceeded"}
+    settings = configure(monkeypatch, server, GPT_OSS, LLM_MAX_RETRIES="2")
+
+    with pytest.raises(ModelProviderError) as raised:
+        await resume_facts_chain(settings).ainvoke(RESUME)
+
+    assert not isinstance(raised.value, QuotaUsedUpError)
+    assert (raised.value.status_code, raised.value.blames_the_call) == (413, True)
+    assert len(server.requests) == 1

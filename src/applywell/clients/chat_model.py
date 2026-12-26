@@ -47,9 +47,20 @@ NORMAL_FINISHES = {
     Provider.OPENROUTER: ("finish_reason", frozenset({"stop", "tool_calls"})),
     Provider.OLLAMA: ("done_reason", frozenset({"stop"})),
 }
-UNFINISHED_ANSWER_ERROR_NAMES = frozenset(
-    {"ContentFilterFinishReasonError", "LengthFinishReasonError"}
-)
+CUT_OFF_FINISHES = {
+    Provider.GROQ: ("finish_reason", "length"),
+    Provider.GOOGLE_GENAI: ("finish_reason", "MAX_TOKENS"),
+    # Set for both of its APIs, which word their own reasons differently.
+    Provider.OPENAI: ("normalized_finish_reason", "length"),
+    Provider.ANTHROPIC: ("stop_reason", "max_tokens"),
+    Provider.OPENROUTER: ("finish_reason", "length"),
+    Provider.OLLAMA: ("done_reason", "length"),
+}
+CUT_OFF_ERROR_NAME = "LengthFinishReasonError"
+# Groq and OpenAI can refuse a cut answer with HTTP 400, and only these words say why.
+GROQ_CUT_OFF_SENTENCE = "max completion tokens reached before generating a valid document"
+CUT_OFF_MESSAGES = (GROQ_CUT_OFF_SENTENCE, "max_tokens or model output limit was reached")
+UNFINISHED_ANSWER_ERROR_NAMES = frozenset({"ContentFilterFinishReasonError"})
 TIMEOUT_ERRORS = (TimeoutError, httpx.TimeoutException, httpx2.TimeoutException)
 NETWORK_ERRORS = (ConnectionError, TimeoutError, httpx.TransportError, httpx2.TransportError)
 # Models that can be asked to hold to a schema. The answer can still be refused as malformed.
@@ -86,6 +97,14 @@ class ModelInputError(Exception):
 
 class InvalidModelAnswerError(Exception):
     """The model did not give a complete answer in the requested schema. It is not kept."""
+
+
+class CutOffAnswerError(InvalidModelAnswerError):
+    """The answer needed more room than it had: LLM_MAX_OUTPUT_TOKENS gives it more."""
+
+
+class EmptyAnswerError(InvalidModelAnswerError):
+    """The provider refused an answer with nothing in it, as when reasoning used all the room."""
 
 
 class UnreportedFinishError(InvalidModelAnswerError):
@@ -166,12 +185,13 @@ class RefusedKeyError(ModelProviderError):
     refuses_the_account = True
 
 
-class RejectedGeneration(BaseModel):
+class ErrorDetail(BaseModel):
+    message: object = None
     failed_generation: object = None
 
 
-class ProviderErrorBody(RejectedGeneration):
-    error: RejectedGeneration | None = None
+class ProviderErrorBody(ErrorDetail):
+    error: ErrorDetail | None = None
 
 
 @dataclass(frozen=True)
@@ -418,6 +438,8 @@ def _complete_answer[AnswerT: BaseModel](
             if _finished_normally(provider, raw):
                 return parsed
     match result:
+        case {"raw": AIMessage() as raw} if _ran_out_of_room(provider, raw):
+            raise _invalid_answer(schema, CutOffAnswerError)
         case {"raw": AIMessage() as raw} if _finish_reason(provider, raw) is None:
             raise _invalid_answer(schema, UnreportedFinishError)
     raise _invalid_answer(schema)
@@ -426,6 +448,11 @@ def _complete_answer[AnswerT: BaseModel](
 def _finish_reason(provider: Provider, raw: AIMessage) -> object:
     key, _ = NORMAL_FINISHES[provider]
     return raw.response_metadata.get(key)
+
+
+def _ran_out_of_room(provider: Provider, raw: AIMessage) -> bool:
+    key, cut_off_reason = CUT_OFF_FINISHES[provider]
+    return raw.response_metadata.get(key) == cut_off_reason
 
 
 def _finished_normally(provider: Provider, raw: AIMessage) -> bool:
@@ -451,13 +478,8 @@ def _invalid_answer(
 def _safe_failure(
     provider: Provider, schema: type[BaseModel], error: Exception
 ) -> InvalidModelAnswerError | ModelProviderError:
-    if (
-        isinstance(error, OutputParserException)
-        or _rejects_the_schema(schema, error)
-        or type(error).__name__ in UNFINISHED_ANSWER_ERROR_NAMES
-        or _quotes_a_rejected_generation(error)
-    ):
-        return _invalid_answer(schema)
+    if kind := _kind_of_bad_answer(schema, error):
+        return _invalid_answer(schema, kind)
     status = _status_code(error)
     if status is not None and (limit := provider_limit(provider, status, error)):
         if limit.refills:
@@ -471,6 +493,23 @@ def _safe_failure(
     if not network_failure and (status is None or status < httpx.codes.BAD_REQUEST):
         failure.raised_at = _place_of(error)
     return failure
+
+
+def _kind_of_bad_answer(
+    schema: type[BaseModel], error: Exception
+) -> type[InvalidModelAnswerError] | None:
+    if type(error).__name__ == CUT_OFF_ERROR_NAME or _refuses_a_cut_off_answer(error):
+        return CutOffAnswerError
+    if _refuses_an_empty_answer(error):
+        return EmptyAnswerError
+    if (
+        isinstance(error, OutputParserException)
+        or _rejects_the_schema(schema, error)
+        or type(error).__name__ in UNFINISHED_ANSWER_ERROR_NAMES
+        or _quotes_a_rejected_generation(error)
+    ):
+        return InvalidModelAnswerError
+    return None
 
 
 def _place_of(error: BaseException) -> str:
@@ -500,14 +539,38 @@ def _rejects_the_schema(schema: type[BaseModel], error: Exception) -> bool:
     return isinstance(error, ValidationError) and error.title == title
 
 
-def _quotes_a_rejected_generation(error: Exception) -> bool:
-    # Groq answers HTTP 400 with the model's own text when the model writes a bad answer.
+def _error_detail(error: Exception) -> ErrorDetail | None:
     try:
         body = ProviderErrorBody.model_validate(getattr(error, "body", None))
     except ValidationError:
+        return None
+    return body.error or body
+
+
+def _refuses_a_cut_off_answer(error: Exception) -> bool:
+    detail = _error_detail(error)
+    if detail is None or _status_code(error) != httpx.codes.BAD_REQUEST:
         return False
-    details = body.error or body
-    return details.failed_generation is not None
+    # Text the model wrote is never searched, so only the whole sentence counts there.
+    if detail.failed_generation == GROQ_CUT_OFF_SENTENCE:
+        return True
+    message = detail.message
+    return isinstance(message, str) and any(words in message for words in CUT_OFF_MESSAGES)
+
+
+def _refuses_an_empty_answer(error: Exception) -> bool:
+    detail = _error_detail(error)
+    return (
+        _status_code(error) == httpx.codes.BAD_REQUEST
+        and detail is not None
+        and detail.failed_generation == ""
+    )
+
+
+def _quotes_a_rejected_generation(error: Exception) -> bool:
+    # Groq answers HTTP 400 with the model's own text when the model writes a bad answer.
+    detail = _error_detail(error)
+    return detail is not None and detail.failed_generation is not None
 
 
 def _status_code(error: BaseException) -> int | None:
