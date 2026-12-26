@@ -142,7 +142,7 @@ async def read_work_eligibility_questions(
         confirmed = await profile_facts.list_confirmed_facts(session, account_id)
         skipped = await skipped_questions.list_skipped_questions(session, account_id)
     return WorkEligibilityQuestions(
-        markets=_chosen_markets(confirmed),
+        markets=chosen_markets(confirmed),
         answers=tuple(fact.value for fact in confirmed if isinstance(fact.value, WorkEligibility)),
         skipped=frozenset(
             market
@@ -169,7 +169,7 @@ def _job_preferences(confirmed: Sequence[ConfirmedFact]) -> JobPreferences | Non
     return next((fact.value for fact in confirmed if isinstance(fact.value, JobPreferences)), None)
 
 
-def _chosen_markets(confirmed: Sequence[ConfirmedFact]) -> tuple[Market, ...]:
+def chosen_markets(confirmed: Sequence[ConfirmedFact]) -> tuple[Market, ...]:
     return tuple(
         sorted(
             market
@@ -183,7 +183,5 @@ def _chosen_markets(confirmed: Sequence[ConfirmedFact]) -> tuple[Market, ...]:
 def _unanswered_markets(confirmed: Sequence[ConfirmedFact]) -> tuple[Market, ...]:
     known = {fact.value.kind for fact in confirmed}
     return tuple(
-        market
-        for market in _chosen_markets(confirmed)
-        if work_eligibility_kind(market) not in known
+        market for market in chosen_markets(confirmed) if work_eligibility_kind(market) not in known
     )
