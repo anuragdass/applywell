@@ -96,16 +96,17 @@ class ResumeCheck:
         """`items` is None if there were no lines to ask about, or no usable answer."""
         proven = ProvenItems()
         if items is not None:
+            sent = self.finder.sent(self.lines)
             proven = self.names.prove(
                 items.items,
-                self.finder.sent(self.lines),
+                sent,
                 withheld=self.finder.withheld(self.lines),
                 headings=self.lines.headings,
+                labels=self.finder.row_labels(self.lines, sent),
             )
-        skills = proven.facts.get(FactPart.SKILL, ())
         certifications = self._merged(self.certifications, proven, FactPart.CERTIFICATION)
         languages = self._merged(self.languages, proven, FactPart.LANGUAGE)
-        self._count_unread(proven, items, skills)
+        self._count_unread(proven, items)
         headed = {
             section
             for number, section in enumerate(self.proof.sections, 1)
@@ -125,7 +126,7 @@ class ResumeCheck:
             links=self.links,
             experience=self.experience,
             education=self.education,
-            skills=skills,
+            skills=proven.skills,
             certifications=certifications,
             languages=languages,
             instructions_found=self.proof.instructions_found,
@@ -183,9 +184,7 @@ class ResumeCheck:
             parts.append(place)
         return parts
 
-    def _count_unread(
-        self, proven: ProvenItems, items: ResumeItems | None, skills: tuple[Fact, ...]
-    ) -> None:
+    def _count_unread(self, proven: ProvenItems, items: ResumeItems | None) -> None:
         """What a list may hold and no skill stands for. No skills are never left unsaid."""
         unread = self.lines.claimed
         if items is not None:
@@ -197,7 +196,7 @@ class ResumeCheck:
         for _ in range(self.lines.private - refused):
             self.proof.drop(FactPart.SKILL, DropReason.PRIVATE_DETAIL)
         counted = any(drop.part is FactPart.SKILL for drop in self.proof.dropped)
-        if not unread and self.lines.expected and not skills and not counted:
+        if not unread and self.lines.expected and not proven.skills and not counted:
             unread = 1
         for _ in range(unread):
             self.proof.drop(FactPart.SKILL, DropReason.LIST_NOT_READ)
