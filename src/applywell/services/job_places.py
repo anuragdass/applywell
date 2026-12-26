@@ -1,16 +1,40 @@
+import asyncio
 from collections.abc import Iterator, Sequence
-from itertools import pairwise
+from itertools import batched, pairwise
 
-from applywell.schemas.job_places import JobPlaces
+from applywell.schemas.job_places import JobPlaces, PlacedListing, PlacedPosting
+from applywell.schemas.jobs import BoardListing
 from applywell.schemas.profile import Market
 from applywell.services.place_names import Meaning, gazetteer
 from applywell.services.place_text import Item, Part, Stretch, split_places
 
+# A thread cannot be stopped, so a cancelled reading ends only between two of these.
+_READINGS_PER_THREAD_CALL = 100
 _WIDER = ("region", "code")
 _MARKET_COUNTRIES: dict[str, Market] = {
     "US": "us",
     "IN": "india",
 }
+
+
+async def place_listing(listing: BoardListing) -> PlacedListing:
+    distinct = dict.fromkeys(posting.locations for posting in listing.postings)
+    read: dict[tuple[str, ...], JobPlaces] = {}
+    for some in batched(distinct, _READINGS_PER_THREAD_CALL, strict=False):
+        read.update(await asyncio.to_thread(_read_each, some))
+    return PlacedListing(
+        postings=tuple(
+            PlacedPosting(posting=posting, places=read[posting.locations])
+            for posting in listing.postings
+        ),
+        rejected=listing.rejected,
+    )
+
+
+def _read_each(
+    many: tuple[tuple[str, ...], ...],
+) -> dict[tuple[str, ...], JobPlaces]:
+    return {locations: read_job_places(locations) for locations in many}
 
 
 def read_job_places(locations: tuple[str, ...]) -> JobPlaces:
