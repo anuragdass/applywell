@@ -310,9 +310,9 @@ async def test_one_deadline_covers_commands_that_each_answer_in_time(
 ) -> None:
     loop = asyncio.get_running_loop()
     # MAIL, RCPT and DATA each answer well inside the timeout.
-    mail_server = MailServer(reply_delay=0.3 if delayed_commands_fit else 0.5, silent_on=silent_on)
+    mail_server = MailServer(reply_delay=0.9 if delayed_commands_fit else 1.5, silent_on=silent_on)
     async with serve(mail_server, "none") as server:
-        settings = settings_for(configure, server.port, "none", timeout_seconds=1.2)
+        settings = settings_for(configure, server.port, "none", timeout_seconds=3.6)
         started = loop.time()
         if sent:
             await MailClient(settings).send(MESSAGE)
@@ -320,7 +320,7 @@ async def test_one_deadline_covers_commands_that_each_answer_in_time(
             assert isinstance(await failure_of(settings), MailTemporaryError)
         elapsed = loop.time() - started
 
-    assert elapsed < 1.8
+    assert elapsed < 5.4
     assert len(server.received) == int(sent)
 
 

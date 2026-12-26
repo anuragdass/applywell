@@ -1,22 +1,24 @@
 import asyncio
-from collections.abc import AsyncGenerator, AsyncIterator, Callable
+from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, tzinfo
+from typing import Self
 from uuid import UUID, uuid4
 
 import httpx2
 import pytest
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 
-from applywell.config import Settings
 from applywell.db.agent_state import set_paused
 from applywell.db.connection import Database
 from applywell.db.events import prune_events, send_heartbeat
+from applywell.db.models import AccountSessionRecord
 from applywell.schemas.accounts import AccountSession
 from applywell.web.context import LISTENER_APPLICATION_NAME
 from applywell.web.live.broker import Broker, LiveMessage
-from tests.conftest import eventually
-from tests.web.conftest import RunningApp, running_app
+from applywell.web.routes import events as events_routes
+from tests.conftest import eventually, expire_sessions
+from tests.web.conftest import RunningApp
 from tests.web.sse import Received, server_sent_events
 
 
@@ -34,6 +36,24 @@ async def event_stream(
 async def next_event(events: AsyncIterator[Received]) -> Received:
     async with asyncio.timeout(10):
         return await anext(events)
+
+
+async def run_out_the_sessions(app: RunningApp, monkeypatch: pytest.MonkeyPatch) -> None:
+    async with app.context.database.unit_of_work() as session:
+        expires_at = await session.scalar(select(func.max(AccountSessionRecord.expires_at)))
+    assert isinstance(expires_at, datetime)
+    await expire_sessions(app.context.database)
+    # One second is left on the clock of the open streams, so that they time out while idle.
+    ahead = expires_at - datetime.now(UTC) - timedelta(seconds=1)
+
+    class NearTheEnd(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> Self:
+            return super().now(tz) + ahead
+
+    monkeypatch.setattr(events_routes, "datetime", NearTheEnd)
+    # An open stream reads the clock again only after it has sent something.
+    app.context.broker.publish(await app.create_account(), LiveMessage(event="ready"))
 
 
 async def change(database: Database, account_id: UUID, paused: bool) -> None:
@@ -109,13 +129,13 @@ async def test_an_unusable_last_event_id_asks_for_a_refresh(
 
 
 async def test_a_stream_ends_when_its_session_expires(
-    app_settings: Callable[..., Settings], database: Database
+    app: RunningApp, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async with (
-        running_app(app_settings(session_lifetime_seconds=2)) as app,
-        app.signed_in_client() as (client, _),
-        event_stream(client) as events,
-    ):
+    async with app.signed_in_client() as (client, _), event_stream(client) as events:
+        assert (await next_event(events)).event == "ready"
+
+        await run_out_the_sessions(app, monkeypatch)
+
         assert (await next_event(events)).event == "ready"
         assert (await next_event(events)).event == "session-expired"
         with pytest.raises(StopAsyncIteration):

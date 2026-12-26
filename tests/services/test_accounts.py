@@ -4,7 +4,6 @@ import logging
 import threading
 import traceback
 from collections.abc import AsyncGenerator, Callable
-from datetime import timedelta
 from typing import Literal
 from uuid import UUID
 
@@ -61,7 +60,7 @@ from tests.account_steps import (
     stored_hash,
     watch_held_connections,
 )
-from tests.conftest import TEST_APPLICATION_NAME, add_account
+from tests.conftest import TEST_APPLICATION_NAME, add_account, expire_sessions
 from tests.hashing import watch_hashing
 from tests.tcp_link import TcpLink
 
@@ -142,14 +141,13 @@ async def test_an_ended_session_is_gone_and_the_others_stay(service: AccountServ
     assert await service.find_session(registered.token) is not None
 
 
-async def test_a_session_ends_when_it_expires(database: Database) -> None:
-    brief = AccountService(database, timedelta(seconds=1), open_sign_up=False)
-    registered = await brief.register(credentials())
-    assert await brief.find_session(registered.token) is not None
+async def test_a_session_ends_when_it_expires(service: AccountService, database: Database) -> None:
+    registered = await service.register(credentials())
+    assert await service.find_session(registered.token) is not None
 
-    await asyncio.sleep(1.1)
+    await expire_sessions(database)
 
-    assert await brief.find_session(registered.token) is None
+    assert await service.find_session(registered.token) is None
 
 
 @pytest.mark.parametrize("token", ["", "not-a-token", "odd\ud800"])

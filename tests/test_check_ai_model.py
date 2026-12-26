@@ -37,9 +37,9 @@ def configure(
         monkeypatch.setenv(f"{prefix}_API_KEY", KEY)
 
 
-def quick_settings(monkeypatch: pytest.MonkeyPatch) -> Settings:
+def quick_settings(monkeypatch: pytest.MonkeyPatch, timeout_seconds: int = 5) -> Settings:
     monkeypatch.setenv("LLM_MAX_RETRIES", "0")
-    monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "1")
+    monkeypatch.setenv("LLM_TIMEOUT_SECONDS", str(timeout_seconds))
     return load_settings()
 
 
@@ -234,8 +234,10 @@ async def test_a_server_that_cannot_be_reached_or_is_too_slow_is_said_so(
     else:
         server.behaviour = "drip"
     configure(monkeypatch, provider, url)
+    # Only the drip is sure to run out of time; the others must have time to fail as they do.
+    timeout_seconds = 1 if behaviour == "drip" else 5
 
-    result = await outcome(quick_settings(monkeypatch), capsys)
+    result = await outcome(quick_settings(monkeypatch, timeout_seconds), capsys)
 
     assert result.status == 1
     if behaviour == "drip":
@@ -546,7 +548,7 @@ async def test_a_hosted_provider_that_is_too_slow_gets_no_address_hint(
         through_proxy(monkeypatch, f"http://127.0.0.1:{silent.getsockname()[1]}")
         configure(monkeypatch, provider, None)
 
-        result = await outcome(quick_settings(monkeypatch), capsys)
+        result = await outcome(quick_settings(monkeypatch, timeout_seconds=1), capsys)
 
     assert result.errors == (
         "The main model does not work. Its server did not answer within 1 seconds. Try again "

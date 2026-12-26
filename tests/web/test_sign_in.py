@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from collections.abc import Callable
+from datetime import timedelta
 
 import httpx2
 import pytest
@@ -16,6 +17,7 @@ from applywell.services.passwords import (
     PasswordHashingUnavailableError,
 )
 from applywell.web.routes.auth import PASSWORD_PROBLEM_MESSAGES
+from tests.conftest import expire_sessions
 from tests.hashing import watch_hashing
 from tests.web.conftest import (
     EMAIL,
@@ -692,14 +694,25 @@ async def test_someone_signed_in_is_sent_past_the_way_in(app: RunningApp, path: 
     assert (response.status_code, response.headers["location"]) == (303, "/")
 
 
-async def test_an_expired_session_is_explained_and_removed(
+async def test_a_session_lasts_as_long_as_the_setting_says(
     app_settings: Callable[..., Settings], database: Database
 ) -> None:
+    lifetime = AccountSessionRecord.expires_at - AccountSessionRecord.created_at
     async with (
-        running_app(app_settings(session_lifetime_seconds=1)) as app,
-        app.signed_in_client() as (client, _),
+        running_app(app_settings(session_lifetime_seconds=3600)) as app,
+        app.signed_in_client(),
+        database.unit_of_work() as session,
     ):
-        await asyncio.sleep(1.1)
+        lifetimes = set(await session.scalars(select(lifetime)))
+
+    assert lifetimes == {timedelta(hours=1)}
+
+
+async def test_an_expired_session_is_explained_and_removed(
+    app: RunningApp, database: Database
+) -> None:
+    async with app.signed_in_client() as (client, _):
+        await expire_sessions(database)
 
         stream = await client.get("/events", headers={"Accept": "text/event-stream"})
         assert stream.status_code == 401

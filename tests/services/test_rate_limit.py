@@ -236,7 +236,7 @@ async def test_attempts_share_a_bounded_pool_and_one_time_limit(limited: Setting
             update={
                 "redis_host": "127.0.0.1",
                 "redis_port": silent.port,
-                "redis_timeout_seconds": 0.5,
+                "redis_timeout_seconds": 2,
                 "redis_pool_size": 1,
             }
         )
@@ -253,7 +253,7 @@ async def test_attempts_share_a_bounded_pool_and_one_time_limit(limited: Setting
 
     assert [type(outcome) for outcome in outcomes] == [AttemptLimitsUnavailableError] * 5
     assert silent.most_open_connections == 1
-    assert took < 0.9
+    assert took < 3.5
 
 
 async def test_the_time_limit_covers_every_step_to_the_broker_together(
