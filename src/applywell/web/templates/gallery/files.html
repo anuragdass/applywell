@@ -26,7 +26,7 @@
       {{ forms.file_field(prefix ~ "sending", "Being sent", resume_file, state="rest", sample={"view": "sending", "name": "Asha Testwell resume.pdf", "note": "43% sent", "sent": 43}) }}
       {{ forms.file_field(prefix ~ "unknown", "Being sent, progress not known", resume_file, state="rest", sample={"view": "sending", "name": "Asha Testwell resume.pdf", "note": "Sending"}) }}
       {{ forms.file_field(prefix ~ "reading", "Sent, being read", resume_file, state="rest", sample={"view": "reading", "name": "Asha Testwell resume.pdf", "note": "Sent. Reading it now."}) }}
-      {{ forms.file_field(prefix ~ "interrupted", "Interrupted", resume_file, state="rest", sample=resume, errors=("The connection was lost before the file arrived.", "The file is still here. Choose “Send resume” to try again.")) }}
+      {{ forms.file_field(prefix ~ "interrupted", "Interrupted", resume_file, state="rest", sample=resume, errors=("The connection was lost before the file arrived.", "The file is still here. Send it again.")) }}
       {{ forms.file_field(prefix ~ "wrong", "Refused", resume_file, state="rest", errors=(resume_file.wrong_kind,), not_kept="Holiday photo.png") }}
       {{ forms.file_field(prefix ~ "saved", "Already saved", resume_file, state="rest", saved=earlier) }}
       {{ forms.file_field(prefix ~ "saved-wrong", "Already saved, the new one refused", resume_file, state="rest", saved=earlier, errors=(resume_file.too_large,), not_kept="Portfolio with pictures.pdf") }}

@@ -165,14 +165,12 @@ async function reportFailure(box, file, arrived) {
     ]);
     return;
   }
-  const button = submitButton(box).querySelector(".button__content").textContent.trim();
-  const retry = `Choose “${button}” to try again.`;
   showChoice(box);
   complain(
     box,
     file
-      ? ["The connection was lost before the file arrived.", `The file is still here. ${retry}`]
-      : ["The connection was lost.", retry],
+      ? ["The connection was lost before the file arrived.", "The file is still here. Send it again."]
+      : ["The connection was lost.", "Try again."],
   );
 }
 
