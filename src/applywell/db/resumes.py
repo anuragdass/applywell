@@ -223,9 +223,10 @@ async def fail_resume_reading(
 
 async def wait_to_read_resume(session: AsyncSession, claim: ResumeClaim, wait: ReadingWait) -> bool:
     now = func.clock_timestamp(type_=DateTime(timezone=True))
-    age = now - ResumeRecord.uploaded_at
+    # Every reading that is asked for gets a new uuidv7 id, so the id tells when that was.
+    asked_at = func.uuid_extract_timestamp(ResumeRecord.id, type_=DateTime(timezone=True))
     grown = func.least(
-        func.greatest(age, timedelta(seconds=wait.shortest_seconds)),
+        func.greatest(now - asked_at, timedelta(seconds=wait.shortest_seconds)),
         timedelta(seconds=wait.longest_seconds),
         type_=Interval(),
     )

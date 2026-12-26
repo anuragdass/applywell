@@ -363,13 +363,21 @@ async def test_a_used_up_limit_makes_the_resume_wait(
     await assert_due_in(database, resume_id, wait, attempts_spent=0, since=since)
 
 
-async def uploaded_ago(database: Database, resume_id: UUID, age: timedelta) -> None:
+async def asked_ago(database: Database, resume_id: UUID, age: timedelta) -> UUID:
+    """As if uploaded and asked to be read that long ago; the id it then has."""
     async with database.unit_of_work() as session:
-        await session.execute(
+        aged_id = await session.scalar(
             update(ResumeRecord)
             .where(ResumeRecord.id == resume_id)
-            .values(uploaded_at=func.now() - age, next_reading_at=func.now() - age)
+            .values(
+                id=func.uuidv7(-age),
+                uploaded_at=func.now() - age,
+                next_reading_at=func.now() - age,
+            )
+            .returning(ResumeRecord.id)
         )
+    assert isinstance(aged_id, UUID)
+    return aged_id
 
 
 AGES_AND_WAITS = (
@@ -388,7 +396,7 @@ UNSPENT_FAILURES = (
     list(product(UNSPENT_FAILURES, AGES_AND_WAITS)),
     ids=lambda case: f"{case[0].cause} after {case[1][0]}",
 )
-async def test_a_wait_grows_with_the_age_of_the_upload_up_to_the_wait_setting(
+async def test_a_wait_grows_while_a_reading_stays_pending_up_to_the_wait_setting(
     database: Database,
     account_id: UUID,
     ai: Settings,
@@ -398,7 +406,7 @@ async def test_a_wait_grows_with_the_age_of_the_upload_up_to_the_wait_setting(
     error, (age, wait) = case
     fail_extraction(monkeypatch, error)
     resume_id = await upload(database, account_id)
-    await uploaded_ago(database, resume_id, age)
+    resume_id = await asked_ago(database, resume_id, age)
 
     since = await database_time(database)
     with pytest.raises(type(error)):

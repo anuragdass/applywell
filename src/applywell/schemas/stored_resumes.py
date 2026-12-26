@@ -105,7 +105,7 @@ class ResumeReading(StoredResumeModel):
 
 
 class ReadingWait(StoredResumeModel):
-    """How long a resume waits without an attempt spent: longer the older its upload."""
+    """How long a resume waits without an attempt spent: longer the longer it has been asked for."""
 
     shortest_seconds: float = Field(default=0, ge=0)
     longest_seconds: float = Field(default=0, ge=0)
