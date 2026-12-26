@@ -28,7 +28,7 @@ ROLES_MAX_COUNT = 10
 CITIES_MAX_COUNT = 20
 COMPANIES_TO_AVOID_MAX_COUNT = 100
 # Cleaning costs time, so what is far too long is refused before it, with room for what it removes.
-_UNCLEANED_FACTOR = 4
+UNCLEANED_FACTOR = 4
 
 # Zero-width joiners change how Indic and Arabic-script names are written, so they stay.
 _JOINERS = "\u200c\u200d"
@@ -126,34 +126,34 @@ def _assigned_country(code: str) -> str:
 
 type PersonName = Annotated[
     str,
-    StringConstraints(max_length=NAME_MAX_LENGTH * _UNCLEANED_FACTOR),
+    StringConstraints(max_length=NAME_MAX_LENGTH * UNCLEANED_FACTOR),
     AfterValidator(_clean_line),
     AfterValidator(_require_letter),
     Field(max_length=NAME_MAX_LENGTH),
 ]
 type ShortName = Annotated[
     str,
-    StringConstraints(max_length=SHORT_NAME_MAX_LENGTH * _UNCLEANED_FACTOR),
+    StringConstraints(max_length=SHORT_NAME_MAX_LENGTH * UNCLEANED_FACTOR),
     AfterValidator(_clean_line),
     AfterValidator(_require_letter),
     Field(max_length=SHORT_NAME_MAX_LENGTH),
 ]
 type Roles = Annotated[
     tuple[ShortName, ...],
-    Field(max_length=ROLES_MAX_COUNT * _UNCLEANED_FACTOR),
+    Field(max_length=ROLES_MAX_COUNT * UNCLEANED_FACTOR),
     AfterValidator(_once),
     # Counted here, because before the entries are checked only the good ones are counted.
     Field(min_length=1, max_length=ROLES_MAX_COUNT),
 ]
 type Cities = Annotated[
     tuple[ShortName, ...],
-    Field(max_length=CITIES_MAX_COUNT * _UNCLEANED_FACTOR),
+    Field(max_length=CITIES_MAX_COUNT * UNCLEANED_FACTOR),
     AfterValidator(_once),
     Field(max_length=CITIES_MAX_COUNT),
 ]
 type CompaniesToAvoid = Annotated[
     tuple[ShortName, ...],
-    Field(max_length=COMPANIES_TO_AVOID_MAX_COUNT * _UNCLEANED_FACTOR),
+    Field(max_length=COMPANIES_TO_AVOID_MAX_COUNT * UNCLEANED_FACTOR),
     AfterValidator(_once),
     Field(max_length=COMPANIES_TO_AVOID_MAX_COUNT),
 ]
@@ -168,7 +168,7 @@ type PhoneNumber = Annotated[
 ]
 type Evidence = Annotated[
     str,
-    StringConstraints(max_length=EVIDENCE_MAX_LENGTH * _UNCLEANED_FACTOR),
+    StringConstraints(max_length=EVIDENCE_MAX_LENGTH * UNCLEANED_FACTOR),
     AfterValidator(_clean_quote),
     Field(max_length=EVIDENCE_MAX_LENGTH),
 ]
@@ -296,6 +296,17 @@ class WorkEligibilityForm(BaseModel):
                 return self.india_later
             case _:
                 assert_never(market)
+
+
+class JobPreferencesForm(BaseModel):
+    model_config = ConfigDict(frozen=True, hide_input_in_errors=True)
+
+    roles: str = Field(default="", repr=False)
+    levels: tuple[str, ...] = Field(default=(), repr=False)
+    companies_to_avoid: str = Field(default="", repr=False)
+    workplaces: tuple[str, ...] = Field(default=(), repr=False)
+    cities: str = Field(default="", repr=False)
+    open_to_relocation: str = Field(default="", repr=False)
 
 
 class Basics(ProfileModel):

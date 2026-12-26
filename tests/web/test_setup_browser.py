@@ -56,6 +56,11 @@ async def skip_the_resume(page: Page, app: RunningApp) -> None:
     await page.get_by_role("button", name="Skip for now").click()
 
 
+async def skip_job_preferences(page: Page, app: RunningApp) -> None:
+    await expect(page).to_have_url(f"{app.url}/setup/job-preferences")
+    await page.get_by_role("button", name="Skip for now").press("Enter")
+
+
 async def test_a_new_person_sets_up_on_a_narrow_phone_and_finds_it_saved(app: RunningApp) -> None:
     async with async_playwright() as playwright:
         chromium = await playwright.chromium.launch()
@@ -74,6 +79,7 @@ async def test_a_new_person_sets_up_on_a_narrow_phone_and_finds_it_saved(app: Ru
         await assert_no_sideways_scroll(page)
         await answer_work_questions(page, "India", authorized="Yes", sponsorship="No")
         await page.get_by_role("button", name="Save and continue").click()
+        await skip_job_preferences(page, app)
 
         await expect(page).to_have_url(f"{app.url}/")
         await expect(page.get_by_role("link", name="Add your details")).to_be_hidden()
@@ -145,6 +151,7 @@ async def test_without_javascript_and_by_keyboard_mistakes_are_shown_and_correct
         await expect(page.get_by_role("button", name="Save and continue")).to_be_focused()
         await page.keyboard.press("Enter")
 
+        await skip_job_preferences(page, app)
         await expect(page.get_by_role("heading", name="Overview")).to_be_visible()
         await chromium.close()
 
@@ -169,6 +176,7 @@ async def test_a_skipped_step_does_not_come_back_after_signing_in_again(app: Run
         await assert_no_sideways_scroll(page)
 
         await page.get_by_role("button", name="Skip for now").click()
+        await skip_job_preferences(page, app)
 
         await expect(page).to_have_url(f"{app.url}/")
         await page.get_by_role("button", name="Sign out").click()
@@ -195,6 +203,7 @@ async def test_each_question_stores_the_answer_given_to_it(app: RunningApp) -> N
         await answer_work_questions(page, "India", authorized="Yes", sponsorship="No")
         await answer_work_questions(page, "United States", authorized="No", sponsorship="Yes")
         await page.get_by_role("button", name="Save and continue").click()
+        await skip_job_preferences(page, app)
         await expect(page).to_have_url(f"{app.url}/")
         await chromium.close()
 

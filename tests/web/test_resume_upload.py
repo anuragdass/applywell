@@ -40,6 +40,7 @@ from applywell.web.resume_wording import (
     refusal_sentence,
 )
 from applywell.web.routes import resume
+from applywell.web.setup_steps import JOB_PREFERENCES
 from tests.conftest import delete_account, eventually
 from tests.services.reading_samples import ANSWER, FILES, stored_reading
 from tests.services.resume_facts.fake_model import UseModel, reply
@@ -112,7 +113,7 @@ async def test_a_new_person_is_asked_for_a_resume_between_basics_and_work(
         page = (await client.get(PATH)).text
 
     assert start.headers["location"] == PATH
-    assert "step 2 of 3" in page
+    assert "step 2 of 4" in page
     assert "Skip for now" in page
     assert "Remove this resume" not in page
     assert element(page, "resume").attributes["accept"] == ",".join(RESUME_FILE.accept)
@@ -722,7 +723,10 @@ async def test_every_other_path_keeps_the_small_body_limit(app: RunningApp) -> N
         other_method = await client.put(PATH, content=larger)
 
     assert {"/login", "/signup", "/setup/basics", f"{PATH}/remove", PATH} <= paths
-    assert {path for path, status in refused.items() if status != 413} == {PATH}
+    assert {path for path, status in refused.items() if status != 413} == {
+        PATH,
+        JOB_PREFERENCES.path,
+    }
     assert other_method.status_code == 413
 
 

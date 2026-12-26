@@ -15,6 +15,7 @@ from applywell.db.accounts import find_password_account
 from applywell.db.connection import Database
 from applywell.schemas.accounts import AccountEmail, Credentials, SignedIn
 from applywell.schemas.profile import (
+    JOB_PREFERENCES_KIND,
     RESUME_QUESTION,
     Basics,
     FullName,
@@ -134,7 +135,9 @@ class RunningApp:
         await self.skip_resume(email)
         account_id = await self.create_account(email)
         database = self.context.database
-        await skip_questions(account_id, {"work_eligibility_india"}, database=database)
+        await skip_questions(
+            account_id, {"work_eligibility_india", JOB_PREFERENCES_KIND}, database=database
+        )
 
     async def new_session(self, email: str = EMAIL) -> SignedIn:
         await self.create_account(email)

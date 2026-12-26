@@ -5,12 +5,17 @@ import pytest
 from sqlalchemy import exc
 
 from applywell.schemas.profile import (
+    JOB_PREFERENCES_KIND,
     Market,
     Markets,
     SkippableKind,
     WorkEligibility,
 )
-from applywell.services.profile import read_work_eligibility_questions, save_user_fact
+from applywell.services.profile import (
+    read_work_eligibility_questions,
+    save_user_fact,
+    skip_questions,
+)
 from applywell.web.routes import setup
 from tests.web.conftest import EMAIL, RunningApp
 from tests.web.markup import element, elements
@@ -35,6 +40,7 @@ async def choose(app: RunningApp, *markets: Market, email: str = EMAIL) -> None:
     account_id = await app.create_account(email)
     value = Markets(markets=frozenset(markets))
     await save_user_fact(account_id, value, database=app.context.database)
+    await skip_questions(account_id, {JOB_PREFERENCES_KIND}, database=app.context.database)
 
 
 async def saved(app: RunningApp, email: str = EMAIL) -> dict[str, tuple[bool, bool]]:
@@ -74,7 +80,7 @@ def offers_to_skip(page: str) -> bool:
     return any(item.attributes.get("action") == SKIP_PATH for item in elements(page))
 
 
-async def test_setup_leads_here_after_the_resume_and_counts_three_steps(app: RunningApp) -> None:
+async def test_setup_leads_here_after_the_resume_and_counts_it_third(app: RunningApp) -> None:
     async with app.signed_in_client() as (client, _):
         first = (await client.get("/setup/basics")).text
         await choose(app, "us", "india")
@@ -82,9 +88,9 @@ async def test_setup_leads_here_after_the_resume_and_counts_three_steps(app: Run
         page = await client.get(PATH)
         overview = await client.get("/")
 
-    assert "step 1 of 3" in first
+    assert "step 1 of 4" in first
     assert (start.status_code, start.headers["location"]) == (303, PATH)
-    assert "step 3 of 3" in page.text
+    assert "step 3 of 4" in page.text
     assert set(inputs(page.text)) == {*QUESTIONS, "india_later", "us_later"}
     assert checked(page.text) == {}
     assert offers_to_skip(page.text)
