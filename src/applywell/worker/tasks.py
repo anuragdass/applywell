@@ -18,6 +18,7 @@ from applywell.services.board_refresh import (
     give_up_if_interrupted,
     refresh_claimed_board,
 )
+from applywell.services.job_boards import add_starter_boards
 from applywell.worker.queues import SLOW_QUEUE, waiting_messages
 from applywell.worker.runtime import WorkerRuntime, run_in_worker, run_slow_in_worker
 
@@ -71,7 +72,7 @@ async def _abandon_board(claim: BoardClaim, failure: FeedFailure, runtime: Worke
     await abandon_refresh(claim, failure, database=runtime.database, settings=runtime.settings)
 
 
-async def _sweep_boards(runtime: WorkerRuntime) -> None:
+async def _queue_due_boards(runtime: WorkerRuntime) -> None:
     waiting = waiting_messages(refresh_board.app, SLOW_QUEUE)
     if waiting >= runtime.settings.board_sweep_limit:
         logger.warning("Due job boards not queued, %d slow tasks are already waiting", waiting)
@@ -82,6 +83,12 @@ async def _sweep_boards(runtime: WorkerRuntime) -> None:
         refresh_board.apply_async(
             (str(board_id),), expires=runtime.settings.board_sweep_interval_seconds
         )
+
+
+async def _store_starter_boards(runtime: WorkerRuntime) -> None:
+    added = await add_starter_boards(database=runtime.database, settings=runtime.settings)
+    if added:
+        logger.info("Starter companies stored or named: %d", added)
 
 
 @shared_task(name=HEARTBEAT_TASK, max_retries=0, throws=DATABASE_UNAVAILABLE)
@@ -107,10 +114,19 @@ def prune_sessions() -> None:
 @shared_task(name=SWEEP_BOARDS_TASK, max_retries=0, throws=DATABASE_UNAVAILABLE)
 def sweep_boards() -> None:
     try:
-        run_in_worker(_sweep_boards)
+        run_in_worker(_queue_due_boards)
     except DATABASE_UNAVAILABLE as error:
         logger.warning(
             "Due job boards not read, the database is unreachable (%s)", type(error).__name__
+        )
+        raise
+    # Last, so that a failure here cannot keep due boards from being read.
+    try:
+        run_in_worker(_store_starter_boards)
+    except DATABASE_UNAVAILABLE as error:
+        logger.warning(
+            "Starter companies not stored, the database did not complete the work (%s)",
+            type(error).__name__,
         )
         raise
 

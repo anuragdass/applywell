@@ -8,14 +8,17 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
+import pytest
 from celery import Celery
 from pydantic import AwareDatetime, BaseModel
 from redis import Redis
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 
 from applywell.config import Settings
 from applywell.db.connection import Database
+from applywell.db.models import JobBoardRecord, JobPostingRecord
 from applywell.schemas.job_boards import JobBoardAddress
+from applywell.services.starter_companies import starter_companies
 from applywell.worker.tasks import HEARTBEAT_TASK, REFRESH_BOARD_TASK, SWEEP_BOARDS_TASK
 from tests.conftest import eventually
 from tests.services.test_job_boards import add, open_ids, stored_board
@@ -201,20 +204,57 @@ async def test_an_expected_failure_is_one_warning_without_the_answer(
     assert (await stored_board(database, board_id)).last_failure == "board_not_found"
 
 
+@pytest.mark.parametrize("starters", ["false", "true"])
 async def test_a_sweep_that_cannot_reach_the_database_logs_one_warning(
-    broker: Redis, celery_app: Celery, tmp_path: Path
+    broker: Redis, celery_app: Celery, tmp_path: Path, starters: str
 ) -> None:
     log = tmp_path / "quick.log"
 
-    async with worker(celery_app, log, NODE, "celery", POSTGRES_PORT="1"):
+    async with worker(
+        celery_app, log, NODE, "celery", POSTGRES_PORT="1", STARTER_COMPANIES=starters
+    ):
         celery_app.send_task(SWEEP_BOARDS_TASK)
         await logged(log, "raised expected: OperationalError")
 
     output = log.read_text()
     warning = "WARNING applywell.worker.tasks Due job boards not read, the database is unreachable"
     assert output.count(f"{warning} (OperationalError)") == 1
+    assert "Starter companies" not in output
     assert "Traceback" not in output
     assert not broker.llen("slow")
+
+
+async def test_due_boards_are_queued_when_a_starter_company_cannot_be_named(
+    database: Database, broker: Redis, celery_app: Celery, tmp_path: Path
+) -> None:
+    unnamed = await add(database, starter_companies()[0].address)
+    await add_named(database, "orchard")
+    log = tmp_path / "quick.log"
+
+    async with worker(
+        celery_app,
+        log,
+        NODE,
+        "celery",
+        STARTER_COMPANIES="true",
+        DB_STATEMENT_TIMEOUT_SECONDS="1",
+    ):
+        async with database.unit_of_work() as session:
+            await session.execute(
+                select(JobBoardRecord.id)
+                .where(JobBoardRecord.id == unnamed)
+                .with_for_update(key_share=True)
+            )
+            celery_app.send_task(SWEEP_BOARDS_TASK)
+            await logged(log, "raised expected: OperationalError")
+        assert broker.llen("slow") == 2
+        broker.delete("slow")
+
+    output = log.read_text()
+    warning = "Starter companies not stored, the database did not complete the work"
+    assert output.count(f"{warning} (OperationalError)") == 1
+    assert "Due job boards not read" not in output
+    assert "Traceback" not in output
 
 
 async def test_a_read_past_its_deadline_is_recorded_and_stays_loud(
@@ -434,3 +474,77 @@ async def test_the_sweep_holds_no_transaction_while_it_sends(
         await logged(log, "succeeded in")
         assert broker.lrange("sends:open-transactions", 0, -1) == ["0", "0"]
         broker.delete("slow")
+
+
+async def stored_and_read(database: Database) -> tuple[int, int]:
+    async with database.unit_of_work() as session:
+        counts = await session.execute(
+            select(func.count(), func.count(JobBoardRecord.last_checked_at))
+        )
+        stored, read = counts.one()
+    return stored, read
+
+
+async def job_count(database: Database, company: str) -> int:
+    async with database.unit_of_work() as session:
+        count = await session.scalar(
+            select(func.count(JobPostingRecord.id))
+            .join(JobBoardRecord)
+            .where(JobBoardRecord.company == company)
+        )
+    return int(count or 0)
+
+
+def a_greenhouse_company() -> str:
+    return next(it.company for it in starter_companies() if it.address.platform == "greenhouse")
+
+
+async def test_sweeps_of_an_empty_database_have_every_starter_company_read(
+    database: Database, broker: Redis, celery_app: Celery, tmp_path: Path
+) -> None:
+    listed = len(starter_companies())
+    log = tmp_path / "quick.log"
+
+    async with (
+        worker(
+            celery_app,
+            log,
+            NODE,
+            "celery",
+            STARTER_COMPANIES="true",
+            BOARD_SWEEP_LIMIT=str(listed),
+        ),
+        worker(celery_app, tmp_path / "slow.log", SLOW_NODE, "slow"),
+    ):
+        celery_app.send_task(SWEEP_BOARDS_TASK)
+        await logged(log, "succeeded in")
+        celery_app.send_task(SWEEP_BOARDS_TASK)
+
+        async def all_read() -> bool:
+            return await stored_and_read(database) == (listed, listed)
+
+        await eventually(all_read, 60)
+        assert await job_count(database, a_greenhouse_company()) == 1
+        celery_app.send_task(SWEEP_BOARDS_TASK)
+        await logged(log, "succeeded in", 3)
+
+    assert occurrences(log, f"Starter companies stored or named: {listed}") == 1
+    assert occurrences(log, "Starter companies stored") == 1
+
+
+async def test_starter_companies_are_stored_while_the_slow_queue_is_full(
+    database: Database, broker: Redis, celery_app: Celery, tmp_path: Path
+) -> None:
+    broker.rpush("slow", "waiting")
+    log = tmp_path / "quick.log"
+
+    async with worker(
+        celery_app, log, NODE, "celery", STARTER_COMPANIES="true", BOARD_SWEEP_LIMIT="1"
+    ):
+        celery_app.send_task(SWEEP_BOARDS_TASK)
+        await logged(log, "succeeded in")
+        assert occurrences(log, "Due job boards not queued") == 1
+        assert broker.llen("slow") == 1
+        broker.delete("slow")
+
+    assert await stored_and_read(database) == (len(starter_companies()), 0)
