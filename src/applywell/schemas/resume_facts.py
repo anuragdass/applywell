@@ -72,6 +72,12 @@ class PartialDate(Model):
     year: int = Field(ge=1950, le=2099)
     month: int | None = Field(ge=1, le=12)
 
+    def is_later_than(self, other: PartialDate) -> bool:
+        """A month that is not written decides nothing."""
+        if self.year != other.year:
+            return self.year > other.year
+        return self.month is not None and other.month is not None and self.month > other.month
+
 
 class DroppedFact(Model):
     part: FactPart
