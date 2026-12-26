@@ -32,9 +32,11 @@ def _job(theme: str, name: str, **changes: object) -> JobCard:
             "title": "Backend Engineer, Payments",
             "company": "Marrow & Pine",
             "places": ("Berlin",),
+            "place_unclear": False,
             "workplace": "remote",
             "published": PublishedDay.seen_from(NOW, NOW - timedelta(days=3)),
             "url": "https://jobs.example.com/backend-engineer",
+            "compared": True,
             "reasons_for": FITS,
             "reasons_against": MISFITS,
             "state": "undecided",
@@ -70,9 +72,14 @@ def job_list_samples(theme: str) -> dict[str, JobList]:
         ),
     )
     return {
-        "list": JobList(jobs=listed, total=48, more_path="/gallery?shown=6"),
+        "list": JobList(jobs=listed, total=48, older_path="/gallery?page=older"),
         "one": JobList(jobs=(job("one"),), total=1),
         "none": JobList(jobs=(), total=0),
+        "middle": JobList(
+            jobs=(job("middle"),), total=48, older_path="/gallery?page=last", newest_path="/gallery"
+        ),
+        "last": JobList(jobs=(job("last"),), total=48, newest_path="/gallery"),
+        "emptied": JobList(jobs=(), total=25, newest_path="/gallery"),
     }
 
 
@@ -82,7 +89,6 @@ def job_card_samples(theme: str) -> dict[str, JobCard]:
         "both": job("both"),
         "saving_apply": job("saving_apply"),
         "saving_skip": job("saving_skip"),
-        "not_saved": job("not_saved"),
         "for": job("for", company="Kestrel Labs", reasons_against=()),
         "against": job(
             "against",
@@ -92,6 +98,21 @@ def job_card_samples(theme: str) -> dict[str, JobCard]:
             reasons_against=("In the office every day, and you prefer remote",),
         ),
         "unmatched": job("unmatched", company="Quillon", reasons_for=(), reasons_against=()),
+        "not_compared": job(
+            "not_compared",
+            company="Quillon",
+            compared=False,
+            reasons_for=(),
+            reasons_against=(),
+        ),
+        "place_unclear": job(
+            "place_unclear",
+            places=("Home office, flexible",),
+            place_unclear=True,
+            compared=False,
+            reasons_for=(),
+            reasons_against=(),
+        ),
         "will_apply": job("will_apply", state="will_apply"),
         "skipped": job("skipped", state="skipped"),
         "saving_undo": job("saving_undo", state="skipped"),

@@ -3,6 +3,7 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
+from applywell.schemas.job_decisions import JobState
 from applywell.schemas.jobs import FeedMoment, HttpsUrl, Workplace
 
 
@@ -14,7 +15,7 @@ class OpenJobsPosition(BaseModel):
     job_id: UUID
 
 
-class OpenJob(BaseModel):
+class JobSummary(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
     id: UUID
@@ -30,13 +31,20 @@ class OpenJob(BaseModel):
 class ListedJob(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
-    job: OpenJob
+    job: JobSummary
     position: OpenJobsPosition
+
+
+class AccountJob(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+    job: JobSummary
+    state: JobState
 
 
 class OpenJobsPage(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    jobs: tuple[OpenJob, ...]
+    jobs: tuple[JobSummary, ...]
     total: int = Field(ge=0)
     next_cursor: str | None

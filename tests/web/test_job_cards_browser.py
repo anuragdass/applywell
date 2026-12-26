@@ -11,7 +11,7 @@ from applywell.web.job_cards import JobCard
 from applywell.web.job_samples import job_card_samples
 from applywell.web.middleware.headers import SECURITY_HEADERS
 from applywell.web.templating import environment
-from tests.web.conftest import RunningApp
+from tests.web.conftest import RunningApp, after_the_quiet_moment
 from tests.web.test_browser import MEASURE_CONTRAST
 
 NAME = "Backend Engineer, Payments at Marrow & Pine"
@@ -92,7 +92,7 @@ async def open_jobs(page: Page, app: RunningApp) -> JobsPage:
 @pytest.mark.parametrize(
     ("label", "choice", "outcome"),
     [
-        (f"Apply for me as {NAME}", "apply", "Applywell will apply"),
+        (f"Apply for me as {NAME}", "apply", "Saved: you want to apply"),
         (f"Skip {NAME}", "skip", "Skipped"),
     ],
 )
@@ -113,6 +113,7 @@ async def test_a_choice_moves_focus_to_undo_and_undo_moves_it_back(
     assert await other.evaluate("item => item.offsetTop") == place
     # Until htmx has settled the new button, it keeps the attributes of the one it replaced.
     await expect(page.locator(".htmx-settling")).to_have_count(0)
+    await after_the_quiet_moment(page)
     await undo.press("Enter")
     await expect(button).to_be_focused()
     assert [(sent["decision"], sent["csrf_token"]) for sent in jobs.sent] == [
@@ -132,6 +133,7 @@ async def test_focus_goes_to_the_words_when_the_job_turns_out_closed(
         await first.locator(f"[value={choice}]").press("Enter")
         await expect(first.locator("[value=undo]")).to_be_focused()
         await expect(page.locator(".htmx-settling")).to_have_count(0)
+        await after_the_quiet_moment(page)
     jobs.closed = True
 
     await first.locator(f"[value={'undo' if undone else choice}]").press("Enter")
@@ -285,10 +287,9 @@ async def test_the_list_is_a_list_with_headings(
 ) -> None:
     page = await browser.new_page()
     await page.goto(f"{quiet_app.url}/gallery")
-    region = page.locator("#job-cards .theme--light").get_by_role(
-        "region", name="48 new jobs for you"
-    )
+    region = page.locator("#job-cards [aria-labelledby=light-list-heading]")
 
+    await expect(region).to_have_accessible_name("48 jobs for you")
     await expect(region.get_by_role("heading", level=4)).to_have_count(1)
     await expect(region.get_by_role("heading", level=5)).to_have_count(3)
     await expect(region.get_by_role("list").first.locator("> li")).to_have_count(3)

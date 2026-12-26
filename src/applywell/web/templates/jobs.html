@@ -1,0 +1,13 @@
+{% extends "app.html" %}
+{% import "macros/jobs.html" as jobs %}
+{% import "macros/ui.html" as ui %}
+{% block title %}Jobs{% endblock %}
+{% block heading %}<h1>Jobs</h1>{% endblock %}
+{% block content %}
+{% include "partials/applying_notice.html" %}
+<div class="jobs-preferences">
+  <p class="muted">This list does not use your job preferences yet.</p>
+  {{ ui.button("Change which jobs you want" if preferences_saved else "Tell " ~ product_name ~ " which jobs you want", variant="secondary", href=preferences_step.path) }}
+</div>
+{{ jobs.job_list(list, session_csrf_token) }}
+{% endblock %}
