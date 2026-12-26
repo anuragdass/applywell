@@ -4,7 +4,11 @@ from uuid import UUID
 
 from applywell import PRODUCT_NAME
 from applywell.db.connection import Database
-from applywell.services.profile import find_missing_basics, find_work_eligibility_to_ask
+from applywell.services.profile import (
+    find_missing_basics,
+    find_work_eligibility_to_ask,
+    should_ask_for_job_preferences,
+)
 from applywell.services.resumes import has_resume_or_skipped_it
 
 SETUP_PATH = "/setup"
@@ -40,6 +44,10 @@ async def _has_dealt_with_the_resume(account_id: UUID, database: Database) -> bo
     return await has_resume_or_skipped_it(account_id, database=database)
 
 
+async def _has_dealt_with_job_preferences(account_id: UUID, database: Database) -> bool:
+    return not await should_ask_for_job_preferences(account_id, database=database)
+
+
 BASICS = SetupStep(
     key="basics", title="Basics", template="setup_basics.html", is_complete=_has_basics
 )
@@ -61,7 +69,17 @@ WORK_ELIGIBILITY = SetupStep(
         "apply to a job that asks."
     ),
 )
-SETUP_STEPS = (BASICS, RESUME, WORK_ELIGIBILITY)
+JOB_PREFERENCES = SetupStep(
+    key="job-preferences",
+    title="Job preferences",
+    template="setup_job_preferences.html",
+    is_complete=_has_dealt_with_job_preferences,
+    skip_note=(
+        f"Skipping saves nothing from this page. {PRODUCT_NAME} needs to know the roles you want "
+        "before it can look for jobs for you."
+    ),
+)
+SETUP_STEPS = (BASICS, RESUME, WORK_ELIGIBILITY, JOB_PREFERENCES)
 
 
 async def next_step(account_id: UUID, database: Database) -> SetupStep | None:

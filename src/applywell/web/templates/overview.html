@@ -22,6 +22,9 @@
   {% if skipped_places and not unfinished_step %}
   <p class="muted">You skipped work permission for {{ skipped_places|join(" and ") }}. {{ ui.link("Answer now", skipped_step.path, icon_name="arrow-right") }}</p>
   {% endif %}
+  {% if missing_preferences_step %}
+  <p class="muted">{{ product_name }} does not know which jobs to look for yet. {{ ui.link("Add your job preferences", missing_preferences_step.path, icon_name="arrow-right") }}</p>
+  {% endif %}
   <section aria-labelledby="applications-heading">
     <h2 class="section-title" id="applications-heading">Applications</h2>
     <div class="panel">

@@ -1,0 +1,14 @@
+{% extends "setup_step.html" %}
+{% block reason %}These say which jobs {{ product_name }} should look for on your behalf.{% endblock %}
+{% block fields %}
+{% call forms.field_group("job", "The job") %}
+  {{ forms.long_text("roles", "Roles you are looking for", value=form.roles, rows=4, errors=errors.get("roles", ()), hint="One on each line, for example “Backend engineer”.") }}
+  {{ forms.checkboxes("levels", "Levels", levels, selected=form.levels, errors=errors.get("levels", ()), hint="Leave them all unticked for any level.", optional=true) }}
+  {{ forms.long_text("companies_to_avoid", "Companies to avoid", value=form.companies_to_avoid, rows=4, errors=errors.get("companies_to_avoid", ()), hint="One on each line, for example your current employer.", optional=true) }}
+{% endcall %}
+{% call forms.field_group("place", "The place") %}
+  {{ forms.checkboxes("workplaces", "How you would work", workplaces, selected=form.workplaces, errors=errors.get("workplaces", ()), hint="Tick every one you would accept.") }}
+  {{ forms.long_text("cities", "Cities you would work in", value=form.cities, rows=4, errors=errors.get("cities", ()), hint="One on each line, for example “Pune”. They matter for hybrid and on-site jobs.", optional=true) }}
+  {{ forms.yes_no("open_to_relocation", "Would you move to another city for a job?", value=form.open_to_relocation, errors=errors.get("open_to_relocation", ())) }}
+{% endcall %}
+{% endblock %}

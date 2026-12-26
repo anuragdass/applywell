@@ -4,7 +4,10 @@ from fastapi import APIRouter, Form, Request
 from starlette.responses import RedirectResponse, Response
 
 from applywell.schemas.profile import (
+    JOB_PREFERENCES_KIND,
     BasicsForm,
+    JobPreferences,
+    JobPreferencesForm,
     WorkEligibilityForm,
     WorkEligibilityQuestions,
     work_eligibility_kind,
@@ -13,16 +16,25 @@ from applywell.services.countries import country_names, dialing_codes
 from applywell.services.profile import (
     find_missing_work_eligibility,
     read_confirmed_facts,
+    read_job_preferences,
     read_work_eligibility_questions,
     save_basics,
+    save_job_preferences,
     save_work_eligibility,
     skip_questions,
 )
 from applywell.web.basics_form import MARKET_NAMES, check_basics, filled_form
 from applywell.web.dependencies import Context, CurrentSession
+from applywell.web.job_preferences_form import (
+    LEVEL_NAMES,
+    WORKPLACE_NAMES,
+    check_job_preferences,
+    filled_job_preferences_form,
+)
 from applywell.web.refused_form import RefusedForm
 from applywell.web.setup_steps import (
     BASICS,
+    JOB_PREFERENCES,
     SETUP_PATH,
     SETUP_STEPS,
     WORK_ELIGIBILITY,
@@ -113,6 +125,21 @@ def work_eligibility_page(
     )
 
 
+def job_preferences_page(
+    request: Request,
+    saved: JobPreferences | None,
+    form: JobPreferencesForm,
+    refused: RefusedForm | None = None,
+) -> Response:
+    return step_page(
+        request,
+        JOB_PREFERENCES,
+        refused.errors if refused else {},
+        {"form": form, "levels": LEVEL_NAMES, "workplaces": WORKPLACE_NAMES},
+        skip_path=None if saved else JOB_PREFERENCES.skip_path,
+    )
+
+
 @router.get(SETUP_PATH)
 async def continue_setup(context: Context, user: CurrentSession) -> Response:
     step = await next_step(user.account.id, context.database)
@@ -171,4 +198,33 @@ async def skip_work_eligibility(context: Context, user: CurrentSession) -> Respo
     missing = await find_missing_work_eligibility(user.account.id, database=context.database)
     kinds = {work_eligibility_kind(market) for market in missing.missing}
     await skip_questions(user.account.id, kinds, database=context.database)
+    return RedirectResponse(SETUP_PATH, status_code=303)
+
+
+@router.get(JOB_PREFERENCES.path)
+async def show_job_preferences(
+    request: Request, context: Context, user: CurrentSession
+) -> Response:
+    saved = await read_job_preferences(user.account.id, database=context.database)
+    return job_preferences_page(request, saved, filled_job_preferences_form(saved))
+
+
+@router.post(JOB_PREFERENCES.path)
+async def submit_job_preferences(
+    request: Request,
+    context: Context,
+    user: CurrentSession,
+    form: Annotated[JobPreferencesForm, Form()],
+) -> Response:
+    checked = check_job_preferences(form)
+    if isinstance(checked, RefusedForm):
+        saved = await read_job_preferences(user.account.id, database=context.database)
+        return job_preferences_page(request, saved, form, checked)
+    await save_job_preferences(user.account.id, checked, database=context.database)
+    return RedirectResponse(SETUP_PATH, status_code=303)
+
+
+@router.post(JOB_PREFERENCES.skip_path)
+async def skip_job_preferences(context: Context, user: CurrentSession) -> Response:
+    await skip_questions(user.account.id, {JOB_PREFERENCES_KIND}, database=context.database)
     return RedirectResponse(SETUP_PATH, status_code=303)

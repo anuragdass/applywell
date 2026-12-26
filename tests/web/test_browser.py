@@ -643,6 +643,8 @@ async def test_a_person_signs_up_signs_out_and_signs_in_again_without_errors(
     await page.get_by_role("button", name="Skip for now").press("Enter")
     await expect(page.get_by_role("heading", name="Work permission")).to_be_visible()
     await page.get_by_role("button", name="Skip for now").press("Enter")
+    await expect(page.get_by_role("heading", name="Job preferences")).to_be_visible()
+    await page.get_by_role("button", name="Skip for now").press("Enter")
     await expect(page.get_by_role("heading", name="Overview")).to_be_visible()
     for _ in range(3):
         await open_streams(quiet_app, 1)

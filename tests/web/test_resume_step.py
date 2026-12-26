@@ -3,7 +3,7 @@ from typing import Literal
 
 import pytest
 
-from applywell.schemas.profile import Markets
+from applywell.schemas.profile import JOB_PREFERENCES_KIND, Markets, SkippableKind
 from applywell.services.profile import save_user_fact, skip_questions
 from tests.web.conftest import RunningApp, submit
 from tests.web.resume_uploads import PATH, account_of, remove_shown, send_file
@@ -29,7 +29,8 @@ async def test_setup_and_the_overview_agree_on_what_is_left(
             markets = Markets(markets=frozenset({"india"}))
             await save_user_fact(account_id, markets, database=database)
         if work_done:
-            await skip_questions(account_id, {"work_eligibility_india"}, database=database)
+            answered: set[SkippableKind] = {"work_eligibility_india", JOB_PREFERENCES_KIND}
+            await skip_questions(account_id, answered, database=database)
         if answer == "skipped":
             await client.post(f"{PATH}/skip", data={"csrf_token": token})
         if answer == "stored":

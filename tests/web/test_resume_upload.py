@@ -112,7 +112,7 @@ async def test_a_new_person_is_asked_for_a_resume_between_basics_and_work(
         page = (await client.get(PATH)).text
 
     assert start.headers["location"] == PATH
-    assert "step 2 of 3" in page
+    assert "step 2 of 4" in page
     assert "Skip for now" in page
     assert "Remove this resume" not in page
     assert element(page, "resume").attributes["accept"] == ",".join(RESUME_FILE.accept)
