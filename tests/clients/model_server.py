@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socket import socket
 from typing import Literal, override
 
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel, Field, TypeAdapter
 
 NORMAL_FINISH = "normal"
 DRIP_INTERVAL_SECONDS = 0.1
@@ -20,6 +20,7 @@ class SentRequest(BaseModel):
     credentials: dict[str, str]
     response_format: object = None
     temperature: float | None = None
+    body: dict[str, object] = Field(default_factory=dict)
 
 
 @dataclass
@@ -178,6 +179,7 @@ def model_server() -> Generator[ModelServer]:
                     credentials=credentials,
                     response_format=body.get("response_format"),
                     temperature=_temperature(body),
+                    body=body,
                 )
             )
             time.sleep(server.delay_seconds)

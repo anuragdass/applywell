@@ -23,7 +23,12 @@ from pydantic import BaseModel, ValidationError
 
 from applywell.clients.provider_limits import provider_limit, refuses_the_key
 from applywell.config import Settings
-from applywell.schemas.llm import ModelChoice, Provider, StructuredOutputMethod
+from applywell.schemas.llm import (
+    ModelChoice,
+    Provider,
+    ReasoningEffort,
+    StructuredOutputMethod,
+)
 
 LOGGERS_THAT_RECORD_PROMPTS = (
     "anthropic",
@@ -53,6 +58,12 @@ STRICT_SCHEMA_MODELS = {
 }
 # Others have models that refuse the parameter, so they get one only from LLM_TEMPERATURE.
 PROVIDERS_THAT_TAKE_A_TEMPERATURE = frozenset({Provider.GROQ, Provider.OLLAMA})
+# Groq allows 1,024 tokens unless asked for more; the others allow as much as their model can give.
+PROVIDERS_WITH_LITTLE_ROOM_BY_DEFAULT = frozenset({Provider.GROQ})
+# LangChain's model profiles name no reasoning effort levels for Groq; its API reference does.
+GROQ_MODELS_THAT_TAKE_A_REASONING_EFFORT = frozenset(
+    {"openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"}
+)
 RETRY_WAIT = ExponentialJitterParams(initial=1, exp_base=2, jitter=1)
 # The provider or a setting causes these, whatever was sent, and so every server error.
 STATUSES_OF_THE_PROVIDER_OR_A_SETTING = frozenset(
@@ -178,15 +189,27 @@ class Exchange:
     used_up: list[QuotaUsedUpError] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class AnswerDefaults:
+    """What one chain asks of a model when the settings do not say."""
+
+    temperature: float | None = None
+    max_output_tokens: int | None = None
+    reasoning_effort: ReasoningEffort | None = None
+
+
+NO_DEFAULTS = AnswerDefaults()
+
+
 def structured_model[AnswerT: BaseModel](
-    settings: Settings, schema: type[AnswerT], *, default_temperature: float | None = None
+    settings: Settings, schema: type[AnswerT], *, defaults: AnswerDefaults = NO_DEFAULTS
 ) -> Runnable[LanguageModelInput, AnswerT]:
     """Build the configured model for one schema. The runnable is asynchronous only."""
     choices = settings.chat_models()
     if not choices:
         raise AiNotConfiguredError("Set LLM_MODEL to use the AI features")
     return structured_chain(
-        [build_chat_model(settings, choice, default_temperature) for choice in choices],
+        [build_chat_model(settings, choice, defaults) for choice in choices],
         schema,
         method=settings.llm_structured_output_method,
         max_retries=settings.llm_max_retries,
@@ -240,7 +263,7 @@ def _stated_wait_order(error: QuotaUsedUpError) -> tuple[bool, float]:
 
 
 def build_chat_model(
-    settings: Settings, choice: ModelChoice, default_temperature: float | None = None
+    settings: Settings, choice: ModelChoice, defaults: AnswerDefaults = NO_DEFAULTS
 ) -> CandidateModel:
     _keep_prompts_out_of_the_logs()
     key = choice.api_key.get_secret_value() if choice.api_key else None
@@ -249,9 +272,16 @@ def build_chat_model(
         options["base_url"] = choice.base_url
     temperature = settings.llm_temperature
     if temperature is None and choice.provider in PROVIDERS_THAT_TAKE_A_TEMPERATURE:
-        temperature = default_temperature
+        temperature = defaults.temperature
     if temperature is not None:
         options["temperature"] = temperature
+    room, effort = settings.llm_max_output_tokens, settings.llm_reasoning_effort
+    # A chain asks for a low effort only where the room is small enough for it to matter.
+    if choice.provider in PROVIDERS_WITH_LITTLE_ROOM_BY_DEFAULT:
+        room = room or defaults.max_output_tokens
+        effort = effort or defaults.reasoning_effort
+    if room is not None:
+        options |= _room_option(choice.provider, room)
     timeout = settings.llm_timeout_seconds
     match choice.provider:
         case Provider.GROQ | Provider.ANTHROPIC:
@@ -274,15 +304,45 @@ def build_chat_model(
             options.update(client_kwargs={"timeout": timeout})
         case _:
             assert_never(choice.provider)
-    model = init_chat_model(
+    model = _chat_model(choice, options)
+    # Only the built model has the profile that says which efforts it takes.
+    if effort and _takes_effort(choice, model, effort):
+        model = _chat_model(choice, options | _effort_option(choice.provider, effort))
+    strict_schema = choice.name in STRICT_SCHEMA_MODELS.get(choice.provider, frozenset())
+    return CandidateModel(model, choice.provider, strict_schema)
+
+
+def _chat_model(choice: ModelChoice, options: dict[str, object]) -> BaseChatModel:
+    return init_chat_model(
         choice.name,
         model_provider=choice.provider.value,
         configurable_fields=None,
         config_prefix=None,
         **options,
     )
-    strict_schema = choice.name in STRICT_SCHEMA_MODELS.get(choice.provider, frozenset())
-    return CandidateModel(model, choice.provider, strict_schema)
+
+
+def _takes_effort(choice: ModelChoice, model: BaseChatModel, effort: ReasoningEffort) -> bool:
+    if choice.provider is Provider.GROQ:
+        return choice.name in GROQ_MODELS_THAT_TAKE_A_REASONING_EFFORT
+    return effort in (model.profile or {}).get("reasoning_effort_levels", ())
+
+
+def _effort_option(provider: Provider, effort: ReasoningEffort) -> dict[str, object]:
+    if provider is Provider.OPENROUTER:
+        return {"reasoning": {"effort": effort}}
+    return {"reasoning_effort": effort}
+
+
+def _room_option(provider: Provider, tokens: int) -> dict[str, object]:
+    match provider:
+        case Provider.GROQ:
+            # Its `max_tokens` field sends the parameter that Groq has deprecated.
+            return {"model_kwargs": {"max_completion_tokens": tokens}}
+        case Provider.OLLAMA:
+            return {"num_predict": tokens}
+        case _:
+            return {"max_tokens": tokens}
 
 
 def _as_exchange(prompt: LanguageModelInput) -> Exchange:
