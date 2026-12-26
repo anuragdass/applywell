@@ -27,8 +27,9 @@ from applywell.services.open_jobs import (
     read_job,
     read_open_jobs,
 )
-from applywell.services.profile import propose_resume_facts, save_user_fact
+from applywell.services.profile import save_user_fact
 from tests.conftest import add_account
+from tests.proposed_facts import propose_facts
 
 SEEN = datetime(2026, 3, 1, 12, tzinfo=UTC)
 
@@ -454,7 +455,7 @@ async def test_countries_must_be_chosen_and_confirmed(database: Database, accoun
         await read(database, account_id)
 
     proposal = ProposedFact(value=Markets(markets=frozenset({"us"})), evidence="Austin")
-    await propose_resume_facts(account_id, [proposal], database=database)
+    await propose_facts(account_id, [proposal], database=database)
 
     with pytest.raises(NoMarketsChosenError):
         await read(database, account_id)

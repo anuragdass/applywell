@@ -16,7 +16,6 @@ from applywell.schemas.profile import (
     Markets,
     MissingBasics,
     MissingWorkEligibility,
-    ProposedFact,
     SkippableKind,
     WorkEligibility,
     WorkEligibilityQuestions,
@@ -90,13 +89,6 @@ async def should_ask_for_job_preferences(account_id: UUID, *, database: Database
         confirmed = await profile_facts.list_confirmed_facts(session, account_id)
         skipped = await skipped_questions.list_skipped_questions(session, account_id)
     return saved_job_preferences(confirmed) is None and JOB_PREFERENCES_KIND not in skipped.kinds
-
-
-async def propose_resume_facts(
-    account_id: UUID, proposals: Sequence[ProposedFact], *, database: Database
-) -> tuple[Fact, ...]:
-    async with database.unit_of_work() as session:
-        return await profile_facts.add_proposed_facts(session, account_id, proposals)
 
 
 async def confirm_fact(
