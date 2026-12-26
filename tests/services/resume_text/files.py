@@ -21,6 +21,8 @@ class Line(NamedTuple):
     x: int
     y: int
     text: str
+    size: int = 11
+    turned: bool = False
 
 
 class Page(NamedTuple):
@@ -32,6 +34,11 @@ class Page(NamedTuple):
 
 def lines_down(x: int, top: int, *texts: str) -> list[Line]:
     return [Line(x, top - 16 * index, text) for index, text in enumerate(texts)]
+
+
+def ending_at(right: int, y: int, text: str, size: int = 11) -> Line:
+    """A line set against a right edge. Every glyph is half as wide as the letters are high."""
+    return Line(right - len(text) * size // 2, y, text, size)
 
 
 def _stream(content: bytes, extra: bytes = b"") -> bytes:
@@ -80,7 +87,8 @@ def pdf(*pages: Page, ligatures: Sequence[str] = ()) -> bytes:
         content = (
             page.drawing
             + "".join(
-                f"BT /F1 11 Tf 1 0 0 1 {line.x} {line.y} Tm <{encode(line.text)}> Tj ET\n"
+                f"BT /F1 {line.size} Tf {'0 1 -1 0' if line.turned else '1 0 0 1'} "
+                f"{line.x} {line.y} Tm <{encode(line.text)}> Tj ET\n"
                 for line in page.lines
             ).encode()
         )
