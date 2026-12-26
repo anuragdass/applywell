@@ -5,8 +5,9 @@ from urllib.parse import parse_qs
 import pytest
 from playwright.async_api import BrowserContext, Page, Route, async_playwright, expect
 
+from applywell.schemas.job_decisions import JobState
 from applywell.web.design_tokens import READABLE_TEXT, VISIBLE_EDGE
-from applywell.web.job_cards import JobCard, JobState
+from applywell.web.job_cards import JobCard
 from applywell.web.job_samples import job_card_samples
 from applywell.web.middleware.headers import SECURITY_HEADERS
 from applywell.web.templating import environment
