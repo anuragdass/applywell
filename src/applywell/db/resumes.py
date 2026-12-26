@@ -15,6 +15,7 @@ from applywell.schemas.events import ResumeChanged
 from applywell.schemas.profile import ConfirmedFact, ProposedFact
 from applywell.schemas.stored_resumes import (
     NewResume,
+    ReadAgainOutcome,
     ReadingWait,
     ResumeClaim,
     ResumeFailure,
@@ -51,6 +52,9 @@ async def keep_resume(
     session: AsyncSession, account_id: UUID, resume: NewResume, sha256: bytes
 ) -> ResumeSummary:
     await require_account(session, account_id)
+    earlier_sha256 = await session.scalar(
+        select(ResumeRecord.sha256).where(ResumeRecord.account_id == account_id).with_for_update()
+    )
     statement = insert(ResumeRecord).values(
         account_id=account_id,
         file_name=resume.file_name,
@@ -91,7 +95,8 @@ async def keep_resume(
                 select(*_SUMMARY).where(ResumeRecord.account_id == account_id)
             )
             return _stored(ResumeSummary, unchanged.one(), account_id)
-    else:
+    # The same file read once more, after a failure, replaces its facts only when it succeeds.
+    elif earlier_sha256 != sha256:
         await discard_unconfirmed_resume_facts(session, account_id)
     summary = _stored(ResumeSummary, row, account_id)
     await publish_event(session, account_id, ResumeChanged())
@@ -134,6 +139,42 @@ async def remove_resume(session: AsyncSession, account_id: UUID, resume_id: UUID
         return True
     stored = select(ResumeRecord.id).where(ResumeRecord.account_id == account_id)
     return await session.scalar(stored) is None
+
+
+async def read_resume_again(
+    session: AsyncSession, account_id: UUID, resume_id: UUID, uploaded_at: datetime
+) -> ReadAgainOutcome:
+    """The upload time, which reading again keeps, tells another file from an older page."""
+    await require_account(session, account_id)
+    result = await session.execute(
+        select(*_SUMMARY).where(ResumeRecord.account_id == account_id).with_for_update()
+    )
+    row = result.one_or_none()
+    if row is None:
+        return ReadAgainOutcome.REMOVED
+    stored = _stored(ResumeSummary, row, account_id)
+    if stored.id != resume_id:
+        if stored.uploaded_at != uploaded_at:
+            return ReadAgainOutcome.REPLACED
+        return ReadAgainOutcome.UNCHANGED if stored.is_unfinished else ReadAgainOutcome.OUTDATED
+    if not stored.can_be_read_again:
+        return ReadAgainOutcome.UNCHANGED
+    # A new id, so that a reading of the earlier one finds nothing to write to. The facts it
+    # gave stay until another reading replaces them.
+    await session.execute(
+        update(ResumeRecord)
+        .where(ResumeRecord.account_id == account_id)
+        .values(
+            id=func.uuidv7(),
+            next_reading_at=func.now(),
+            read_at=None,
+            failure=None,
+            extracted_text=None,
+            facts=None,
+        )
+    )
+    await publish_event(session, account_id, ResumeChanged())
+    return ReadAgainOutcome.QUEUED
 
 
 async def due_resume_ids(session: AsyncSession, limit: int) -> Sequence[UUID]:

@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+from datetime import datetime
 from uuid import UUID
 
 from applywell.config import Settings
@@ -9,6 +10,7 @@ from applywell.schemas.profile import RESUME_QUESTION
 from applywell.schemas.resumes import ResumeLimits, ResumeProblem
 from applywell.schemas.stored_resumes import (
     NewResume,
+    ReadAgainOutcome,
     ReadingFailure,
     ResumeClaim,
     ResumeFailure,
@@ -37,6 +39,13 @@ async def keep_resume(
         # Keeping publishes an event, whose lock is held until commit, so it comes last.
         await skipped_questions.remove_skipped_question(session, account_id, RESUME_QUESTION)
         return await resumes.keep_resume(session, account_id, resume, digest.digest())
+
+
+async def read_resume_again(
+    account_id: UUID, resume_id: UUID, uploaded_at: datetime, *, database: Database
+) -> ReadAgainOutcome:
+    async with database.unit_of_work() as session:
+        return await resumes.read_resume_again(session, account_id, resume_id, uploaded_at)
 
 
 async def skip_resume_unless_stored(account_id: UUID, *, database: Database) -> None:

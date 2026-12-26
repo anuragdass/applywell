@@ -46,6 +46,14 @@ class ReadingFailure(StrEnum):
     INTERNAL_ERROR = "internal_error"
 
 
+class ReadAgainOutcome(StrEnum):
+    QUEUED = "queued"
+    UNCHANGED = "unchanged"
+    OUTDATED = "outdated"
+    REPLACED = "replaced"
+    REMOVED = "removed"
+
+
 type ResumeFailure = ResumeProblem | ReadingFailure
 
 RESUME_FAILURES: tuple[ResumeFailure, ...] = (*ResumeProblem, *ReadingFailure)
@@ -84,6 +92,15 @@ class ResumeSummary(StoredResumeModel):
         if (self.state is ResumeState.FAILED) != (self.failure is not None):
             raise ValueError("a failed reading has a reason and no other state has one")
         return self
+
+    @property
+    def is_unfinished(self) -> bool:
+        return self.state in (ResumeState.WAITING, ResumeState.BEING_READ)
+
+    @property
+    def can_be_read_again(self) -> bool:
+        """Not when the file itself cannot be read: another file is needed then."""
+        return self.state is ResumeState.READ or isinstance(self.failure, ReadingFailure)
 
 
 class ResumeFile(StoredResumeModel):
