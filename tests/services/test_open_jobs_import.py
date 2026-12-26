@@ -12,6 +12,7 @@ from applywell.schemas.jobs import URL_MAX_LENGTH
 from applywell.schemas.open_jobs import OpenJobsPage
 from applywell.schemas.profile import Markets
 from applywell.services import open_jobs
+from applywell.services.job_decisions import decide_on_job
 from applywell.services.open_jobs import read_open_jobs
 from applywell.services.profile import save_user_fact
 from tests.conftest import database_time, eventually
@@ -155,3 +156,28 @@ async def test_the_import_leaves_the_listed_moment_to_the_database(
     assert not any("listed_at" in statement for statement in writes)
     [posting] = (await stored_postings(database)).values()
     assert posting.listed_at == posting.source_published_at
+
+
+async def test_an_apply_is_asked_again_after_a_job_returns_and_a_skip_is_not(
+    database: Database, settings: Settings, american: UUID
+) -> None:
+    board_id = await add(database)
+    place: JsonValue = {"name": "Austin, TX"}
+    wanted, unwanted = (greenhouse_job(number, location=place) for number in (1, 2))
+    await refresh(database, settings, board_id, feed(wanted, unwanted))
+    stored = await stored_postings(database)
+    wanted_id, unwanted_id = stored["1"].id, stored["2"].id
+    await decide_on_job(american, wanted_id, "apply", database=database)
+    await decide_on_job(american, unwanted_id, "skip", database=database)
+
+    await refresh(database, settings, board_id, feed())
+    await refresh(database, settings, board_id, feed(wanted, unwanted))
+
+    page = await read_open_jobs(american, database=database)
+    assert ([job.id for job in page.jobs], page.total) == ([wanted_id], 1)
+
+    assert await decide_on_job(american, wanted_id, "apply", database=database) == "will_apply"
+    for _ in range(2):
+        await refresh(database, settings, board_id, feed(wanted, unwanted))
+        page = await read_open_jobs(american, database=database)
+        assert (page.jobs, page.total) == ((), 0)

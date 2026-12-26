@@ -10,6 +10,7 @@ from sqlalchemy import (
     String,
     all_,
     any_,
+    case,
     column,
     exists,
     func,
@@ -250,7 +251,15 @@ async def _save_postings(
     await session.execute(
         update(JobPostingRecord)
         .where(*these, JobPostingRecord.last_seen_at < read.started_at)
-        .values(last_seen_at=read.started_at, closed_at=None)
+        .values(
+            last_seen_at=read.started_at,
+            closed_at=None,
+            # Not started_at: a yes given during the read, before the closing, must not outlive it.
+            reopened_at=case(
+                (JobPostingRecord.closed_at.is_not(None), func.clock_timestamp()),
+                else_=JobPostingRecord.reopened_at,
+            ),
+        )
         .execution_options(synchronize_session=False)
     )
     return RefreshSummary(new=new, changed=changed, reopened=reopened, rejected=0)
