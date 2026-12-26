@@ -509,13 +509,13 @@ async def test_an_upload_from_nobody_or_elsewhere_is_refused_before_its_body(
 
 def watch_counting(monkeypatch: pytest.MonkeyPatch, app: RunningApp) -> asyncio.Event:
     counted = asyncio.Event()
-    count = app.context.attempt_limits.count_resume_upload
+    count = app.context.attempt_limits.count_resume_reading
 
     async def count_and_tell(account_id: UUID) -> None:
         await count(account_id)
         counted.set()
 
-    monkeypatch.setattr(app.context.attempt_limits, "count_resume_upload", count_and_tell)
+    monkeypatch.setattr(app.context.attempt_limits, "count_resume_reading", count_and_tell)
     return counted
 
 
@@ -587,7 +587,7 @@ async def test_uncounted_uploads_are_refused(
     async def unreachable(_: UUID) -> None:
         raise AttemptLimitsUnavailableError("ConnectionError")
 
-    monkeypatch.setattr(app.context.attempt_limits, "count_resume_upload", unreachable)
+    monkeypatch.setattr(app.context.attempt_limits, "count_resume_reading", unreachable)
     async with app.signed_in_client() as (client, token):
         response = await send_file(client, token)
 

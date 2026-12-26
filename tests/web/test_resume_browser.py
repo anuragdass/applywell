@@ -188,13 +188,13 @@ async def test_a_file_that_arrives_too_slowly_is_sent_once_and_explained(
     taken_in: list[UUID] = []
     async with running_app(app_settings(resume_upload_receive_seconds=1)) as app:
         await app.complete_basics()
-        count = app.context.attempt_limits.count_resume_upload
+        count = app.context.attempt_limits.count_resume_reading
 
         async def count_and_record(account_id: UUID) -> None:
             taken_in.append(account_id)
             await count(account_id)
 
-        monkeypatch.setattr(app.context.attempt_limits, "count_resume_upload", count_and_record)
+        monkeypatch.setattr(app.context.attempt_limits, "count_resume_reading", count_and_record)
         async with async_playwright() as playwright:
             chromium = await playwright.chromium.launch()
             page = await chromium.new_page(java_script_enabled=scripts)
