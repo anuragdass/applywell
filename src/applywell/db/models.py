@@ -102,6 +102,9 @@ class ProfileFactRecord(Base):
         ),
         CheckConstraint("source = 'resume' OR confirmed_at IS NOT NULL", name="user_confirmed"),
         CheckConstraint("jsonb_typeof(value) = 'object'", name="value_object"),
+        CheckConstraint(
+            "confirmed_at IS NULL OR cardinality(doubts) = 0", name="confirmed_without_doubts"
+        ),
         # One constraint and one index per kind: autogenerate compares their names only.
         *(
             CheckConstraint(
@@ -128,6 +131,7 @@ class ProfileFactRecord(Base):
     value: Mapped[dict[str, object]] = mapped_column(JSONB)
     source: Mapped[str] = mapped_column(String(8))
     evidence: Mapped[str | None] = mapped_column(Text)
+    doubts: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -27,11 +27,24 @@ from applywell.config import Settings
 from applywell.db.connection import Database
 from applywell.db.models import ResumeRecord
 from applywell.db.resumes import claim_resume_reading, remove_resume
+from applywell.schemas.career import Certification, Education, Job, Language, Link, Skill
 from applywell.schemas.llm import ModelChoice, Provider
-from applywell.schemas.resume_facts import CheckedResume, Evidence
+from applywell.schemas.resume_facts import (
+    CheckedResume,
+    DroppedFact,
+    DropReason,
+    Evidence,
+    FactPart,
+    PartialDate,
+)
 from applywell.schemas.resumes import ResumeProblem, ResumeText
 from applywell.schemas.stored_resumes import ReadingFailure, ResumeClaim
 from applywell.services import resume_reading
+from applywell.services.profile import (
+    confirm_fact,
+    read_confirmed_facts,
+    read_facts_including_unconfirmed,
+)
 from applywell.services.resume_facts import NoFactsFoundError, ResumeTooLongError
 from applywell.services.resume_reading import (
     READING_PROBLEMS,
@@ -44,6 +57,7 @@ from applywell.services.resume_text.reader import read_resume
 from applywell.services.resumes import keep_resume
 from tests.account_steps import held_connection_recorder
 from tests.conftest import add_account, database_time, delete_account
+from tests.services.checked_resumes import checked, skill
 from tests.services.reading_samples import (
     ANSWER,
     FILES,
@@ -52,8 +66,9 @@ from tests.services.reading_samples import (
     stored_reading,
     upload,
 )
+from tests.services.resume_facts.claims import entry, names
 from tests.services.resume_facts.fake_model import FakeModel, UseModel, items_reply, reply
-from tests.services.resume_text.files import encrypted
+from tests.services.resume_text.files import Page, encrypted, lines_down, pdf
 
 PROVIDER = Provider.GROQ
 
@@ -127,6 +142,114 @@ async def test_a_stored_file_becomes_read_with_its_facts_and_the_text_behind_the
     assert len(evidence) >= 5
     for piece in evidence:
         assert stored.extracted_text[piece.start : piece.end] == piece.text
+
+
+CAREER_LINES = (
+    "Asha Testperson",
+    "Experience",
+    "Gardener at Orchard Works",
+    "2019 - 2022",
+    "\u2022 Pruned the pear trees every winter",
+    "Education",
+    "Diploma, Hillside College, 2018",
+    "Skills: Pruning, Grafting",
+    "Certifications",
+    "First Aid",
+    "Languages",
+    "Marathi",
+    "linkedin.com/in/asha-invented",
+)
+CAREER_ANSWER: dict[str, object] = {
+    "experience": [entry(3, 5, 3, employer="Orchard Works", title="Gardener", dates="2019 - 2022")],
+    "education": [
+        {"first_line": 7, "last_line": 7, "degree": "Diploma", "institution": "Hillside College"}
+    ],
+    "skills": [names(8, "Pruning", "Grafting")],
+    "certifications": [names(10, "First Aid")],
+    "languages": [names(12, "Marathi")],
+    "links": [{"kind": "linkedin", "url": "linkedin.com/in/asha-invented", "line": 13}],
+}
+
+
+async def test_a_resume_that_is_read_leaves_its_facts_in_the_profile_unconfirmed(
+    database: Database, account_id: UUID, ai: Settings, use_model: UseModel
+) -> None:
+    use_model(reply(CAREER_ANSWER), items_reply("Pruning", "Grafting"))
+    content = pdf(Page(lines_down(50, 780, *CAREER_LINES)))
+    kept = await keep_resume(account_id, "cv.pdf", content, database=database)
+
+    await read(database, kept.id, ai)
+
+    offered = sorted(
+        await read_facts_including_unconfirmed(account_id, database=database),
+        key=lambda fact: fact.id,
+    )
+    assert [fact.value for fact in offered] == [
+        Job(
+            employer="Orchard Works",
+            title="Gardener",
+            start=PartialDate(year=2019, month=None),
+            end=PartialDate(year=2022, month=None),
+            highlights=("Pruned the pear trees every winter",),
+        ),
+        Education(institution="Hillside College", degree="Diploma"),
+        Skill(name="Pruning"),
+        Skill(name="Grafting"),
+        Certification(name="First Aid"),
+        Language(name="Marathi"),
+        Link(link_kind="linkedin", url="https://linkedin.com/in/asha-invented"),
+    ]
+    stored = await stored_reading(database, kept.id)
+    assert stored.extracted_text is not None
+    assert offered[0].evidence == "\n".join(CAREER_LINES[2:5])
+    for fact in offered:
+        assert fact.evidence is not None
+        assert fact.evidence in stored.extracted_text
+        assert (fact.source, fact.confirmed_at) == ("resume", None)
+    assert await read_confirmed_facts(account_id, database=database) == ()
+
+
+async def test_a_fact_that_does_not_fit_is_counted_in_the_reading_and_the_rest_are_kept(
+    database: Database, account_id: UUID, ai: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unread = DroppedFact(part=FactPart.SKILL, reason=DropReason.LIST_NOT_READ)
+    resume = checked(skills=(skill("Pruning"), skill("s" * 101))).model_copy(
+        update={"dropped": (unread,)}
+    )
+
+    async def extract(text: ResumeText, settings: Settings) -> CheckedResume:
+        return resume
+
+    monkeypatch.setattr(resume_reading, "extract_resume_facts", extract)
+    resume_id = await upload(database, account_id)
+
+    await read(database, resume_id, ai)
+
+    [kept] = await read_facts_including_unconfirmed(account_id, database=database)
+    assert kept.value == Skill(name="Pruning")
+    stored = await stored_reading(database, resume_id)
+    assert stored.facts is not None
+    assert stored.facts.dropped == (
+        unread,
+        DroppedFact(part=FactPart.SKILL, reason=DropReason.DOES_NOT_FIT_THE_PROFILE),
+    )
+
+
+async def test_a_fact_that_is_confirmed_is_not_offered_by_the_next_file(
+    database: Database, account_id: UUID, ai: Settings, use_model: UseModel
+) -> None:
+    use_model(reply(ANSWER), items_reply(*ITEMS), reply(ANSWER), items_reply(*ITEMS))
+    await read(database, await upload(database, account_id, "pdf"), ai)
+    offered = await read_facts_including_unconfirmed(account_id, database=database)
+    pruning = next(fact for fact in offered if fact.value == Skill(name="Pruning"))
+    confirmed = await confirm_fact(account_id, pruning.id, database=database)
+
+    await read(database, await upload(database, account_id, "docx"), ai)
+
+    found = await read_facts_including_unconfirmed(account_id, database=database)
+    assert [fact.id for fact in found if fact.value == pruning.value] == [confirmed.id]
+    again = [fact for fact in found if fact.value == Skill(name="Grafting")]
+    assert [fact.confirmed_at for fact in again] == [None]
 
 
 async def test_statements_about_pay_or_visas_are_not_in_the_saved_text(

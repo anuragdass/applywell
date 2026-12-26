@@ -18,6 +18,7 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
+from applywell.schemas.career import Certification, Education, Job, Language, Link, Skill
 from applywell.schemas.jobs import Workplace
 from applywell.schemas.profile_text import (
     INVISIBLE_LETTERS,
@@ -27,6 +28,7 @@ from applywell.schemas.profile_text import (
     ProfileModel,
     clean_line,
 )
+from applywell.schemas.resume_facts import Doubt, DroppedFact
 
 PHONE_MAX_LENGTH = 32
 EVIDENCE_MAX_LENGTH = 2000
@@ -220,7 +222,18 @@ class JobPreferences(ProfileModel):
     companies_to_avoid: CompaniesToAvoid = Field(default=(), repr=False)
 
 
-type _ResumeReadable = FullName | Phone | Residence | Markets
+type _ResumeReadable = (
+    FullName
+    | Phone
+    | Residence
+    | Markets
+    | Job
+    | Education
+    | Skill
+    | Certification
+    | Language
+    | Link
+)
 type ProposableValue = Annotated[_ResumeReadable, Field(discriminator="kind")]
 type FactValue = Annotated[
     _ResumeReadable | WorkEligibility | JobPreferences, Field(discriminator="kind")
@@ -298,6 +311,7 @@ class Fact(ProfileModel):
     value: FactValue
     source: FactSource
     evidence: str | None = Field(repr=False)
+    doubts: tuple[Doubt, ...]
     confirmed_at: AwareDatetime | None
     created_at: AwareDatetime
     updated_at: AwareDatetime
@@ -310,6 +324,12 @@ class ConfirmedFact(Fact):
 class ProposedFact(ProfileModel):
     value: ProposableValue
     evidence: Evidence = Field(repr=False)
+    doubts: tuple[Doubt, ...] = ()
+
+
+class ResumeProposals(ProfileModel):
+    facts: tuple[ProposedFact, ...]
+    dropped: tuple[DroppedFact, ...]
 
 
 class BasicFact(StrEnum):

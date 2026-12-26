@@ -1,4 +1,5 @@
 import secrets
+from functools import partial
 
 from pydantic import ValidationError
 
@@ -25,6 +26,7 @@ from applywell.services.resume_facts import (
     extract_resume_facts,
     text_behind_evidence,
 )
+from applywell.services.resume_proposals import not_yet_confirmed, resume_proposals
 from applywell.services.resume_text.errors import ResumeTextError
 from applywell.services.resume_text.reader import read_resume
 from applywell.services.resumes import retry_failed_resume_reading
@@ -81,8 +83,17 @@ async def read_claimed_resume(
     except InvalidModelAnswerError:
         await _retry(claim, ReadingFailure.AI_UNUSABLE, database=database, settings=settings)
         raise
+    proposals = resume_proposals(reading.facts)
+    facts = reading.facts.model_copy(
+        update={"dropped": (*reading.facts.dropped, *proposals.dropped)}
+    )
     async with database.unit_of_work() as session:
-        await resumes.finish_resume_reading(session, claim, reading)
+        await resumes.finish_resume_reading(
+            session,
+            claim,
+            reading.model_copy(update={"facts": facts}),
+            partial(not_yet_confirmed, proposals.facts),
+        )
 
 
 async def record_overrun(claim: ResumeClaim, *, database: Database, settings: Settings) -> None:

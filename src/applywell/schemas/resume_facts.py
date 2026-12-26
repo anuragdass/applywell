@@ -44,6 +44,7 @@ class DropReason(StrEnum):
     PRIVATE_DETAIL = "private_detail"
     UNATTACHED = "unattached"
     LIST_NOT_READ = "list_not_read"
+    DOES_NOT_FIT_THE_PROFILE = "does_not_fit_the_profile"
 
 
 class Doubt(StrEnum):
@@ -60,6 +61,7 @@ class Doubt(StrEnum):
     UNSURE_BULLET_END = "unsure_bullet_end"
     DATES_NOT_AS_COPIED = "dates_not_as_copied"
     MAY_BE_A_LABEL = "may_be_a_label"
+    EMPLOYER_MAY_INCLUDE_PLACE = "employer_may_include_place"
 
 
 class Model(BaseModel):
