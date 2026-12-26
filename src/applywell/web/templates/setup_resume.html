@@ -2,24 +2,17 @@
 {% block head %}
 {{ super() }}
 <script src="/static/js/upload.js" defer></script>
+<script src="/static/js/resume.js" defer></script>
 {% endblock %}
 {% block reason %}Most applications ask for one.{% endblock %}
 {% block answers %}
-{% if stored %}
-<section class="panel stack" aria-labelledby="stored-resume-heading">
-  {% if notice|default(none) %}{{ ui.notice(notice, tone="warning", announce=true) }}{% endif %}
-  <h2 class="section-title" id="stored-resume-heading">Your resume</h2>
-  <p><bdi>{{ stored.file_name }}</bdi><br><span class="muted">{{ size }}</span></p>
-  <p>{{ status }}</p>
-  {{ ui.button("Continue", href=continue_path) }}
-  {% call ui.disclosure("Remove this resume") %}
-  {% call forms.form("resume-remove-form", remove_path, session_csrf_token, class="stack") %}
-    {{ forms.hidden_field("resume_id", stored.id) }}
-    <p>This deletes the file from {{ product_name }}. You can send one again later.</p>
-    {{ ui.button("Yes, remove it", variant="destructive", busy_label="Removing") }}
-  {% endcall %}
-  {% endcall %}
-</section>
-{% endif %}
-{% include "partials/resume_form.html" %}
+<div class="stack" hx-ext="sse" sse-connect="/events" sse-close="session-expired">
+  {% include "partials/connection_notice.html" %}
+  <div id="resume-news" hidden hx-get="{{ stored_path }}" hx-include="#resume-shown" hx-trigger="sse:resume, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body" hx-sync="this:replace" hx-disinherit="hx-sync"></div>
+  {% include "partials/resume_panel.html" %}
+  {% include "partials/resume_form.html" %}
+</div>
+{% endblock %}
+{% block skip %}
+{% include "partials/resume_skip.html" %}
 {% endblock %}

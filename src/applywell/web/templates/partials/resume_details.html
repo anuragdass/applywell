@@ -1,0 +1,8 @@
+<p data-resume-id="{{ stored.id }}"><bdi>{{ stored.file_name }}</bdi><br><span class="muted">{{ size }}</span></p>
+<p data-announce="">{{ status }}</p>
+{% set unfinished = stored.state in ("waiting", "being_read") %}
+{# Its room is kept once the reading is over, so that what is below does not jump. #}
+<p class="muted live-only"{% if not unfinished %} data-done{% endif %}>This page updates by itself.</p>
+{% if unfinished %}
+<noscript><p class="muted">Reload this page later to see how far it is.</p></noscript>
+{% endif %}

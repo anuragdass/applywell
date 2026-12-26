@@ -1,0 +1,2 @@
+{% import "macros/forms.html" as forms %}
+{{ forms.hidden_field("shown", "true" if stored else "false", attributes={"id": "resume-shown", "data-label": send.label, "data-button": send.button, "data-variant": send.variant}) }}

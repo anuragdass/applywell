@@ -12,7 +12,7 @@ from starlette.exceptions import HTTPException
 from starlette.responses import RedirectResponse, Response
 
 from applywell.db.resumes import remove_resume
-from applywell.schemas.stored_resumes import safe_file_name
+from applywell.schemas.stored_resumes import ResumeSummary, safe_file_name
 from applywell.services.resume_text.errors import ResumeTextError
 from applywell.services.resumes import find_resume, keep_resume, skip_resume_unless_stored
 from applywell.web.context import AppContext, get_context
@@ -26,6 +26,8 @@ from applywell.web.file_rules import RESUME_FILE, shown_size
 from applywell.web.middleware.access import find_session, sign_in_required
 from applywell.web.middleware.body_limit import UploadRefusedError
 from applywell.web.resume_wording import (
+    FIRST_FILE,
+    NEW_FILE,
     NO_FILE,
     ONE_FILE,
     REPLACED_MEANWHILE,
@@ -39,7 +41,9 @@ from applywell.web.setup_steps import RESUME, SETUP_PATH
 from applywell.web.templating import templates
 
 FORM_TEMPLATE = "partials/resume_form.html"
+UPDATE_TEMPLATE = "partials/resume_update.html"
 REMOVE_PATH = f"{RESUME.path}/remove"
+STORED_PATH = f"{RESUME.path}/stored"
 REPLACED_PATH = f"{RESUME.path}?replaced=1"
 
 
@@ -48,6 +52,22 @@ class Refused:
     problem: str
     file_name: str = ""
     status_code: int = HTTPStatus.UNPROCESSABLE_ENTITY
+
+
+def panel_fields(stored: ResumeSummary | None) -> dict[str, object]:
+    return {
+        "stored": stored,
+        "size": shown_size(stored.size_bytes) if stored else None,
+        "status": state_sentence(stored) if stored else None,
+        "remove_path": REMOVE_PATH,
+        "continue_path": SETUP_PATH,
+        "stored_path": STORED_PATH,
+        "send": NEW_FILE if stored else FIRST_FILE,
+    }
+
+
+def skip_path_for(stored: ResumeSummary | None) -> str | None:
+    return None if stored else RESUME.skip_path
 
 
 async def resume_page(
@@ -60,21 +80,16 @@ async def resume_page(
     stored = await find_resume(account_id, database=context.database)
     replaces_only_the_form = refused is not None and "hx-request" in request.headers
     fields: dict[str, object] = {
-        "stored": stored,
+        **panel_fields(stored),
         "notice": notice,
-        "size": shown_size(stored.size_bytes) if stored else None,
-        "status": state_sentence(stored) if stored else None,
         "rules": RESUME_FILE,
         "not_kept": safe_file_name(refused.file_name) if refused else "",
-        "remove_path": REMOVE_PATH,
-        "continue_path": SETUP_PATH,
     }
     errors: dict[str, tuple[str, ...]] = {"resume": (refused.problem,)} if refused else {}
-    skip_path = None if stored else RESUME.skip_path
     return templates.TemplateResponse(
         request,
         FORM_TEMPLATE if replaces_only_the_form else RESUME.template,
-        step_context(RESUME, errors, fields, skip_path),
+        step_context(RESUME, errors, fields, skip_path_for(stored)),
         status_code=refused.status_code if refused else HTTPStatus.OK,
     )
 
@@ -117,6 +132,24 @@ async def show_resume(
 ) -> Response:
     notice = REPLACED_MEANWHILE if replaced else None
     return await resume_page(request, context, user.account.id, notice=notice)
+
+
+@router.get(STORED_PATH)
+async def show_stored_resume(
+    request: Request, context: Context, user: CurrentSession, shown: bool
+) -> Response:
+    stored = await find_resume(user.account.id, database=context.database)
+    changed = shown != (stored is not None)
+    if changed:
+        headers = {"HX-Retarget": "#stored-resume", "HX-Reswap": "outerHTML"}
+    elif stored:
+        headers = {"HX-Retarget": "#stored-resume-details", "HX-Reswap": "innerHTML"}
+    else:
+        headers = {"HX-Reswap": "none"}
+    fields = {**panel_fields(stored), "changed": changed, "skip_path": skip_path_for(stored)}
+    return templates.TemplateResponse(
+        request, UPDATE_TEMPLATE, {**fields, "step": RESUME}, headers=headers
+    )
 
 
 @uploads.post(RESUME.path, form_limits={"max_files": 4, "max_fields": 4, "max_part_size": 1024})
