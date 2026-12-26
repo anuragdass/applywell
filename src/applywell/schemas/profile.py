@@ -201,7 +201,8 @@ type _ResumeReadable = FullName | Phone | Residence | Markets
 type ProposableValue = Annotated[_ResumeReadable, Field(discriminator="kind")]
 type FactValue = Annotated[_ResumeReadable | WorkEligibility, Field(discriminator="kind")]
 
-WORK_ELIGIBILITY_KINDS: Final = tuple(map(work_eligibility_kind, get_args(Market.__value__)))
+MARKETS: Final[tuple[Market, ...]] = get_args(Market.__value__)
+WORK_ELIGIBILITY_KINDS: Final = tuple(map(work_eligibility_kind, MARKETS))
 SINGLE_VALUE_KINDS: Final = ("full_name", "phone", "residence", "markets", *WORK_ELIGIBILITY_KINDS)
 RESUME_QUESTION: Final[ResumeQuestion] = "resume"
 SKIPPABLE_KINDS: Final = (*WORK_ELIGIBILITY_KINDS, RESUME_QUESTION)

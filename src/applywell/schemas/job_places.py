@@ -2,6 +2,7 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
+from applywell.schemas.jobs import JobPosting, RejectedPosting
 from applywell.schemas.profile import CountryCode, Market
 
 
@@ -14,6 +15,20 @@ class JobPlaces(BaseModel):
     @property
     def only_elsewhere(self) -> bool:
         return not self.markets and not self.has_unplaced_text
+
+
+class PlacedPosting(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+    posting: JobPosting
+    places: JobPlaces
+
+
+class PlacedListing(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    postings: tuple[PlacedPosting, ...]
+    rejected: tuple[RejectedPosting, ...]
 
 
 class SharedName(BaseModel):

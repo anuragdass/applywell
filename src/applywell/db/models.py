@@ -18,6 +18,7 @@ from sqlalchemy import (
     func,
     or_,
     text,
+    true,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -25,6 +26,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from applywell.db.base import Base
 from applywell.schemas.accounts import EMAIL_MAX_LENGTH
 from applywell.schemas.profile import (
+    MARKETS,
     SINGLE_VALUE_KINDS,
     SKIPPABLE_KINDS,
     WORK_ELIGIBILITY_KINDS,
@@ -229,7 +231,14 @@ class JobBoardRecord(Base):
 
 class JobPostingRecord(Base):
     __tablename__ = "job_postings"
-    __table_args__ = (UniqueConstraint("board_id", "external_id"),)
+    __table_args__ = (
+        UniqueConstraint("board_id", "external_id"),
+        # Autogenerate compares names only, so the name has to change when the markets do.
+        CheckConstraint(
+            column("markets", ARRAY(Text)).contained_by(list(MARKETS)),
+            name=f"known_markets_{crc32(' '.join(sorted(MARKETS)).encode()):08x}",
+        ),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, server_default=func.uuidv7())
     board_id: Mapped[UUID] = mapped_column(ForeignKey(JobBoardRecord.id))
@@ -237,6 +246,8 @@ class JobPostingRecord(Base):
     company: Mapped[str | None] = mapped_column(Text)
     title: Mapped[str] = mapped_column(Text)
     locations: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    markets: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
+    has_unplaced_text: Mapped[bool] = mapped_column(server_default=true())
     workplace: Mapped[str | None] = mapped_column(String(8))
     description: Mapped[str] = mapped_column(Text)
     url: Mapped[str] = mapped_column(Text)

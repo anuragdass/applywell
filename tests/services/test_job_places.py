@@ -1,11 +1,16 @@
+import asyncio
 import itertools
 import random
+import threading
 
 import pytest
 from pydantic import ValidationError
 
-from applywell.schemas.job_places import PlaceNames
-from applywell.services.job_places import read_job_places
+from applywell.schemas.job_places import JobPlaces, PlaceNames
+from applywell.schemas.jobs import BoardListing, JobPosting, RejectedPosting
+from applywell.services import job_places
+from applywell.services.job_places import place_listing, read_job_places
+from tests.conftest import eventually
 
 US = "us"
 INDIA = "india"
@@ -304,3 +309,95 @@ def test_a_usual_country_has_to_be_one_the_name_is_shared_by() -> None:
 
     with pytest.raises(ValidationError):
         PlaceNames.model_validate(data)
+
+
+def posting(number: int, locations: tuple[str, ...]) -> JobPosting:
+    return JobPosting(
+        platform="greenhouse",
+        board="example-orchard",
+        external_id=str(number),
+        company=None,
+        title="Gardener",
+        locations=locations,
+        workplace=None,
+        description="Grow things.",
+        url="https://jobs.example.com/1",
+        published_at=None,
+        updated_at=None,
+    )
+
+
+async def test_a_large_listing_is_placed_in_order_reading_each_location_list_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lists = [
+        (),
+        ("Austin, TX",),
+        ("Pune", "Austin, TX"),
+        ("Austin, TX", "Pune"),
+        ("Austin, TX",) * 500,
+        tuple(f"Office {number}" for number in range(500)),
+        *((f"Berlin {number}",) for number in range(250)),
+    ]
+    postings = tuple(posting(number, lists[number % len(lists)]) for number in range(10_000))
+    rejected = (RejectedPosting(external_id=None, reason="no title"),)
+    asked: list[tuple[str, ...]] = []
+
+    def counted(locations: tuple[str, ...]) -> JobPlaces:
+        asked.append(locations)
+        return read_job_places(locations)
+
+    monkeypatch.setattr(job_places, "read_job_places", counted)
+
+    placed = await place_listing(BoardListing(postings=postings, rejected=rejected))
+
+    assert asked == lists
+    assert tuple(it.posting for it in placed.postings) == postings
+    assert placed.rejected == rejected
+    expected = {locations: read_job_places(locations) for locations in lists}
+    assert [it.places for it in placed.postings] == [expected[it.locations] for it in postings]
+
+
+async def test_an_empty_listing_has_nothing_to_place() -> None:
+    placed = await place_listing(BoardListing(postings=(), rejected=()))
+
+    assert placed.postings == ()
+
+
+@pytest.mark.parametrize("seconds", [None, 0.5], ids=["cancelled", "out of time"])
+async def test_a_stopped_reading_reads_no_further_location_lists(
+    monkeypatch: pytest.MonkeyPatch, seconds: float | None
+) -> None:
+    started = threading.Event()
+    release = threading.Event()
+    asked: list[tuple[str, ...]] = []
+
+    def held(locations: tuple[str, ...]) -> JobPlaces:
+        asked.append(locations)
+        started.set()
+        release.wait(5)
+        return read_job_places(locations)
+
+    monkeypatch.setattr(job_places, "read_job_places", held)
+    listing = BoardListing(
+        postings=tuple(posting(number, (f"Berlin {number}",)) for number in range(1000)),
+        rejected=(),
+    )
+
+    async def limited() -> None:
+        async with asyncio.timeout(seconds):
+            await place_listing(listing)
+
+    reading = asyncio.create_task(limited())
+    await asyncio.to_thread(started.wait, 5)
+    if seconds is None:
+        reading.cancel()
+    with pytest.raises(asyncio.CancelledError if seconds is None else TimeoutError):
+        await reading
+    release.set()
+
+    async def first_call_finished() -> bool:
+        return len(asked) >= job_places._READINGS_PER_THREAD_CALL
+
+    await eventually(first_call_finished)
+    assert len(asked) == job_places._READINGS_PER_THREAD_CALL
