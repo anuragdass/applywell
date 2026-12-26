@@ -29,7 +29,13 @@ from applywell.web.routes import overview
 from applywell.web.templating import environment
 from tests.conftest import eventually, expire_sessions
 from tests.tcp_link import TcpLink
-from tests.web.conftest import EMAIL, PASSWORD, RunningApp, running_app
+from tests.web.conftest import (
+    EMAIL,
+    PASSWORD,
+    RunningApp,
+    after_the_quiet_moment,
+    running_app,
+)
 from tests.web.test_live_updates import run_out_the_sessions
 from tests.web.test_overview import beat
 
@@ -195,6 +201,8 @@ async def test_only_the_submitted_form_shows_that_it_is_busy(
     await expect(page.locator("#agent-status .button__busy")).to_be_hidden()
     await held.pop().continue_()
 
+    await expect(page.get_by_role("button", name="Resume")).to_be_visible()
+    await after_the_quiet_moment(page)
     await page.get_by_role("button", name="Resume").click()
     await eventually(holding)
 
@@ -269,6 +277,24 @@ async def test_a_live_refresh_during_a_request_keeps_the_button_busy(
     await held.pop().abort()
     await expect(button).to_have_accessible_name("Pause")
     await expect(button).not_to_have_attribute("aria-disabled", "true")
+
+
+async def test_a_double_press_on_pause_pauses_and_a_later_press_resumes(
+    browser: BrowserContext, quiet_app: RunningApp
+) -> None:
+    page = await open_dashboard(browser, quiet_app)
+    await open_streams(quiet_app, 1)
+    button = page.locator("#agent-toggle")
+
+    await button.press("Enter")
+    await page.wait_for_timeout(200)
+    await button.press("Enter")
+
+    await after_the_quiet_moment(page)
+    await expect(button).to_have_accessible_name("Resume")
+    await expect(button).to_be_focused()
+    await button.press("Enter")
+    await expect(button).to_have_accessible_name("Pause")
 
 
 async def test_a_button_can_be_pressed_again_after_its_request_failed(
@@ -429,6 +455,7 @@ class FormPage:
         self.app.context.broker.publish_to_everyone("refresh")
         await expect(self.page.locator(f"#shown-{self.shows}")).to_be_visible()
         await expect(self.page.locator(".htmx-settling")).to_have_count(0)
+        await after_the_quiet_moment(self.page)
 
     async def state(self) -> dict[str, list[str]]:
         states: dict[str, list[str]] = await self.page.evaluate(
@@ -1121,6 +1148,7 @@ async def test_try_again_fetches_the_status_when_no_event_will_follow(
         retry = page.get_by_role("button", name="Try again")
         await expect(retry).to_be_visible()
         await settled(page)
+    await after_the_quiet_moment(page)
 
     await retry.press("Enter")
 

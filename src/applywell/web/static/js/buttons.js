@@ -3,10 +3,15 @@
 // Stopping a navigation raises no event, so a form is freed after this long whatever happened.
 const RELEASE_AFTER_MS = 30000;
 const COPIED_SHOWN_MS = 4000;
+// Longer than a double press, which systems allow 500 ms, and shorter than reading what changed.
+const QUIET_AFTER_SWAP_MS = 700;
 const HTMX_ACTION = /^hx-(get|post|put|patch|delete)$/;
 const announcer = document.getElementById("announcer");
 // A live refresh can replace a form while its request is open, so requests are kept by name.
 const openRequests = new Map();
+// By id, so that a live refresh that draws a form again does not end its quiet moment.
+const quietUntil = new Map();
+let formsBeforeSwap = new Set();
 let copied = { id: null, state: null, timer: null };
 let areaWithFocus = null;
 let nextPageNotice = null;
@@ -81,6 +86,25 @@ function isSubmission(requestConfig) {
 
 function sendsFile(form) {
   return form.enctype === "multipart/form-data";
+}
+
+function formIds() {
+  return new Set([...document.forms].map((form) => form.getAttribute("id")));
+}
+
+// A button that a swap has just put here must not take the press meant for the one before it.
+function quietNewForms(area, answersPress) {
+  const forms = area.matches("form") ? [area] : area.querySelectorAll("form");
+  for (const form of forms) {
+    const id = form.getAttribute("id");
+    if (answersPress || !formsBeforeSwap.has(id)) {
+      quietUntil.set(id, performance.now() + QUIET_AFTER_SWAP_MS);
+    }
+  }
+}
+
+function isQuiet(form, event) {
+  return event.timeStamp < quietUntil.get(form.getAttribute("id"));
 }
 
 function showNotice(id) {
@@ -161,8 +185,32 @@ document.addEventListener(
 document.addEventListener(
   "submit",
   (event) => {
-    if (isBusy(event.target) || isUnavailable(event.target, event.submitter)) {
+    const { target, submitter } = event;
+    if (isBusy(target) || isUnavailable(target, submitter) || isQuiet(target, event)) {
       stop(event);
+    }
+  },
+  true,
+);
+
+// Refusing the press itself leaves the focus where it was.
+document.addEventListener(
+  "mousedown",
+  (event) => {
+    const form = event.target.closest("button[type=submit]")?.form;
+    if (form && isQuiet(form, event)) {
+      event.preventDefault();
+    }
+  },
+  true,
+);
+
+// A key held down presses the button again and again, also the one that takes its place.
+document.addEventListener(
+  "keydown",
+  (event) => {
+    if (event.key === "Enter" && event.repeat && event.target.closest("button[type=submit]")) {
+      event.preventDefault();
     }
   },
   true,
@@ -215,10 +263,12 @@ document.addEventListener("htmx:beforeRequest", (event) => {
 
 document.addEventListener("htmx:beforeSwap", (event) => {
   const { target } = event.detail;
+  formsBeforeSwap = formIds();
   areaWithFocus = target.contains(document.activeElement) ? target : null;
 });
 
-document.addEventListener("htmx:afterSwap", () => {
+document.addEventListener("htmx:afterSwap", (event) => {
+  quietNewForms(event.target, isSubmission(event.detail.requestConfig));
   if (document.activeElement === document.body) {
     areaWithFocus?.querySelector(".status__label")?.focus();
   }

@@ -7,7 +7,7 @@ from uuid import UUID
 
 import httpx2
 import pytest
-from playwright.async_api import BrowserContext, async_playwright
+from playwright.async_api import BrowserContext, Page, async_playwright
 from pydantic import SecretStr
 
 from applywell.config import Settings
@@ -84,6 +84,11 @@ async def submit(
     async with app.client(address) as client:
         page = await client.get(path)
         return await submit_access_form(client, csrf_token(page.text), path, email, password)
+
+
+async def after_the_quiet_moment(page: Page) -> None:
+    # A form that a swap has just put on the page takes no press for a moment, and shows no sign.
+    await page.wait_for_timeout(800)
 
 
 @dataclass(frozen=True)
