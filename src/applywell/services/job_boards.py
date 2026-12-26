@@ -14,10 +14,12 @@ from applywell.db.job_postings import (
     require_unstored_job_board,
     save_listing,
     start_board_read,
+    store_starter_boards,
 )
 from applywell.schemas.job_boards import JobBoard, JobBoardAddress, RefreshSummary
 from applywell.schemas.jobs import BoardListing
 from applywell.services.job_board_links import job_board_address
+from applywell.services.starter_companies import starter_companies
 
 
 async def add_job_board_from_link(
@@ -31,6 +33,13 @@ async def add_job_board_from_link(
         board = await add_job_board(session, address)
         await save_listing(session, await start_board_read(session, board.id), listing)
     return board
+
+
+async def add_starter_boards(*, database: Database, settings: Settings) -> int:
+    if not settings.starter_companies:
+        return 0
+    async with database.unit_of_work() as session:
+        return await store_starter_boards(session, starter_companies())
 
 
 async def refresh_job_board(

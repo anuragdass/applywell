@@ -1,4 +1,4 @@
-from typing import Self
+from typing import Annotated, Self
 from uuid import UUID
 
 from pydantic import (
@@ -6,6 +6,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StringConstraints,
     ValidationInfo,
     field_validator,
     model_validator,
@@ -13,6 +14,8 @@ from pydantic import (
 
 from applywell.schemas.jobs import BoardName, Platform
 from applywell.schemas.lever import LeverRegion
+
+CompanyName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 
 
 class JobBoardModel(BaseModel):
@@ -38,6 +41,7 @@ class JobBoardAddress(JobBoardModel):
 
 class JobBoard(JobBoardAddress):
     id: UUID
+    company: CompanyName | None
 
 
 class BoardRead(JobBoardModel):

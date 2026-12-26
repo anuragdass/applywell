@@ -9,11 +9,14 @@ from sqlalchemy import (
     String,
     all_,
     any_,
+    column,
+    exists,
     func,
     literal,
     or_,
     select,
     update,
+    values,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,6 +35,7 @@ from applywell.schemas.jobs import (
     JobPosting,
     RejectedPosting,
 )
+from applywell.schemas.starter_companies import StarterCompany
 
 _BATCH_SIZE = 500
 _CONTENT = (
@@ -77,6 +81,39 @@ async def add_job_board(session: AsyncSession, address: JobBoardAddress) -> JobB
     if record is None:
         raise JobBoardExistsError(_ALREADY_STORED)
     return JobBoard.model_validate(record)
+
+
+async def store_starter_boards(session: AsyncSession, companies: Sequence[StarterCompany]) -> int:
+    identity = (JobBoardRecord.platform, JobBoardRecord.region, JobBoardRecord.name)
+    listed = values(
+        *(column(part.key, String) for part in identity),
+        column(JobBoardRecord.company.key, String),
+        name="listed",
+    ).data(
+        [(it.address.platform, it.address.region, it.address.name, it.company) for it in companies]
+    )
+    # Conflicting rows lock even if unchanged; one order for all callers keeps them from deadlock.
+    incomplete = (
+        select(listed)
+        .where(
+            ~exists().where(
+                JobBoardRecord.platform == listed.c.platform,
+                JobBoardRecord.region.is_not_distinct_from(listed.c.region),
+                JobBoardRecord.name == listed.c.name,
+                JobBoardRecord.company.is_not(None),
+            )
+        )
+        .order_by(listed.c.platform, listed.c.region, listed.c.name)
+    )
+    upsert = insert(JobBoardRecord).from_select([it.key for it in listed.c], incomplete)
+    written = await session.scalars(
+        upsert.on_conflict_do_update(
+            index_elements=identity,
+            set_={JobBoardRecord.company.key: upsert.excluded.company},
+            where=JobBoardRecord.company.is_(None),
+        ).returning(JobBoardRecord.id)
+    )
+    return len(written.all())
 
 
 async def due_board_ids(session: AsyncSession, limit: int) -> Sequence[UUID]:

@@ -1,22 +1,29 @@
 import asyncio
 import tracemalloc
+from collections.abc import Sequence
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.db.connection import Database
 from applywell.db.job_postings import (
     JobBoardExistsError,
     add_job_board,
+    claim_board_refresh,
+    due_board_ids,
     require_unstored_job_board,
     save_listing,
     start_board_read,
+    store_starter_boards,
 )
-from applywell.db.models import JobPostingRecord
+from applywell.db.models import JobBoardRecord, JobPostingRecord
 from applywell.schemas.job_boards import BoardRead, JobBoard, JobBoardAddress, RefreshSummary
 from applywell.schemas.jobs import BoardListing, JobPosting
+from applywell.schemas.starter_companies import StarterCompany
+from tests.conftest import count_blocked_on_a_lock, eventually, is_blocked_on_a_lock
 
 
 async def add(database: Database, address: JobBoardAddress) -> JobBoard:
@@ -179,3 +186,151 @@ async def test_a_very_large_board_is_saved_in_bounded_memory(database: Database)
     assert peak < 20_000_000
     async with database.unit_of_work() as session:
         assert await session.scalar(select(func.count(JobPostingRecord.id))) == 20_000
+
+
+def starter(company: str, address: JobBoardAddress) -> StarterCompany:
+    return StarterCompany(company=company, address=address, markets=("us",))
+
+
+STARTERS = (
+    starter("Example Orchard", ORCHARD),
+    starter(
+        "Example Grove",
+        JobBoardAddress(platform="lever", name="Example-Orchard", region="eu"),
+    ),
+    starter("Example Meadow", JobBoardAddress(platform="ashby", name="example meadow")),
+)
+
+
+async def store_starters(database: Database, *companies: StarterCompany) -> int:
+    async with database.unit_of_work() as session:
+        return await store_starter_boards(session, companies or STARTERS)
+
+
+async def board_rows(database: Database) -> list[JobBoardRecord]:
+    async with database.unit_of_work() as session:
+        rows = await session.scalars(select(JobBoardRecord).order_by(JobBoardRecord.platform))
+        return list(rows)
+
+
+async def row_versions(database: Database) -> set[tuple[str, str]]:
+    async with database.unit_of_work() as session:
+        rows = await session.execute(text("SELECT ctid::text, xmin::text FROM job_boards"))
+        return {(place, writer) for place, writer in rows}
+
+
+async def test_missing_starter_boards_are_stored_with_their_names_and_due(
+    database: Database,
+) -> None:
+    assert await store_starters(database) == 3
+
+    rows = await board_rows(database)
+    assert [(row.platform, row.region, row.name, row.company) for row in rows] == [
+        ("ashby", None, "example meadow", "Example Meadow"),
+        ("greenhouse", None, "example-orchard", "Example Orchard"),
+        ("lever", "eu", "Example-Orchard", "Example Grove"),
+    ]
+    async with database.unit_of_work() as session:
+        assert len(await due_board_ids(session, 10)) == 3
+
+
+async def test_storing_the_same_starter_boards_again_writes_no_row(database: Database) -> None:
+    await store_starters(database)
+    before = await row_versions(database)
+
+    assert await store_starters(database) == 0
+    assert await row_versions(database) == before
+
+
+async def test_a_stored_board_without_a_name_gets_one_and_keeps_the_rest(
+    database: Database,
+) -> None:
+    board = await add(database, ORCHARD)
+    read = await start(database, board)
+    await save(database, read, listing("1"))
+    async with database.unit_of_work() as session:
+        claim = await claim_board_refresh(session, board.id, 300)
+    assert claim is not None
+
+    assert await store_starters(database) == 3
+
+    rows = {row.platform: row for row in await board_rows(database)}
+    kept = rows["greenhouse"]
+    assert (kept.id, kept.company) == (board.id, "Example Orchard")
+    assert (kept.next_refresh_at, kept.unfinished_claims) == (claim.leased_until, 1)
+    assert kept.last_succeeded_at == read.started_at
+
+
+async def test_a_stored_name_is_never_replaced(database: Database) -> None:
+    await store_starters(database, starter("Orchard of Old", ORCHARD))
+
+    assert await store_starters(database) == 2
+
+    names = {row.platform: row.company for row in await board_rows(database)}
+    assert names["greenhouse"] == "Orchard of Old"
+
+
+async def test_a_lever_board_in_the_other_region_is_another_board(database: Database) -> None:
+    elsewhere = JobBoardAddress(platform="lever", name="Example-Orchard", region="global")
+    await store_starters(database, starter("Example Elsewhere", elsewhere))
+
+    assert await store_starters(database) == 3
+
+    rows = await board_rows(database)
+    assert {(row.region, row.company) for row in rows if row.platform == "lever"} == {
+        ("global", "Example Elsewhere"),
+        ("eu", "Example Grove"),
+    }
+
+
+async def test_complete_boards_are_not_locked_by_storing_them_again(database: Database) -> None:
+    await store_starters(database)
+
+    async with database.unit_of_work() as session:
+        await session.execute(select(JobBoardRecord).with_for_update())
+        async with asyncio.timeout(5):
+            assert await store_starters(database) == 0
+
+
+async def test_two_stores_at_once_leave_each_board_once(database: Database) -> None:
+    async with database.unit_of_work() as session:
+        assert await store_starter_boards(session, STARTERS) == 3
+        second = asyncio.create_task(store_starters(database, *reversed(STARTERS)))
+        await eventually(lambda: is_blocked_on_a_lock(database))
+
+    assert await second == 0
+    assert len(await board_rows(database)) == 3
+
+
+async def store_by_nested_loop(database: Database, companies: Sequence[StarterCompany]) -> int:
+    async with database.unit_of_work() as session:
+        # Only this plan hands the rows to the insert in the order the caller listed them.
+        await session.execute(text("SET LOCAL enable_hashjoin = off"))
+        await session.execute(text("SET LOCAL enable_mergejoin = off"))
+        return await store_starter_boards(session, companies)
+
+
+async def test_two_stores_given_opposite_orders_do_not_deadlock(database: Database) -> None:
+    by_identity = (STARTERS[2], STARTERS[0], STARTERS[1])
+
+    async def both_blocked() -> bool:
+        return await count_blocked_on_a_lock(database) == 2
+
+    async with AsyncSession(database.engine) as session:
+        await add_job_board(session, ORCHARD)
+        stores = [
+            asyncio.create_task(store_by_nested_loop(database, companies))
+            for companies in (by_identity, by_identity[::-1])
+        ]
+        await eventually(both_blocked)
+        await session.rollback()
+
+    assert sorted(await asyncio.gather(*stores)) == [0, 3]
+
+
+async def test_a_board_cannot_have_an_empty_name(database: Database) -> None:
+    await add(database, ORCHARD)
+
+    with pytest.raises(IntegrityError, match="company_named"):
+        async with database.unit_of_work() as session:
+            await session.execute(update(JobBoardRecord).values(company=""))

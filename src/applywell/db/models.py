@@ -210,12 +210,14 @@ class JobBoardRecord(Base):
         CheckConstraint("platform IN ('greenhouse', 'ashby', 'lever')", name="known_platform"),
         CheckConstraint("region IN ('global', 'eu')", name="known_region"),
         CheckConstraint("(platform = 'lever') = (region IS NOT NULL)", name="region_only_lever"),
+        CheckConstraint("company <> ''", name="company_named"),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, server_default=func.uuidv7())
     platform: Mapped[str] = mapped_column(String(16))
     name: Mapped[str] = mapped_column(String(100))
     region: Mapped[str | None] = mapped_column(String(8))
+    company: Mapped[str | None] = mapped_column(String(100))
     last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_succeeded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_failure: Mapped[str | None] = mapped_column(String(32))

@@ -1,22 +1,19 @@
 import unicodedata
 from collections import defaultdict
 from collections.abc import Callable, Hashable
-from typing import Annotated, Literal, Self
+from typing import Literal, Self
 
 from pydantic import (
     Field,
     ModelWrapValidatorHandler,
-    StringConstraints,
     ValidationError,
     field_validator,
     model_validator,
 )
 
-from applywell.schemas.job_boards import JobBoardAddress, JobBoardModel
+from applywell.schemas.job_boards import CompanyName, JobBoardAddress, JobBoardModel
 
 type Market = Literal["us", "india"]
-
-CompanyName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 
 _IGNORED_IN_NAMES = ("P", "Z", "C")
 
