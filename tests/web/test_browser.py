@@ -27,9 +27,10 @@ from applywell.schemas.agent import AgentState, WorkerStatus
 from applywell.web.design_tokens import READABLE_TEXT, VISIBLE_EDGE
 from applywell.web.routes import overview
 from applywell.web.templating import environment
-from tests.conftest import eventually
+from tests.conftest import eventually, expire_sessions
 from tests.tcp_link import TcpLink
 from tests.web.conftest import EMAIL, PASSWORD, RunningApp, running_app
+from tests.web.test_live_updates import run_out_the_sessions
 
 CONNECTIONS_PER_HOST = 6
 RECORD_A_SWAP = (
@@ -954,19 +955,22 @@ async def test_a_busy_form_is_freed(
 @pytest.mark.parametrize("hidden", [False, True])
 async def test_an_open_page_says_that_its_session_ended(
     browser: BrowserContext,
-    app_settings: Callable[..., Settings],
-    database: Database,
+    quiet_app: RunningApp,
+    monkeypatch: pytest.MonkeyPatch,
     hidden: bool,
 ) -> None:
-    async with running_app(app_settings(session_lifetime_seconds=3)) as app:
-        page = await open_dashboard(browser, app)
-        await open_streams(app, 1)
-        if hidden:
-            await set_hidden(page, True)
-            await page.wait_for_timeout(4_000)
-            await set_hidden(page, False)
+    page = await open_dashboard(browser, quiet_app)
+    await open_streams(quiet_app, 1)
 
-        await expect(page.get_by_text("Your session ended. Sign in again.")).to_be_visible()
+    if hidden:
+        await set_hidden(page, True)
+        await open_streams(quiet_app, 0)
+        await expire_sessions(quiet_app.context.database)
+        await set_hidden(page, False)
+    else:
+        await run_out_the_sessions(quiet_app, monkeypatch)
+
+    await expect(page.get_by_text("Your session ended. Sign in again.")).to_be_visible()
 
 
 async def test_the_restart_command_can_be_copied_with_the_keyboard(
