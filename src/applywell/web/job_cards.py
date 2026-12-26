@@ -80,13 +80,21 @@ class JobCard(BaseModel):
     title: OutsideLabel
     company: OutsideLabel
     places: OutsideLines
+    place_unclear: bool
     workplace: Workplace | None
     published: PublishedDay | None
     url: HttpsUrl
+    compared: bool
     reasons_for: OutsideLines
     reasons_against: OutsideLines
     state: JobState
     decision_path: AppPath
+
+    @model_validator(mode="after")
+    def reasons_come_from_a_comparison(self) -> Self:
+        if not self.compared and (self.reasons_for or self.reasons_against):
+            raise ValueError("A job that was never compared has no reasons")
+        return self
 
     @property
     def element_id(self) -> str:

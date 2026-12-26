@@ -42,12 +42,15 @@
       </h{{ level }}>
       <p>{% if job.company %}<bdi>{{ job.company }}</bdi>{% else %}<span class="muted">Company not given</span>{% endif %}</p>
       {{ _place(job) }}
+      {% if job.place_unclear and job.state != "closed" %}
+      <p class="job__check">{{ ui.icon("circle-alert", size="sm") }}<span>Check the place: {{ product_name }} cannot tell whether this job is in a country you chose.</span></p>
+      {% endif %}
       {% if job.published %}
       <p class="job__published">Published {{ job.published.age_words ~ "," if job.published.age_words else "on" }} <time datetime="{{ job.published.day.isoformat() }}">{{ job.published.date_words }}</time></p>
       {% endif %}
     </div>
   </div>
-  {% if job.state != "closed" %}
+  {% if job.compared and job.state != "closed" %}
   <div class="job__reasons">
     {{ _reasons(job.element_id ~ "-for", "Why it fits", "it fits", "check", job.reasons_for) }}
     {{ _reasons(job.element_id ~ "-against", "Why it may not fit", "it may not fit", "minus", job.reasons_against) }}

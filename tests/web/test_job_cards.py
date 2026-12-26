@@ -283,6 +283,24 @@ def test_an_empty_list_says_what_happens_next() -> None:
     assert "New jobs appear here by themselves" in page
 
 
+def test_a_job_that_was_never_compared_says_nothing_about_reasons() -> None:
+    page = words(card(SAMPLES["not_compared"]))
+
+    assert "reasons" not in page
+    assert "Why it" not in page
+
+
+def test_only_a_compared_job_has_reasons() -> None:
+    with pytest.raises(ValidationError):
+        changed(compared=False)
+
+
+def test_an_unclear_place_is_said_while_the_job_is_open() -> None:
+    assert "Check the place:" in card(SAMPLES["place_unclear"])
+    assert "Check the place:" not in card(BOTH)
+    assert "Check the place:" not in card(changed(place_unclear=True, state="closed"))
+
+
 @pytest.mark.parametrize(
     ("company", "initial"), [("marrow", "M"), ("«Éclair»", "É"), ("3D Labs", "3"), ("ßen", "S")]
 )
