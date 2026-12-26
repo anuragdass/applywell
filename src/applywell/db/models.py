@@ -274,6 +274,7 @@ class JobPostingRecord(Base):
     )
 
 
+JOB_PUBLISHED_AT = case((_PUBLICATION_BELIEVED, JobPostingRecord.source_published_at))
 Index(
     "ix_job_postings_open_listed_at_id",
     JobPostingRecord.listed_at,
