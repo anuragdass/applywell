@@ -20,10 +20,9 @@
 {{ ui.button(save, busy_label="Saving") }}
 {% endcall %}
 {% endblock %}
+{% block skip %}
 {% if skip_path %}
-{% call forms.form(step.key ~ "-skip-form", skip_path, session_csrf_token, class="stack") %}
-<p class="muted">{% block skip_note %}{% endblock %}</p>
-{{ ui.button("Skip for now", variant="secondary", busy_label="Skipping") }}
-{% endcall %}
+{% include "partials/skip_form.html" %}
 {% endif %}
+{% endblock %}
 {% endblock %}

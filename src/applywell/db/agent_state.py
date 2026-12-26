@@ -34,7 +34,5 @@ async def set_paused(session: AsyncSession, account_id: UUID, paused: bool) -> A
         .returning(AgentStateRecord.account_id)
     )
     if changed is not None:
-        await publish_event(
-            session, account_id, "agent_state_changed", AgentStateChanged(paused=paused)
-        )
+        await publish_event(session, account_id, AgentStateChanged(paused=paused))
     return await get_agent_state(session, account_id)

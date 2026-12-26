@@ -24,6 +24,7 @@ async def add_skipped_questions(
 async def remove_skipped_question(
     session: AsyncSession, account_id: UUID, kind: SkippableKind
 ) -> None:
+    await require_account(session, account_id)
     await session.execute(
         delete(SkippedQuestionRecord).where(
             SkippedQuestionRecord.account_id == account_id, SkippedQuestionRecord.kind == kind

@@ -3,9 +3,7 @@
 {% block heading %}<h1>Overview</h1>{% endblock %}
 {% block content %}
 <div class="stack" hx-ext="sse" sse-connect="/events" sse-close="session-expired">
-  <div id="connection" role="status" hidden>
-    {{ ui.notice("Trying to reconnect. What you see may be out of date.", tone="warning", title="Lost contact with " ~ product_name) }}
-  </div>
+  {% include "partials/connection_notice.html" %}
   {% if unfinished_step %}
   <section class="panel stack" aria-labelledby="setup-heading">
     <h2 id="setup-heading">Tell {{ product_name }} who you are</h2>

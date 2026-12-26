@@ -1,0 +1,7 @@
+{% if changed %}
+{% include "partials/resume_panel.html" %}
+{% include "partials/resume_skip.html" %}
+{% elif stored %}
+{% include "partials/resume_details.html" %}
+{% endif %}
+<div id="notices" hx-swap-oob="innerHTML"></div>

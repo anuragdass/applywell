@@ -6,7 +6,7 @@ import pytest
 from applywell.schemas.profile import Markets
 from applywell.services.profile import save_user_fact, skip_questions
 from tests.web.conftest import RunningApp, submit
-from tests.web.resume_uploads import PATH, account_of, send_file
+from tests.web.resume_uploads import PATH, account_of, remove_shown, send_file
 
 QUIET_LINE = "does not have your resume yet"
 WORK_PATH = "/setup/work-eligibility"
@@ -71,7 +71,7 @@ async def test_storing_a_resume_ends_the_skip(app: RunningApp) -> None:
         await client.post(f"{PATH}/skip", data={"csrf_token": token})
         skipped = (await client.get("/setup")).headers["location"]
         await send_file(client, token)
-        await client.post(f"{PATH}/remove", data={"csrf_token": token})
+        await remove_shown(client, token)
         removed = (await client.get("/setup")).headers["location"]
 
     assert (skipped, removed) == (WORK_PATH, PATH)
@@ -84,7 +84,7 @@ async def test_skipping_from_an_old_page_writes_nothing_once_a_resume_is_stored(
         await app.complete_basics()
         await send_file(client, token)
         skipped = await client.post(f"{PATH}/skip", data={"csrf_token": token})
-        await client.post(f"{PATH}/remove", data={"csrf_token": token})
+        await remove_shown(client, token)
         start = await client.get("/setup")
 
     assert skipped.status_code == 303

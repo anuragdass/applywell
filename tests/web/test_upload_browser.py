@@ -31,7 +31,7 @@ SMALL: FilePayload = {"name": "Asha resume.pdf", "mimeType": PDF, "buffer": b"%P
 PHOTO: FilePayload = {"name": "Holiday.png", "mimeType": "image/png", "buffer": b"png"}
 LARGE_BYTES = 9 * MEBIBYTE
 NOT_KEPT = "was not kept. Choose a file again."
-STILL_HERE = "The file is still here. Choose “Send resume” to try again."
+STILL_HERE = "The file is still here. Send it again."
 NEXT_PAGE_MISSING = "The next page has not opened Reload this page to go on."
 READING_LIMIT_MS = 120_000
 RECORD_UPLOAD = """() => document.addEventListener("htmx:beforeRequest", ({ detail }) => {

@@ -1,0 +1,24 @@
+{% import "macros/ui.html" as ui %}
+{% import "macros/forms.html" as forms %}
+{% if stored %}
+<section class="panel stack" id="stored-resume" aria-labelledby="stored-resume-heading">
+  {% include "partials/resume_shown.html" %}
+  {% if notice|default(none) %}{{ ui.notice(notice, tone="warning", announce=true) }}{% endif %}
+  <h2 class="section-title" id="stored-resume-heading" tabindex="-1">Your resume</h2>
+  <div class="stack" id="stored-resume-details">
+    {% include "partials/resume_details.html" %}
+  </div>
+  {{ ui.button("Continue", href=continue_path) }}
+  {% call ui.disclosure("Remove this resume") %}
+  {% call forms.form("resume-remove-form", remove_path, session_csrf_token, class="stack") %}
+    {{ forms.hidden_field("resume_id", stored.id) }}
+    <p>This deletes <bdi data-remove-name>{{ stored.file_name }}</bdi> from {{ product_name }}. You can send one again later.</p>
+    {{ ui.button("Yes, remove it", variant="destructive", busy_label="Removing") }}
+  {% endcall %}
+  {% endcall %}
+</section>
+{% else %}
+<div id="stored-resume" data-announce="Your resume was removed." hidden>
+  {% include "partials/resume_shown.html" %}
+</div>
+{% endif %}

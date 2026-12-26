@@ -1,4 +1,5 @@
-from typing import assert_never
+from dataclasses import dataclass
+from typing import Literal, assert_never
 
 from applywell import PRODUCT_NAME
 from applywell.schemas.resumes import ResumeLimits, ResumeProblem
@@ -18,14 +19,27 @@ UNRECEIVED = (
     "The file could not be received. Choose one file, give it a shorter name if its name is "
     "very long, and send it again."
 )
-RELOAD = "Reload this page to see how far it is."
+
+REPLACED_MEANWHILE = (
+    "Your resume was replaced meanwhile, so nothing was removed. The new file is shown here."
+)
+
+
+@dataclass(frozen=True)
+class SendWords:
+    label: str
+    button: str
+    variant: Literal["primary", "secondary"]
+
+
+FIRST_FILE = SendWords("Resume", "Send and continue", "primary")
+NEW_FILE = SendWords("New resume", "Send new resume", "secondary")
 
 STATE_SENTENCES: dict[ResumeState, str] = {
     ResumeState.WAITING: (
-        "Waiting to be read. This can take a while. You do not need to send it again or wait "
-        "here: reload this page later to see how far it is."
+        "Waiting to be read. This can take a while. You do not need to send it again or wait here."
     ),
-    ResumeState.BEING_READ: f"Being read now. {RELOAD}",
+    ResumeState.BEING_READ: "Being read now.",
     ResumeState.READ: f"{PRODUCT_NAME} has read it.",
     ResumeState.FAILED: f"{PRODUCT_NAME} could not read it.",
 }

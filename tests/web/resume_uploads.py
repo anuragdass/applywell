@@ -1,7 +1,8 @@
 import asyncio
+import re
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx2
 
@@ -16,6 +17,7 @@ CONTENT_TYPE = f"multipart/form-data; boundary={BOUNDARY}"
 PDF = b"%PDF-1.7\ninvented resume of Meera Inventedson"
 WORD = b"PK\x03\x04invented resume of Meera Inventedson"
 HTMX = {"HX-Request": "true"}
+SHOWN_RESUME = re.compile(r'name="resume_id" value="([^"]+)"')
 
 
 @dataclass(frozen=True)
@@ -59,6 +61,12 @@ async def send_file(
     headers: dict[str, str] | None = None,
 ) -> httpx2.Response:
     return await send_parts(client, token, resume_part(content, file_name), headers=headers)
+
+
+async def remove_shown(client: httpx2.AsyncClient, token: str) -> httpx2.Response:
+    shown = SHOWN_RESUME.search((await client.get(PATH)).text)
+    resume_id = shown[1] if shown else str(uuid4())
+    return await client.post(f"{PATH}/remove", data={"csrf_token": token, "resume_id": resume_id})
 
 
 async def held_back(data: bytes, release: asyncio.Event) -> AsyncGenerator[bytes]:

@@ -115,9 +115,12 @@ async def reading_of(database: Database, account_id: UUID) -> ResumeReading | No
         return await load_resume_reading(session, account_id)
 
 
-async def remove(database: Database, account_id: UUID) -> None:
+async def remove(database: Database, account_id: UUID, resume_id: UUID | None = None) -> bool:
+    if resume_id is None:
+        found = await summary(database, account_id)
+        resume_id = uuid4() if found is None else found.id
     async with database.unit_of_work() as session:
-        await remove_resume(session, account_id)
+        return await remove_resume(session, account_id, resume_id)
 
 
 async def claim(
@@ -484,7 +487,7 @@ async def test_a_claim_during_a_removal_gets_nothing(database: Database, account
 
     second = await overlapped(
         database,
-        lambda session: remove_resume(session, account_id),
+        lambda session: remove_resume(session, account_id, kept.id),
         lambda: claim(database, kept.id),
     )
 
@@ -493,20 +496,22 @@ async def test_a_claim_during_a_removal_gets_nothing(database: Database, account
 
 
 async def test_an_upload_during_a_removal_is_kept(database: Database, account_id: UUID) -> None:
-    await keep(database, account_id)
+    kept = await keep(database, account_id)
 
     second = await overlapped(
         database,
-        lambda session: remove_resume(session, account_id),
+        lambda session: remove_resume(session, account_id, kept.id),
         lambda: keep(database, account_id, SECOND),
     )
 
     assert await summary(database, account_id) == second.result()
 
 
-@pytest.mark.parametrize("content", [FIRST, SECOND], ids=["same file", "another file"])
-async def test_a_removal_during_an_upload_removes_what_was_uploaded(
-    database: Database, account_id: UUID, content: bytes
+@pytest.mark.parametrize(
+    ("content", "removed"), [(FIRST, True), (SECOND, False)], ids=["same file", "another file"]
+)
+async def test_a_removal_during_an_upload_removes_only_the_file_it_names(
+    database: Database, account_id: UUID, content: bytes, removed: bool
 ) -> None:
     await keep(database, account_id)
 
@@ -516,8 +521,20 @@ async def test_a_removal_during_an_upload_removes_what_was_uploaded(
         lambda: remove(database, account_id),
     )
 
-    second.result()
-    assert await summary(database, account_id) is None
+    assert second.result() is removed
+    assert await stored_content(database, account_id) == (None if removed else content)
+
+
+async def test_a_removal_of_a_file_that_was_replaced_keeps_the_new_one(
+    database: Database, account_id: UUID
+) -> None:
+    old = await keep(database, account_id)
+    new = await keep(database, account_id, SECOND)
+
+    assert not await remove(database, account_id, old.id)
+    assert await summary(database, account_id) == new
+    assert await remove(database, account_id, new.id)
+    assert await remove(database, account_id, new.id)
 
 
 @pytest.mark.parametrize("operation", ["upload", "removal"])
@@ -546,7 +563,8 @@ async def test_an_account_deletion_waits_for_a_change_under_way(
     async def change(session: AsyncSession) -> None:
         match operation:
             case "removal":
-                await remove_resume(session, account_id)
+                assert kept is not None
+                await remove_resume(session, account_id, kept.id)
             case "claim":
                 assert kept is not None
                 await claim_resume_reading(session, kept.id, LEASE_SECONDS)

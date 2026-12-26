@@ -531,7 +531,7 @@ async def test_a_result_that_nobody_holds_the_claim_for_is_thrown_away(
                 await upload(database, account_id, "docx")
             case "resume removed":
                 async with database.unit_of_work() as session:
-                    await remove_resume(session, account_id)
+                    await remove_resume(session, account_id, resume_id)
             case "account deleted":
                 await delete_account(database, account_id)
             case _:

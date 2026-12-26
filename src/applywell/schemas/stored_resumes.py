@@ -115,6 +115,7 @@ class ReadingWait(StoredResumeModel):
 
 class ResumeClaim(StoredResumeModel):
     resume_id: UUID
+    account_id: UUID
     leased_until: AwareDatetime
     attempt: int = Field(ge=1)
 

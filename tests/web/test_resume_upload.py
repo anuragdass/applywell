@@ -33,6 +33,7 @@ from applywell.web.middleware.body_limit import UploadRefusal, UploadRefusedErro
 from applywell.web.resume_wording import (
     NO_FILE,
     ONE_FILE,
+    REPLACED_MEANWHILE,
     STATE_SENTENCES,
     UNRECEIVED,
     failure_sentence,
@@ -49,6 +50,7 @@ from tests.web.resume_uploads import (
     HTMX,
     PATH,
     PDF,
+    SHOWN_RESUME,
     WORD,
     Part,
     account_of,
@@ -56,6 +58,7 @@ from tests.web.resume_uploads import (
     form_body,
     raw_upload,
     read_answer,
+    remove_shown,
     resume_part,
     send_file,
     send_parts,
@@ -154,8 +157,8 @@ async def test_a_new_file_replaces_the_earlier_one_and_removing_it_leaves_nothin
         await send_file(client, token, WORD, "second.docx")
         replaced = await stored(app)
         page = (await client.get(PATH)).text
-        removed = await client.post(f"{PATH}/remove", data={"csrf_token": token})
-        again = await client.post(f"{PATH}/remove", data={"csrf_token": token})
+        removed = await remove_shown(client, token)
+        again = await remove_shown(client, token)
         empty = (await client.get(PATH)).text
 
     assert replaced is not None
@@ -166,6 +169,42 @@ async def test_a_new_file_replaces_the_earlier_one_and_removing_it_leaves_nothin
     assert again.status_code == 303
     assert await stored(app) is None
     assert "Skip for now" in empty
+
+
+async def test_removing_a_file_replaced_meanwhile_keeps_the_new_one_and_says_so(
+    app: RunningApp,
+) -> None:
+    async with app.signed_in_client() as (client, token):
+        await send_file(client, token, PDF, "first.pdf")
+        seen = SHOWN_RESUME.search((await client.get(PATH)).text)
+        assert seen
+        await send_file(client, token, WORD, "second.docx")
+        refused = await client.post(
+            f"{PATH}/remove", data={"csrf_token": token, "resume_id": seen[1]}
+        )
+        page = shown((await client.get(refused.headers["location"])).text)
+
+    assert refused.status_code == 303
+    kept = await stored(app)
+    assert kept is not None
+    assert kept.file_name == "second.docx"
+    assert REPLACED_MEANWHILE in page
+
+
+async def test_nothing_is_said_of_a_new_file_when_none_is_stored(app: RunningApp) -> None:
+    async with app.signed_in_client() as (client, _):
+        page = shown((await client.get(f"{PATH}?replaced=1")).text)
+
+    assert REPLACED_MEANWHILE not in page
+
+
+async def test_a_removal_that_names_no_file_removes_nothing(app: RunningApp) -> None:
+    async with app.signed_in_client() as (client, token):
+        await send_file(client, token)
+        response = await client.post(f"{PATH}/remove", data={"csrf_token": token})
+
+    assert response.status_code == 422
+    assert await stored(app) is not None
 
 
 @pytest.mark.parametrize(
@@ -356,7 +395,7 @@ async def replace_the_file(client: httpx2.AsyncClient, token: str) -> httpx2.Res
 
 
 async def remove_the_file(client: httpx2.AsyncClient, token: str) -> httpx2.Response:
-    return await client.post(f"{PATH}/remove", data={"csrf_token": token})
+    return await remove_shown(client, token)
 
 
 @pytest.mark.parametrize("answer", [ANSWER, {}], ids=["gives facts", "gives none"])

@@ -1,0 +1,5 @@
+<div id="resume-skip"{% if not skip_path %} hidden{% endif %}{% if changed|default(false) %} hx-swap-oob="true"{% endif %}>
+  {% if skip_path %}
+  {% include "partials/skip_form.html" %}
+  {% endif %}
+</div>

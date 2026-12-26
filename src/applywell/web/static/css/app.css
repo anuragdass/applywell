@@ -1833,6 +1833,14 @@ html:not(.can-upload) .file[data-view="empty"]:not([data-state]) .file__body {
   width: 100%;
 }
 
+html:not(.can-follow) .live-only {
+  display: none;
+}
+
+.live-only[data-done] {
+  visibility: hidden;
+}
+
 html:not(.can-copy) .command .button {
   display: none;
 }

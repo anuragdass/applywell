@@ -2,7 +2,14 @@ from collections.abc import Callable
 from uuid import UUID
 
 import pytest
-from playwright.async_api import FilePayload, Page, ViewportSize, async_playwright, expect
+from playwright.async_api import (
+    FilePayload,
+    Locator,
+    Page,
+    ViewportSize,
+    async_playwright,
+    expect,
+)
 from sqlalchemy import delete
 
 from applywell.config import Settings
@@ -38,6 +45,10 @@ TEXT_AS_PDF: FilePayload = {
     "mimeType": "application/pdf",
     "buffer": b"words",
 }
+
+
+def shown_file(page: Page, name: str) -> Locator:
+    return page.locator("#stored-resume-details").get_by_text(name, exact=True)
 
 
 async def choose(page: Page, file: FilePayload) -> None:
@@ -95,7 +106,7 @@ async def test_a_person_sends_replaces_removes_and_skips_a_resume(
         await expect(page).to_have_url(work_url)
 
         await page.goto(resume_url)
-        await expect(page.get_by_text(PDF["name"], exact=True)).to_be_visible()
+        await expect(shown_file(page, PDF["name"])).to_be_visible()
         await expect(page.get_by_text("Waiting to be read.")).to_be_visible()
         await assert_fits(page)
         await choose(page, WORD)
@@ -103,7 +114,7 @@ async def test_a_person_sends_replaces_removes_and_skips_a_resume(
         await expect(page).to_have_url(work_url)
 
         await page.goto(resume_url)
-        await expect(page.get_by_text(WORD["name"], exact=True)).to_be_visible()
+        await expect(shown_file(page, WORD["name"])).to_be_visible()
         remove = page.get_by_role("button", name="Yes, remove it")
         await expect(remove).to_be_hidden()
         await page.get_by_text("Remove this resume").click()
@@ -150,7 +161,9 @@ async def test_a_session_that_ended_leads_to_sign_in_from_the_control(app: Runni
         page.set_default_timeout(10_000)
         await page.goto(f"{app.url}/login")
         await fill_access_form(page)
-        await press(page, "Sign in")
+        # The page looks for news once it is connected, and that too notices an ended session.
+        async with page.expect_response(lambda response: "/stored" in response.url):
+            await press(page, "Sign in")
         await choose(page, PDF)
         async with app.context.database.unit_of_work() as session:
             await session.execute(delete(AccountSessionRecord))

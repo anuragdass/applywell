@@ -7,10 +7,14 @@
 {% if 'type="file"' in fields and not sends_file %}{{ reject("A form with a file has to say that it sends one") }}{% endif %}
 {% set sending = {"enctype": "multipart/form-data", "hx-post": action, "hx-target": "this", "hx-swap": "outerHTML"} if sends_file else {} %}
 <form{{ {"id": id, "class": class, "method": "post", "action": action}|xmlattr }}{{ dict(sending, **attributes)|xmlattr }}>
-  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  {{ hidden_field("csrf_token", csrf_token) }}
   {{ fields|distinct_ids }}
 </form>
 {% endmacro %}
+
+{% macro hidden_field(name, value, attributes={}) %}
+<input{{ dict({"type": "hidden", "name": name, "value": value}, **attributes)|xmlattr }}>
+{%- endmacro %}
 
 {% macro text_field(name, label) %}
 {{ _line(name, label, {"type": "text"}, **kwargs) }}

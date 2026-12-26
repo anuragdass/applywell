@@ -32,9 +32,7 @@ async def pause(database: Database, account_id: UUID, paused: bool = True) -> No
 
 async def publish(database: Database, account_id: UUID) -> int:
     async with database.unit_of_work() as session:
-        return await publish_event(
-            session, account_id, "agent_state_changed", AgentStateChanged(paused=True)
-        )
+        return await publish_event(session, account_id, AgentStateChanged(paused=True))
 
 
 async def prune(database: Database, keep: int) -> None:
