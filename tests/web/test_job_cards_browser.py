@@ -287,10 +287,9 @@ async def test_the_list_is_a_list_with_headings(
 ) -> None:
     page = await browser.new_page()
     await page.goto(f"{quiet_app.url}/gallery")
-    region = page.locator("#job-cards .theme--light").get_by_role(
-        "region", name="48 new jobs for you"
-    )
+    region = page.locator("#job-cards [aria-labelledby=light-list-heading]")
 
+    await expect(region).to_have_accessible_name("48 jobs for you")
     await expect(region.get_by_role("heading", level=4)).to_have_count(1)
     await expect(region.get_by_role("heading", level=5)).to_have_count(3)
     await expect(region.get_by_role("list").first.locator("> li")).to_have_count(3)

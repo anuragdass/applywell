@@ -254,33 +254,66 @@ def test_shared_parts_refuse_to_be_without_words(call: str, message: str) -> Non
 
 
 @pytest.mark.parametrize(
-    ("shown", "total", "more_path"),
-    [(1, 0, None), (1, 2, None), (1, 1, "/jobs?shown=2"), (0, 5, "/jobs?shown=5")],
+    ("shown", "total", "older_path", "newest_path"),
+    [
+        (1, 0, None, None),
+        (1, 2, None, None),
+        (0, 5, None, None),
+        (1, 1, "/jobs?cursor=a", None),
+        (0, 5, "/jobs?cursor=a", "/jobs"),
+    ],
 )
 def test_a_list_that_hides_or_invents_jobs_is_refused(
-    shown: int, total: int, more_path: str | None
+    shown: int, total: int, older_path: str | None, newest_path: str | None
 ) -> None:
     with pytest.raises(ValidationError):
-        JobList(jobs=(BOTH,) * shown, total=total, more_path=more_path)
+        JobList(jobs=(BOTH,) * shown, total=total, older_path=older_path, newest_path=newest_path)
 
 
-def test_the_list_counts_its_jobs_and_leads_to_the_rest() -> None:
-    many = render("job_list(list, token)", list=LISTS["list"])
-    one = render("job_list(list, token)", list=LISTS["one"])
+@pytest.mark.parametrize(
+    ("name", "said", "unsaid"),
+    [
+        (
+            "list",
+            ["48 jobs for you", "This page shows the newest 3 of 48.", "Show older jobs"],
+            ["Back to the newest jobs", "older jobs."],
+        ),
+        ("one", ["1 job for you"], ["Show older", "This page shows", "Back to the newest"]),
+        (
+            "middle",
+            ["These are older jobs.", "This page shows 1 older job of 48.", "Show older jobs"],
+            ["the newest 1"],
+        ),
+        ("last", ["This page shows 1 older job of 48.", "Back to the newest jobs"], ["Show older"]),
+        (
+            "emptied",
+            ["25 jobs for you", "No older jobs are left to decide on.", "Back to the newest jobs"],
+            ["This page shows", "A title opens", "Show older"],
+        ),
+    ],
+)
+def test_each_page_of_the_list_says_only_what_is_so(
+    name: str, said: list[str], unsaid: list[str]
+) -> None:
+    page = words(render("job_list(list, token)", list=LISTS[name]))
 
-    assert "48 new jobs for you" in many
-    assert "You are seeing 3 of 48." in many
-    assert 'href="/gallery?shown=6"' in many
-    assert "1 new job for you" in one
-    assert "Show more" not in one
-    assert_ids_are_distinct(many)
+    assert [text for text in said if text not in page] == []
+    assert [text for text in unsaid if text in page] == []
+
+
+def test_the_list_leads_to_older_jobs_by_a_link() -> None:
+    page = render("job_list(list, token)", list=LISTS["list"])
+
+    assert 'href="/gallery?page=older"' in page
+    assert_ids_are_distinct(page)
 
 
 def test_an_empty_list_says_what_happens_next() -> None:
     page = words(render("job_list(list, token)", list=LISTS["none"]))
 
-    assert "No new jobs right now" in page
-    assert "New jobs appear here by themselves" in page
+    assert "No jobs are waiting for your choice" in page
+    assert "Look again later." in page
+    assert "by themselves yet" in page
 
 
 def test_a_job_that_was_never_compared_says_nothing_about_reasons() -> None:

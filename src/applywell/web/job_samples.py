@@ -72,9 +72,14 @@ def job_list_samples(theme: str) -> dict[str, JobList]:
         ),
     )
     return {
-        "list": JobList(jobs=listed, total=48, more_path="/gallery?shown=6"),
+        "list": JobList(jobs=listed, total=48, older_path="/gallery?page=older"),
         "one": JobList(jobs=(job("one"),), total=1),
         "none": JobList(jobs=(), total=0),
+        "middle": JobList(
+            jobs=(job("middle"),), total=48, older_path="/gallery?page=last", newest_path="/gallery"
+        ),
+        "last": JobList(jobs=(job("last"),), total=48, newest_path="/gallery"),
+        "emptied": JobList(jobs=(), total=25, newest_path="/gallery"),
     }
 
 

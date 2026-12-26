@@ -118,16 +118,18 @@ class JobList(BaseModel):
 
     jobs: tuple[JobCard, ...]
     total: int = Field(ge=0)
-    more_path: AppPath | None = None
+    older_path: AppPath | None = None
+    newest_path: AppPath | None = None
 
     @model_validator(mode="after")
     def rest_can_be_reached(self) -> Self:
-        if self.total and not self.jobs:
-            raise ValueError("A list that has jobs shows at least one of them")
         if self.total < len(self.jobs):
             raise ValueError("The total is smaller than the number of jobs shown")
-        if (self.total > len(self.jobs)) != (self.more_path is not None):
-            raise ValueError("A link to more jobs is needed exactly when more jobs are left")
+        hidden = self.total - len(self.jobs)
+        if self.older_path is not None and not (self.jobs and hidden):
+            raise ValueError("A link to older jobs needs jobs shown and more of them left")
+        if self.newest_path is None and hidden and self.older_path is None:
+            raise ValueError("The first page leads to the jobs it does not show")
         return self
 
 

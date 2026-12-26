@@ -3,21 +3,28 @@
 
 {% macro job_list(list, csrf_token, id="jobs", level=2) %}
 <section class="job-list" aria-labelledby="{{ id }}-heading">
-  {% if not list.jobs %}
-  <h{{ level }} class="job-list__heading" id="{{ id }}-heading">New jobs</h{{ level }}>
-  {{ ui.empty_state("inbox", "No new jobs right now", product_name ~ " keeps looking. New jobs appear here by themselves, so there is nothing you need to do.") }}
+  {% if not list.total %}
+  <h{{ level }} class="job-list__heading" id="{{ id }}-heading">Jobs for you</h{{ level }}>
+  {{ ui.empty_state("inbox", "No jobs are waiting for your choice", "New jobs do not appear here by themselves yet. Look again later.") }}
   {% else %}
-  <h{{ level }} class="job-list__heading" id="{{ id }}-heading">{{ list.total }} new job{{ "s" if list.total != 1 }} for you</h{{ level }}>
-  <p class="job-list__lead">A title opens the job on the employer’s own page.</p>
+  <h{{ level }} class="job-list__heading" id="{{ id }}-heading">{{ list.total }} job{{ "s" if list.total != 1 }} for you</h{{ level }}>
+  {% if list.jobs %}
+  <p class="job-list__lead">{% if list.newest_path %}These are older jobs. {% endif %}A title opens the job on the employer’s own page.</p>
   {% call job_items() %}
     {% for job in list.jobs %}
     {{ job_card(job, csrf_token, level=level + 1) }}
     {% endfor %}
   {% endcall %}
-  {% if list.more_path %}
+  {% else %}
+  <p class="job-list__lead">No older jobs are left to decide on.</p>
+  {% endif %}
+  {% if list.older_path or list.newest_path %}
   <div class="job-list__more">
-    {{ ui.button("Show more jobs", variant="secondary", href=list.more_path) }}
-    <p class="muted">You are seeing {{ list.jobs|length }} of {{ list.total }}.</p>
+    {% if list.older_path %}{{ ui.button("Show older jobs", variant="secondary", href=list.older_path) }}{% endif %}
+    {% if list.newest_path %}{{ ui.button("Back to the newest jobs", variant="quiet" if list.jobs else "primary", href=list.newest_path) }}{% endif %}
+    {% if list.jobs and list.jobs|length < list.total %}
+    <p class="muted">This page shows {% if list.newest_path %}{{ list.jobs|length }} older job{{ "s" if list.jobs|length != 1 }}{% else %}the newest {{ list.jobs|length }}{% endif %} of {{ list.total }}.</p>
+    {% endif %}
   </div>
   {% endif %}
   {% endif %}
