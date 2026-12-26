@@ -2,7 +2,18 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
-from applywell.schemas.profile import CountryCode
+from applywell.schemas.profile import CountryCode, Market
+
+
+class JobPlaces(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    markets: frozenset[Market]
+    has_unplaced_text: bool
+
+    @property
+    def only_elsewhere(self) -> bool:
+        return not self.markets and not self.has_unplaced_text
 
 
 class SharedName(BaseModel):
