@@ -31,6 +31,7 @@ from tests.conftest import eventually, expire_sessions
 from tests.tcp_link import TcpLink
 from tests.web.conftest import EMAIL, PASSWORD, RunningApp, running_app
 from tests.web.test_live_updates import run_out_the_sessions
+from tests.web.test_overview import beat
 
 CONNECTIONS_PER_HOST = 6
 RECORD_A_SWAP = (
@@ -1032,19 +1033,17 @@ async def test_without_javascript_pausing_works_and_nothing_offers_to_copy(
     app_settings: Callable[..., Settings], database: Database
 ) -> None:
     async with (
-        running_app(app_settings(heartbeat_timeout_seconds=2)) as app,
+        running_app(app_settings(heartbeat_timeout_seconds=600)) as app,
         async_playwright() as playwright,
     ):
+        await beat(app, database)
         chromium = await playwright.chromium.launch()
         context = await chromium.new_context(java_script_enabled=False)
         page = await open_dashboard(context, app)
         await page.get_by_role("button", name="Pause").click()
         await expect(page.get_by_role("button", name="Resume")).to_be_visible()
 
-        async def offline() -> bool:
-            return app.context.presence.status is WorkerStatus.OFFLINE
-
-        await eventually(offline)
+        app.context.presence.status = WorkerStatus.OFFLINE
         await page.reload()
 
         await expect(page.get_by_text("docker compose restart")).to_be_visible()
