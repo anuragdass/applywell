@@ -3,11 +3,12 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import datetime
 from itertools import product
+from typing import Final, LiteralString
 from uuid import UUID, uuid4
 
 import psycopg
 import pytest
-from sqlalchemy import delete, event, func, select
+from sqlalchemy import delete, event, func, select, update
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -161,7 +162,17 @@ async def test_skip_and_undo_on_a_closed_job_say_closed(
     assert await stored(database) == {}
 
 
-async def test_a_job_that_closes_keeps_the_choice_and_shows_it_again_on_reopening(
+async def reopened_at(database: Database) -> datetime | None:
+    async with database.unit_of_work() as session:
+        return (await session.scalars(select(JobPostingRecord.reopened_at))).one()
+
+
+async def close_and_reopen(database: Database, board_id: UUID) -> None:
+    await refresh(database, board_id, listing())
+    await refresh(database, board_id, listing("1"))
+
+
+async def test_an_apply_from_before_a_reopening_no_longer_counts(
     database: Database, account_id: UUID, board_id: UUID, posting_id: UUID
 ) -> None:
     await decide(database, account_id, posting_id, "apply")
@@ -170,10 +181,168 @@ async def test_a_job_that_closes_keeps_the_choice_and_shows_it_again_on_reopenin
     await refresh(database, board_id, listing())
     assert await state_of(database, account_id, posting_id) == "closed"
     assert await decide(database, account_id, posting_id, "apply") == "closed"
+    await refresh(database, board_id, listing("1"))
+
+    assert await state_of(database, account_id, posting_id) == "undecided"
     assert await stored(database) == chosen
 
+    assert await decide(database, account_id, posting_id, "apply") == "will_apply"
+    again = await stored(database)
+    moment = await reopened_at(database)
+    assert moment is not None
+    assert again[account_id][1] > moment
+    await refresh(database, board_id, listing("1", title="Head gardener"))
+    assert await decide(database, account_id, posting_id, "apply") == "will_apply"
+    assert await stored(database) == again
+    assert await reopened_at(database) == moment
+
+
+@pytest.mark.parametrize("action", ["skip", "undo"])
+async def test_an_apply_that_no_longer_counts_can_be_replaced_or_undone(
+    database: Database,
+    account_id: UUID,
+    board_id: UUID,
+    posting_id: UUID,
+    action: DecisionAction,
+) -> None:
+    await decide(database, account_id, posting_id, "apply")
+    await close_and_reopen(database, board_id)
+
+    assert await decide(database, account_id, posting_id, action) == AFTER[action]
+    assert await state_of(database, account_id, posting_id) == AFTER[action]
+    assert [decision for decision, _ in (await stored(database)).values()] == (
+        ["skip"] if action == "skip" else []
+    )
+
+
+async def test_a_skip_still_counts_after_a_reopening(
+    database: Database, account_id: UUID, board_id: UUID, posting_id: UUID
+) -> None:
+    await decide(database, account_id, posting_id, "skip")
+    chosen = await stored(database)
+    await close_and_reopen(database, board_id)
+
+    assert await state_of(database, account_id, posting_id) == "skipped"
+    assert await decide(database, account_id, posting_id, "skip") == "skipped"
+    assert await stored(database) == chosen
+
+
+async def test_only_a_reopening_moves_the_moment_and_each_one_asks_again(
+    database: Database, account_id: UUID, board_id: UUID, posting_id: UUID
+) -> None:
     await refresh(database, board_id, listing("1"))
-    assert await state_of(database, account_id, posting_id) == "will_apply"
+    assert await reopened_at(database) is None
+    await refresh(database, board_id, listing())
+    await refresh(database, board_id, listing())
+    assert await reopened_at(database) is None
+
+    moments: list[datetime] = []
+    for _ in range(2):
+        await close_and_reopen(database, board_id)
+        assert await state_of(database, account_id, posting_id) == "undecided"
+        assert await decide(database, account_id, posting_id, "apply") == "will_apply"
+        moment = await reopened_at(database)
+        assert moment is not None
+        moments.append(moment)
+        await refresh(database, board_id, listing("1"))
+        assert await reopened_at(database) == moment
+        await refresh(database, board_id, listing())
+        assert await reopened_at(database) == moment
+        await refresh(database, board_id, listing("1"))
+
+    assert moments[0] < moments[1]
+
+
+async def test_a_reopening_asks_only_those_who_said_yes_before_it(
+    database: Database, account_id: UUID, board_id: UUID, posting_id: UUID
+) -> None:
+    later_id = await add_account(database, "later@example.com")
+    await decide(database, account_id, posting_id, "apply")
+    await close_and_reopen(database, board_id)
+    await decide(database, later_id, posting_id, "apply")
+
+    assert await state_of(database, account_id, posting_id) == "undecided"
+    assert await state_of(database, later_id, posting_id) == "will_apply"
+
+
+async def test_a_yes_at_the_very_moment_of_the_reopening_is_asked_again(
+    database: Database, account_id: UUID, board_id: UUID, posting_id: UUID
+) -> None:
+    await decide(database, account_id, posting_id, "apply")
+    await close_and_reopen(database, board_id)
+    async with database.unit_of_work() as session:
+        moment = select(JobPostingRecord.reopened_at).scalar_subquery()
+        await session.execute(update(JobDecisionRecord).values(decided_at=moment))
+
+    assert await state_of(database, account_id, posting_id) == "undecided"
+
+
+async def test_a_yes_given_before_the_closing_is_saved_does_not_outlive_the_reopening(
+    database: Database, account_id: UUID, board_id: UUID, posting_id: UUID
+) -> None:
+    closing, reopening = await place_listing(listing()), await place_listing(listing("1"))
+    async with database.unit_of_work() as session:
+        closing_read = await start_board_read(session, board_id)
+    async with database.unit_of_work() as session:
+        reopening_read = await start_board_read(session, board_id)
+    assert await decide(database, account_id, posting_id, "apply") == "will_apply"
+    async with database.unit_of_work() as session:
+        await save_listing(session, closing_read, closing)
+    async with database.unit_of_work() as session:
+        await save_listing(session, reopening_read, reopening)
+
+    assert await state_of(database, account_id, posting_id) == "undecided"
+
+
+async def test_a_yes_given_while_the_reopening_waits_for_the_closing_is_asked_again(
+    database: Database, account_id: UUID, board_id: UUID, posting_id: UUID
+) -> None:
+    closing, reopening = await place_listing(listing()), await place_listing(listing("1"))
+    async with database.unit_of_work() as session:
+        closing_read = await start_board_read(session, board_id)
+    async with database.unit_of_work() as session:
+        reopening_read = await start_board_read(session, board_id)
+
+    async def save_reopening() -> None:
+        async with database.unit_of_work() as session:
+            await save_listing(session, reopening_read, reopening)
+
+    async with database.unit_of_work() as session:
+        await save_listing(session, closing_read, closing)
+        saving = asyncio.create_task(save_reopening())
+        await eventually(lambda: is_blocked_on_a_lock(database))
+        assert await decide(database, account_id, posting_id, "apply") == "will_apply"
+    await saving
+
+    assert await state_of(database, account_id, posting_id) == "undecided"
+
+
+async def test_a_yes_still_uncommitted_when_the_job_reopens_is_asked_again(
+    database: Database, account_id: UUID, board_id: UUID, posting_id: UUID
+) -> None:
+    async with database.unit_of_work() as session:
+        await record_decision(session, account_id, posting_id, "apply")
+        async with asyncio.timeout(3):
+            await close_and_reopen(database, board_id)
+
+    assert await state_of(database, account_id, posting_id) == "undecided"
+
+
+async def test_a_job_is_closed_to_a_choice_until_its_reopening_is_saved(
+    database: Database, account_id: UUID, board_id: UUID, posting_id: UUID
+) -> None:
+    await decide(database, account_id, posting_id, "apply")
+    chosen = await stored(database)
+    await refresh(database, board_id, listing())
+    placed = await place_listing(listing("1"))
+
+    async with database.unit_of_work() as session:
+        await save_listing(session, await start_board_read(session, board_id), placed)
+        async with asyncio.timeout(3):
+            assert await decide(database, account_id, posting_id, "apply") == "closed"
+
+    assert await stored(database) == chosen
+    assert await state_of(database, account_id, posting_id) == "undecided"
 
 
 @pytest.mark.parametrize("action", ["apply", "skip", "undo"])
@@ -300,20 +469,26 @@ async def test_a_choice_written_later_is_never_timed_earlier(
     assert decided_at > replaced_time
 
 
+CLOSING: Final = "UPDATE job_postings SET closed_at = now()"
+REOPENING: Final = "UPDATE job_postings SET reopened_at = clock_timestamp()"
+
+
 @contextmanager
-def closing_before_the_write(database: Database) -> Generator[None]:
+def changing_before_the_write(database: Database, change: LiteralString) -> Generator[None]:
     url = database.engine.url.set(drivername="postgresql").render_as_string(hide_password=False)
 
-    def close(connection: Connection, cursor: object, statement: str, *unused: object) -> None:
+    def apply_change(
+        connection: Connection, cursor: object, statement: str, *unused: object
+    ) -> None:
         if statement.startswith("INSERT INTO job_decisions"):
             with psycopg.connect(url) as other:
-                other.execute("UPDATE job_postings SET closed_at = now()")
+                other.execute(change)
 
-    event.listen(database.engine.sync_engine, "before_cursor_execute", close)
+    event.listen(database.engine.sync_engine, "before_cursor_execute", apply_change)
     try:
         yield
     finally:
-        event.remove(database.engine.sync_engine, "before_cursor_execute", close)
+        event.remove(database.engine.sync_engine, "before_cursor_execute", apply_change)
 
 
 @pytest.mark.parametrize("before", [None, "skip", "apply"])
@@ -327,7 +502,7 @@ async def test_a_job_that_closes_while_apply_is_written_stores_nothing(
         await decide(database, account_id, posting_id, before)
     unchanged = await stored(database)
 
-    with closing_before_the_write(database):
+    with changing_before_the_write(database, CLOSING):
         assert await decide(database, account_id, posting_id, "apply") == "closed"
 
     assert await stored(database) == unchanged
@@ -336,10 +511,23 @@ async def test_a_job_that_closes_while_apply_is_written_stores_nothing(
 async def test_a_job_that_closes_while_skip_is_written_keeps_the_skip(
     database: Database, account_id: UUID, posting_id: UUID
 ) -> None:
-    with closing_before_the_write(database):
+    with changing_before_the_write(database, CLOSING):
         assert await decide(database, account_id, posting_id, "skip") == "closed"
 
     assert (await stored(database))[account_id][0] == "skip"
+
+
+async def test_a_yes_written_just_after_the_job_reopens_replaces_the_old_one(
+    database: Database, account_id: UUID, posting_id: UUID
+) -> None:
+    await decide(database, account_id, posting_id, "apply")
+    _, old_time = (await stored(database))[account_id]
+
+    with changing_before_the_write(database, REOPENING):
+        assert await decide(database, account_id, posting_id, "apply") == "will_apply"
+
+    _, decided_at = (await stored(database))[account_id]
+    assert decided_at > old_time
 
 
 @contextmanager

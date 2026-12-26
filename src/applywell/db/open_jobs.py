@@ -4,12 +4,8 @@ from uuid import UUID
 from sqlalchemy import ColumnElement, exists, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from applywell.db.models import (
-    JOB_PUBLISHED_AT,
-    JobBoardRecord,
-    JobDecisionRecord,
-    JobPostingRecord,
-)
+from applywell.db.job_decisions import counting_decision_of
+from applywell.db.models import JOB_PUBLISHED_AT, JobBoardRecord, JobPostingRecord
 from applywell.schemas.open_jobs import ListedJob, OpenJob, OpenJobsPosition
 from applywell.schemas.profile import Market
 
@@ -82,10 +78,7 @@ def _open_and_undecided(
     return (
         JobPostingRecord.closed_at.is_(None),
         or_(_in_any_of(markets), JobPostingRecord.has_unplaced_text),
-        ~exists().where(
-            JobDecisionRecord.account_id == account_id,
-            JobDecisionRecord.posting_id == JobPostingRecord.id,
-        ),
+        ~exists().where(counting_decision_of(account_id)),
     )
 
 

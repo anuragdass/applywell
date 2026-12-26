@@ -1,7 +1,7 @@
 from typing import Final
 from uuid import UUID
 
-from sqlalchemy import and_, delete, func, select
+from sqlalchemy import ColumnElement, and_, delete, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,6 +19,18 @@ class JobNotFoundError(Exception):
         super().__init__("there is no such job")
 
 
+def counting_decision_of(account_id: UUID) -> ColumnElement[bool]:
+    return and_(
+        JobDecisionRecord.account_id == account_id,
+        JobDecisionRecord.posting_id == JobPostingRecord.id,
+        or_(
+            JobDecisionRecord.decision == "skip",
+            JobPostingRecord.reopened_at.is_(None),
+            JobDecisionRecord.decided_at > JobPostingRecord.reopened_at,
+        ),
+    )
+
+
 async def record_decision(
     session: AsyncSession, account_id: UUID, posting_id: UUID, decision: Decision
 ) -> JobState:
@@ -32,6 +44,11 @@ async def record_decision(
         decision=decision,
         decided_at=func.clock_timestamp(),
     )
+    stored_one_counts = (
+        exists()
+        .where(JobPostingRecord.id == posting_id, counting_decision_of(account_id))
+        .correlate(JobDecisionRecord)
+    )
     async with session.begin_nested() as write:
         await session.execute(
             statement.on_conflict_do_update(
@@ -40,7 +57,10 @@ async def record_decision(
                     "decision": statement.excluded.decision,
                     "decided_at": statement.excluded.decided_at,
                 },
-                where=JobDecisionRecord.decision != statement.excluded.decision,
+                where=or_(
+                    JobDecisionRecord.decision != statement.excluded.decision,
+                    ~stored_one_counts,
+                ),
             )
         )
         state = await read_job_state(session, account_id, posting_id)
@@ -70,13 +90,7 @@ async def _take_turn(session: AsyncSession, account_id: UUID, posting_id: UUID) 
 async def read_job_state(session: AsyncSession, account_id: UUID, posting_id: UUID) -> JobState:
     result = await session.execute(
         select(JobPostingRecord.closed_at, JobDecisionRecord.decision)
-        .outerjoin(
-            JobDecisionRecord,
-            and_(
-                JobDecisionRecord.posting_id == JobPostingRecord.id,
-                JobDecisionRecord.account_id == account_id,
-            ),
-        )
+        .outerjoin(JobDecisionRecord, counting_decision_of(account_id))
         .where(JobPostingRecord.id == posting_id)
     )
     row = result.one_or_none()

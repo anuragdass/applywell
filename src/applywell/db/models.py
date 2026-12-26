@@ -262,6 +262,7 @@ class JobPostingRecord(Base):
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reopened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     listed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         Computed(
