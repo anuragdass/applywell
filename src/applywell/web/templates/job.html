@@ -1,0 +1,17 @@
+{% extends "app.html" %}
+{% import "macros/jobs.html" as jobs %}
+{% import "macros/ui.html" as ui %}
+{% block title %}{{ card.spoken_name }}{% endblock %}
+{% block heading %}<h1>Jobs</h1>{% endblock %}
+{% block content %}
+{% include "partials/applying_notice.html" %}
+<div>
+  {{ ui.button("All jobs to decide on", variant="secondary", href="/jobs") }}
+</div>
+<section aria-labelledby="job-heading">
+  <h2 class="job-list__heading" id="job-heading">One job</h2>
+  {% call jobs.job_items() %}
+    {{ jobs.job_card(card, session_csrf_token) }}
+  {% endcall %}
+</section>
+{% endblock %}

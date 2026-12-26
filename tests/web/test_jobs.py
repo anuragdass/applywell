@@ -1,0 +1,366 @@
+from uuid import UUID, uuid4
+
+import httpx2
+import pytest
+from sqlalchemy import func, update
+
+from applywell.db.connection import Database
+from applywell.db.models import JobPostingRecord
+from applywell.schemas.profile import JobPreferences
+from applywell.services import open_jobs
+from applywell.services.profile import save_job_preferences
+from applywell.web.setup_steps import JOB_PREFERENCES
+from tests.services.test_open_jobs import Job, add_board, add_job, days_before
+from tests.web.conftest import RunningApp
+from tests.web.markup import element, elements
+
+HTMX = {"HX-Request": "true"}
+OTHER = "other@example.com"
+PREFERENCES = JobPreferences(
+    roles=("Gardener",), workplaces=frozenset({"onsite"}), open_to_relocation=False
+)
+
+
+async def add_jobs(database: Database, *titles: str) -> list[UUID]:
+    board_id = await add_board(database, f"board-{uuid4()}", "Example Orchard")
+    return [
+        await add_job(
+            database, board_id, title, Job(markets=("india",), published=days_before(age))
+        )
+        for age, title in enumerate(titles)
+    ]
+
+
+async def close(database: Database, job_id: UUID) -> None:
+    async with database.unit_of_work() as session:
+        await session.execute(
+            update(JobPostingRecord)
+            .where(JobPostingRecord.id == job_id)
+            .values(closed_at=days_before(0))
+        )
+
+
+async def decide(
+    client: httpx2.AsyncClient,
+    token: str,
+    job_id: UUID,
+    decision: str,
+    headers: dict[str, str] | None = None,
+) -> httpx2.Response:
+    return await client.post(
+        f"/jobs/{job_id}/decision",
+        data={"decision": decision, "csrf_token": token},
+        headers=headers or {},
+    )
+
+
+def titles(page: str) -> list[str]:
+    return [part.split("</bdi>")[0] for part in page.split('class="link__label"><bdi>')[1:]]
+
+
+def paths(page: str) -> list[str]:
+    return [
+        item.attributes["href"] or ""
+        for item in elements(page)
+        if item.tag == "a" and (item.attributes.get("href") or "").startswith("/jobs")
+    ]
+
+
+@pytest.fixture
+def pages_of_two(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(open_jobs, "OPEN_JOBS_PAGE_SIZE", 2)
+
+
+async def test_the_page_lists_the_open_jobs_and_claims_nothing_more(
+    app: RunningApp, database: Database
+) -> None:
+    await app.complete_setup()
+    await add_jobs(database, "Newest", "Older")
+    async with app.signed_in_client() as (client, _):
+        response = await client.get("/jobs")
+
+    page = response.text
+    assert response.status_code == 200
+    assert titles(page) == ["Newest", "Older"]
+    assert "2 jobs for you" in page
+    assert "Applying is still to come" in page
+    assert "Grow things." not in page
+    assert "no reasons" not in page
+    assert "will apply" not in page
+    [current] = [item for item in elements(page) if item.attributes.get("aria-current") == "page"]
+    assert current.attributes["href"] == "/jobs"
+    assert [item.tag for item in elements(page) if item.tag in {"h1", "h2", "h3"}] == [
+        "h1",
+        "h2",
+        "h3",
+        "h3",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("saved", "words"),
+    [(False, "Tell Applywell which jobs you want"), (True, "Change which jobs you want")],
+)
+async def test_the_list_leads_to_the_job_preferences_it_does_not_use_yet(
+    app: RunningApp, database: Database, saved: bool, words: str
+) -> None:
+    await app.complete_setup()
+    if saved:
+        account_id = await app.create_account()
+        await save_job_preferences(account_id, PREFERENCES, database=database)
+    await add_jobs(database, "Gardener")
+    async with app.signed_in_client() as (client, _):
+        page = (await client.get("/jobs")).text
+
+    [link] = [
+        item for item in elements(page) if item.attributes.get("href") == JOB_PREFERENCES.path
+    ]
+    assert link.tag == "a"
+    assert words in page
+    assert "This list does not use your job preferences yet." in page
+    assert titles(page) == ["Gardener"]
+
+
+async def test_an_empty_list_says_to_look_again_later(app: RunningApp, database: Database) -> None:
+    await app.complete_setup()
+    async with app.signed_in_client() as (client, _):
+        page = (await client.get("/jobs")).text
+
+    assert "No jobs are waiting for your choice" in page
+    assert "Look again later." in page
+    assert paths(page) == ["/jobs"]
+    assert f'href="{JOB_PREFERENCES.path}"' in page
+
+
+@pytest.mark.usefixtures("pages_of_two")
+async def test_first_middle_last_and_emptied_pages_each_say_what_is_so(
+    app: RunningApp, database: Database
+) -> None:
+    await app.complete_setup()
+    job_ids = await add_jobs(database, "One", "Two", "Three", "Four", "Five")
+    async with app.signed_in_client() as (client, token):
+        first = (await client.get("/jobs")).text
+        [_, older] = paths(first)
+        middle = (await client.get(older)).text
+        [_, oldest, newest] = paths(middle)
+        last = (await client.get(oldest)).text
+        await decide(client, token, job_ids[4], "skip")
+        emptied = (await client.get(oldest)).text
+
+    assert titles(first) == ["One", "Two"]
+    assert "This page shows the newest 2 of 5." in first
+    assert "Back to the newest jobs" not in first
+    assert titles(middle) == ["Three", "Four"]
+    assert "These are older jobs." in middle
+    assert "This page shows 2 older jobs of 5." in middle
+    assert newest == "/jobs"
+    assert titles(last) == ["Five"]
+    assert "This page shows 1 older job of 5." in last
+    assert "Show older jobs" not in last
+    assert titles(emptied) == []
+    assert "4 jobs for you" in emptied
+    assert "No older jobs are left to decide on." in emptied
+    assert "Back to the newest jobs" in emptied
+    assert "This page shows" not in emptied
+
+
+@pytest.mark.parametrize("cursor", ["", "x", "%00", "e30=", "a" * 500])
+async def test_a_damaged_cursor_leads_to_the_first_page(app: RunningApp, cursor: str) -> None:
+    await app.complete_setup()
+    async with app.signed_in_client() as (client, _):
+        response = await client.get(f"/jobs?cursor={cursor}")
+
+    assert (response.status_code, response.headers["location"]) == (303, "/jobs")
+
+
+@pytest.mark.parametrize(
+    ("decision", "outcome"), [("apply", "Saved: you want to apply"), ("skip", "Skipped")]
+)
+async def test_a_choice_changes_the_card_and_can_be_undone_with_htmx(
+    app: RunningApp, database: Database, decision: str, outcome: str
+) -> None:
+    await app.complete_setup()
+    [job_id] = await add_jobs(database, "Gardener")
+    async with app.signed_in_client() as (client, token):
+        chosen = await decide(client, token, job_id, decision, HTMX)
+        again = await decide(client, token, job_id, decision, HTMX)
+        listed = (await client.get("/jobs")).text
+        own = (await client.get(f"/jobs/{job_id}")).text
+        undone = await decide(client, token, job_id, "undo", HTMX)
+        undone_again = await decide(client, token, job_id, "undo", HTMX)
+
+    for response in (chosen, again):
+        assert response.status_code == 200
+        assert outcome in response.text
+        assert 'value="undo"' in response.text
+        assert "<html" not in response.text
+    assert titles(listed) == []
+    assert outcome in own
+    for response in (undone, undone_again):
+        assert response.status_code == 200
+        assert element(response.text, f"job-{job_id}-apply").attributes["value"] == "apply"
+
+
+async def test_without_htmx_a_choice_leads_to_the_page_of_the_job(
+    app: RunningApp, database: Database
+) -> None:
+    await app.complete_setup()
+    [job_id] = await add_jobs(database, "Gardener")
+    async with app.signed_in_client() as (client, token):
+        chosen = await decide(client, token, job_id, "skip")
+        page = (await client.get(chosen.headers["location"])).text
+        undone = await decide(client, token, job_id, "undo")
+        back = (await client.get("/jobs")).text
+
+    assert (chosen.status_code, chosen.headers["location"]) == (303, f"/jobs/{job_id}")
+    assert "Skipped" in page
+    assert "All jobs to decide on" in page
+    assert 'href="/jobs"' in page
+    assert (undone.status_code, undone.headers["location"]) == (303, f"/jobs/{job_id}")
+    assert titles(back) == ["Gardener"]
+
+
+@pytest.mark.parametrize("decision", ["apply", "skip", "undo"])
+async def test_a_job_that_closed_meanwhile_is_shown_closed(
+    app: RunningApp, database: Database, decision: str
+) -> None:
+    await app.complete_setup()
+    [job_id] = await add_jobs(database, "Gardener")
+    await close(database, job_id)
+    async with app.signed_in_client() as (client, token):
+        response = await decide(client, token, job_id, decision, HTMX)
+        own = await client.get(f"/jobs/{job_id}")
+
+    for page in (response, own):
+        assert page.status_code == 200
+        assert "No longer open" in page.text
+        assert f'value="{decision}"' not in page.text
+
+
+async def test_a_job_that_reopened_after_a_yes_is_to_be_decided_again(
+    app: RunningApp, database: Database
+) -> None:
+    await app.complete_setup()
+    [job_id] = await add_jobs(database, "Gardener")
+    async with app.signed_in_client() as (client, token):
+        await decide(client, token, job_id, "apply")
+        await close(database, job_id)
+        async with database.unit_of_work() as session:
+            await session.execute(
+                update(JobPostingRecord)
+                .where(JobPostingRecord.id == job_id)
+                .values(closed_at=None, reopened_at=func.clock_timestamp())
+            )
+        listed = (await client.get("/jobs")).text
+        own = (await client.get(f"/jobs/{job_id}")).text
+
+    assert titles(listed) == ["Gardener"]
+    for page in (listed, own):
+        assert "Saved: you want to apply" not in page
+        assert element(page, f"job-{job_id}-apply").attributes["value"] == "apply"
+
+
+@pytest.mark.parametrize("job_id", [str(UUID(int=0)), "nonsense", "1"])
+async def test_a_job_that_is_not_there_is_not_found(app: RunningApp, job_id: str) -> None:
+    await app.complete_setup()
+    async with app.signed_in_client() as (client, token):
+        form = {"decision": "apply", "csrf_token": token}
+        shown = await client.get(f"/jobs/{job_id}")
+        plain = await client.post(f"/jobs/{job_id}/decision", data=form)
+        swapped = await client.post(f"/jobs/{job_id}/decision", data=form, headers=HTMX)
+
+    for response in (shown, plain, swapped):
+        assert response.status_code == 404
+        assert "Page not found" in response.text
+    assert swapped.headers["hx-retarget"] == "#notices"
+
+
+@pytest.mark.parametrize(
+    "data", [{"decision": "apply"}, {}, {"decision": "later", "csrf_token": ""}]
+)
+async def test_a_choice_without_its_token_changes_nothing(
+    app: RunningApp, database: Database, data: dict[str, str]
+) -> None:
+    await app.complete_setup()
+    [job_id] = await add_jobs(database, "Gardener")
+    async with app.signed_in_client() as (client, _):
+        response = await client.post(f"/jobs/{job_id}/decision", data=data)
+        listed = (await client.get("/jobs")).text
+
+    assert response.status_code == 403
+    assert titles(listed) == ["Gardener"]
+
+
+@pytest.mark.parametrize("data", [{}, {"decision": "later"}])
+async def test_a_choice_that_is_not_one_is_refused(
+    app: RunningApp, database: Database, data: dict[str, str]
+) -> None:
+    await app.complete_setup()
+    [job_id] = await add_jobs(database, "Gardener")
+    async with app.signed_in_client() as (client, token):
+        response = await client.post(f"/jobs/{job_id}/decision", data=data | {"csrf_token": token})
+        listed = (await client.get("/jobs")).text
+
+    assert response.status_code == 422
+    assert titles(listed) == ["Gardener"]
+
+
+async def test_an_account_without_countries_is_sent_to_the_setup(
+    app: RunningApp, database: Database
+) -> None:
+    [job_id] = await add_jobs(database, "Gardener")
+    async with app.signed_in_client() as (client, token):
+        listed = await client.get("/jobs")
+        own = await client.get(f"/jobs/{job_id}")
+        swapped = await decide(client, token, job_id, "skip", HTMX)
+
+    for response in (listed, own):
+        assert (response.status_code, response.headers["location"]) == (303, "/setup")
+    assert swapped.headers["hx-redirect"] == "/setup"
+
+
+async def test_one_account_never_sees_the_choices_of_another(
+    app: RunningApp, database: Database
+) -> None:
+    await app.complete_setup()
+    await app.complete_setup(OTHER)
+    [job_id] = await add_jobs(database, "Gardener")
+    async with (
+        app.signed_in_client() as (client, token),
+        app.signed_in_client(OTHER) as (other, _),
+    ):
+        await decide(client, token, job_id, "skip")
+        listed = (await other.get("/jobs")).text
+        own = (await other.get(f"/jobs/{job_id}")).text
+
+    assert titles(listed) == ["Gardener"]
+    assert "Skipped" not in own
+
+
+async def test_a_job_whose_place_is_unclear_asks_to_be_checked(
+    app: RunningApp, database: Database
+) -> None:
+    await app.complete_setup()
+    board_id = await add_board(database, "unclear", "Example Orchard")
+    await add_job(database, board_id, "Sure", Job(markets=("india",)))
+    unclear = await add_job(database, board_id, "Unsure", Job(markets=(), unplaced=True))
+    async with app.signed_in_client() as (client, _):
+        listed = (await client.get("/jobs")).text
+        own = (await client.get(f"/jobs/{unclear}")).text
+
+    assert listed.count("Check the place:") == 1
+    assert "Check the place:" in own
+
+
+async def test_what_an_employer_writes_is_shown_as_text(
+    app: RunningApp, database: Database
+) -> None:
+    await app.complete_setup()
+    [job_id] = await add_jobs(database, "<script>alert(1)</script>")
+    async with app.signed_in_client() as (client, _):
+        listed = (await client.get("/jobs")).text
+        own = (await client.get(f"/jobs/{job_id}")).text
+
+    for page in (listed, own):
+        assert "<script>alert" not in page
+        assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page

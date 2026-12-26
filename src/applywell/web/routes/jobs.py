@@ -1,0 +1,121 @@
+from datetime import UTC, datetime
+from typing import Annotated, Final
+from urllib.parse import urlencode
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from starlette.responses import RedirectResponse, Response
+
+from applywell.schemas.job_decisions import DecisionForm, JobState
+from applywell.schemas.open_jobs import JobSummary
+from applywell.services.job_decisions import decide_on_job
+from applywell.services.open_jobs import InvalidCursorError, read_job, read_open_jobs
+from applywell.services.profile import read_job_preferences
+from applywell.web.dependencies import Context, CurrentSession
+from applywell.web.errors import error_response
+from applywell.web.job_cards import JobCard, JobList, PublishedDay
+from applywell.web.setup_steps import JOB_PREFERENCES, SETUP_PATH
+from applywell.web.templating import templates
+
+JOBS_PATH: Final = "/jobs"
+
+router = APIRouter()
+
+
+def job_path(job_id: UUID) -> str:
+    return f"{JOBS_PATH}/{job_id}"
+
+
+def job_card(job: JobSummary, state: JobState, now: datetime) -> JobCard:
+    published = job.published_at
+    return JobCard(
+        id=job.id,
+        title=job.title,
+        company=job.company,
+        places=job.places,
+        place_unclear=job.place_unclear,
+        workplace=job.workplace,
+        published=PublishedDay.seen_from(now, published) if published else None,
+        url=job.url,
+        compared=False,
+        reasons_for=(),
+        reasons_against=(),
+        state=state,
+        decision_path=f"{job_path(job.id)}/decision",
+    )
+
+
+def requested_job(job_id: str) -> UUID:
+    try:
+        return UUID(job_id)
+    except ValueError:
+        raise HTTPException(status_code=404) from None
+
+
+RequestedJob = Annotated[UUID, Depends(requested_job)]
+
+
+async def handle_missing_job(request: Request, _: Exception) -> Response:
+    return error_response(request, 404)
+
+
+async def handle_no_markets(request: Request, _: Exception) -> Response:
+    if "hx-request" in request.headers:
+        return Response(status_code=204, headers={"HX-Redirect": SETUP_PATH})
+    return RedirectResponse(SETUP_PATH, status_code=303)
+
+
+@router.get(JOBS_PATH)
+async def show_jobs(
+    request: Request, context: Context, user: CurrentSession, cursor: str | None = None
+) -> Response:
+    try:
+        page = await read_open_jobs(user.account.id, cursor=cursor, database=context.database)
+    except InvalidCursorError:
+        return RedirectResponse(JOBS_PATH, status_code=303)
+    now = datetime.now(UTC)
+    older = page.next_cursor
+    jobs = JobList(
+        jobs=tuple(job_card(job, "undecided", now) for job in page.jobs),
+        total=page.total,
+        older_path=f"{JOBS_PATH}?{urlencode({'cursor': older})}" if older else None,
+        newest_path=None if cursor is None else JOBS_PATH,
+    )
+    preferences = await read_job_preferences(user.account.id, database=context.database)
+    return templates.TemplateResponse(
+        request,
+        "jobs.html",
+        {
+            "list": jobs,
+            "preferences_step": JOB_PREFERENCES,
+            "preferences_saved": preferences is not None,
+        },
+    )
+
+
+async def _card_of(context: Context, user: CurrentSession, job_id: UUID) -> JobCard:
+    found = await read_job(user.account.id, job_id, database=context.database)
+    return job_card(found.job, found.state, datetime.now(UTC))
+
+
+@router.get(JOBS_PATH + "/{job_id}")
+async def show_job(
+    request: Request, context: Context, user: CurrentSession, job_id: RequestedJob
+) -> Response:
+    card = await _card_of(context, user, job_id)
+    return templates.TemplateResponse(request, "job.html", {"card": card})
+
+
+@router.post(JOBS_PATH + "/{job_id}/decision")
+async def decide(
+    request: Request,
+    context: Context,
+    user: CurrentSession,
+    job_id: RequestedJob,
+    form: Annotated[DecisionForm, Form()],
+) -> Response:
+    await decide_on_job(user.account.id, job_id, form.decision, database=context.database)
+    if "hx-request" not in request.headers:
+        return RedirectResponse(job_path(job_id), status_code=303)
+    card = await _card_of(context, user, job_id)
+    return templates.TemplateResponse(request, "partials/job_card.html", {"card": card})
