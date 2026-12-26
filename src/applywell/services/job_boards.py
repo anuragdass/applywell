@@ -19,6 +19,7 @@ from applywell.db.job_postings import (
 from applywell.schemas.job_boards import JobBoard, JobBoardAddress, RefreshSummary
 from applywell.schemas.jobs import BoardListing
 from applywell.services.job_board_links import job_board_address
+from applywell.services.job_places import place_listing
 from applywell.services.starter_companies import starter_companies
 
 
@@ -28,7 +29,7 @@ async def add_job_board_from_link(
     address = job_board_address(link)
     async with database.unit_of_work() as session:
         await require_unstored_job_board(session, address)
-    listing = await _list_jobs(address, http, settings)
+    listing = await place_listing(await _list_jobs(address, http, settings))
     async with database.unit_of_work() as session:
         board = await add_job_board(session, address)
         await save_listing(session, await start_board_read(session, board.id), listing)
@@ -53,8 +54,9 @@ async def refresh_job_board(
         async with database.unit_of_work() as session:
             await record_read_failure(session, read, error.code)
         raise
+    placed = await place_listing(listing)
     async with database.unit_of_work() as session:
-        return await save_listing(session, read, listing)
+        return await save_listing(session, read, placed)
 
 
 async def _list_jobs(

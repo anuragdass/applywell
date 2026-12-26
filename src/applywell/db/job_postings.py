@@ -1,3 +1,4 @@
+from collections import defaultdict
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from itertools import batched
@@ -29,12 +30,8 @@ from applywell.schemas.job_boards import (
     JobBoardAddress,
     RefreshSummary,
 )
-from applywell.schemas.jobs import (
-    BoardListing,
-    FeedFailure,
-    JobPosting,
-    RejectedPosting,
-)
+from applywell.schemas.job_places import JobPlaces, PlacedListing, PlacedPosting
+from applywell.schemas.jobs import FeedFailure, RejectedPosting
 from applywell.schemas.starter_companies import StarterCompany
 
 _BATCH_SIZE = 500
@@ -194,7 +191,7 @@ async def record_read_failure(session: AsyncSession, read: BoardRead, failure: F
 
 
 async def save_listing(
-    session: AsyncSession, read: BoardRead, listing: BoardListing
+    session: AsyncSession, read: BoardRead, listing: PlacedListing
 ) -> RefreshSummary:
     # The lock makes saves of one board take turns, so what one reads here stays true until commit.
     board = await session.scalar(
@@ -224,9 +221,9 @@ async def save_listing(
 
 
 async def _save_postings(
-    session: AsyncSession, read: BoardRead, postings: Sequence[JobPosting]
+    session: AsyncSession, read: BoardRead, postings: Sequence[PlacedPosting]
 ) -> RefreshSummary:
-    external_ids = literal([posting.external_id for posting in postings], ARRAY(String))
+    external_ids = literal([placed.posting.external_id for placed in postings], ARRAY(String))
     these = (
         JobPostingRecord.board_id == read.board.id,
         JobPostingRecord.external_id == any_(external_ids),
@@ -244,11 +241,12 @@ async def _save_postings(
                 *(column.is_distinct_from(upsert.excluded[column.key]) for column in _CONTENT)
             ),
         ).returning(JobPostingRecord.id),
-        [_row(read, posting) for posting in postings],
+        [_row(read, placed) for placed in postings],
         execution_options={"render_nulls": True},
     )
     new = len(postings) - known
     changed = len(written.all()) - new
+    await _correct_places(session, read, postings)
     await session.execute(
         update(JobPostingRecord)
         .where(*these, JobPostingRecord.last_seen_at < read.started_at)
@@ -258,13 +256,39 @@ async def _save_postings(
     return RefreshSummary(new=new, changed=changed, reopened=reopened, rejected=0)
 
 
-def _row(read: BoardRead, posting: JobPosting) -> dict[str, object]:
+async def _correct_places(
+    session: AsyncSession, read: BoardRead, postings: Sequence[PlacedPosting]
+) -> None:
+    alike: defaultdict[JobPlaces, list[str]] = defaultdict(list)
+    for placed in postings:
+        alike[placed.places].append(placed.posting.external_id)
+    for places, external_ids in alike.items():
+        markets = sorted(places.markets)
+        await session.execute(
+            update(JobPostingRecord)
+            .where(
+                JobPostingRecord.board_id == read.board.id,
+                JobPostingRecord.external_id == any_(literal(external_ids, ARRAY(String))),
+                or_(
+                    JobPostingRecord.markets != literal(markets, JobPostingRecord.markets.type),
+                    JobPostingRecord.has_unplaced_text != places.has_unplaced_text,
+                ),
+            )
+            .values(markets=markets, has_unplaced_text=places.has_unplaced_text)
+            .execution_options(synchronize_session=False)
+        )
+
+
+def _row(read: BoardRead, placed: PlacedPosting) -> dict[str, object]:
+    posting = placed.posting
     return {
         "board_id": read.board.id,
         "external_id": posting.external_id,
         "company": posting.company,
         "title": posting.title,
         "locations": list(posting.locations),
+        "markets": sorted(placed.places.markets),
+        "has_unplaced_text": placed.places.has_unplaced_text,
         "workplace": posting.workplace,
         "description": posting.description,
         "url": str(posting.url),

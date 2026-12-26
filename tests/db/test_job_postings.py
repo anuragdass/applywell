@@ -4,7 +4,8 @@ from collections.abc import Sequence
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import func, select, text, update
+from sqlalchemy import event, func, select, text, update
+from sqlalchemy.engine.interfaces import DBAPICursor
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,7 +22,8 @@ from applywell.db.job_postings import (
 )
 from applywell.db.models import JobBoardRecord, JobPostingRecord
 from applywell.schemas.job_boards import BoardRead, JobBoard, JobBoardAddress, RefreshSummary
-from applywell.schemas.jobs import BoardListing, JobPosting
+from applywell.schemas.job_places import JobPlaces, PlacedListing, PlacedPosting
+from applywell.schemas.jobs import JobPosting
 from applywell.schemas.starter_companies import StarterCompany
 from tests.conftest import count_blocked_on_a_lock, eventually, is_blocked_on_a_lock
 
@@ -41,26 +43,36 @@ async def start(database: Database, board: JobBoard) -> BoardRead:
         return await start_board_read(session, board.id)
 
 
-async def save(database: Database, read: BoardRead, listing: BoardListing) -> RefreshSummary:
+async def save(database: Database, read: BoardRead, listing: PlacedListing) -> RefreshSummary:
     async with database.unit_of_work() as session:
         return await save_listing(session, read, listing)
 
 
-def listing(*external_ids: str, description: str = "Grow things.") -> BoardListing:
-    return BoardListing(
+UNREAD = JobPlaces(markets=frozenset(), has_unplaced_text=True)
+IN_BOTH = JobPlaces(markets=frozenset({"us", "india"}), has_unplaced_text=False)
+ELSEWHERE = JobPlaces(markets=frozenset(), has_unplaced_text=False)
+
+
+def listing(
+    *external_ids: str, description: str = "Grow things.", places: JobPlaces = UNREAD
+) -> PlacedListing:
+    return PlacedListing(
         postings=tuple(
-            JobPosting(
-                platform="greenhouse",
-                board="example-orchard",
-                external_id=external_id,
-                company=None,
-                title="Gardener",
-                locations=(),
-                workplace=None,
-                description=f"{external_id} {description}",
-                url=f"https://jobs.example.com/{external_id}",
-                published_at=None,
-                updated_at=None,
+            PlacedPosting(
+                posting=JobPosting(
+                    platform="greenhouse",
+                    board="example-orchard",
+                    external_id=external_id,
+                    company=None,
+                    title="Gardener",
+                    locations=(),
+                    workplace=None,
+                    description=f"{external_id} {description}",
+                    url=f"https://jobs.example.com/{external_id}",
+                    published_at=None,
+                    updated_at=None,
+                ),
+                places=places,
             )
             for external_id in external_ids
         ),
@@ -336,6 +348,81 @@ async def test_a_board_cannot_have_an_empty_name(database: Database) -> None:
             await session.execute(update(JobBoardRecord).values(company=""))
 
 
+async def stored_places(database: Database) -> dict[str, tuple[list[str], bool]]:
+    async with database.unit_of_work() as session:
+        records = await session.scalars(select(JobPostingRecord))
+        return {it.external_id: (it.markets, it.has_unplaced_text) for it in records}
+
+
+async def test_the_places_of_each_posting_are_stored(database: Database) -> None:
+    board = await add(database, ORCHARD)
+    first = listing("both", places=IN_BOTH)
+    second = listing("elsewhere", places=ELSEWHERE)
+    together = PlacedListing(postings=first.postings + second.postings, rejected=())
+
+    await save(database, await start(database, board), together)
+
+    assert await stored_places(database) == {
+        "both": (["india", "us"], False),
+        "elsewhere": ([], False),
+    }
+
+
+async def test_other_places_for_the_same_content_are_written_but_not_counted(
+    database: Database,
+) -> None:
+    board = await add(database, ORCHARD)
+    await save(database, await start(database, board), listing("1", "2", places=ELSEWHERE))
+
+    for places, stored in (
+        (IN_BOTH, (["india", "us"], False)),
+        (UNREAD, ([], True)),
+        (ELSEWHERE, ([], False)),
+    ):
+        summary = await save(
+            database, await start(database, board), listing("1", "2", places=places)
+        )
+
+        assert summary == RefreshSummary(rejected=0)
+        assert await stored_places(database) == {"1": stored, "2": stored}
+
+
+async def test_new_content_with_new_places_counts_once_as_changed(database: Database) -> None:
+    board = await add(database, ORCHARD)
+    await save(database, await start(database, board), listing("1", places=ELSEWHERE))
+
+    summary = await save(
+        database,
+        await start(database, board),
+        listing("1", description="Moved.", places=IN_BOTH),
+    )
+
+    assert summary == RefreshSummary(changed=1, rejected=0)
+    assert await stored_places(database) == {"1": (["india", "us"], False)}
+
+
+async def test_a_row_written_without_places_is_unclear_until_the_next_save(
+    database: Database,
+) -> None:
+    board = await add(database, ORCHARD)
+    async with database.unit_of_work() as session:
+        await session.execute(
+            text(
+                "INSERT INTO job_postings (board_id, external_id, title, locations, "
+                "description, url, first_seen_at, last_seen_at) VALUES (:board, '1', "
+                "'Gardener', '{}', '1 Grow things.', 'https://jobs.example.com/1', "
+                "'2026-01-01', '2026-01-01')"
+            ),
+            {"board": board.id},
+        )
+    assert await stored_places(database) == {"1": ([], True)}
+
+    summary = await save(database, await start(database, board), listing("1", places=IN_BOTH))
+
+    assert summary == RefreshSummary(rejected=0)
+    assert await stored_places(database) == {"1": (["india", "us"], False)}
+
+
 @pytest.mark.parametrize("markets", ["{uk}", "{us,uk}", "{NULL}"])
 async def test_the_database_refuses_an_unknown_market(database: Database, markets: str) -> None:
     board = await add(database, ORCHARD)
@@ -347,3 +434,48 @@ async def test_the_database_refuses_an_unknown_market(database: Database, market
                 text("UPDATE job_postings SET markets = CAST(:markets AS text[])"),
                 {"markets": markets},
             )
+
+
+async def rows_written_to_places(database: Database, read: BoardRead, placed: PlacedListing) -> int:
+    written: list[int] = []
+
+    def count(_connection: object, cursor: DBAPICursor, statement: str, *_: object) -> None:
+        if statement.startswith("UPDATE job_postings SET markets"):
+            written.append(cursor.rowcount)
+
+    event.listen(database.engine.sync_engine, "after_cursor_execute", count)
+    try:
+        await save(database, read, placed)
+    finally:
+        event.remove(database.engine.sync_engine, "after_cursor_execute", count)
+    assert written
+    return sum(written)
+
+
+async def test_only_postings_whose_places_differ_have_them_written_again(
+    database: Database,
+) -> None:
+    board = await add(database, ORCHARD)
+    await save(database, await start(database, board), listing("1", "2", places=IN_BOTH))
+
+    same = listing("1", "2", places=IN_BOTH)
+    other = listing("1", "2", places=ELSEWHERE)
+
+    assert await rows_written_to_places(database, await start(database, board), same) == 0
+    assert await rows_written_to_places(database, await start(database, board), other) == 2
+
+
+async def test_correcting_places_leaves_the_same_id_on_another_board_alone(
+    database: Database,
+) -> None:
+    first = await add(database, ORCHARD)
+    second = await add(database, JobBoardAddress(platform="ashby", name="example-orchard"))
+    await save(database, await start(database, first), listing("1", places=ELSEWHERE))
+    await save(database, await start(database, second), listing("1", places=UNREAD))
+
+    await save(database, await start(database, second), listing("1", places=IN_BOTH))
+
+    async with database.unit_of_work() as session:
+        records = await session.scalars(select(JobPostingRecord))
+        places = {it.board_id: (it.markets, it.has_unplaced_text) for it in records}
+    assert places == {first.id: ([], False), second.id: (["india", "us"], False)}

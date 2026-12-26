@@ -1,4 +1,5 @@
 import asyncio
+import threading
 from collections.abc import AsyncGenerator, Callable, Coroutine
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -25,13 +26,15 @@ from applywell.db.job_postings import (
 )
 from applywell.db.models import JobBoardRecord, JobPostingRecord
 from applywell.schemas.job_boards import JobBoard, JobBoardAddress, RefreshSummary
-from applywell.services import job_boards
+from applywell.schemas.job_places import JobPlaces
+from applywell.services import job_boards, job_places
 from applywell.services.job_board_links import UnsupportedSiteError
 from applywell.services.job_boards import (
     add_job_board_from_link,
     add_starter_boards,
     refresh_job_board,
 )
+from applywell.services.job_places import read_job_places
 from applywell.services.starter_companies import starter_companies
 from tests.conftest import eventually
 from tests.job_feeds import greenhouse_job
@@ -802,3 +805,121 @@ async def test_a_company_taken_off_the_list_keeps_its_board(
     assert await add_starter_boards(database=database, settings=settings) == 0
 
     assert await board_names(database) == stored
+
+
+PLACED_JOBS = (
+    greenhouse_job(1, location={"name": "Austin, TX; Pune"}),
+    greenhouse_job(2, location={"name": "Berlin"}),
+    greenhouse_job(3, location={"name": "Anywhere"}),
+    greenhouse_job(4, location=None),
+)
+
+
+async def assert_places_are_those_read(database: Database) -> None:
+    postings = await stored_postings(database)
+    assert postings.keys() == {"1", "2", "3", "4"}
+    for posting in postings.values():
+        places = read_job_places(tuple(posting.locations))
+        assert (posting.markets, posting.has_unplaced_text) == (
+            sorted(places.markets),
+            places.has_unplaced_text,
+        )
+    assert postings["1"].markets == ["india", "us"]
+
+
+async def add_by_link(database: Database, settings: Settings, handler: Handler) -> JobBoard:
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as http:
+        return await add_job_board_from_link(
+            "https://boards.greenhouse.io/example-orchard",
+            database=database,
+            http=http,
+            settings=settings,
+        )
+
+
+async def test_a_refresh_stores_the_places_of_each_posting(
+    database: Database, settings: Settings
+) -> None:
+    board_id = await add(database)
+
+    await refresh(database, settings, board_id, feed(*PLACED_JOBS))
+
+    await assert_places_are_those_read(database)
+
+
+async def test_adding_a_board_by_link_stores_the_places_of_each_posting(
+    database: Database, settings: Settings
+) -> None:
+    await add_by_link(database, settings, feed(*PLACED_JOBS))
+
+    await assert_places_are_those_read(database)
+
+
+async def test_a_better_reader_corrects_an_unchanged_posting_at_the_next_refresh(
+    database: Database, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    board_id = await add(database)
+    jobs = feed(greenhouse_job(1, location={"name": "Berlin"}))
+    await refresh(database, settings, board_id, jobs)
+    before = (await stored_postings(database))["1"]
+    assert (before.markets, before.has_unplaced_text) == ([], False)
+    better = JobPlaces(markets=frozenset({"india"}), has_unplaced_text=True)
+    monkeypatch.setattr(job_places, "read_job_places", lambda locations: better)
+
+    summary = await refresh(database, settings, board_id, jobs)
+
+    after = (await stored_postings(database))["1"]
+    assert summary == RefreshSummary(rejected=0)
+    assert (after.markets, after.has_unplaced_text) == (["india"], True)
+
+
+async def test_a_different_location_brings_its_places_with_it(
+    database: Database, settings: Settings
+) -> None:
+    board_id = await add(database)
+    await refresh(database, settings, board_id, feed(greenhouse_job(1)))
+
+    summary = await refresh(
+        database, settings, board_id, feed(greenhouse_job(1, location={"name": "Pune"}))
+    )
+
+    after = (await stored_postings(database))["1"]
+    assert summary == RefreshSummary(changed=1, rejected=0)
+    assert (after.markets, after.has_unplaced_text) == (["india"], False)
+
+
+@pytest.mark.parametrize("by_link", [False, True], ids=["refresh", "add by link"])
+async def test_the_loop_runs_and_no_session_is_held_while_places_are_read(
+    database: Database,
+    settings: Settings,
+    saver: Database,
+    monkeypatch: pytest.MonkeyPatch,
+    by_link: bool,
+) -> None:
+    board_id = None if by_link else await add(database)
+    loop = asyncio.get_running_loop()
+    reading = asyncio.Event()
+    release = threading.Event()
+    released: list[bool] = []
+
+    def held(locations: tuple[str, ...]) -> JobPlaces:
+        loop.call_soon_threadsafe(reading.set)
+        released.append(release.wait(5))
+        return read_job_places(locations)
+
+    monkeypatch.setattr(job_places, "read_job_places", held)
+    jobs = feed(greenhouse_job(1))
+    saving: asyncio.Task[object] = asyncio.create_task(
+        add_by_link(saver, settings, jobs)
+        if board_id is None
+        else refresh(saver, settings, board_id, jobs)
+    )
+
+    async with asyncio.timeout(5):
+        await reading.wait()
+        await saver.ping()
+    release.set()
+    await saving
+
+    assert released == [True]
+    assert (await stored_postings(database)).keys() == {"1"}
