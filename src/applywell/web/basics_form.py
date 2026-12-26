@@ -5,8 +5,6 @@ import phonenumbers
 from pydantic import ValidationError
 
 from applywell.schemas.profile import (
-    NAME_MAX_LENGTH,
-    SHORT_NAME_MAX_LENGTH,
     Basics,
     BasicsForm,
     ConfirmedFact,
@@ -16,6 +14,7 @@ from applywell.schemas.profile import (
     Phone,
     Residence,
 )
+from applywell.schemas.profile_text import NAME_MAX_LENGTH, SHORT_NAME_MAX_LENGTH
 from applywell.services.countries import dialing_codes
 from applywell.web.refused_form import TOO_LONG_TYPES, RefusedForm
 

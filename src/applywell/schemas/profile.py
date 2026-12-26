@@ -19,40 +19,21 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 from applywell.schemas.jobs import Workplace
+from applywell.schemas.profile_text import (
+    INVISIBLE_LETTERS,
+    NAME_MAX_LENGTH,
+    SHORT_NAME_MAX_LENGTH,
+    UNCLEANED_FACTOR,
+    ProfileModel,
+    clean_line,
+)
 
-NAME_MAX_LENGTH = 200
-SHORT_NAME_MAX_LENGTH = 100
 PHONE_MAX_LENGTH = 32
 EVIDENCE_MAX_LENGTH = 2000
 ROLES_MAX_COUNT = 10
 CITIES_MAX_COUNT = 20
 COMPANIES_TO_AVOID_MAX_COUNT = 100
-# Cleaning costs time, so what is far too long is refused before it, with room for what it removes.
-UNCLEANED_FACTOR = 4
-
-# Zero-width joiners change how Indic and Arabic-script names are written, so they stay.
-_JOINERS = "\u200c\u200d"
-_INVISIBLE_LETTERS = "\u115f\u1160\u3164\uffa0"
-_UNSTORABLE_CATEGORIES = frozenset({"Cc", "Cs", "Co", "Cn"})
 _PHONE_PUNCTUATION = " +()./-"
-
-
-def _refuse_unstorable(text: str) -> None:
-    if any(unicodedata.category(character) in _UNSTORABLE_CATEGORIES for character in text):
-        raise ValueError("has characters that cannot be stored")
-
-
-def _is_invisible(character: str) -> bool:
-    if character in _JOINERS:
-        return False
-    return character in _INVISIBLE_LETTERS or unicodedata.category(character) == "Cf"
-
-
-def _clean_line(text: str) -> str:
-    visible = "".join(character for character in text if not _is_invisible(character))
-    line = unicodedata.normalize("NFC", " ".join(visible.split()))
-    _refuse_unstorable(line)
-    return line
 
 
 def _require_letter(text: str) -> str:
@@ -79,7 +60,7 @@ _STORED_IN_ORDER = PlainSerializer(_in_order)
 def _shows(character: str) -> bool:
     return (
         unicodedata.category(character).startswith(("L", "N", "P", "S"))
-        and character not in _INVISIBLE_LETTERS
+        and character not in INVISIBLE_LETTERS
     )
 
 
@@ -97,7 +78,7 @@ def _clean_quote(text: str) -> str:
 
 
 def _to_e164(text: str, info: ValidationInfo[str | None]) -> str:
-    written = _clean_line(text)
+    written = clean_line(text)
     if not all(
         character.isdecimal()
         or character in _PHONE_PUNCTUATION
@@ -127,14 +108,14 @@ def _assigned_country(code: str) -> str:
 type PersonName = Annotated[
     str,
     StringConstraints(max_length=NAME_MAX_LENGTH * UNCLEANED_FACTOR),
-    AfterValidator(_clean_line),
+    AfterValidator(clean_line),
     AfterValidator(_require_letter),
     Field(max_length=NAME_MAX_LENGTH),
 ]
 type ShortName = Annotated[
     str,
     StringConstraints(max_length=SHORT_NAME_MAX_LENGTH * UNCLEANED_FACTOR),
-    AfterValidator(_clean_line),
+    AfterValidator(clean_line),
     AfterValidator(_require_letter),
     Field(max_length=SHORT_NAME_MAX_LENGTH),
 ]
@@ -188,10 +169,6 @@ def work_eligibility_kind(market: Market) -> WorkEligibilityKind:
             return "work_eligibility_india"
         case _:
             assert_never(market)
-
-
-class ProfileModel(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
 
 class FullName(ProfileModel):
