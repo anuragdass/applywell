@@ -23,6 +23,19 @@ UNRECEIVED = (
 REPLACED_MEANWHILE = (
     "Your resume was replaced meanwhile, so nothing was removed. The new file is shown here."
 )
+NOT_READ_REPLACED = (
+    "Your resume was replaced meanwhile, so nothing was read again. The new file is shown here."
+)
+NOT_READ_REMOVED = "Your resume was removed meanwhile, so nothing was read again."
+NOT_READ_OUTDATED = (
+    "This page was out of date, so nothing was read again. Your resume is shown here as it is now."
+)
+READ_AGAIN = "Read it again"
+READ_AGAIN_SAYS = (
+    "Reading it again keeps what you confirmed and replaces what you have not confirmed yet."
+)
+READ_AGAIN_NOT_COUNTED = "Reading it again could not be started. Try again in a moment."
+_TO_TRY_AGAIN = f"Choose “{READ_AGAIN}” to try once more."
 
 
 @dataclass(frozen=True)
@@ -95,19 +108,14 @@ def _reading_failure_sentence(failure: ReadingFailure) -> str:
                 "Check that it is your resume, or send another version."
             )
         case ReadingFailure.AI_UNUSABLE:
-            sentence = (
-                "The AI model did not give a usable answer. Send the file again to try once more."
-            )
+            sentence = f"The AI model did not give a usable answer. {_TO_TRY_AGAIN}"
         case ReadingFailure.INTERRUPTED_TOO_OFTEN:
-            sentence = (
-                "Reading was interrupted too many times. Send the file again to try once more."
-            )
+            sentence = f"Reading was interrupted too many times. {_TO_TRY_AGAIN}"
         case ReadingFailure.READING_TIMED_OUT:
-            sentence = "Reading it took longer than allowed. Send the file again to try once more."
+            sentence = f"Reading it took longer than allowed. {_TO_TRY_AGAIN}"
         case ReadingFailure.INTERNAL_ERROR:
             sentence = (
-                f"Something went wrong inside {PRODUCT_NAME}, not with your file. "
-                "Send the file again to try once more."
+                f"Something went wrong inside {PRODUCT_NAME}, not with your file. {_TO_TRY_AGAIN}"
             )
         case _:
             assert_never(failure)
@@ -119,13 +127,17 @@ def state_sentence(resume: ResumeSummary) -> str:
     return f"{sentence} {failure_sentence(resume.failure)}" if resume.failure else sentence
 
 
+def too_many_sentence(wait_seconds: float) -> str:
+    wait = in_minutes(wait_seconds)
+    return f"Too many files have been sent or read again. Try again in {wait}."
+
+
 def refusal_sentence(refused: UploadRefusedError) -> str:
     match refused.refusal:
         case UploadRefusal.BUSY:
             return f"{PRODUCT_NAME} is busy with other files. Choose your file again in a moment."
         case UploadRefusal.TOO_MANY:
-            wait = in_minutes(refused.retry_after_seconds or 0)
-            return f"Too many files have been sent. Try again in {wait}."
+            return too_many_sentence(refused.retry_after_seconds or 0)
         case UploadRefusal.NOT_COUNTED:
             return "The file was not saved. Choose it again in a moment."
         case UploadRefusal.TOO_LARGE:
