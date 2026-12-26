@@ -5,6 +5,7 @@ from zlib import crc32
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
+    Computed,
     DateTime,
     ForeignKey,
     Identity,
@@ -13,6 +14,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    case,
     column,
     false,
     func,
@@ -229,6 +231,10 @@ class JobBoardRecord(Base):
     unfinished_claims: Mapped[int] = mapped_column(server_default=text("0"))
 
 
+# A moment later than the last sight of the job is not believed. No clock: the order is stored.
+_PUBLICATION_BELIEVED = column("source_published_at") <= column("last_seen_at")
+
+
 class JobPostingRecord(Base):
     __tablename__ = "job_postings"
     __table_args__ = (
@@ -256,6 +262,24 @@ class JobPostingRecord(Base):
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    listed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        Computed(
+            case(
+                (_PUBLICATION_BELIEVED, column("source_published_at")),
+                else_=column("first_seen_at"),
+            ),
+            persisted=True,
+        ),
+    )
+
+
+Index(
+    "ix_job_postings_open_listed_at_id",
+    JobPostingRecord.listed_at,
+    JobPostingRecord.id,
+    postgresql_where=JobPostingRecord.closed_at.is_(None),
+)
 
 
 class JobDecisionRecord(Base):
