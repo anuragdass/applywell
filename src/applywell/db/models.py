@@ -29,7 +29,7 @@ from applywell.schemas.profile import (
     MARKETS,
     SINGLE_VALUE_KINDS,
     SKIPPABLE_KINDS,
-    WORK_ELIGIBILITY_KINDS,
+    USER_ONLY_KINDS,
 )
 from applywell.schemas.stored_resumes import FILE_NAME_MAX_LENGTH, RESUME_FAILURES
 
@@ -104,7 +104,7 @@ class ProfileFactRecord(Base):
             CheckConstraint(
                 or_(column("kind") != kind, column("source") == "user"), name=f"{kind}_from_user"
             )
-            for kind in WORK_ELIGIBILITY_KINDS
+            for kind in USER_ONLY_KINDS
         ),
         *(
             Index(

@@ -5,8 +5,8 @@ import phonenumbers
 from pydantic import ValidationError
 
 from applywell.schemas.profile import (
-    CITY_MAX_LENGTH,
     NAME_MAX_LENGTH,
+    SHORT_NAME_MAX_LENGTH,
     Basics,
     BasicsForm,
     ConfirmedFact,
@@ -31,7 +31,7 @@ MISSING = {
 }
 TOO_LONG = {
     "full_name": f"Use no more than {NAME_MAX_LENGTH} characters for your name.",
-    "city": f"Use no more than {CITY_MAX_LENGTH} characters for your city.",
+    "city": f"Use no more than {SHORT_NAME_MAX_LENGTH} characters for your city.",
 }
 UNUSABLE = {
     "full_name": "Enter your name in letters, as you would write it on an application.",

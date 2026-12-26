@@ -5,11 +5,13 @@ from uuid import UUID
 from applywell.db import profile_facts, skipped_questions
 from applywell.db.connection import Database
 from applywell.schemas.profile import (
+    JOB_PREFERENCES_KIND,
     BasicFact,
     Basics,
     ConfirmedFact,
     Fact,
     FactValue,
+    JobPreferences,
     Market,
     Markets,
     MissingBasics,
@@ -69,6 +71,25 @@ async def save_work_eligibility(
         await skipped_questions.add_skipped_questions(
             session, account_id, {work_eligibility_kind(market) for market in skipped}
         )
+
+
+async def save_job_preferences(
+    account_id: UUID, preferences: JobPreferences, *, database: Database
+) -> None:
+    async with database.unit_of_work() as session:
+        await profile_facts.save_user_fact(session, account_id, preferences)
+
+
+async def read_job_preferences(account_id: UUID, *, database: Database) -> JobPreferences | None:
+    confirmed = await read_confirmed_facts(account_id, database=database)
+    return _job_preferences(confirmed)
+
+
+async def should_ask_for_job_preferences(account_id: UUID, *, database: Database) -> bool:
+    async with database.consistent_reads() as session:
+        confirmed = await profile_facts.list_confirmed_facts(session, account_id)
+        skipped = await skipped_questions.list_skipped_questions(session, account_id)
+    return _job_preferences(confirmed) is None and JOB_PREFERENCES_KIND not in skipped.kinds
 
 
 async def propose_resume_facts(
@@ -142,6 +163,10 @@ async def find_work_eligibility_to_ask(
             if questions.answer_for(market) is None and market not in questions.skipped
         )
     )
+
+
+def _job_preferences(confirmed: Sequence[ConfirmedFact]) -> JobPreferences | None:
+    return next((fact.value for fact in confirmed if isinstance(fact.value, JobPreferences)), None)
 
 
 def _chosen_markets(confirmed: Sequence[ConfirmedFact]) -> tuple[Market, ...]:

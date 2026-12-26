@@ -21,6 +21,7 @@ from applywell.schemas.profile import (
     Fact,
     FactValue,
     FullName,
+    JobPreferences,
     Market,
     Markets,
     Phone,
@@ -40,11 +41,14 @@ from applywell.services.profile import (
     propose_resume_facts,
     read_confirmed_facts,
     read_facts_including_unconfirmed,
+    read_job_preferences,
     read_work_eligibility_questions,
     remove_fact,
     save_basics,
+    save_job_preferences,
     save_user_fact,
     save_work_eligibility,
+    should_ask_for_job_preferences,
     skip_questions,
 )
 from tests.conftest import (
@@ -63,7 +67,18 @@ VALUES: tuple[ProposableValue, ...] = (NAME, PHONE, RESIDENCE, MARKETS)
 US_ANSWER = WorkEligibility.for_market("us", authorized=False, needs_sponsorship=True)
 INDIA_ANSWER = WorkEligibility.for_market("india", authorized=True, needs_sponsorship=False)
 ANSWERS = (US_ANSWER, INDIA_ANSWER)
-TYPED_VALUES: tuple[FactValue, ...] = (*VALUES, *ANSWERS)
+PREFERENCES = JobPreferences(
+    roles=("C++ Developer", ".NET Engineer", "डेटा इंजीनियर"),
+    levels=frozenset({"senior", "entry", "lead"}),
+    workplaces=frozenset({"remote", "onsite", "hybrid"}),
+    cities=("Secretville", "Zürich"),
+    open_to_relocation=True,
+    companies_to_avoid=("Secret Company",),
+)
+OTHER_PREFERENCES = JobPreferences(
+    roles=("Gardener",), workplaces=frozenset({"onsite"}), open_to_relocation=False
+)
+TYPED_VALUES: tuple[FactValue, ...] = (*VALUES, *ANSWERS, PREFERENCES)
 
 
 @pytest.fixture
@@ -754,7 +769,7 @@ async def test_answers_saved_next_to_a_resume_proposal_do_not_deadlock(
         await asyncio.gather(*(write() for write in writers))
 
     assert set(await confirmed_values(database, account_id)) == set(ANSWERS)
-    assert len(await stored(database, account_id)) == len(TYPED_VALUES)
+    assert len(await stored(database, account_id)) == len((*VALUES, *ANSWERS))
 
 
 async def test_answers_stay_out_of_logs_and_reprs(
@@ -937,3 +952,112 @@ async def test_answers_and_skips_of_one_save_are_written_together(
     assert rolled_back == ("india", "us")
     assert await missing(database, account_id) == ("india",)
     assert await to_ask(database, account_id) == ()
+
+
+async def test_saved_preferences_are_read_back_and_replaced_by_the_next_save(
+    database: Database, account_id: UUID
+) -> None:
+    assert await read_job_preferences(account_id, database=database) is None
+
+    await save_job_preferences(account_id, PREFERENCES, database=database)
+    first = await read_job_preferences(account_id, database=database)
+    await save_job_preferences(account_id, OTHER_PREFERENCES, database=database)
+
+    assert first == PREFERENCES
+    assert await read_job_preferences(account_id, database=database) == OTHER_PREFERENCES
+    assert await confirmed_values(database, account_id) == [OTHER_PREFERENCES]
+
+
+async def test_preferences_that_say_the_same_change_nothing(
+    database: Database, account_id: UUID
+) -> None:
+    await save_job_preferences(account_id, PREFERENCES, database=database)
+    first = await stored(database, account_id)
+    respaced = PREFERENCES.model_dump() | {
+        "roles": ["C++  Developer ", ".NET Engineer", "डेटा इंजीनियर", "c++ developer"],
+        "levels": ["lead", "senior", "entry", "senior"],
+    }
+
+    await save_job_preferences(
+        account_id, JobPreferences.model_validate(respaced), database=database
+    )
+
+    assert await stored(database, account_id) == first
+
+
+async def test_roles_in_another_order_are_another_choice(
+    database: Database, account_id: UUID
+) -> None:
+    await save_job_preferences(account_id, PREFERENCES, database=database)
+    reordered = PREFERENCES.model_copy(update={"roles": PREFERENCES.roles[::-1]})
+
+    await save_job_preferences(account_id, reordered, database=database)
+
+    assert await read_job_preferences(account_id, database=database) == reordered
+
+
+@pytest.mark.parametrize(
+    ("steps", "asked", "kept"),
+    [
+        ((), True, None),
+        (("skip",), False, None),
+        (("save",), False, PREFERENCES),
+        (("skip", "save"), False, PREFERENCES),
+        (("save", "skip"), False, PREFERENCES),
+    ],
+)
+async def test_preferences_are_asked_for_until_answered_or_skipped(
+    database: Database,
+    account_id: UUID,
+    steps: tuple[str, ...],
+    asked: bool,
+    kept: JobPreferences | None,
+) -> None:
+    for step in steps:
+        if step == "skip":
+            await skip_questions(account_id, {"job_preferences"}, database=database)
+        else:
+            await save_job_preferences(account_id, PREFERENCES, database=database)
+
+    assert await should_ask_for_job_preferences(account_id, database=database) is asked
+    assert await read_job_preferences(account_id, database=database) == kept
+
+
+async def test_skipping_preferences_leaves_the_other_questions_as_they_were(
+    database: Database, account_id: UUID
+) -> None:
+    await save_user_fact(account_id, MARKETS, database=database)
+
+    await skip_questions(account_id, {"job_preferences"}, database=database)
+
+    assert await to_ask(database, account_id) == ("india", "us")
+
+
+async def test_one_account_never_sees_or_changes_anothers_preferences(
+    database: Database, account_id: UUID, other_id: UUID
+) -> None:
+    await save_job_preferences(account_id, PREFERENCES, database=database)
+
+    assert await read_job_preferences(other_id, database=database) is None
+    assert await should_ask_for_job_preferences(other_id, database=database)
+    await save_job_preferences(other_id, OTHER_PREFERENCES, database=database)
+    await skip_questions(other_id, {"job_preferences"}, database=database)
+
+    assert await read_job_preferences(account_id, database=database) == PREFERENCES
+    assert await read_job_preferences(other_id, database=database) == OTHER_PREFERENCES
+
+
+async def test_preferences_are_not_saved_for_a_deleted_account(database: Database) -> None:
+    with pytest.raises(AccountNotFoundError):
+        await save_job_preferences(uuid4(), PREFERENCES, database=database)
+
+
+async def test_preferences_stay_out_of_the_logs(
+    database: Database, account_id: UUID, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="sqlalchemy.engine")
+
+    await save_job_preferences(account_id, PREFERENCES, database=database)
+
+    assert "INSERT INTO profile_facts" in caplog.text
+    assert "Secret" not in caplog.text

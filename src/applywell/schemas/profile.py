@@ -11,17 +11,22 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    PlainSerializer,
     StrictBool,
     StringConstraints,
     ValidationInfo,
-    field_serializer,
 )
 from pydantic_core import PydanticCustomError
 
+from applywell.schemas.jobs import Workplace
+
 NAME_MAX_LENGTH = 200
-CITY_MAX_LENGTH = 100
+SHORT_NAME_MAX_LENGTH = 100
 PHONE_MAX_LENGTH = 32
 EVIDENCE_MAX_LENGTH = 2000
+ROLES_MAX_COUNT = 10
+CITIES_MAX_COUNT = 20
+COMPANIES_TO_AVOID_MAX_COUNT = 100
 # Cleaning costs time, so what is far too long is refused before it, with room for what it removes.
 _UNCLEANED_FACTOR = 4
 
@@ -54,6 +59,21 @@ def _require_letter(text: str) -> str:
     if not any(unicodedata.category(character).startswith("L") for character in text):
         raise ValueError("needs at least one letter")
     return text
+
+
+def _once(entries: tuple[str, ...]) -> tuple[str, ...]:
+    first_spellings: dict[str, str] = {}
+    for entry in entries:
+        first_spellings.setdefault(unicodedata.normalize("NFC", entry.casefold()), entry)
+    return tuple(first_spellings.values())
+
+
+def _in_order(chosen: frozenset[str]) -> list[str]:
+    return sorted(chosen)
+
+
+# One stored form for one set, so that the database can tell an unchanged value.
+_STORED_IN_ORDER = PlainSerializer(_in_order)
 
 
 def _shows(character: str) -> bool:
@@ -111,13 +131,33 @@ type PersonName = Annotated[
     AfterValidator(_require_letter),
     Field(max_length=NAME_MAX_LENGTH),
 ]
-type CityName = Annotated[
+type ShortName = Annotated[
     str,
-    StringConstraints(max_length=CITY_MAX_LENGTH * _UNCLEANED_FACTOR),
+    StringConstraints(max_length=SHORT_NAME_MAX_LENGTH * _UNCLEANED_FACTOR),
     AfterValidator(_clean_line),
     AfterValidator(_require_letter),
-    Field(max_length=CITY_MAX_LENGTH),
+    Field(max_length=SHORT_NAME_MAX_LENGTH),
 ]
+type Roles = Annotated[
+    tuple[ShortName, ...],
+    Field(max_length=ROLES_MAX_COUNT * _UNCLEANED_FACTOR),
+    AfterValidator(_once),
+    # Counted here, because before the entries are checked only the good ones are counted.
+    Field(min_length=1, max_length=ROLES_MAX_COUNT),
+]
+type Cities = Annotated[
+    tuple[ShortName, ...],
+    Field(max_length=CITIES_MAX_COUNT * _UNCLEANED_FACTOR),
+    AfterValidator(_once),
+    Field(max_length=CITIES_MAX_COUNT),
+]
+type CompaniesToAvoid = Annotated[
+    tuple[ShortName, ...],
+    Field(max_length=COMPANIES_TO_AVOID_MAX_COUNT * _UNCLEANED_FACTOR),
+    AfterValidator(_once),
+    Field(max_length=COMPANIES_TO_AVOID_MAX_COUNT),
+]
+type Level = Literal["intern", "entry", "mid", "senior", "lead", "manager", "director", "executive"]
 type CountryCode = Annotated[
     str,
     StringConstraints(strip_whitespace=True, to_upper=True),
@@ -136,7 +176,8 @@ type Market = Literal["us", "india"]
 type FactSource = Literal["user", "resume"]
 type WorkEligibilityKind = Literal["work_eligibility_us", "work_eligibility_india"]
 type ResumeQuestion = Literal["resume"]
-type SkippableKind = WorkEligibilityKind | ResumeQuestion
+type JobPreferencesKind = Literal["job_preferences"]
+type SkippableKind = WorkEligibilityKind | ResumeQuestion | JobPreferencesKind
 
 
 def work_eligibility_kind(market: Market) -> WorkEligibilityKind:
@@ -169,18 +210,13 @@ class Phone(ProfileModel):
 
 class Residence(ProfileModel):
     kind: Literal["residence"] = "residence"
-    city: CityName = Field(repr=False)
+    city: ShortName = Field(repr=False)
     country: CountryCode = Field(repr=False)
 
 
 class Markets(ProfileModel):
     kind: Literal["markets"] = "markets"
-    markets: frozenset[Market] = Field(repr=False, min_length=1)
-
-    # One stored form for one set, so that the database can tell an unchanged value.
-    @field_serializer("markets")
-    def _in_order(self, markets: frozenset[Market]) -> list[Market]:
-        return sorted(markets)
+    markets: Annotated[frozenset[Market], _STORED_IN_ORDER] = Field(repr=False, min_length=1)
 
 
 class WorkEligibility(ProfileModel):
@@ -197,15 +233,29 @@ class WorkEligibility(ProfileModel):
         )
 
 
+class JobPreferences(ProfileModel):
+    kind: JobPreferencesKind = "job_preferences"
+    roles: Roles = Field(repr=False)
+    levels: Annotated[frozenset[Level], _STORED_IN_ORDER] = Field(default=frozenset(), repr=False)
+    workplaces: Annotated[frozenset[Workplace], _STORED_IN_ORDER] = Field(repr=False, min_length=1)
+    cities: Cities = Field(default=(), repr=False)
+    open_to_relocation: StrictBool = Field(repr=False)
+    companies_to_avoid: CompaniesToAvoid = Field(default=(), repr=False)
+
+
 type _ResumeReadable = FullName | Phone | Residence | Markets
 type ProposableValue = Annotated[_ResumeReadable, Field(discriminator="kind")]
-type FactValue = Annotated[_ResumeReadable | WorkEligibility, Field(discriminator="kind")]
+type FactValue = Annotated[
+    _ResumeReadable | WorkEligibility | JobPreferences, Field(discriminator="kind")
+]
 
 MARKETS: Final[tuple[Market, ...]] = get_args(Market.__value__)
 WORK_ELIGIBILITY_KINDS: Final = tuple(map(work_eligibility_kind, MARKETS))
-SINGLE_VALUE_KINDS: Final = ("full_name", "phone", "residence", "markets", *WORK_ELIGIBILITY_KINDS)
+JOB_PREFERENCES_KIND: Final[JobPreferencesKind] = "job_preferences"
+USER_ONLY_KINDS: Final = (*WORK_ELIGIBILITY_KINDS, JOB_PREFERENCES_KIND)
+SINGLE_VALUE_KINDS: Final = ("full_name", "phone", "residence", "markets", *USER_ONLY_KINDS)
 RESUME_QUESTION: Final[ResumeQuestion] = "resume"
-SKIPPABLE_KINDS: Final = (*WORK_ELIGIBILITY_KINDS, RESUME_QUESTION)
+SKIPPABLE_KINDS: Final = (*USER_ONLY_KINDS, RESUME_QUESTION)
 
 
 class BasicsForm(BaseModel):
