@@ -256,3 +256,15 @@ class JobPostingRecord(Base):
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class JobDecisionRecord(Base):
+    __tablename__ = "job_decisions"
+    __table_args__ = (CheckConstraint("decision IN ('apply', 'skip')", name="known_decision"),)
+
+    account_id: Mapped[UUID] = mapped_column(
+        ForeignKey(AccountRecord.id, ondelete="CASCADE"), primary_key=True
+    )
+    posting_id: Mapped[UUID] = mapped_column(ForeignKey(JobPostingRecord.id), primary_key=True)
+    decision: Mapped[str] = mapped_column(String(5))
+    decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
