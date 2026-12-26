@@ -194,7 +194,7 @@ async def test_removing_a_file_replaced_meanwhile_keeps_the_new_one_and_says_so(
 
 async def test_nothing_is_said_of_a_new_file_when_none_is_stored(app: RunningApp) -> None:
     async with app.signed_in_client() as (client, _):
-        page = shown((await client.get(f"{PATH}?replaced=1")).text)
+        page = shown((await client.get(f"{PATH}?notice=not_removed")).text)
 
     assert REPLACED_MEANWHILE not in page
 
@@ -608,7 +608,9 @@ async def test_an_account_may_send_only_so_many_files_refused_ones_included(
             another = await send_file(other, other_token)
 
         assert (third.status_code, another.status_code) == (303, 303)
-        assert_refused(fourth, "Too many files have been sent. Try again in 60 minutes.", 429)
+        assert_refused(
+            fourth, "Too many files have been sent or read again. Try again in 60 minutes.", 429
+        )
         assert 3500 < int(fourth.headers["Retry-After"]) <= 3600
         kept = await stored(app)
         assert kept is not None
@@ -724,7 +726,8 @@ async def test_every_other_path_keeps_the_small_body_limit(app: RunningApp) -> N
         }
         other_method = await client.put(PATH, content=larger)
 
-    assert {"/login", "/signup", "/setup/basics", f"{PATH}/remove", PATH} <= paths
+    changes = {f"{PATH}/remove", f"{PATH}/read-again", PATH}
+    assert {"/login", "/signup", "/setup/basics"} | changes <= paths
     assert {path for path, status in refused.items() if status != 413} == {
         PATH,
         JOB_PREFERENCES.path,

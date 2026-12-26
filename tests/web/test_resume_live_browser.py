@@ -5,6 +5,7 @@ import pytest
 from playwright.async_api import (
     BrowserContext,
     FilePayload,
+    FloatRect,
     Page,
     Route,
     ViewportSize,
@@ -19,10 +20,22 @@ from applywell.db.models import ResumeRecord
 from applywell.db.resumes import remove_resume
 from applywell.schemas.llm import Provider
 from applywell.schemas.stored_resumes import ResumeState
+from applywell.services.profile import (
+    confirm_fact,
+    read_confirmed_facts,
+    read_facts_including_unconfirmed,
+)
 from applywell.services.resume_facts import NoFactsFoundError
 from applywell.services.resume_reading import read_claimed_resume
 from applywell.services.resumes import keep_resume
-from applywell.web.resume_wording import FIRST_FILE, NEW_FILE, REPLACED_MEANWHILE, STATE_SENTENCES
+from applywell.web.resume_wording import (
+    FIRST_FILE,
+    NEW_FILE,
+    READ_AGAIN,
+    READ_AGAIN_SAYS,
+    REPLACED_MEANWHILE,
+    STATE_SENTENCES,
+)
 from tests.conftest import eventually
 from tests.services.reading_samples import ANSWER, FILES, ITEMS
 from tests.services.resume_facts.fake_model import UseModel, items_reply, reply
@@ -481,3 +494,129 @@ async def test_without_scripts_the_page_says_to_reload(app: RunningApp) -> None:
         assert "Reload this page later" in said
         await expect(page.get_by_text("This page updates by itself.")).to_be_hidden()
         await chromium.close()
+
+
+async def test_a_read_resume_is_read_again_from_the_page(
+    app: RunningApp, browser: BrowserContext, use_model: UseModel
+) -> None:
+    await app.complete_basics()
+    await keep(app)
+    await read(app, use_model)
+    account_id = await account_of(app)
+    database = app.context.database
+    offered = await read_facts_including_unconfirmed(account_id, database=database)
+    chosen = next(fact for fact in offered if fact.value.kind == "skill")
+    await confirm_fact(account_id, chosen.id, database=database)
+    confirmed = await read_confirmed_facts(account_id, database=database)
+    page = await open_resume_page(browser, app.url)
+    await page.set_viewport_size(ViewportSize(width=320, height=640))
+    await open_streams(app, 1)
+    button = page.get_by_role("button", name=READ_AGAIN)
+    await expect(button).to_have_accessible_description(READ_AGAIN_SAYS)
+    assert await page.evaluate(SIDEWAYS) == 0
+
+    await button.focus()
+    await page.keyboard.press("Enter")
+
+    status = page.locator("#stored-resume [data-announce]")
+    await expect(status).to_have_text(WAITING)
+    await expect(button).to_have_count(0)
+    await page.evaluate("window.loaded = true")
+    await open_streams(app, 1)
+
+    async def while_reading() -> None:
+        await expect(status).to_have_text(BEING_READ)
+
+    await read(app, use_model, while_reading)
+
+    await expect(status).to_have_text(READ)
+    await expect(button).to_be_visible()
+    assert await page.evaluate("window.loaded")
+    facts = await read_facts_including_unconfirmed(account_id, database=database)
+    assert await read_confirmed_facts(account_id, database=database) == confirmed
+    earlier = {fact.id for fact in offered}
+    assert earlier.isdisjoint(fact.id for fact in facts if not fact.confirmed_at)
+    assert len(facts) == len(offered)
+
+
+async def test_a_resume_is_read_again_without_scripts(app: RunningApp, use_model: UseModel) -> None:
+    await app.complete_basics()
+    await keep(app)
+    await read(app, use_model)
+    async with async_playwright() as playwright:
+        chromium = await playwright.chromium.launch()
+        page = await chromium.new_page(java_script_enabled=False)
+        await page.goto(f"{app.url}/login")
+        await fill_access_form(page)
+        await press(page, "Sign in")
+        await page.goto(f"{app.url}{PATH}")
+
+        await press(page, READ_AGAIN)
+
+        await expect(page).to_have_url(f"{app.url}{PATH}")
+        await expect(page.locator("#stored-resume [data-announce]")).to_have_text(WAITING)
+        await chromium.close()
+
+
+async def test_a_live_refresh_leaves_the_focus_on_the_button(
+    app: RunningApp, browser: BrowserContext, use_model: UseModel
+) -> None:
+    await app.complete_basics()
+    await keep(app)
+    await read(app, use_model)
+    page = await open_resume_page(browser, app.url)
+    await open_streams(app, 1)
+    button = page.get_by_role("button", name=READ_AGAIN)
+    await button.focus()
+    await button.evaluate("(element) => { element.dataset.before = 'true'; }")
+
+    await page.locator("#resume-news").dispatch_event("sse:refresh")
+
+    await expect(page.locator("[data-before]")).to_have_count(0)
+    await expect(button).to_be_focused()
+    await page.keyboard.press("Enter")
+    await expect(page.locator("#stored-resume [data-announce]")).to_have_text(WAITING)
+
+
+async def test_continue_stays_where_it_is_when_a_reading_finishes(
+    app: RunningApp, browser: BrowserContext, use_model: UseModel
+) -> None:
+    await app.complete_basics()
+    await keep(app)
+    page = await open_resume_page(browser, app.url)
+    await open_streams(app, 1)
+    status = page.locator("#stored-resume [data-announce]")
+    onward = page.get_by_role("link", name="Continue")
+    seen: list[FloatRect | None] = []
+
+    async def while_reading() -> None:
+        await expect(status).to_have_text(BEING_READ)
+        seen.append(await onward.bounding_box())
+
+    await read(app, use_model, while_reading)
+    await expect(status).to_have_text(READ)
+    await expect(page.get_by_role("button", name=READ_AGAIN)).to_be_visible()
+
+    assert seen[0] == await onward.bounding_box()
+
+
+async def test_the_focus_stays_on_the_button_when_the_page_reconnects(
+    quiet_app: RunningApp, browser: BrowserContext, use_model: UseModel
+) -> None:
+    await quiet_app.complete_basics()
+    await keep(quiet_app)
+    await read(quiet_app, use_model)
+    async with TcpLink("127.0.0.1", quiet_app.port) as link:
+        page = await open_resume_page(browser, f"http://127.0.0.1:{link.port}")
+        await open_streams(quiet_app, 1)
+        button = page.get_by_role("button", name=READ_AGAIN)
+        await button.focus()
+        await button.evaluate("(element) => { element.dataset.before = 'true'; }")
+
+        link.cut()
+        await expect(page.get_by_text("Lost contact with")).to_be_visible()
+        await link.restore()
+
+        await expect(page.get_by_text("Lost contact with")).to_be_hidden()
+        await expect(page.locator("[data-before]")).to_have_count(0)
+        await expect(button).to_be_focused()

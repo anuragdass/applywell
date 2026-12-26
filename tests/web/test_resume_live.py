@@ -86,7 +86,9 @@ async def test_an_update_replaces_only_what_it_says_of_a_resume_already_shown(
     )
     assert "mine.pdf" in update.text
     assert "could not read it" in update.text
-    for untouched in ("<form", "<section", "<details", "resume-shown", "Reload this page"):
+    assert update.text.count("<form") == 1
+    assert 'id="resume-read-again-form"' in update.text
+    for untouched in ("<section", "<details", "resume-shown", "Reload this page"):
         assert untouched not in update.text
 
 
