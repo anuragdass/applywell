@@ -107,6 +107,24 @@ def test_a_form_carries_its_token_and_what_a_person_typed_cannot_break_it() -> N
     assert "<b" not in page
 
 
+def test_a_hidden_field_carries_its_value_and_what_a_script_reads_from_it() -> None:
+    typed = "\"><b id='note'>&"
+    page = environment.from_string(
+        '{% import "macros/forms.html" as forms %}'
+        '{{ forms.hidden_field("shown", typed, attributes={"id": "shown", "data-label": typed}) }}'
+    ).render(typed=typed)
+
+    [field] = elements(page)
+    assert field.tag == "input"
+    assert field.attributes == {
+        "type": "hidden",
+        "name": "shown",
+        "value": typed,
+        "id": "shown",
+        "data-label": typed,
+    }
+
+
 @pytest.mark.parametrize(
     ("call", "expected"),
     [
