@@ -1,7 +1,7 @@
 """The profile facts that a person's work and study give, one value per thing."""
 
 import unicodedata
-from typing import Annotated, Literal, Self
+from typing import Annotated, Final, Literal, Self
 from urllib.parse import urlsplit
 
 from pydantic import AfterValidator, Field, StrictBool, StringConstraints, model_validator
@@ -150,3 +150,5 @@ class Link(ProfileModel):
 
 
 type CareerValue = Job | Education | Skill | Certification | Language | Link
+
+CAREER_KINDS: Final = ("job", "education", "skill", "certification", "language", "link")

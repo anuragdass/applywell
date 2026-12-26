@@ -70,18 +70,30 @@ async def find_password_account(
     return PasswordAccount(account=Account.model_validate(record), password_hash=password_hash)
 
 
-async def lock_account(session: AsyncSession, account_id: UUID) -> bool:
+async def lock_account(
+    session: AsyncSession, account_id: UUID, *, one_at_a_time: bool = False
+) -> bool:
     # A deletion takes the account before what belongs to it; any other order can deadlock.
+    # Without `read` this is FOR NO KEY UPDATE, which holds back only others that ask for it.
     locked = await session.scalar(
         select(AccountRecord.id)
         .where(AccountRecord.id == account_id)
-        .with_for_update(read=True, key_share=True)
+        .with_for_update(read=not one_at_a_time, key_share=True)
     )
     return locked is not None
 
 
-async def require_account(session: AsyncSession, account_id: UUID) -> None:
-    if not await lock_account(session, account_id):
+async def require_account(
+    session: AsyncSession, account_id: UUID, *, one_at_a_time: bool = False
+) -> None:
+    if not await lock_account(session, account_id, one_at_a_time=one_at_a_time):
+        raise AccountNotFoundError("the account no longer exists")
+
+
+async def require_existing_account(session: AsyncSession, account_id: UUID) -> None:
+    # Takes no lock: inside one snapshot, locking an account that is being deleted fails.
+    found = await session.scalar(select(AccountRecord.id).where(AccountRecord.id == account_id))
+    if found is None:
         raise AccountNotFoundError("the account no longer exists")
 
 

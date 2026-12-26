@@ -9,13 +9,13 @@ from sqlalchemy import exc
 from applywell.db.connection import Database
 from applywell.schemas.profile import Basics, Fact, FullName, Phone, ProposedFact
 from applywell.services.profile import (
-    propose_resume_facts,
     read_facts_including_unconfirmed,
     save_basics,
     save_user_fact,
 )
 from applywell.web.basics_form import CHOOSE_COUNTRY, CHOOSE_MARKET, CHOOSE_PHONE_CODE, MISSING
 from applywell.web.routes import setup
+from tests.proposed_facts import propose_facts
 from tests.web.conftest import BASICS, EMAIL, RunningApp
 from tests.web.markup import element, elements
 from tests.web.test_account_isolation import OTHER_EMAIL, delete_account
@@ -254,7 +254,7 @@ async def test_a_proposal_from_a_resume_neither_completes_basics_nor_fills_the_f
 ) -> None:
     account_id = await app.create_account()
     values = (BASICS.full_name, BASICS.residence, BASICS.phone, BASICS.markets)
-    await propose_resume_facts(
+    await propose_facts(
         account_id,
         [ProposedFact(value=value, evidence="Invented quote") for value in values],
         database=app.context.database,

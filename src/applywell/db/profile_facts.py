@@ -1,4 +1,4 @@
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -8,6 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.db.accounts import require_account
 from applywell.db.models import ProfileFactRecord
+from applywell.schemas.career import CAREER_KINDS
+from applywell.schemas.career_facts import CertainConfirmation
 from applywell.schemas.profile import (
     SINGLE_VALUE_KINDS,
     ConfirmedFact,
@@ -164,6 +166,41 @@ async def confirm_fact(
             "source": "user",
             "evidence": None,
         },
+    )
+
+
+async def confirm_certain_facts(
+    session: AsyncSession, account_id: UUID, fact_ids: Collection[UUID]
+) -> CertainConfirmation:
+    await require_account(session, account_id)
+    # Locked in the order facts are written in, so that a new reading and this cannot deadlock.
+    result = await session.execute(
+        select(
+            ProfileFactRecord.id,
+            ProfileFactRecord.confirmed_at.is_not(None),
+            func.cardinality(ProfileFactRecord.doubts) > 0,
+        )
+        .where(
+            ProfileFactRecord.account_id == account_id,
+            ProfileFactRecord.id.in_(fact_ids),
+            ProfileFactRecord.kind.in_(CAREER_KINDS),
+        )
+        .order_by(ProfileFactRecord.kind, ProfileFactRecord.id)
+        .with_for_update()
+    )
+    found = result.all()
+    certain = [fact_id for fact_id, confirmed, doubted in found if not confirmed and not doubted]
+    doubted_count = sum(1 for _, _, doubted in found if doubted)
+    await session.execute(
+        update(ProfileFactRecord)
+        .where(ProfileFactRecord.id.in_(certain))
+        .values(confirmed_at=func.now(), updated_at=func.now()),
+        execution_options={"synchronize_session": False},
+    )
+    return CertainConfirmation(
+        confirmed=len(found) - doubted_count,
+        doubted=doubted_count,
+        gone=len(set(fact_ids)) - len(found),
     )
 
 

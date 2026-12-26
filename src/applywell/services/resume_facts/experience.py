@@ -13,6 +13,7 @@ from applywell.schemas.resume_facts import (
     FactPart,
     PositionFact,
 )
+from applywell.services.comparable_text import comparison_key
 from applywell.services.resume_facts.bullets import (
     BulletFinder,
     JobBullets,
@@ -28,7 +29,7 @@ from applywell.services.resume_facts.dates import (
 )
 from applywell.services.resume_facts.entries import Entries
 from applywell.services.resume_facts.proof import Proof, unique
-from applywell.services.resume_facts.text_index import Span, comparison_key, wraps
+from applywell.services.resume_facts.text_index import Span, wraps
 from applywell.services.resume_facts.wording import may_include_place
 from applywell.services.resume_text.cleaning import GAP
 
