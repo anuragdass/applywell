@@ -18,6 +18,9 @@
         <li>
           {{ ui.nav_link("Overview", "/", icon_name="layout-dashboard", current=request.url.path == "/") }}
         </li>
+        <li>
+          {{ ui.nav_link("Jobs", "/jobs", icon_name="inbox", current=request.url.path == "/jobs" or request.url.path.startswith("/jobs/")) }}
+        </li>
       </ul>
     </nav>
     {% call forms.form("sign-out-form", "/logout", session_csrf_token, class="sidebar__account", attributes={"data-ends-live-updates": ""}) %}

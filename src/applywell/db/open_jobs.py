@@ -1,12 +1,12 @@
 from collections.abc import Sequence
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, exists, func, or_, select, tuple_
+from sqlalchemy import ColumnElement, and_, exists, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.db.job_decisions import counting_decision_of
 from applywell.db.models import JOB_PUBLISHED_AT, JobBoardRecord, JobPostingRecord
-from applywell.schemas.open_jobs import ListedJob, OpenJob, OpenJobsPosition
+from applywell.schemas.open_jobs import JobSummary, ListedJob, OpenJobsPosition
 from applywell.schemas.profile import Market
 
 
@@ -29,32 +29,50 @@ async def list_open_jobs(
     after: OpenJobsPosition | None,
     limit: int,
 ) -> tuple[ListedJob, ...]:
+    conditions = list(_open_and_undecided(account_id, markets))
+    if after is not None:
+        conditions.append(
+            tuple_(JobPostingRecord.listed_at, JobPostingRecord.id)
+            < (after.listed_at, after.job_id)
+        )
+    return await _read_jobs(session, markets, conditions, limit=limit)
+
+
+async def find_job(
+    session: AsyncSession, job_id: UUID, markets: Sequence[Market]
+) -> JobSummary | None:
+    found = await _read_jobs(session, markets, (JobPostingRecord.id == job_id,), limit=1)
+    return found[0].job if found else None
+
+
+async def _read_jobs(
+    session: AsyncSession,
+    markets: Sequence[Market],
+    conditions: Sequence[ColumnElement[bool]],
+    *,
+    limit: int,
+) -> tuple[ListedJob, ...]:
     query = (
         select(
             JobPostingRecord.id,
             JobPostingRecord.title,
             func.coalesce(JobBoardRecord.company, JobPostingRecord.company).label("company"),
             JobPostingRecord.locations,
-            (~_in_any_of(markets)).label("place_unclear"),
+            and_(JobPostingRecord.has_unplaced_text, ~_in_any_of(markets)).label("place_unclear"),
             JobPostingRecord.workplace,
             JOB_PUBLISHED_AT.label("published_at"),
             JobPostingRecord.url,
             JobPostingRecord.listed_at,
         )
         .join(JobBoardRecord, JobBoardRecord.id == JobPostingRecord.board_id)
-        .where(*_open_and_undecided(account_id, markets))
+        .where(*conditions)
         .order_by(JobPostingRecord.listed_at.desc(), JobPostingRecord.id.desc())
         .limit(limit)
     )
-    if after is not None:
-        query = query.where(
-            tuple_(JobPostingRecord.listed_at, JobPostingRecord.id)
-            < (after.listed_at, after.job_id)
-        )
     rows = await session.execute(query)
     return tuple(
         ListedJob(
-            job=OpenJob(
+            job=JobSummary(
                 id=row.id,
                 title=row.title,
                 company=row.company,

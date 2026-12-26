@@ -21,7 +21,7 @@ from applywell.schemas.resumes import MEBIBYTE
 from applywell.web.design_tokens import READABLE_TEXT, VISIBLE_EDGE
 from tests.conftest import eventually
 from tests.tcp_link import TcpLink
-from tests.web.conftest import RunningApp
+from tests.web.conftest import RunningApp, after_the_quiet_moment
 from tests.web.test_browser import MEASURE_CONTRAST
 from tests.web.test_fields_browser import SIDEWAYS, STICKING_OUT, TWICE_AS_LARGE
 from tests.web.upload_site import ANSWER_LIMIT_MS, UploadSite, running_upload_site
@@ -310,6 +310,7 @@ async def test_a_refusal_reads_the_same_from_the_browser_and_from_the_server(
     site.answer = "save"
     await field(page).set_input_files(SMALL)
     await expect(error).to_have_count(0)
+    await after_the_quiet_moment(page)
     await send(page).click()
     await expect(page.locator("#saved")).to_be_visible()
 
