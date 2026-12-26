@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 StructuredOutputMethod = Literal["function_calling", "json_mode", "json_schema"]
+ReasoningEffort = Literal["low", "medium", "high"]
 
 
 class Provider(StrEnum):

@@ -29,6 +29,7 @@ from applywell.clients.chat_model import (
     LOGGERS_THAT_RECORD_PROMPTS,
     AiNotConfiguredError,
     CandidateModel,
+    CutOffAnswerError,
     InvalidModelAnswerError,
     ModelInputError,
     ModelProviderError,
@@ -452,6 +453,7 @@ async def test_an_answer_that_may_be_cut_off_is_refused_by_every_method(
         await model.ainvoke(PROMPT)
 
     assert len(server.requests) == 1
+    assert isinstance(raised.value, CutOffAnswerError) is (finish == "cut")
     assert WRITTEN not in everything_an_error_carries(raised.value)
 
 
@@ -469,7 +471,7 @@ async def test_an_openai_model_on_the_responses_api_is_held_to_the_same_rule(
 
     assert await model.ainvoke(PROMPT) == Job(title="Baker")
     server.finish = "incomplete"
-    with pytest.raises(InvalidModelAnswerError):
+    with pytest.raises(CutOffAnswerError):
         await model.ainvoke(PROMPT)
 
     assert all(request.path.endswith("/responses") for request in server.requests)
@@ -482,8 +484,10 @@ async def test_a_filtered_answer_is_refused_by_every_method(
     server.finish = "SAFETY" if provider == "google_genai" else "content_filter"
     model = against(monkeypatch, server, provider, LLM_STRUCTURED_OUTPUT_METHOD=method)
 
-    with pytest.raises(InvalidModelAnswerError):
+    with pytest.raises(InvalidModelAnswerError) as raised:
         await model.ainvoke(PROMPT)
+
+    assert not isinstance(raised.value, CutOffAnswerError)
 
 
 @pytest.mark.parametrize(("provider", "method"), EVERY_METHOD)

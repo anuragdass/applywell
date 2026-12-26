@@ -13,7 +13,12 @@ from pydantic import (
 from pydantic_core import ErrorDetails
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
-from applywell.schemas.llm import PROVIDERS_WITHOUT_JSON_MODE, ModelChoice, StructuredOutputMethod
+from applywell.schemas.llm import (
+    PROVIDERS_WITHOUT_JSON_MODE,
+    ModelChoice,
+    ReasoningEffort,
+    StructuredOutputMethod,
+)
 from applywell.schemas.mail import Mailbox, SmtpSecurity, parse_mailbox
 from applywell.schemas.resumes import ResumeLimits
 
@@ -161,6 +166,8 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = Field(default=60, ge=1, le=600)
     llm_max_retries: int = Field(default=2, ge=0, le=10)
     llm_temperature: float | None = Field(default=None, ge=0, le=2)
+    llm_max_output_tokens: int | None = Field(default=None, ge=256, le=131_072)
+    llm_reasoning_effort: ReasoningEffort | None = None
 
     @field_validator("allowed_hosts", mode="before")
     @classmethod

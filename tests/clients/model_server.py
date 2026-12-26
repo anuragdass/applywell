@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socket import socket
 from typing import Literal, override
 
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel, Field, TypeAdapter
 
 NORMAL_FINISH = "normal"
 DRIP_INTERVAL_SECONDS = 0.1
@@ -20,6 +20,7 @@ class SentRequest(BaseModel):
     credentials: dict[str, str]
     response_format: object = None
     temperature: float | None = None
+    body: dict[str, object] = Field(default_factory=dict)
 
 
 @dataclass
@@ -29,6 +30,7 @@ class ModelServer:
     refusal: str | None = None
     tool_name: str = "Job"
     status: int = 200
+    later_statuses: list[int] = field(default_factory=list)
     error: dict[str, object] = field(default_factory=lambda: {"message": "broken"})
     headers: list[tuple[str, str]] = field(default_factory=list)
     behaviour: Literal["reply", "drip", "hang_up"] = "reply"
@@ -95,7 +97,9 @@ class ModelServer:
         elif offers_tools:
             item = {"type": "function_call", "id": "fc", "call_id": "t", "status": status}
             item |= {"name": self.tool_name, "arguments": self.answer}
+        incomplete = {"reason": "max_output_tokens"} if status == "incomplete" else None
         return {
+            "incomplete_details": incomplete,
             "id": "r",
             "object": "response",
             "created_at": 1,
@@ -178,6 +182,7 @@ def model_server() -> Generator[ModelServer]:
                     credentials=credentials,
                     response_format=body.get("response_format"),
                     temperature=_temperature(body),
+                    body=body,
                 )
             )
             time.sleep(server.delay_seconds)
@@ -194,6 +199,8 @@ def model_server() -> Generator[ModelServer]:
             for name, value in server.headers:
                 self.send_header(name, value)
             self.end_headers()
+            if server.later_statuses:
+                server.status = server.later_statuses.pop(0)
             if server.behaviour == "drip":
                 self.drip(data)
             else:

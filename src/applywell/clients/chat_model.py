@@ -23,7 +23,12 @@ from pydantic import BaseModel, ValidationError
 
 from applywell.clients.provider_limits import provider_limit, refuses_the_key
 from applywell.config import Settings
-from applywell.schemas.llm import ModelChoice, Provider, StructuredOutputMethod
+from applywell.schemas.llm import (
+    ModelChoice,
+    Provider,
+    ReasoningEffort,
+    StructuredOutputMethod,
+)
 
 LOGGERS_THAT_RECORD_PROMPTS = (
     "anthropic",
@@ -42,9 +47,20 @@ NORMAL_FINISHES = {
     Provider.OPENROUTER: ("finish_reason", frozenset({"stop", "tool_calls"})),
     Provider.OLLAMA: ("done_reason", frozenset({"stop"})),
 }
-UNFINISHED_ANSWER_ERROR_NAMES = frozenset(
-    {"ContentFilterFinishReasonError", "LengthFinishReasonError"}
-)
+CUT_OFF_FINISHES = {
+    Provider.GROQ: ("finish_reason", "length"),
+    Provider.GOOGLE_GENAI: ("finish_reason", "MAX_TOKENS"),
+    # Set for both of its APIs, which word their own reasons differently.
+    Provider.OPENAI: ("normalized_finish_reason", "length"),
+    Provider.ANTHROPIC: ("stop_reason", "max_tokens"),
+    Provider.OPENROUTER: ("finish_reason", "length"),
+    Provider.OLLAMA: ("done_reason", "length"),
+}
+CUT_OFF_ERROR_NAME = "LengthFinishReasonError"
+# Groq and OpenAI can refuse a cut answer with HTTP 400, and only these words say why.
+GROQ_CUT_OFF_SENTENCE = "max completion tokens reached before generating a valid document"
+CUT_OFF_MESSAGES = (GROQ_CUT_OFF_SENTENCE, "max_tokens or model output limit was reached")
+UNFINISHED_ANSWER_ERROR_NAMES = frozenset({"ContentFilterFinishReasonError"})
 TIMEOUT_ERRORS = (TimeoutError, httpx.TimeoutException, httpx2.TimeoutException)
 NETWORK_ERRORS = (ConnectionError, TimeoutError, httpx.TransportError, httpx2.TransportError)
 # Models that can be asked to hold to a schema. The answer can still be refused as malformed.
@@ -53,6 +69,12 @@ STRICT_SCHEMA_MODELS = {
 }
 # Others have models that refuse the parameter, so they get one only from LLM_TEMPERATURE.
 PROVIDERS_THAT_TAKE_A_TEMPERATURE = frozenset({Provider.GROQ, Provider.OLLAMA})
+# Groq allows 1,024 tokens unless asked for more; the others allow as much as their model can give.
+PROVIDERS_WITH_LITTLE_ROOM_BY_DEFAULT = frozenset({Provider.GROQ})
+# LangChain's model profiles name no reasoning effort levels for Groq; its API reference does.
+GROQ_MODELS_THAT_TAKE_A_REASONING_EFFORT = frozenset(
+    {"openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"}
+)
 RETRY_WAIT = ExponentialJitterParams(initial=1, exp_base=2, jitter=1)
 # The provider or a setting causes these, whatever was sent, and so every server error.
 STATUSES_OF_THE_PROVIDER_OR_A_SETTING = frozenset(
@@ -75,6 +97,14 @@ class ModelInputError(Exception):
 
 class InvalidModelAnswerError(Exception):
     """The model did not give a complete answer in the requested schema. It is not kept."""
+
+
+class CutOffAnswerError(InvalidModelAnswerError):
+    """The answer needed more room than it had: LLM_MAX_OUTPUT_TOKENS gives it more."""
+
+
+class EmptyAnswerError(InvalidModelAnswerError):
+    """The provider refused an answer with nothing in it, as when reasoning used all the room."""
 
 
 class UnreportedFinishError(InvalidModelAnswerError):
@@ -155,12 +185,13 @@ class RefusedKeyError(ModelProviderError):
     refuses_the_account = True
 
 
-class RejectedGeneration(BaseModel):
+class ErrorDetail(BaseModel):
+    message: object = None
     failed_generation: object = None
 
 
-class ProviderErrorBody(RejectedGeneration):
-    error: RejectedGeneration | None = None
+class ProviderErrorBody(ErrorDetail):
+    error: ErrorDetail | None = None
 
 
 @dataclass(frozen=True)
@@ -178,15 +209,27 @@ class Exchange:
     used_up: list[QuotaUsedUpError] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class AnswerDefaults:
+    """What one chain asks of a model when the settings do not say."""
+
+    temperature: float | None = None
+    max_output_tokens: int | None = None
+    reasoning_effort: ReasoningEffort | None = None
+
+
+NO_DEFAULTS = AnswerDefaults()
+
+
 def structured_model[AnswerT: BaseModel](
-    settings: Settings, schema: type[AnswerT], *, default_temperature: float | None = None
+    settings: Settings, schema: type[AnswerT], *, defaults: AnswerDefaults = NO_DEFAULTS
 ) -> Runnable[LanguageModelInput, AnswerT]:
     """Build the configured model for one schema. The runnable is asynchronous only."""
     choices = settings.chat_models()
     if not choices:
         raise AiNotConfiguredError("Set LLM_MODEL to use the AI features")
     return structured_chain(
-        [build_chat_model(settings, choice, default_temperature) for choice in choices],
+        [build_chat_model(settings, choice, defaults) for choice in choices],
         schema,
         method=settings.llm_structured_output_method,
         max_retries=settings.llm_max_retries,
@@ -240,7 +283,7 @@ def _stated_wait_order(error: QuotaUsedUpError) -> tuple[bool, float]:
 
 
 def build_chat_model(
-    settings: Settings, choice: ModelChoice, default_temperature: float | None = None
+    settings: Settings, choice: ModelChoice, defaults: AnswerDefaults = NO_DEFAULTS
 ) -> CandidateModel:
     _keep_prompts_out_of_the_logs()
     key = choice.api_key.get_secret_value() if choice.api_key else None
@@ -249,9 +292,16 @@ def build_chat_model(
         options["base_url"] = choice.base_url
     temperature = settings.llm_temperature
     if temperature is None and choice.provider in PROVIDERS_THAT_TAKE_A_TEMPERATURE:
-        temperature = default_temperature
+        temperature = defaults.temperature
     if temperature is not None:
         options["temperature"] = temperature
+    room, effort = settings.llm_max_output_tokens, settings.llm_reasoning_effort
+    # A chain asks for a low effort only where the room is small enough for it to matter.
+    if choice.provider in PROVIDERS_WITH_LITTLE_ROOM_BY_DEFAULT:
+        room = room or defaults.max_output_tokens
+        effort = effort or defaults.reasoning_effort
+    if room is not None:
+        options |= _room_option(choice.provider, room)
     timeout = settings.llm_timeout_seconds
     match choice.provider:
         case Provider.GROQ | Provider.ANTHROPIC:
@@ -274,15 +324,45 @@ def build_chat_model(
             options.update(client_kwargs={"timeout": timeout})
         case _:
             assert_never(choice.provider)
-    model = init_chat_model(
+    model = _chat_model(choice, options)
+    # Only the built model has the profile that says which efforts it takes.
+    if effort and _takes_effort(choice, model, effort):
+        model = _chat_model(choice, options | _effort_option(choice.provider, effort))
+    strict_schema = choice.name in STRICT_SCHEMA_MODELS.get(choice.provider, frozenset())
+    return CandidateModel(model, choice.provider, strict_schema)
+
+
+def _chat_model(choice: ModelChoice, options: dict[str, object]) -> BaseChatModel:
+    return init_chat_model(
         choice.name,
         model_provider=choice.provider.value,
         configurable_fields=None,
         config_prefix=None,
         **options,
     )
-    strict_schema = choice.name in STRICT_SCHEMA_MODELS.get(choice.provider, frozenset())
-    return CandidateModel(model, choice.provider, strict_schema)
+
+
+def _takes_effort(choice: ModelChoice, model: BaseChatModel, effort: ReasoningEffort) -> bool:
+    if choice.provider is Provider.GROQ:
+        return choice.name in GROQ_MODELS_THAT_TAKE_A_REASONING_EFFORT
+    return effort in (model.profile or {}).get("reasoning_effort_levels", ())
+
+
+def _effort_option(provider: Provider, effort: ReasoningEffort) -> dict[str, object]:
+    if provider is Provider.OPENROUTER:
+        return {"reasoning": {"effort": effort}}
+    return {"reasoning_effort": effort}
+
+
+def _room_option(provider: Provider, tokens: int) -> dict[str, object]:
+    match provider:
+        case Provider.GROQ:
+            # Its `max_tokens` field sends the parameter that Groq has deprecated.
+            return {"model_kwargs": {"max_completion_tokens": tokens}}
+        case Provider.OLLAMA:
+            return {"num_predict": tokens}
+        case _:
+            return {"max_tokens": tokens}
 
 
 def _as_exchange(prompt: LanguageModelInput) -> Exchange:
@@ -358,6 +438,8 @@ def _complete_answer[AnswerT: BaseModel](
             if _finished_normally(provider, raw):
                 return parsed
     match result:
+        case {"raw": AIMessage() as raw} if _ran_out_of_room(provider, raw):
+            raise _invalid_answer(schema, CutOffAnswerError)
         case {"raw": AIMessage() as raw} if _finish_reason(provider, raw) is None:
             raise _invalid_answer(schema, UnreportedFinishError)
     raise _invalid_answer(schema)
@@ -366,6 +448,11 @@ def _complete_answer[AnswerT: BaseModel](
 def _finish_reason(provider: Provider, raw: AIMessage) -> object:
     key, _ = NORMAL_FINISHES[provider]
     return raw.response_metadata.get(key)
+
+
+def _ran_out_of_room(provider: Provider, raw: AIMessage) -> bool:
+    key, cut_off_reason = CUT_OFF_FINISHES[provider]
+    return raw.response_metadata.get(key) == cut_off_reason
 
 
 def _finished_normally(provider: Provider, raw: AIMessage) -> bool:
@@ -391,13 +478,8 @@ def _invalid_answer(
 def _safe_failure(
     provider: Provider, schema: type[BaseModel], error: Exception
 ) -> InvalidModelAnswerError | ModelProviderError:
-    if (
-        isinstance(error, OutputParserException)
-        or _rejects_the_schema(schema, error)
-        or type(error).__name__ in UNFINISHED_ANSWER_ERROR_NAMES
-        or _quotes_a_rejected_generation(error)
-    ):
-        return _invalid_answer(schema)
+    if kind := _kind_of_bad_answer(schema, error):
+        return _invalid_answer(schema, kind)
     status = _status_code(error)
     if status is not None and (limit := provider_limit(provider, status, error)):
         if limit.refills:
@@ -411,6 +493,23 @@ def _safe_failure(
     if not network_failure and (status is None or status < httpx.codes.BAD_REQUEST):
         failure.raised_at = _place_of(error)
     return failure
+
+
+def _kind_of_bad_answer(
+    schema: type[BaseModel], error: Exception
+) -> type[InvalidModelAnswerError] | None:
+    if type(error).__name__ == CUT_OFF_ERROR_NAME or _refuses_a_cut_off_answer(error):
+        return CutOffAnswerError
+    if _refuses_an_empty_answer(error):
+        return EmptyAnswerError
+    if (
+        isinstance(error, OutputParserException)
+        or _rejects_the_schema(schema, error)
+        or type(error).__name__ in UNFINISHED_ANSWER_ERROR_NAMES
+        or _quotes_a_rejected_generation(error)
+    ):
+        return InvalidModelAnswerError
+    return None
 
 
 def _place_of(error: BaseException) -> str:
@@ -440,14 +539,38 @@ def _rejects_the_schema(schema: type[BaseModel], error: Exception) -> bool:
     return isinstance(error, ValidationError) and error.title == title
 
 
-def _quotes_a_rejected_generation(error: Exception) -> bool:
-    # Groq answers HTTP 400 with the model's own text when the model writes a bad answer.
+def _error_detail(error: Exception) -> ErrorDetail | None:
     try:
         body = ProviderErrorBody.model_validate(getattr(error, "body", None))
     except ValidationError:
+        return None
+    return body.error or body
+
+
+def _refuses_a_cut_off_answer(error: Exception) -> bool:
+    detail = _error_detail(error)
+    if detail is None or _status_code(error) != httpx.codes.BAD_REQUEST:
         return False
-    details = body.error or body
-    return details.failed_generation is not None
+    # Text the model wrote is never searched, so only the whole sentence counts there.
+    if detail.failed_generation == GROQ_CUT_OFF_SENTENCE:
+        return True
+    message = detail.message
+    return isinstance(message, str) and any(words in message for words in CUT_OFF_MESSAGES)
+
+
+def _refuses_an_empty_answer(error: Exception) -> bool:
+    detail = _error_detail(error)
+    return (
+        _status_code(error) == httpx.codes.BAD_REQUEST
+        and detail is not None
+        and detail.failed_generation == ""
+    )
+
+
+def _quotes_a_rejected_generation(error: Exception) -> bool:
+    # Groq answers HTTP 400 with the model's own text when the model writes a bad answer.
+    detail = _error_detail(error)
+    return detail is not None and detail.failed_generation is not None
 
 
 def _status_code(error: BaseException) -> int | None:

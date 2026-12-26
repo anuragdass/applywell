@@ -14,6 +14,7 @@ from applywell.clients import chat_model
 from applywell.clients.chat_model import (
     AccountLimitError,
     AiNotConfiguredError,
+    AnswerDefaults,
     CandidateModel,
     InvalidModelAnswerError,
     ModelProviderError,
@@ -294,9 +295,7 @@ async def test_a_quota_met_on_the_way_to_an_unusable_fallback_answer_does_not_lo
         "openai/gpt-oss-20b": FakeModel(messages=iter([cut_off])),
     }
 
-    def build(
-        settings: Settings, choice: ModelChoice, default_temperature: float | None
-    ) -> CandidateModel:
+    def build(settings: Settings, choice: ModelChoice, defaults: AnswerDefaults) -> CandidateModel:
         return CandidateModel(models[choice.name], Provider.GROQ)
 
     monkeypatch.setattr(chat_model, "build_chat_model", build)

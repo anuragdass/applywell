@@ -13,7 +13,7 @@ from pydantic import SecretStr
 from sqlalchemy import delete, func, select, text
 
 from applywell.clients import chat_model
-from applywell.clients.chat_model import CandidateModel
+from applywell.clients.chat_model import AnswerDefaults, CandidateModel
 from applywell.config import Settings
 from applywell.db.accounts import create_account
 from applywell.db.connection import Database
@@ -164,7 +164,7 @@ def use_model(monkeypatch: pytest.MonkeyPatch) -> UseModel:
         model = FakeModel(messages=iter(replies), failure=failure, meanwhile=meanwhile)
 
         def build(
-            settings: Settings, choice: ModelChoice, default_temperature: float | None
+            settings: Settings, choice: ModelChoice, defaults: AnswerDefaults
         ) -> CandidateModel:
             return CandidateModel(model, Provider.GROQ)
 
