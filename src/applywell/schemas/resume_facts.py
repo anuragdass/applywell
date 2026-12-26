@@ -42,6 +42,8 @@ class DropReason(StrEnum):
     ALREADY_ANOTHER_FACT = "already_another_fact"
     WRONG_KIND = "wrong_kind"
     PRIVATE_DETAIL = "private_detail"
+    UNATTACHED = "unattached"
+    LIST_NOT_READ = "list_not_read"
 
 
 class Doubt(StrEnum):
@@ -53,6 +55,10 @@ class Doubt(StrEnum):
     LINES_SHARED = "lines_shared"
     ANOTHER_EMPLOYER_BETWEEN = "another_employer_between"
     VALUE_ACROSS_LINES = "value_across_lines"
+    BULLETS_BELOW_ENTRY = "bullets_below_entry"
+    BULLETS_UNDER_A_HEADING = "bullets_under_a_heading"
+    UNSURE_BULLET_END = "unsure_bullet_end"
+    DATES_NOT_AS_COPIED = "dates_not_as_copied"
 
 
 class Model(BaseModel):

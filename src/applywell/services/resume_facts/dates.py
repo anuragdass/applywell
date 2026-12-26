@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from applywell.schemas.resume_facts import DropReason, PartialDate
-from applywell.services.resume_facts.text_index import fold
+from applywell.services.resume_facts.folding import fold
 
 _MONTHS = 12
 _MOST_DAYS = 31

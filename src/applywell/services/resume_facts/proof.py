@@ -1,14 +1,19 @@
 """The resume text, what a claim must show on its lines, and a count of what could not."""
 
 from collections.abc import Callable, Hashable, Iterable
+from functools import cached_property
 
 from applywell.schemas.profile import EVIDENCE_MAX_LENGTH
 from applywell.schemas.resume_facts import DroppedFact, DropReason, Evidence, FactPart
+from applywell.services.resume_facts.headings import Section, heading_of
 from applywell.services.resume_facts.instructions import find_orders
 from applywell.services.resume_facts.numbering import Lines
 from applywell.services.resume_facts.private import is_statement, without_statements
 from applywell.services.resume_facts.text_index import Span, TextIndex
-from applywell.services.resume_facts.wording import holds_several_fields
+from applywell.services.resume_facts.wording import (
+    holds_several_fields,
+    without_enclosing_brackets,
+)
 
 
 class Proof:
@@ -19,6 +24,12 @@ class Proof:
         self.public = without_statements(text)
         self.instructions_found = bool(orders)
         self.dropped: list[DroppedFact] = []
+
+    @cached_property
+    def sections(self) -> tuple[Section | None, ...]:
+        """What each line opens, if it is a heading."""
+        text = self.index.text
+        return tuple(heading_of(text[span.start : span.end].strip()) for span in self.lines.spans)
 
     def drop(self, part: FactPart, reason: DropReason) -> None:
         self.dropped.append(DroppedFact(part=part, reason=reason))
@@ -53,7 +64,7 @@ class Proof:
         if holds_several_fields(written):
             self.drop(part, DropReason.MORE_THAN_ONE_FACT)
             return None
-        return written
+        return without_enclosing_brackets(written)
 
 
 def unique[ItemT](items: Iterable[ItemT], key: Callable[[ItemT], Hashable]) -> tuple[ItemT, ...]:

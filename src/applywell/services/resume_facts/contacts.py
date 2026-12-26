@@ -90,6 +90,11 @@ def link_kind(address: str, claimed: str) -> LinkKind:
     return "portfolio" if claimed.strip().casefold() == "portfolio" else "other"
 
 
+def is_bare(address: str) -> bool:
+    """Whether nothing but its ending says that this is a web address."""
+    return not ("://" in address or "/" in address or address.casefold().startswith("www."))
+
+
 def _host(address: str) -> str | None:
     has_scheme = "://" in address
     try:

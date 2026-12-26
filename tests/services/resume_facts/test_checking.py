@@ -6,10 +6,26 @@ from types import FrameType
 import pytest
 
 from applywell.schemas.profile import EVIDENCE_MAX_LENGTH
-from applywell.schemas.resume_facts import CheckedResume, Doubt, DropReason, FactPart
+from applywell.schemas.resume_facts import (
+    CheckedResume,
+    Doubt,
+    DropReason,
+    Fact,
+    FactPart,
+    PositionFact,
+)
 from applywell.services.resume_facts import dates
 from applywell.services.resume_facts.private import without_personal_details
-from tests.services.resume_facts.claims import check, drops, entry, month, names, stated
+from tests.services.resume_facts.claims import (
+    check,
+    drops,
+    entry,
+    listed,
+    month,
+    names,
+    refusals,
+    stated,
+)
 from tests.services.resume_facts.samples import SAMPLES, Sample, facts_of
 
 RESUME = """Jane van der Berg
@@ -26,9 +42,11 @@ stack console.
 Example University
 MSc Physics, CBSE, 2016, GPA: 8.55/10
 
-Skills: JavaScript, C++, C#, Node.js, Spring Boot | 2016
+Daily: JavaScript, C++, C#, Node.js, Spring Boot | 2016
 AWS Certified Developer, Data Institute"""
-STAFF = entry(5, 10, 5, employer="Acme Laboratories", title="Staff Engineer")
+STAFF = entry(
+    5, 10, 5, employer="Acme Laboratories", title="Staff Engineer", highlights=[[7], [8, 9, 10]]
+)
 
 
 def job(**changes: object) -> CheckedResume:
@@ -44,10 +62,10 @@ def study(**changes: object) -> CheckedResume:
 def test_a_faithful_answer_gives_exactly_the_expected_facts_without_doubts(
     sample: Sample,
 ) -> None:
-    result = check(without_personal_details(sample.text), **sample.answer)
+    result = check(without_personal_details(sample.text), sample.items, **sample.answer)
 
     assert facts_of(result) == sample.expected
-    assert result.dropped == ()
+    assert tuple(drops(result)) == sample.dropped
     assert not [
         position for item in result.experience for position in item.positions if position.doubts
     ]
@@ -123,7 +141,7 @@ def test_a_whole_skill_is_accepted_as_the_resume_writes_it(name: str) -> None:
 def test_part_of_a_word_or_an_absent_skill_is_refused(name: str) -> None:
     result = check(RESUME, skills=[names(15, name)])
 
-    assert drops(result) == [(FactPart.SKILL, DropReason.VALUE_NOT_ON_LINES)]
+    assert refusals(result) == [(FactPart.SKILL, DropReason.VALUE_NOT_ON_LINES)]
 
 
 def test_a_number_is_never_cut_short() -> None:
@@ -142,9 +160,6 @@ def test_names_are_looked_for_on_their_own_lines(lines: list[int], found: bool) 
 @pytest.mark.parametrize(
     ("part", "line", "name", "reason"),
     [
-        ("skills", 15, "JavaScript, C++", DropReason.MORE_THAN_ONE_FACT),
-        ("languages", 3, "Berlin, Germany", DropReason.MORE_THAN_ONE_FACT),
-        ("skills", 15, "Boot | 2016", DropReason.MORE_THAN_ONE_FACT),
         ("skills", 15, "2016", DropReason.WRONG_KIND),
         ("certifications", 16, "Data Institute", DropReason.WRONG_KIND),
     ],
@@ -154,7 +169,7 @@ def test_a_name_of_the_wrong_kind_is_refused(
 ) -> None:
     result = check(RESUME, **{part: [names(line, name)]})
 
-    assert [fact.reason for fact in result.dropped] == [reason]
+    assert [reason for _, reason in refusals(result)] == [reason]
 
 
 def test_a_certification_may_hold_a_comma() -> None:
@@ -174,7 +189,7 @@ def test_an_employer_title_or_school_is_not_also_a_skill() -> None:
     )
 
     assert result.skills == ()
-    assert [fact.reason for fact in result.dropped] == [DropReason.ALREADY_ANOTHER_FACT] * 3
+    assert [reason for _, reason in refusals(result)] == [DropReason.ALREADY_ANOTHER_FACT] * 3
 
 
 @pytest.mark.parametrize(
@@ -515,7 +530,7 @@ def test_a_statement_about_visas_work_or_pay_is_not_a_fact(value: str) -> None:
 def test_a_word_out_of_a_statement_is_not_a_skill_either() -> None:
     result = check("Visa sponsorship required", skills=[names(1, "Visa")])
 
-    assert drops(result) == [(FactPart.SKILL, DropReason.PRIVATE_DETAIL)]
+    assert refusals(result) == [(FactPart.SKILL, DropReason.PRIVATE_DETAIL)]
 
 
 @pytest.mark.parametrize(
@@ -555,7 +570,7 @@ def test_the_evidence_of_a_long_entry_is_cut_to_what_a_profile_keeps() -> None:
 def test_a_list_far_longer_than_any_resume_needs_is_not_an_answer() -> None:
     for answer in (
         {"experience": [entry(1, 1)] * 51},
-        {"skills": [names(1, *["a"] * 201)]},
+        {"certifications": [names(1, *["a"] * 201)]},
         {"experience": [entry(1, 1, highlights=[[1]] * 81)]},
     ):
         with pytest.raises(ValueError, match="more than"):
@@ -615,11 +630,16 @@ def seconds_to_check(text: str, answer: dict[str, object]) -> float:
     return time.process_time() - started
 
 
-def checks_within(seconds: float, text: str, answer: dict[str, object]) -> bool:
+def checks_within(
+    seconds: float,
+    text: str,
+    answer: dict[str, object],
+    items: list[dict[str, str]] | None = None,
+) -> bool:
     previous = signal.signal(signal.SIGPROF, stop_checking)
     try:
         signal.setitimer(signal.ITIMER_PROF, seconds)
-        check(without_personal_details(text), **answer)
+        check(without_personal_details(text), items, **answer)
         signal.setitimer(signal.ITIMER_PROF, 0)
     except OutOfTime:
         return False
@@ -629,13 +649,15 @@ def checks_within(seconds: float, text: str, answer: dict[str, object]) -> bool:
     return True
 
 
-def assert_costs_like_ordinary_work(text: str, answer: dict[str, object]) -> None:
+def assert_costs_like_ordinary_work(
+    text: str, answer: dict[str, object], items: list[dict[str, str]] | None = None
+) -> None:
     """Measured against ordinary work beside it, so a slow machine counts alike on both."""
     resume = (ORDINARY_SENTENCE * len(text))[: len(text)]
     ordinary = math.inf
     for _ in range(3):
         ordinary = min(ordinary, seconds_to_check(resume, ORDINARY_ANSWER))
-        if checks_within(MOST_TIMES_ORDINARY * ordinary, text, answer):
+        if checks_within(MOST_TIMES_ORDINARY * ordinary, text, answer, items):
             return
     pytest.fail(f"cost over {MOST_TIMES_ORDINARY} times an ordinary resume of the same length")
 
@@ -643,6 +665,61 @@ def assert_costs_like_ordinary_work(text: str, answer: dict[str, object]) -> Non
 @pytest.mark.parametrize("unit", HOSTILE + [f"{unit}\n" for unit in HOSTILE])
 def test_no_hostile_text_takes_long(unit: str) -> None:
     assert_costs_like_ordinary_work(*hostile_resume(unit, 40_000))
+
+
+MANY_ITEMS = 600
+EVERY_LINE: dict[str, object] = {"skills": [{"first_line": 1, "last_line": 40_000}]}
+
+
+@pytest.mark.parametrize("present", [True, False], ids=["present", "absent"])
+@pytest.mark.parametrize("row", ["SKILLS:\n{name}\n\n", "SKILLS:\n{name}, \n", "{name} "])
+def test_no_list_of_items_takes_long(row: str, present: bool) -> None:
+    names = [f"tool{number}" for number in range(MANY_ITEMS)]
+    text = "SKILLS:\n" + "".join(row.format(name=name) for name in names)
+    text = (text * 40_000)[:40_000]
+    given = names if present else [f"gone{number}" for number in range(MANY_ITEMS)]
+
+    assert_costs_like_ordinary_work(text, EVERY_LINE, listed(*given))
+
+
+@pytest.mark.parametrize("unit", ["a ", "a, ", "a\n"])
+def test_no_item_that_is_everywhere_takes_long(unit: str) -> None:
+    text = "SKILLS:\n" + (unit * 40_000)[:40_000]
+    given = [" ".join("a" * size) for size in range(1, MANY_ITEMS + 1)]
+
+    assert_costs_like_ordinary_work(text, EVERY_LINE, listed(*given))
+
+
+BULLETED_JOB = (
+    "Cook\nLed the whole kitchen team of twelve people\n\u2022 Planned the menus\n"
+    "\u2022 Baked the bread"
+)
+
+
+def test_a_duty_without_a_mark_is_kept_beside_the_marked_ones() -> None:
+    claim = entry(1, 4, title="Cook", highlights=[[2], [3], [4]])
+
+    result = check(BULLETED_JOB, experience=[claim])
+
+    [role] = result.experience[0].positions
+    assert [fact.value for fact in role.highlights] == [
+        "Led the whole kitchen team of twelve people",
+        "Planned the menus",
+        "Baked the bread",
+    ]
+    assert result.dropped == ()
+
+
+@pytest.mark.parametrize("lines", [[1], [2, 3], [5]], ids=["title", "into a bullet", "heading"])
+def test_a_line_that_is_no_duty_stays_out_of_a_marked_job(lines: list[int]) -> None:
+    text = f"{BULLETED_JOB}\nEDUCATION"
+    claim = entry(1, 5, title="Cook", highlights=[lines])
+
+    result = check(text, experience=[claim])
+
+    [role] = result.experience[0].positions
+    assert [fact.value for fact in role.highlights] == ["Planned the menus", "Baked the bread"]
+    assert drops(result) == [(FactPart.HIGHLIGHT, DropReason.WRONG_KIND)]
 
 
 def test_nothing_is_taken_from_the_lines_of_an_order() -> None:
@@ -740,7 +817,7 @@ def test_a_date_that_only_repeats_an_end_of_the_period_is_not_a_second_one() -> 
 def test_a_statement_behind_a_label_of_its_own_is_still_not_a_skill() -> None:
     result = check("Other: Sponsorship required", skills=[names(1, "Sponsorship required")])
 
-    assert drops(result) == [(FactPart.SKILL, DropReason.PRIVATE_DETAIL)]
+    assert refusals(result) == [(FactPart.SKILL, DropReason.PRIVATE_DETAIL)]
 
 
 def test_a_long_line_of_dates_is_not_read_again_for_every_entry(
@@ -902,14 +979,14 @@ def test_dates_are_read_without_the_statements_beside_them() -> None:
 def test_digits_set_apart_are_not_one_number() -> None:
     result = check("Served 1 000 guests", skills=[names(1, "1000")])
 
-    assert drops(result) == [(FactPart.SKILL, DropReason.VALUE_NOT_ON_LINES)]
+    assert refusals(result) == [(FactPart.SKILL, DropReason.VALUE_NOT_ON_LINES)]
 
 
 def test_names_are_few_in_all_as_well_as_in_each_list() -> None:
     group = names(1, *["a"] * 200)
 
     with pytest.raises(ValueError, match="more than 600 names"):
-        check("a", skills=[group, group], certifications=[group], languages=[names(1, "a")])
+        check("a", certifications=[group, group, group], languages=[names(1, "a")])
 
 
 @pytest.mark.parametrize(
@@ -949,3 +1026,364 @@ def test_work_named_after_pay_is_kept_as_a_skill_and_a_title(value: str) -> None
 
 def test_an_l_2_visa_is_not_a_skill() -> None:
     assert not check("L-2 visa", skills=[names(1, "L-2 visa")]).skills
+
+
+TABLE = """Asha Testperson
+What I use
+Sound & Stage\tDante, QLab, C+, F#,
+PA (line arrays, stage wedges), Radio-Mic Frequency Plans
+(RFP), DI/XLR
+Desks: Midas, Yamaha
+Also\tReaper; tape splicing by hand
+Experience
+Orchard Works, Pune
+Gardener"""
+SKILLS = [
+    "Dante",
+    "QLab",
+    "C+",
+    "F#",
+    "PA (line arrays, stage wedges)",
+    "Radio-Mic Frequency Plans (RFP)",
+    "DI/XLR",
+    "Midas",
+    "Yamaha",
+    "Reaper",
+    "tape splicing by hand",
+]
+
+
+def values(facts: tuple[Fact, ...]) -> list[str]:
+    return [fact.value for fact in facts]
+
+
+def test_a_group_given_as_one_name_is_split_at_its_written_separators() -> None:
+    together = ", ".join(SKILLS)
+
+    result = check(TABLE, skills=[names([3, 4, 5, 6, 7], together)])
+
+    assert values(result.skills) == SKILLS
+    assert result.dropped == ()
+
+
+def test_a_label_before_a_colon_that_leads_a_list_is_not_a_skill() -> None:
+    result = check(TABLE, skills=[names(6, "Desks: Midas, Yamaha")])
+
+    assert values(result.skills) == ["Midas", "Yamaha"]
+    assert drops(result) == [(FactPart.SKILL, DropReason.WRONG_KIND)]
+
+
+def test_a_colon_that_no_list_follows_is_left_as_written() -> None:
+    result = check("Python: advanced", skills=[names(1, "Python: advanced")])
+
+    assert values(result.skills) == ["Python: advanced"]
+
+
+def test_a_name_that_runs_from_one_cell_into_the_next_is_two_facts() -> None:
+    result = check("Python\tGo\tRust", skills=[names(1, "Python Go")])
+
+    assert refusals(result) == [(FactPart.SKILL, DropReason.MORE_THAN_ONE_FACT)]
+
+
+def test_brackets_around_a_whole_value_are_left_off() -> None:
+    result = check("BSc (PCM) (SSE)", skills=[names(1, "(SSE)")])
+    study = check("BSc (PCM)", education=[entry(1, 1, degree="BSc", field="(PCM)")])
+
+    assert values(result.skills) == ["SSE"]
+    assert study.education[0].field == "PCM"
+
+
+JOB = """Cook, Example Kitchen
+Harvest Menu
+• Planned a seasonal menu for the
+Sunday service, with suppliers,
+(see the printed cards) each week
+• Trained two helpers.
+Pantry Rebuild
+• Labelled every shelf
+• Wrote the order list into
+Sheets"""
+MENU = (
+    "Planned a seasonal menu for the Sunday service, with suppliers, "
+    "(see the printed cards) each week"
+)
+
+
+def highlights(*lines: list[int]) -> CheckedResume:
+    return check(JOB, experience=[entry(1, 10, 1, title="Cook", highlights=list(lines))])
+
+
+@pytest.mark.parametrize("lines", [[], [[3, 4, 5]], [[3], [4], [5]], [[4], [5]]])
+def test_a_marked_bullet_and_the_lines_it_wraps_onto_are_one_highlight(
+    lines: list[list[int]],
+) -> None:
+    result = highlights(*lines)
+
+    [role] = result.experience[0].positions
+    assert values(role.highlights) == [
+        MENU,
+        "Trained two helpers.",
+        "Labelled every shelf",
+        "Wrote the order list into Sheets",
+    ]
+    assert result.dropped == ()
+
+
+def test_a_heading_listed_among_marked_bullets_is_counted_and_left_out() -> None:
+    result = highlights([2], [6], [7])
+
+    [role] = result.experience[0].positions
+    assert len(role.highlights) == 4
+    assert drops(result) == [(FactPart.HIGHLIGHT, DropReason.WRONG_KIND)] * 2
+
+
+def test_an_unmarked_duty_that_wraps_is_one_highlight() -> None:
+    text = "Cook\nPlanned menus\nfor Sundays\nRan the pass"
+
+    result = check(text, experience=[entry(1, 4, title="Cook", highlights=[[2], [3], [4]])])
+
+    [role] = result.experience[0].positions
+    assert values(role.highlights) == ["Planned menus for Sundays", "Ran the pass"]
+
+
+def test_an_unmarked_duty_that_stops_mid_sentence_is_joined() -> None:
+    text = "Cook\nPlanned a seasonal menu for the whole kitchen and\nSunday service with suppliers"
+
+    result = check(text, experience=[entry(1, 3, title="Cook", highlights=[[2], [3]])])
+
+    [role] = result.experience[0].positions
+    assert len(role.highlights) == 1
+
+
+def test_unmarked_duties_grouped_without_a_wrap_carry_a_doubt() -> None:
+    text = "Cook\nPlanned the menus.\nRan the pass."
+
+    result = check(text, experience=[entry(1, 3, title="Cook", highlights=[[2, 3]])])
+
+    [role] = result.experience[0].positions
+    assert Doubt.UNSURE_BULLET_END in role.doubts
+
+
+def test_unmarked_duties_left_out_are_counted() -> None:
+    text = "Cook\nPlanned all the menus for Sundays\nRan the pass on every busy night"
+
+    result = check(text, experience=[entry(1, 3, title="Cook")])
+
+    assert drops(result) == [(FactPart.HIGHLIGHT, DropReason.UNATTACHED)] * 2
+
+
+def test_a_mark_on_its_own_line_belongs_to_the_line_below() -> None:
+    text = "Cook\n\u2022\nPlanned menus for all\n\u2022\nRan the pass"
+
+    result = check(text, experience=[entry(1, 5, title="Cook", highlights=[[3], [5]])])
+
+    [role] = result.experience[0].positions
+    assert values(role.highlights) == ["Planned menus for all", "Ran the pass"]
+    assert result.dropped == ()
+
+
+def test_a_job_ends_at_a_heading_inside_the_lines_claimed_for_it() -> None:
+    text = "Cook\n\u2022 Planned.\nPROJECTS\nGarden\n\u2022 Planted."
+
+    result = check(text, experience=[entry(1, 5, title="Cook")])
+
+    [role] = result.experience[0].positions
+    assert values(role.highlights) == ["Planned."]
+    assert drops(result) == [(FactPart.HIGHLIGHT, DropReason.UNATTACHED)]
+
+
+def test_a_name_that_a_list_wraps_onto_the_next_line_is_one_name() -> None:
+    text = "Dante, QLab, Radio-Mic\nPlans\n(RFP)"
+    claim = names([1, 2, 3], "Dante", "QLab", "Radio-Mic Plans (RFP)")
+
+    result = check(text, skills=[claim])
+
+    assert values(result.skills) == ["Dante", "QLab", "Radio-Mic Plans (RFP)"]
+
+
+@pytest.mark.parametrize("text", ["Spring\nBoot", "Java, Spring,\nBoot, Go"])
+def test_two_lines_that_show_no_wrap_are_not_read_as_one_name(text: str) -> None:
+    page_wide = "Kept a long account of the work, as wide as the lines of a page of a resume run."
+    result = check(f"{text}\n\n{page_wide}", skills=[names([1, 2], "Spring Boot")])
+
+    assert refusals(result) == [(FactPart.SKILL, DropReason.VALUE_NOT_ON_LINES)]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Python\tGo\tRust",
+        "Python, SQL\tGo, Rust",
+        "Python\tBuilt the billing system that the whole company now uses, then ran it for a year",
+    ],
+)
+def test_a_first_cell_that_no_list_of_names_follows_is_a_skill(text: str) -> None:
+    result = check(text, skills=[names(1, "Python")])
+
+    assert values(result.skills) == ["Python"]
+
+
+TWO_JOBS = """Joiner, Elm Workshop\tMar 2021 - Present
+Oak Dresser
+• Dried the boards in a Vacutherm 3.5
+Turbo that holds heat (steam, Vacutherm 3.5
+Turbo) all week.
+• Changed the shop to an Osmo /
+Rubio / Tung finish.
+Stair Repair
+• Numbered every tread in the hall.
+• Drew the cutting list.
+Finisher, Birch Studio\tMay 2019 - Present
+Promoted from Sanding Hand, May 2019
+• Mixed stains.
+• Ran the booth.
+PROJECTS
+Garden Bench
+• Planted a garden."""
+DRIED = (
+    "Dried the boards in a Vacutherm 3.5 Turbo that holds heat (steam, Vacutherm 3.5 Turbo) "
+    "all week."
+)
+CHANGED = "Changed the shop to an Osmo / Rubio / Tung finish."
+JOINER_BULLETS = [DRIED, CHANGED, "Numbered every tread in the hall.", "Drew the cutting list."]
+FINISHER_BULLETS = ["Mixed stains.", "Ran the booth."]
+
+
+def two_jobs(
+    first_last: int, second_last: int, *listed: list[int], dates: str = "May 2019 - Present"
+) -> CheckedResume:
+    return check(
+        TWO_JOBS,
+        experience=[
+            entry(1, first_last, 1, title="Joiner", dates="Mar 2021 - Present")
+            | {"highlights": list(listed)},
+            entry(11, second_last, 11, title="Finisher", dates=dates),
+        ],
+    )
+
+
+def roles(result: CheckedResume) -> list[PositionFact]:
+    return [position for job in result.experience for position in job.positions]
+
+
+@pytest.mark.parametrize("listed", [[], [[3], [4]], [[2], [3, 4, 5], [8]]])
+def test_every_marked_bullet_of_a_job_is_a_highlight_whatever_is_listed(
+    listed: list[list[int]],
+) -> None:
+    joiner, finisher = roles(two_jobs(10, 14, *listed))
+
+    assert values(joiner.highlights) == JOINER_BULLETS
+    assert values(finisher.highlights) == FINISHER_BULLETS
+    assert Doubt.BULLETS_BELOW_ENTRY not in joiner.doubts + finisher.doubts
+
+
+@pytest.mark.parametrize("last", [1, 2, 6, 9])
+def test_bullets_after_a_job_that_stopped_early_are_kept_and_marked(last: int) -> None:
+    joiner, _ = roles(two_jobs(last, 14))
+
+    assert values(joiner.highlights) == JOINER_BULLETS
+    assert Doubt.BULLETS_BELOW_ENTRY in joiner.doubts
+
+
+def test_after_the_last_job_bullets_are_followed_only_up_to_a_heading() -> None:
+    result = two_jobs(10, 13)
+    _, finisher = roles(result)
+
+    assert values(finisher.highlights) == FINISHER_BULLETS
+    assert Doubt.BULLETS_BELOW_ENTRY in finisher.doubts
+    assert drops(result) == [(FactPart.HIGHLIGHT, DropReason.UNATTACHED)]
+
+
+def test_one_period_beside_the_heading_is_read_when_the_copied_dates_are_not_found() -> None:
+    _, finisher = roles(two_jobs(10, 14, dates="May 2019 to now"))
+
+    assert (month(finisher.start), finisher.end, finisher.current) == ("2019-5", None, True)
+    assert Doubt.DATES_NOT_AS_COPIED in finisher.doubts
+    assert Doubt.DATE_NOT_READ not in finisher.doubts
+
+
+@pytest.mark.parametrize(
+    "heading",
+    [
+        "Cook 2019 - 2021",
+        "Cook\t2019",
+        "Cook\t2019 - 2021\nExample Kitchen\t2015 - 2018",
+    ],
+)
+def test_no_date_is_taken_unless_one_whole_period_is_set_apart(heading: str) -> None:
+    result = check(heading, experience=[entry(1, 2 if "\n" in heading else 1, title="Cook")])
+
+    (role,) = roles(result)
+    assert (role.start, role.end) == (None, None)
+
+
+def bullets_of(body: str) -> tuple[list[str], tuple[Doubt, ...]]:
+    text = f"Cook\n{body}"
+    result = check(text, experience=[entry(1, len(text.split("\n")), title="Cook")])
+    (role,) = roles(result)
+    return values(role.highlights), role.doubts
+
+
+def test_a_line_that_a_full_bullet_may_have_wrapped_onto_is_kept_and_marked() -> None:
+    highlights, doubts = bullets_of(
+        "• Moved every order of the whole kitchen into the new\nWarehouse for good\n• Cooked."
+    )
+
+    assert highlights == [
+        "Moved every order of the whole kitchen into the new Warehouse for good",
+        "Cooked.",
+    ]
+    assert doubts == (Doubt.UNSURE_BULLET_END,)
+
+
+def test_a_line_that_reads_as_a_heading_is_not_glued_on_but_the_job_is_marked() -> None:
+    highlights, doubts = bullets_of(
+        "• Moved every order of the whole kitchen into one\nPantry Rebuild Project\n• Cooked."
+    )
+
+    assert highlights == ["Moved every order of the whole kitchen into one", "Cooked."]
+    assert doubts == (Doubt.UNSURE_BULLET_END,)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "• Cooked\nPantry\n• Moved every order of the whole kitchen into one.",
+        "• Moved every order of the whole kitchen into one.\nPantry rebuild\n• Cooked",
+        "• Moved every order of the whole kitchen into one\nPANTRY\n• Cooked",
+    ],
+)
+def test_a_line_that_a_bullet_cannot_have_wrapped_onto_stays_out(body: str) -> None:
+    highlights, doubts = bullets_of(body)
+
+    assert len(highlights) == 2
+    assert not any("Pantry" in item or "PANTRY" in item for item in highlights)
+    assert doubts == ()
+
+
+def test_a_number_below_zero_at_the_start_of_a_line_is_no_bullet() -> None:
+    highlights, _ = bullets_of("• Held the freezer at,\n-18 degrees.")
+
+    assert highlights == ["Held the freezer at, -18 degrees."]
+
+
+def test_a_heading_after_the_last_job_is_not_guessed_to_be_a_wrapped_line() -> None:
+    text = (
+        "Cook\n• Moved every order of the whole kitchen into one\n"
+        "Side projects\n• Planted a garden."
+    )
+
+    result = check(text, experience=[entry(1, 2, title="Cook")])
+
+    (role,) = roles(result)
+    assert values(role.highlights) == ["Moved every order of the whole kitchen into one"]
+    assert drops(result) == [(FactPart.HIGHLIGHT, DropReason.UNATTACHED)]
+
+
+def test_a_title_listed_inside_another_takes_no_bullet_from_it() -> None:
+    text = "Head Cook\nPromoted from Cook\n• Planned menus.\n• Ran the pass."
+    claims = [entry(1, 4, title="Head Cook"), entry(2, 2, title="Cook")]
+
+    result = check(text, experience=claims)
+
+    assert values(roles(result)[0].highlights) == ["Planned menus.", "Ran the pass."]

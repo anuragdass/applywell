@@ -24,6 +24,7 @@ from tests.clients.model_server import ModelServer, model_server
 from tests.conftest import add_account, database_time, eventually
 from tests.services.reading_samples import (
     ANSWER,
+    ITEMS,
     PRIVATE_WORDS,
     StoredReading,
     assert_due_in,
@@ -56,6 +57,7 @@ def server() -> Generator[ModelServer]:
     with model_server() as server:
         server.tool_name = "ResumeAnswer"
         server.answer = json.dumps(ANSWER)
+        server.items = json.dumps({"items": [{"text": item, "kind": "skill"} for item in ITEMS]})
         yield server
 
 
@@ -202,7 +204,7 @@ async def test_the_sweep_alone_gets_a_pdf_and_a_word_file_read(rig: Rig) -> None
             assert stored.failure is None
         await logged(logs[1], "succeeded in", 2)
 
-    assert len(rig.server.requests) == 2
+    assert len(rig.server.requests) == 4
     assert_no_resume_data(*logs)
 
 
@@ -235,7 +237,7 @@ async def test_two_deliveries_and_two_workers_read_a_resume_once(rig: Rig) -> No
         await eventually(all_delivered)
         await settled()
 
-    assert len(rig.server.requests) == 1
+    assert len(rig.server.requests) == 2
 
 
 async def test_a_used_up_quota_is_waited_out_as_the_provider_says(rig: Rig) -> None:

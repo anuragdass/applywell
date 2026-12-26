@@ -1,6 +1,6 @@
 """Keeps of each job what its own lines and its employer's line show."""
 
-from itertools import groupby
+from itertools import groupby, pairwise
 
 from applywell.schemas.profile import EVIDENCE_MAX_LENGTH
 from applywell.schemas.resume_answer import Position
@@ -13,13 +13,32 @@ from applywell.schemas.resume_facts import (
     FactPart,
     PositionFact,
 )
-from applywell.services.resume_facts.dates import writes_a_date
+from applywell.services.resume_facts.bullets import (
+    BulletFinder,
+    JobBullets,
+    may_go_on,
+    reads_as_a_heading,
+    written_without_mark,
+)
+from applywell.services.resume_facts.dates import (
+    ReadDates,
+    is_only_dates,
+    read_dates,
+    writes_a_date,
+)
 from applywell.services.resume_facts.entries import Entries
 from applywell.services.resume_facts.proof import Proof, unique
-from applywell.services.resume_facts.text_index import BULLETS, Span, comparison_key
+from applywell.services.resume_facts.text_index import Span, comparison_key, wraps
 from applywell.services.resume_facts.wording import may_include_place
+from applywell.services.resume_text.cleaning import GAP
+
+# A job's title and employer, with its dates, open its entry.
+_HEADING_LINES = 2
 
 type _Found = tuple[str | None, int, Evidence, PositionFact]
+
+# A shorter line in a job is as likely a place or a team as something done there.
+_WORDS_OF_A_DUTY = 5
 
 
 class Experience:
@@ -27,6 +46,11 @@ class Experience:
         self.proof = proof
         self.entries = entries
         self.claims = claims
+        self.bullets = BulletFinder(proof, entries.claims)
+        self._highlights: dict[tuple[int, ...], Fact | None] = {}
+        self._left_out: set[int] = set()
+        self._noted: set[tuple[int, int, int, str]] = set()
+        self._widths: dict[tuple[int, int], int] = {}
 
     def check(self) -> tuple[EmploymentFact, ...]:
         found = [fact for claim in self.claims if (fact := self._position(claim))]
@@ -70,8 +94,17 @@ class Experience:
         own = self._runs(numbers)
         spans = [*own, heading] if apart and heading else own
         dates, read_from = self.entries.read_dates(claim.dates, spans, lone_date_is_an_end=False)
-        highlighted = {number for lines in claim.highlights for number in lines}
+        set_apart = None if dates.found else self._dates_set_apart(claim, apart=apart)
+        dates = set_apart or dates
+        found = self.bullets.find(claim)
+        listed, unsure = self._listed_lines(claim, found)
+        highlighted = {number for lines in listed for number in lines}
         doubts = self.entries.date_doubts(numbers, highlighted, dates)
+        doubts.extend(found.doubts)
+        if unsure and Doubt.UNSURE_BULLET_END not in doubts:
+            doubts.append(Doubt.UNSURE_BULLET_END)
+        if set_apart:
+            doubts.append(Doubt.DATES_NOT_AS_COPIED)
         if apart and dates.found and read_from == heading:
             doubts.append(Doubt.DATES_FROM_EMPLOYER_LINE)
         if self.entries.lines_are_shared(claim):
@@ -82,7 +115,7 @@ class Experience:
         written = ((employer, heading), (title, entry), (location, entry))
         if any(self._is_broken(value, span, heading) for value, span in written if span):
             doubts.append(Doubt.VALUE_ACROSS_LINES)
-        highlights = (self._highlight(lines, entry) for lines in claim.highlights)
+        highlights = [self._once(lines) for lines in listed]
         position = PositionFact(
             title=title,
             location=location,
@@ -90,7 +123,10 @@ class Experience:
             end=dates.end,
             current=dates.current,
             evidence=self.proof.evidence(entry),
-            highlights=unique(filter(None, highlights), lambda fact: fact.evidence.start),
+            highlights=unique(
+                sorted(filter(None, highlights), key=lambda fact: fact.evidence.start),
+                lambda fact: fact.evidence.start,
+            ),
             doubts=tuple(doubts),
         )
         source = heading if employer and heading else entry
@@ -161,17 +197,163 @@ class Experience:
             for other in self.claims
         )
 
-    def _highlight(self, numbers: list[int], entry: Span) -> Fact | None:
+    def count_unattached_bullets(self) -> None:
+        unattached = {
+            number
+            for claim in self.claims
+            if self.proof.lines.span(claim.first_line, claim.last_line)
+            for number in self.bullets.find(claim).unattached
+        }
+        for _ in unattached | self._left_out:
+            self.proof.drop(FactPart.HIGHLIGHT, DropReason.UNATTACHED)
+
+    def _dates_set_apart(self, claim: Position, *, apart: bool) -> ReadDates | None:
+        """One whole period set to the side of the lines that open the entry."""
+        found: list[ReadDates] = []
+        last = min(claim.first_line + _HEADING_LINES - 1, claim.last_line)
+        for number in range(claim.first_line, last + 1):
+            span = self.proof.lines.spans[number - 1]
+            _, gap, cell = self.proof.public[span.start : span.end].rpartition(GAP)
+            if not gap or (apart and number == claim.employer_line) or not is_only_dates(cell):
+                continue
+            dates = read_dates(cell, None, lone_date_is_an_end=False)
+            if not dates.refusal and dates.start and (dates.end or dates.current):
+                found.append(dates)
+        return found[0] if len(found) == 1 else None
+
+    def _listed_lines(self, claim: Position, found: JobBullets) -> tuple[list[list[int]], bool]:
+        """The lines of each highlight, what the text marks, else what the model lists, and
+        whether the text leaves open where one of them ends."""
+        marked = [list(range(bullet.first, bullet.last + 1)) for bullet in found.bullets]
+        # Only a job's own marks say that its bullets are its duties; others may still be listed.
+        listed_marks = marked if found.marked else []
+        covered = {number for lines in listed_marks for number in lines}
+        stated: list[list[int]] = []
+        unsure = refused = False
+        for lines in claim.highlights:
+            if found.marked and lines and covered.issuperset(lines):
+                continue
+            if not all(claim.first_line <= number <= claim.last_line for number in lines):
+                self.proof.drop(FactPart.HIGHLIGHT, DropReason.WRONG_PLACE)
+                refused = True
+                continue
+            if found.marked and not (
+                covered.isdisjoint(lines) and self._reads_as_a_duty(claim, lines)
+            ):
+                self.proof.drop(FactPart.HIGHLIGHT, DropReason.WRONG_KIND)
+                continue
+            refused = refused or self.proof.lines.run(lines) is None
+            unsure = unsure or not all(self._runs_on(a, b) for a, b in pairwise(lines))
+            if stated and lines and self._runs_on(stated[-1][-1], lines[0]):
+                stated[-1] = [*stated[-1], *lines]
+            else:
+                stated.append(lines)
+        listed = [*stated, *marked]
+        cut = self._cut_short(claim, stated, listed)
+        # A highlight that is refused is already counted, and likely stood for these lines.
+        if not (refused or found.marked):
+            self._left_out.update(cut)
+            self._note_left_out(claim, listed)
+        parted = any(self._may_run_on(claim, a[-1], b[0]) for a, b in pairwise(stated))
+        return listed, unsure or parted or bool(cut)
+
+    def _reads_as_a_duty(self, claim: Position, numbers: list[int]) -> bool:
+        """Whether the lines are no heading, employer, title or date line of the job."""
+        if not numbers or any(
+            self.proof.sections[number - 1]
+            or number == claim.employer_line
+            or is_only_dates(self.bullets.lines[number - 1])
+            or (number < claim.first_line + _HEADING_LINES and self._states(claim, number))
+            for number in numbers
+        ):
+            return False
+        # The name of a project is a heading that no list of headings knows.
+        written = " ".join(self.bullets.lines[number - 1] for number in numbers)
+        return len(written.split()) > 1 and not reads_as_a_heading(written)
+
+    def _states(self, claim: Position, number: int) -> bool:
+        span = self.proof.lines.spans[number - 1]
+        stated = filter(None, (claim.title, claim.location, claim.dates))
+        return any(self.proof.index.find_words(value, span) for value in stated)
+
+    def _runs_on(self, number: int, following: int) -> bool:
+        lines = self.bullets.lines
+        return following == number + 1 and wraps(lines[number - 1], lines[following - 1])
+
+    def _may_run_on(self, claim: Position, number: int, following: int) -> bool:
+        if following != number + 1:
+            return False
+        lines = self.bullets.lines
+        return self._runs_on(number, following) or may_go_on(
+            lines[number - 1], lines[following - 1], self._width(claim)
+        )
+
+    def _width(self, claim: Position) -> int:
+        """The longest line of the job."""
+        span = (claim.first_line, claim.last_line)
+        if span not in self._widths:
+            lines = self.bullets.lines[claim.first_line - 1 : claim.last_line]
+            self._widths[span] = max(map(len, lines))
+        return self._widths[span]
+
+    def _cut_short(
+        self, claim: Position, stated: list[list[int]], listed: list[list[int]]
+    ) -> set[int]:
+        """Lines, however short, that a stated highlight may run on to and that none holds."""
+        covered = {number for lines in listed for number in lines}
+        return {
+            following
+            for lines in stated
+            if lines
+            and (following := lines[-1] + 1) <= claim.last_line
+            and following not in covered
+            and following != claim.employer_line
+            and not self.bullets.is_marked(following)
+            and self.bullets.lines[following - 1]
+            and not self.proof.sections[following - 1]
+            and self._may_run_on(claim, lines[-1], following)
+        }
+
+    def _note_left_out(self, claim: Position, listed: list[list[int]]) -> None:
+        """Lines of an unmarked job that read as duties and that no highlight holds."""
+        key = claim.first_line, claim.last_line, claim.employer_line, claim.title
+        if key in self._noted:
+            return
+        self._noted.add(key)
+        covered = {number for lines in listed for number in lines}
+        stated = tuple(filter(None, (claim.title, claim.location, claim.dates)))
+        for number in range(claim.first_line, claim.last_line + 1):
+            line = self.bullets.lines[number - 1]
+            if number > claim.first_line and self.proof.sections[number - 1]:
+                if not self.bullets.is_followed_by_a_job(claim):
+                    return
+                continue
+            span = self.proof.lines.spans[number - 1]
+            if (
+                number not in covered
+                and number != claim.employer_line
+                and len(line.split()) >= _WORDS_OF_A_DUTY
+                and not any(self.proof.index.find_words(value, span) for value in stated)
+            ):
+                self._left_out.add(number)
+
+    def _once(self, numbers: list[int]) -> Fact | None:
+        """Claims can share lines, and each highlight is checked and counted once."""
+        key = tuple(numbers)
+        if key not in self._highlights:
+            self._highlights[key] = self._highlight(numbers)
+        return self._highlights[key]
+
+    def _highlight(self, numbers: list[int]) -> Fact | None:
         span = self.proof.lines.run(numbers)
         if (
             not span
             or span.end - span.start > EVIDENCE_MAX_LENGTH
-            or not entry.contains(span)
             or self.proof.index.is_excluded(span)
         ):
             self.proof.drop(FactPart.HIGHLIGHT, DropReason.WRONG_PLACE)
             return None
-        value = self.proof.index.written(span).lstrip("".join(BULLETS) + " ")
+        value = written_without_mark(self.proof.index.written(span))
         if value and self.proof.states_private_matter(span, value):
             self.proof.drop(FactPart.HIGHLIGHT, DropReason.PRIVATE_DETAIL)
             return None

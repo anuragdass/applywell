@@ -53,8 +53,13 @@ class FakeModel(GenericFakeChatModel):
 type UseModel = Callable[..., FakeModel]
 
 
-def reply(answer: dict[str, object]) -> AIMessage:
-    call = {"name": "ResumeAnswer", "args": answer, "id": "call"}
+def items_reply(*values: str, kind: str = "skill") -> AIMessage:
+    items = [{"text": value, "kind": kind} for value in values]
+    return reply({"items": items}, "ResumeItems")
+
+
+def reply(answer: dict[str, object], schema: str = "ResumeAnswer") -> AIMessage:
+    call = {"name": schema, "args": answer, "id": "call"}
     return AIMessage(
         content="", tool_calls=[call], response_metadata={"finish_reason": "tool_calls"}
     )
