@@ -10,14 +10,14 @@ from alembic import command
 from alembic.config import Config
 from langchain_core.messages import AIMessage
 from pydantic import SecretStr
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, select, text, update
 
 from applywell.clients import chat_model
 from applywell.clients.chat_model import AnswerDefaults, CandidateModel
 from applywell.config import Settings
 from applywell.db.accounts import create_account
 from applywell.db.connection import Database
-from applywell.db.models import AccountRecord
+from applywell.db.models import AccountRecord, AccountSessionRecord
 from applywell.schemas.accounts import NewAccount
 from applywell.schemas.llm import ModelChoice, Provider
 from applywell.services import rate_limit
@@ -98,6 +98,11 @@ async def add_account(
 async def delete_account(database: Database, account_id: UUID) -> None:
     async with database.unit_of_work() as session:
         await session.execute(delete(AccountRecord).where(AccountRecord.id == account_id))
+
+
+async def expire_sessions(database: Database) -> None:
+    async with database.unit_of_work() as session:
+        await session.execute(update(AccountSessionRecord).values(expires_at=func.now()))
 
 
 async def count_blocked_on_a_lock(database: Database) -> int:
