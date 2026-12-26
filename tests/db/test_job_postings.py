@@ -334,3 +334,16 @@ async def test_a_board_cannot_have_an_empty_name(database: Database) -> None:
     with pytest.raises(IntegrityError, match="company_named"):
         async with database.unit_of_work() as session:
             await session.execute(update(JobBoardRecord).values(company=""))
+
+
+@pytest.mark.parametrize("markets", ["{uk}", "{us,uk}", "{NULL}"])
+async def test_the_database_refuses_an_unknown_market(database: Database, markets: str) -> None:
+    board = await add(database, ORCHARD)
+    await save(database, await start(database, board), listing("1"))
+
+    with pytest.raises(IntegrityError, match="known_markets"):
+        async with database.unit_of_work() as session:
+            await session.execute(
+                text("UPDATE job_postings SET markets = CAST(:markets AS text[])"),
+                {"markets": markets},
+            )
