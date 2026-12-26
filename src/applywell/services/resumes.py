@@ -34,9 +34,9 @@ async def keep_resume(
     resume = NewResume(format=recognise_format(content), file_name=file_name, content=content)
     digest = await asyncio.to_thread(hashlib.sha256, content)
     async with database.unit_of_work() as session:
-        summary = await resumes.keep_resume(session, account_id, resume, digest.digest())
+        # Keeping publishes an event, whose lock is held until commit, so it comes last.
         await skipped_questions.remove_skipped_question(session, account_id, RESUME_QUESTION)
-        return summary
+        return await resumes.keep_resume(session, account_id, resume, digest.digest())
 
 
 async def skip_resume_unless_stored(account_id: UUID, *, database: Database) -> None:

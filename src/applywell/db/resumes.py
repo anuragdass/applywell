@@ -7,8 +7,10 @@ from sqlalchemy import ColumnElement, DateTime, Interval, case, delete, func, se
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from applywell.db.accounts import require_account
+from applywell.db.accounts import lock_account, require_account
+from applywell.db.events import publish_event
 from applywell.db.models import ResumeRecord
+from applywell.schemas.events import ResumeChanged
 from applywell.schemas.stored_resumes import (
     NewResume,
     ReadingWait,
@@ -75,12 +77,21 @@ async def keep_resume(
         # The same file: the conflict has locked its row, and only the name can be news.
         renamed = await session.execute(
             update(ResumeRecord)
-            .where(ResumeRecord.account_id == account_id)
+            .where(
+                ResumeRecord.account_id == account_id, ResumeRecord.file_name != resume.file_name
+            )
             .values(file_name=resume.file_name)
             .returning(*_SUMMARY)
         )
-        row = renamed.one()
-    return _stored(ResumeSummary, row, account_id)
+        row = renamed.one_or_none()
+        if row is None:
+            unchanged = await session.execute(
+                select(*_SUMMARY).where(ResumeRecord.account_id == account_id)
+            )
+            return _stored(ResumeSummary, unchanged.one(), account_id)
+    summary = _stored(ResumeSummary, row, account_id)
+    await publish_event(session, account_id, ResumeChanged())
+    return summary
 
 
 async def find_resume_summary(session: AsyncSession, account_id: UUID) -> ResumeSummary | None:
@@ -107,7 +118,11 @@ async def load_resume_reading(session: AsyncSession, account_id: UUID) -> Resume
 
 async def remove_resume(session: AsyncSession, account_id: UUID) -> None:
     await require_account(session, account_id)
-    await session.execute(delete(ResumeRecord).where(ResumeRecord.account_id == account_id))
+    removed = await session.scalar(
+        delete(ResumeRecord).where(ResumeRecord.account_id == account_id).returning(ResumeRecord.id)
+    )
+    if removed is not None:
+        await publish_event(session, account_id, ResumeChanged())
 
 
 async def due_resume_ids(session: AsyncSession, limit: int) -> Sequence[UUID]:
@@ -123,6 +138,12 @@ async def due_resume_ids(session: AsyncSession, limit: int) -> Sequence[UUID]:
 async def claim_resume_reading(
     session: AsyncSession, resume_id: UUID, lease_seconds: float
 ) -> ResumeClaim | None:
+    # The account before the resume, the order in which its deletion reaches them.
+    account_id = await session.scalar(
+        select(ResumeRecord.account_id).where(ResumeRecord.id == resume_id)
+    )
+    if account_id is None or not await lock_account(session, account_id):
+        return None
     # now() and not clock_timestamp(): both columns have to get the very same time.
     lease_end = func.now(type_=DateTime(timezone=True)) + timedelta(seconds=lease_seconds)
     result = await session.execute(
@@ -142,7 +163,10 @@ async def claim_resume_reading(
     if row is None:
         return None
     leased_until, attempt = row
-    return ResumeClaim(resume_id=resume_id, leased_until=leased_until, attempt=attempt)
+    await publish_event(session, account_id, ResumeChanged())
+    return ResumeClaim(
+        resume_id=resume_id, account_id=account_id, leased_until=leased_until, attempt=attempt
+    )
 
 
 async def load_claimed_resume_file(session: AsyncSession, claim: ResumeClaim) -> ResumeFile | None:
@@ -215,13 +239,18 @@ def _held_by(claim: ResumeClaim) -> tuple[ColumnElement[bool], ...]:
 async def _write_claimed(
     session: AsyncSession, claim: ResumeClaim, changes: dict[str, object]
 ) -> bool:
+    if not await lock_account(session, claim.account_id):
+        return False
     written = await session.scalar(
         update(ResumeRecord)
         .where(*_held_by(claim))
         .values(**changes, leased_until=None)
         .returning(ResumeRecord.id)
     )
-    return written is not None
+    if written is None:
+        return False
+    await publish_event(session, claim.account_id, ResumeChanged())
+    return True
 
 
 def _stored[ModelT: BaseModel](model: type[ModelT], row: object, sought_id: UUID) -> ModelT:

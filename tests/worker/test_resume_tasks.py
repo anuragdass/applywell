@@ -13,7 +13,9 @@ from applywell.worker import resume_tasks
 def test_a_breakage_is_logged_although_it_cannot_be_recorded(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    claim = ResumeClaim(resume_id=uuid4(), leased_until=datetime.now(UTC), attempt=1)
+    claim = ResumeClaim(
+        resume_id=uuid4(), account_id=uuid4(), leased_until=datetime.now(UTC), attempt=1
+    )
 
     def breaks(work: object) -> None:
         raise KeyError("Asha Testperson")
@@ -44,7 +46,9 @@ def test_the_log_of_an_answer_without_room_names_the_setting_that_gives_it(
     error: type[Exception],
     problem: str,
 ) -> None:
-    claim = ResumeClaim(resume_id=uuid4(), leased_until=datetime.now(UTC), attempt=1)
+    claim = ResumeClaim(
+        resume_id=uuid4(), account_id=uuid4(), leased_until=datetime.now(UTC), attempt=1
+    )
 
     def refused(work: object) -> None:
         raise error("Asha Testperson")
