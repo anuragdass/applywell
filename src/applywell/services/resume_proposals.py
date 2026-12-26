@@ -19,7 +19,6 @@ from applywell.schemas.career import (
 from applywell.schemas.profile import (
     EVIDENCE_MAX_LENGTH,
     ConfirmedFact,
-    FactValue,
     ProposableValue,
     ProposedFact,
     ResumeProposals,
@@ -35,8 +34,7 @@ from applywell.schemas.resume_facts import (
     PartialDate,
     PositionFact,
 )
-from applywell.services.resume_facts.text_index import comparison_key
-from applywell.services.resume_text.cleaning import comparable_link
+from applywell.services.fact_repeats import is_known_by_name, repeat_key
 
 _NAME: TypeAdapter[str] = TypeAdapter(CareerName)
 _SHORT_NAME: TypeAdapter[str] = TypeAdapter(CareerShortName)
@@ -77,29 +75,13 @@ def resume_proposals(resume: CheckedResume) -> ResumeProposals:
 def not_yet_confirmed(
     proposals: Sequence[ProposedFact], confirmed: Sequence[ConfirmedFact]
 ) -> tuple[ProposedFact, ...]:
-    covered = {_repeat_key(fact.value) for fact in confirmed}
-    return tuple(proposal for proposal in proposals if _repeat_key(proposal.value) not in covered)
-
-
-def _repeat_key(value: FactValue) -> Hashable:
-    """A name or an address however it is spelled; anything else only as a whole."""
-    match value:
-        case Skill() | Certification() | Language():
-            return value.kind, comparison_key(value.name)
-        case Link():
-            # A path can tell two addresses apart by letter case alone.
-            return value.kind, comparable_link(value.url)
-        case _:
-            return value
+    covered = {repeat_key(fact.value) for fact in confirmed}
+    return tuple(proposal for proposal in proposals if repeat_key(proposal.value) not in covered)
 
 
 def _within_a_resume(proposal: ProposedFact) -> Hashable:
     # Two jobs or courses that read alike can still be two.
-    match proposal.value:
-        case Skill() | Certification() | Language() | Link():
-            return _repeat_key(proposal.value)
-        case _:
-            return id(proposal)
+    return repeat_key(proposal.value) if is_known_by_name(proposal.value) else id(proposal)
 
 
 def _once(proposals: Sequence[ProposedFact]) -> tuple[ProposedFact, ...]:
