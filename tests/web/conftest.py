@@ -3,6 +3,7 @@ import re
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import httpx2
@@ -89,6 +90,37 @@ async def submit(
 async def after_the_quiet_moment(page: Page) -> None:
     # A form that a swap has just put on the page takes no press for a moment, and shows no sign.
     await page.wait_for_timeout(800)
+
+
+async def stop_the_clock(page: Page) -> None:
+    # The page's time then moves only as a test says, however slow the machine is.
+    await page.clock.install()
+    await page.clock.pause_at(datetime.now(UTC) + timedelta(minutes=1))
+
+
+RECORD_PRESSES_SENT = """
+window.sent = [];
+window.answered = false;
+document.addEventListener("htmx:beforeRequest", ({ detail }) => {
+  if (detail.requestConfig.verb !== "post") return;
+  window.sent.push(detail.requestConfig.path);
+  // htmx raises no event on the document for the answer to a form that has left the page.
+  detail.xhr.addEventListener("loadend", () => { window.answered = true; });
+});
+"""
+
+
+async def the_answer_has_arrived(page: Page) -> None:
+    async def arrived() -> bool:
+        return bool(await page.evaluate("window.answered"))
+
+    await eventually(arrived)
+    await page.evaluate("window.answered = false")
+
+
+async def sent_from(page: Page) -> list[str]:
+    sent: list[str] = await page.evaluate("window.sent")
+    return sent
 
 
 @dataclass(frozen=True)
