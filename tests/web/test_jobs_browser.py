@@ -14,7 +14,15 @@ from applywell.services import open_jobs
 from applywell.services.job_decisions import decide_on_job
 from applywell.services.profile import save_job_preferences
 from applywell.web.routes import jobs
-from tests.web.conftest import EMAIL, RunningApp, after_the_quiet_moment
+from tests.conftest import eventually
+from tests.web.conftest import (
+    EMAIL,
+    RECORD_PRESSES_SENT,
+    RunningApp,
+    after_the_quiet_moment,
+    stop_the_clock,
+    the_answer_has_arrived,
+)
 from tests.web.test_browser import fill_access_form
 from tests.web.test_jobs import PREFERENCES, add_jobs
 
@@ -179,21 +187,26 @@ async def press_twice(page: Page, button: Locator, way: str, gap_ms: int) -> Non
         box = await button.bounding_box()
         assert box
         await page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-        for count in (1, 2):
-            await page.mouse.down(click_count=count)
-            await page.mouse.up(click_count=count)
-            await page.wait_for_timeout(gap_ms)
+        await page.mouse.down(click_count=1)
+        await page.mouse.up(click_count=1)
+        await the_answer_has_arrived(page)
+        await page.clock.run_for(gap_ms)
+        await page.mouse.down(click_count=2)
+        await page.mouse.up(click_count=2)
         return
     await button.focus()
     if way == "enter":
         await page.keyboard.press("Enter")
-        await page.wait_for_timeout(gap_ms)
+        await the_answer_has_arrived(page)
+        await page.clock.run_for(gap_ms)
         await page.keyboard.press("Enter")
         return
     # Held for longer than the quiet moment, repeating as a keyboard does.
-    for _ in range(30):
+    await page.keyboard.down("Enter")
+    await the_answer_has_arrived(page)
+    for _ in range(29):
+        await page.clock.run_for(gap_ms)
         await page.keyboard.down("Enter")
-        await page.wait_for_timeout(gap_ms)
     await page.keyboard.up("Enter")
 
 
@@ -220,6 +233,8 @@ async def test_a_double_press_does_only_what_the_first_press_asked(
     account_id = await quiet_app.create_account(EMAIL)
     page = await open_jobs_page(chromium, quiet_app)
     await page.set_viewport_size({"width": width, "height": 800})
+    await page.add_init_script(RECORD_PRESSES_SENT)
+    await stop_the_clock(page)
     sent: list[str] = []
     page.on(
         "request", lambda request: sent.append(request.url) if request.method == "POST" else None
@@ -238,6 +253,29 @@ async def test_a_double_press_does_only_what_the_first_press_asked(
         await page.wait_for_timeout(300)
 
         assert (way, gap_ms, len(sent), await stored(database)()) == (way, gap_ms, 1, expected)
+
+
+async def test_a_job_shows_its_answer_also_when_its_form_was_drawn_again_meanwhile(
+    chromium: Browser, quiet_app: RunningApp, database: Database
+) -> None:
+    await three_jobs(quiet_app, database)
+    page = await open_jobs_page(chromium, quiet_app)
+    held: list[Route] = []
+
+    async def hold(route: Route) -> None:
+        held.append(route)
+
+    async def holding() -> bool:
+        return bool(held)
+
+    await page.route("**/decision", hold)
+    skip = page.locator(".job", has_text="Gardener").locator("button[value=skip]")
+    await skip.click()
+    await eventually(holding)
+    await skip.evaluate("button => button.form.replaceWith(button.form.cloneNode(true))")
+    await held.pop().continue_()
+
+    await expect(page.get_by_role("button", name=f"Undo for {name('Gardener')}")).to_be_visible()
 
 
 async def test_a_deliberate_undo_a_second_later_works(

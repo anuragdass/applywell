@@ -11,9 +11,9 @@
     {{ ui.button("Add your details", href=unfinished_step.path) }}
   </section>
   {% endif %}
-  <section class="panel" id="agent-status" aria-label="Agent status" aria-live="polite"
+  <section class="panel" id="agent-status" aria-label="Agent status" aria-live="polite" data-redrawn-after-answers
     hx-get="/agent/status" hx-sync="this:replace" hx-disinherit="hx-sync"
-    hx-trigger="sse:state, sse:worker, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body">
+    hx-trigger="sse:state, sse:worker, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body, redraw">
     {% include "partials/agent_status.html" %}
   </section>
   {% if waiting_words %}

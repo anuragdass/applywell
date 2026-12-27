@@ -6,6 +6,7 @@ from typing import Literal
 
 import pytest
 from playwright.async_api import (
+    APIResponse,
     BrowserContext,
     ConsoleMessage,
     Locator,
@@ -32,9 +33,13 @@ from tests.tcp_link import TcpLink
 from tests.web.conftest import (
     EMAIL,
     PASSWORD,
+    RECORD_PRESSES_SENT,
     RunningApp,
     after_the_quiet_moment,
     running_app,
+    sent_from,
+    stop_the_clock,
+    the_answer_has_arrived,
 )
 from tests.web.test_live_updates import run_out_the_sessions
 from tests.web.test_overview import beat
@@ -279,22 +284,161 @@ async def test_a_live_refresh_during_a_request_keeps_the_button_busy(
     await expect(button).not_to_have_attribute("aria-disabled", "true")
 
 
+@pytest.mark.parametrize("first_drawn_by", ["the answer", "a live refresh"])
 async def test_a_double_press_on_pause_pauses_and_a_later_press_resumes(
-    browser: BrowserContext, quiet_app: RunningApp
+    browser: BrowserContext, quiet_app: RunningApp, first_drawn_by: str
 ) -> None:
+    await browser.add_init_script(RECORD_A_SWAP)
+    await browser.add_init_script(RECORD_PRESSES_SENT)
     page = await open_dashboard(browser, quiet_app)
-    await open_streams(quiet_app, 1)
+    await settled(page)
+    await stop_the_clock(page)
+    held: list[tuple[Route, APIResponse]] = []
+
+    async def hold_the_answer(route: Route) -> None:
+        held.append((route, await route.fetch()))
+
+    async def holding() -> bool:
+        return bool(held)
+
+    async def never_answer(route: Route) -> None:
+        pass
+
+    await page.route("**/agent/pause", hold_the_answer)
+    if first_drawn_by == "the answer":
+        await page.route("**/agent/status", never_answer)
     button = page.locator("#agent-toggle")
 
     await button.press("Enter")
-    await page.wait_for_timeout(200)
+    await eventually(holding)
+    if first_drawn_by == "a live refresh":
+        await expect(page.locator("#agent-resume-form")).to_be_attached()
+        await page.route("**/agent/status", never_answer)
+    else:
+        await expect(button).to_have_accessible_name("Pausing")
     await button.press("Enter")
+    assert await sent_from(page) == ["/agent/pause"]
 
-    await after_the_quiet_moment(page)
-    await expect(button).to_have_accessible_name("Resume")
-    await expect(button).to_be_focused()
+    route, response = held.pop()
+    await route.fulfill(response=response)
+    await the_answer_has_arrived(page)
     await button.press("Enter")
+    await page.clock.run_for(600)
+    await expect(button).to_have_accessible_name("Resume")
+    await button.press("Enter")
+    assert await sent_from(page) == ["/agent/pause"]
+    await expect(button).to_be_focused()
+
+    await page.clock.run_for(100)
+    await button.press("Enter")
+    assert await sent_from(page) == ["/agent/pause", "/agent/resume"]
+    await the_answer_has_arrived(page)
+    await page.clock.run_for(100)
     await expect(button).to_have_accessible_name("Pause")
+
+
+NOTE_PAUSED = """() => {
+  window.sawPaused = false;
+  const area = document.getElementById("agent-status");
+  new MutationObserver(() => {
+    window.sawPaused ||= area.querySelector(".status__label").textContent.trim() === "Paused";
+  }).observe(area, { childList: true, subtree: true });
+}"""
+
+
+@pytest.mark.parametrize("refresh", ["answers", "is held", "fails"])
+async def test_a_late_answer_to_pause_never_shows_that_the_resumed_agent_is_paused(
+    browser: BrowserContext, quiet_app: RunningApp, refresh: str
+) -> None:
+    await browser.add_init_script(RECORD_A_SWAP)
+    await browser.add_init_script(RECORD_PRESSES_SENT)
+    page = await open_dashboard(browser, quiet_app)
+    await settled(page)
+    held: list[tuple[Route, APIResponse]] = []
+
+    async def hold_the_answer(route: Route) -> None:
+        held.append((route, await route.fetch()))
+
+    async def holding() -> bool:
+        return bool(held)
+
+    async def never_answer(route: Route) -> None:
+        pass
+
+    await page.route("**/agent/pause", hold_the_answer)
+    button = page.locator("#agent-toggle")
+    await button.press("Enter")
+    await eventually(holding)
+    await expect(button).to_have_accessible_name("Resume")
+    await after_the_quiet_moment(page)
+    await button.press("Enter")
+    await the_answer_has_arrived(page)
+    await expect(page.get_by_role("heading", name="Checking")).to_be_visible()
+
+    if refresh == "is held":
+        await page.route("**/agent/status", never_answer)
+    if refresh == "fails":
+        await page.route("**/agent/status", lambda route: route.abort())
+    await page.evaluate(NOTE_PAUSED)
+    route, response = held.pop()
+    await route.fulfill(response=response)
+    await the_answer_has_arrived(page)
+
+    await expect(page.get_by_role("heading", name="Checking")).to_be_visible()
+    await expect(button).to_have_accessible_name("Pause")
+    assert not await page.evaluate("window.sawPaused")
+
+
+async def test_a_refresh_older_than_the_answer_to_pause_is_not_drawn_over_it(
+    browser: BrowserContext, quiet_app: RunningApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await browser.add_init_script(RECORD_A_SWAP)
+    await browser.add_init_script(RECORD_PRESSES_SENT)
+    page = await open_dashboard(browser, quiet_app)
+    await settled(page)
+    monkeypatch.setattr(quiet_app.context.broker, "publish", lambda *_: None)
+    held: list[tuple[Route, APIResponse]] = []
+
+    async def hold_the_first(route: Route) -> None:
+        if held:
+            await route.continue_()
+        else:
+            held.append((route, await route.fetch()))
+
+    async def holding() -> bool:
+        return bool(held)
+
+    await page.route("**/agent/status", hold_the_first)
+    quiet_app.context.broker.publish_to_everyone("refresh")
+    await eventually(holding)
+    button = page.locator("#agent-toggle")
+    await button.press("Enter")
+    await the_answer_has_arrived(page)
+    await expect(button).to_have_accessible_name("Resume")
+
+    route, response = held[0]
+    await route.fulfill(response=response)
+    await page.wait_for_timeout(500)
+
+    await expect(page.get_by_role("heading", name="Paused")).to_be_visible()
+    await expect(button).to_have_accessible_name("Resume")
+
+
+async def test_a_failure_that_pause_answers_with_is_not_cleared_by_a_redraw(
+    browser: BrowserContext, quiet_app: RunningApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken(*_: object) -> AgentState:
+        raise RuntimeError("broken")
+
+    page = await open_dashboard(browser, quiet_app)
+    await open_streams(quiet_app, 1)
+    monkeypatch.setattr(overview, "set_paused", broken)
+
+    await page.locator("#agent-toggle").click()
+
+    await expect(page.get_by_role("alert")).to_contain_text("Something went wrong")
+    await page.wait_for_timeout(500)
+    await expect(page.get_by_role("alert")).to_contain_text("Something went wrong")
 
 
 async def test_a_button_can_be_pressed_again_after_its_request_failed(
