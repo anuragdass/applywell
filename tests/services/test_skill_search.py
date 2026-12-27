@@ -11,6 +11,7 @@ from applywell.db.search_words import read_search_words, read_title_words, searc
 from applywell.db.skill_mentions import read_skill_mentions
 from applywell.schemas.skills import SkillMentions, SkillSearch, WordProof
 from applywell.services.job_filter import equal_spellings
+from applywell.services.skill_names import Vocabulary
 from applywell.services.skill_search import read_skill_searches, skill_spellings
 from tests.services.test_open_jobs import SEEN, add_board
 
@@ -212,10 +213,8 @@ async def test_a_title_names_a_skill_but_no_phrase_runs_from_it_into_the_descrip
         "NLP",
         "GMP",
         "CSS",
-        "Backend",
         "RDS",
         "TDD",
-        "Asana",
         "SAP",
         "Oracle",
         "EC2",
@@ -396,6 +395,7 @@ HTML = said("html", "html5", "hypertext markup language")
 CSS = said("css3", "cascading style sheet")
 SQL = said("sql", "structured query language")
 AWS = said("amazon web service", "aws")
+POSTGRES = said("postgresql", "postgre", "postgre sql")
 
 
 @pytest.mark.parametrize(
@@ -433,8 +433,8 @@ AWS = said("amazon web service", "aws")
         ("Food (Hygiene)", [said("food hygiene")]),
         ("Studio (Visual)", [said("studio visual")]),
         ("Customer Service Representative (CSR)", [said("customer service representative")]),
-        ("Python (Django)", [said("python")]),
-        ("Selenium (Testing)", [said("selenium testing")]),
+        ("Python (Django)", [said("python"), said("django")]),
+        ("Selenium (Testing)", [said("selenium")]),
         ("(Python)", [said("python")]),
         ("Python 3", [said("python")]),
         ("Python3", [said("python")]),
@@ -449,8 +449,8 @@ AWS = said("amazon web service", "aws")
         ("Python Programming", [said("python")]),
         ("Cascading Style Sheets (CSS)", [CSS]),
         ("CSS (Cascading Style Sheets)", [CSS]),
-        ("SQL (PostgreSQL, MySQL)", [SQL]),
-        ("Java (Spring Boot)", [said("java")]),
+        ("SQL (PostgreSQL, MySQL)", [SQL, POSTGRES, said("mysql")]),
+        ("Java (Spring Boot)", [said("java"), said("spring boot", "springboot")]),
         ("AWS - Lambda", [AWS]),
         ("UI/UX", [said("ui", "user interface"), said("ux", "user experience")]),
         ("SQL (Structured Query Language)", [SQL]),
@@ -476,7 +476,7 @@ AWS = said("amazon web service", "aws")
         ("SQL Server 2019", [said("sql server")]),
         ("Python 2020", [said("python")]),
         ("Form 1040", [said("form 1040")]),
-        ("Cloud - AWS", [said("cloud aws")]),
+        ("Cloud - AWS", [AWS]),
         ("Web 3", [said("web 3")]),
         ("ISO 9001", [said("iso 9001")]),
         ("Microsoft 365", [said("microsoft 365")]),
@@ -488,7 +488,7 @@ AWS = said("amazon web service", "aws")
         ("Office 365", [said("office 365")]),
         ("R 4.2", [said("r 4 2")]),
         ("ISO 9001:2015", [said("iso 9001 2015")]),
-        ("Amazon Web Services (AWS) Lambda", [said("amazon web service aws lambda")]),
+        ("Amazon Web Services (AWS) Lambda", [AWS]),
     ],
 )
 async def test_a_name_as_a_resume_writes_it_is_searched_for_what_it_means(
@@ -532,10 +532,337 @@ async def test_a_word_the_tables_do_not_list_is_not_read_as_its_longer_name(
     assert found.postings == {named: frozenset({0})}
 
 
+DISTINCTIVE = ["Langfuse", "pgvector", "Serverless", "Webhooks", "OAuth", "Pytest", "Backend"]
+
+
+@pytest.mark.parametrize("name", DISTINCTIVE)
+async def test_a_word_that_is_no_ordinary_one_counts_wherever_it_is_written(
+    database: Database, board_id: UUID, name: str
+) -> None:
+    assert await is_named(database, board_id, name, f"We like {name}.")
+
+
+@pytest.mark.parametrize(
+    "name", ["Falconry", "Cerise", "Kafkaesque", "Onboarding", "Lifecycle", "Cpq", "Zzq"]
+)
+async def test_an_ordinary_or_a_short_word_still_needs_proof(
+    database: Database, board_id: UUID, name: str
+) -> None:
+    assert not await is_named(database, board_id, name, f"We like {name}.")
+
+
+@pytest.mark.parametrize(
+    ("name", "found"),
+    [
+        ("Langfuse tracing", ["langfuse"]),
+        ("Langfuse (tracing)", ["langfuse"]),
+        ("Langfuse v3", ["langfuse"]),
+        ("Langfuse monitoring and tracing", ["langfuse"]),
+        ("Pytest framework", ["pytest"]),
+        ("Apache Kafka", ["kafka"]),
+        ("Amazon SageMaker", ["sagemaker"]),
+        ("Java development", ["java"]),
+        ("Ansible Tower CI/CD", ["ansible tower"]),
+        ("SQL Server administration", ["sql server"]),
+        ("Langfuse (Pgvector)", ["langfuse", "pgvector"]),
+        ("Langfuse + Pgvector", ["langfuse", "pgvector"]),
+        ("Langfuse/Pgvector integration", ["langfuse", "pgvector"]),
+        ("Langfuse and Pgvector", ["langfuse", "pgvector"]),
+        ("Python and Django development", ["python", "django"]),
+        ("Langfuse for release reports", ["langfuse"]),
+        ("SQL for analytics", ["sql"]),
+        ("Snowflake data modeling", ["snowflake"]),
+        ("GDPR with Langfuse", ["langfuse", "gdpr"]),
+        ("Metrics with Grafana", ["grafana"]),
+        ("Trivy/image scanning", ["trivy"]),
+    ],
+)
+async def test_the_names_inside_a_longer_written_name_are_searched(
+    database: Database, name: str, found: list[str]
+) -> None:
+    skills = await searches(database, name)
+
+    words = [
+        {" ".join(spelling) for spelling in skill.spellings}
+        | {proof.word for proof in (skill.proof.words if skill.proof else ())}
+        for skill in skills
+    ]
+    assert len(words) == len(found)
+    assert all(any(spelling in said_of for said_of in words) for spelling in found)
+    assert {skill.names for skill in skills} == {(name,)}
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "React Native",
+        "React development",
+        "Google Sheets",
+        "Google Analytics",
+        "Azure DevOps",
+        "GitHub Copilot",
+        "Human review",
+        "Cost control",
+        "API testing",
+        "Unit testing",
+        "AI agents",
+        "Airflow pipelines",
+        "Data pipelines",
+        "Customer onboarding",
+        "Prisma integration",
+        "Employee lifecycle management",
+    ],
+)
+async def test_no_other_thing_is_taken_from_inside_a_name(database: Database, name: str) -> None:
+    (skill,) = await searches(database, name)
+
+    async with database.unit_of_work() as session:
+        (written,) = await read_search_words(session, [name])
+    assert skill.spellings == (written,)
+
+
+@pytest.mark.parametrize(
+    ("name", "kept"),
+    [
+        ("AWS (EC2, S3, Lambda)", ["amazon web service"]),
+        ("AWS (EC2, S3)", ["amazon web service"]),
+        ("AWS (S3, EC2, RDS, IAM)", ["amazon web service"]),
+        ("AWS (EC2/S3)", ["amazon web service"]),
+        ("AWS (EC2; S3)", ["amazon web service"]),
+        ("AWS (EC2, S3", ["amazon web service"]),
+        ("AWS (EC2 (Linux), S3)", ["amazon web service", "linux"]),
+        ("AWS (EC2 and S3)", ["amazon web service"]),
+        ("AWS (EC2) (Lambda)", ["amazon web service"]),
+        ("AWS (EC2, S3), Azure", ["amazon web service", "microsoft azure"]),
+        ("AWS - EC2, S3", ["amazon web service"]),
+        ("Cloud: AWS (EC2, S3)", ["amazon web service"]),
+        ("JavaScript (ES6, TypeScript)", ["js", "typescript"]),
+        ("JavaScript - ES6, TypeScript", ["js", "typescript"]),
+        ("JavaScript/TypeScript (ES6)", ["js", "typescript"]),
+        ("Python (Django, Flask)", ["python", "django", "flask"]),
+        ("Python (Django and Flask)", ["python", "django", "flask"]),
+        ("Python (3.11)", ["python"]),
+        ("1) Python (Django), 2) SQL", ["python", "django", "sql"]),
+        ("Java 17 (LTS)", ["java"]),
+        ("Kubernetes (EKS/GKE, Helm)", ["kubernete"]),
+        ("Terraform (modules) / Ansible (roles)", ["terraform", "ansible"]),
+        ("Docker [Compose, Swarm]", ["docker"]),
+        ("TCP/IP (DNS, DHCP)", ["tcp ip"]),
+        ("Tools: Jira (boards, sprints)", ["jira"]),
+        ("Salesforce (Sales Cloud, Service Cloud)", ["salesforce"]),
+        ("HubSpot (workflows/reports)", ["hubspot"]),
+        ("Excel (VLOOKUP, pivot tables)", ["microsoft excel"]),
+        ("MS Office (Word, Excel)", ["microsoft office"]),
+        ("Photoshop (retouching, masking)", ["photoshop"]),
+        ("SolidWorks (simulation and drawings)", ["solidwork"]),
+        ("QuickBooks (payroll, invoicing)", ["quickbook", "payroll"]),
+        ("GAAP (US, IFRS)", ["generally accepted accounting principle", "ifr"]),
+        ("HIPAA (privacy, security)", ["hipaa"]),
+        ("Phlebotomy (venipuncture, capillary)", ["phlebotomy"]),
+        ("Welding (MIG, TIG)", ["welding"]),
+        ("CNC (lathe/mill)", ["cnc"]),
+        ("Kafka (Streams, Connect)", ["kafka"]),
+        ("Snowflake (Snowpipe, dbt)", ["snowflake"]),
+        ("Go (Gin, gRPC)", ["golang", "grpc"]),
+        ("C++ (STL, Boost)", ["c plu plu"]),
+        ("HTML5/CSS3 (Sass)", ["html", "css3"]),
+        ("Six Sigma (Green Belt)", ["six sigma green belt"]),
+        ("Amazon Web Services (AWS)", ["amazon web service"]),
+        ("Python and Django development", ["python", "django"]),
+    ],
+)
+async def test_a_skill_written_with_its_details_is_still_searched(
+    database: Database, name: str, kept: list[str]
+) -> None:
+    skills = await searches(database, name)
+
+    searched = {" ".join(spelling) for skill in skills for spelling in skill.spellings}
+    assert set(kept) <= searched
+
+
+@pytest.mark.parametrize(
+    ("name", "found"),
+    [
+        ("AWS (EC2 (Linux), S3)", [AWS, said("linux")]),
+        ("AWS [Lambda 2, S3]", [AWS]),
+        ("Python (Django), SQL", [said("python"), said("django"), SQL]),
+    ],
+)
+async def test_what_brackets_hold_adds_only_the_names_in_it(
+    database: Database, name: str, found: list[set[tuple[str, ...]]]
+) -> None:
+    skills = await searches(database, name)
+
+    assert [set(skill.spellings) for skill in skills] == found
+
+
+@pytest.mark.parametrize("name", ["AWS EC2", "AWS S3", "JavaScript ES6"])
+async def test_the_number_that_ends_a_word_is_not_taken_off_as_a_version(
+    database: Database, name: str
+) -> None:
+    (skill,) = await searches(database, name)
+
+    async with database.unit_of_work() as session:
+        (written,) = await read_search_words(session, [name])
+    assert skill.spellings == (written,)
+
+
+@pytest.mark.parametrize("name", ["Cost Per Acquisition (CPA)", "Power (BI)"])
+async def test_initials_in_brackets_are_not_read_as_another_skill(
+    database: Database, name: str
+) -> None:
+    assert len(await searches(database, name)) == 1
+
+
+async def test_an_employer_does_not_name_a_skill_by_its_own_name(database: Database) -> None:
+    own = await add_board(database, "langfuse", "Langfuse, Inc.")
+    other = await add_board(database, "example-mill", "Example Mill")
+    alone = await post(database, own, "Join Langfuse today.")
+    proven = await post(database, own, "You are proficient in Langfuse.")
+    listed = await post(database, own, "We use Python and Langfuse.")
+    elsewhere = await post(database, other, "We like Langfuse.")
+
+    found = await mentions(database, "Langfuse")
+
+    assert set(found.postings) == {proven, listed, elsewhere}
+    assert alone not in found.postings
+    assert found.open_counts == (3,)
+
+
+@pytest.mark.parametrize(
+    ("text", "counts"),
+    [
+        ("Proficient on the Langfuse Platform.", True),
+        ("Experience with Langfuse or similar tools.", True),
+        ("Familiarity using the Langfuse console is a bonus.", True),
+        ("Proficiency on Langfuse is expected.", True),
+        ("You are familiar with Langfuse already.", True),
+        ("Get familiar with the Langfuse Console by watching this clip.", False),
+        ("Get familiar with Langfuse in your first week.", False),
+        ("Enjoy a first-rate experience on the Langfuse platform.", False),
+        ("Experience at Langfuse is what you will gain.", False),
+        ("Your experience of Langfuse starts here.", False),
+    ],
+)
+async def test_an_employer_asking_for_its_own_product_counts(
+    database: Database, text: str, counts: bool
+) -> None:
+    own = await add_board(database, "langfuse", "Langfuse")
+    job_id = await post(database, own, text)
+
+    found = await mentions(database, "Langfuse")
+
+    assert (job_id in found.postings) is counts
+
+
+async def test_the_company_of_a_posting_counts_where_its_board_names_none(
+    database: Database,
+) -> None:
+    unnamed = await add_board(database, "example-board")
+    job_id = await post(database, unnamed, "Join Langfuse today.")
+    async with database.unit_of_work() as session:
+        record = await session.get_one(JobPostingRecord, job_id)
+        record.company = "Langfuse"
+
+    found = await mentions(database, "Langfuse")
+
+    assert found.open_counts == (0,)
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("LinkedIn", "Follow us on LinkedIn."),
+        ("GDPR", "See our GDPR candidate privacy notice."),
+    ],
+)
+async def test_a_word_postings_repeat_about_themselves_needs_proof(
+    database: Database, board_id: UUID, name: str, text: str
+) -> None:
+    assert not await is_named(database, board_id, name, text)
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "counts"),
+    [
+        ("GDPR", "Familiarity with GDPR and local rules.", True),
+        ("GDPR", "Sound knowledge of the GDPR across our markets.", True),
+        ("ServiceNow", "Experience with ServiceNow or similar.", True),
+        ("LinkedIn", "Experience using LinkedIn Recruiter daily.", True),
+        ("ITAR", "Expertise in ITAR controls.", True),
+        ("Reddit", "A scientific understanding of Reddit.", False),
+        ("Twilio", "Teams build with us, including Twilio and others.", False),
+        ("GDPR", "We follow privacy rules such as GDPR closely.", False),
+        ("LinkedIn", "Get familiar with LinkedIn by watching this clip.", False),
+        ("Airbnb", "A world-class experience on Airbnb.", False),
+    ],
+)
+async def test_a_repeated_word_counts_where_a_posting_asks_for_it(
+    database: Database, board_id: UUID, name: str, text: str, counts: bool
+) -> None:
+    assert await is_named(database, board_id, name, text) is counts
+
+
+@pytest.mark.parametrize(
+    ("text", "counts"),
+    [
+        ("We sell to Deutsche Telekom.", False),
+        ("Fließend Englisch. We sell to Deutsche Telekom.", False),
+        ("Fluent Deutsch is needed.", True),
+    ],
+)
+async def test_a_telephone_company_is_not_a_language(
+    database: Database, board_id: UUID, text: str, counts: bool
+) -> None:
+    assert await is_named(database, board_id, "Deutsch", text) is counts
+
+
+async def test_an_employer_still_names_the_other_spellings_of_its_skill(
+    database: Database,
+) -> None:
+    own = await add_board(database, "postgres", "Postgres")
+    named = await post(database, own, "We run PostgreSQL.")
+
+    found = await mentions(database, "Postgres")
+
+    assert set(found.postings) == {named}
+
+
+@pytest.mark.parametrize(
+    ("listed", "unprovable", "unmistakable"),
+    [((), (), True), (("zzqrow",), (), False), ((), ("zzqrow",), False)],
+)
+def test_a_row_in_the_tables_wins_over_the_rule_for_distinctive_words(
+    listed: tuple[str, ...], unprovable: tuple[str, ...], unmistakable: bool
+) -> None:
+    vocabulary = Vocabulary(
+        words={},
+        group_of={},
+        known=frozenset(),
+        around=(),
+        ordinary=frozenset(),
+        listed=frozenset(listed),
+        unprovable=frozenset(unprovable),
+    )
+
+    assert vocabulary.is_unmistakable(("zzqrow",)) is unmistakable
+
+
 async def test_a_listed_word_also_finds_the_longer_name_of_its_skill(
     database: Database, board_id: UUID
 ) -> None:
     assert await is_named(database, board_id, "Go", "Services written in Golang.")
+
+
+@pytest.mark.parametrize("joint", [" and ", " with ", " + "])
+async def test_names_joined_by_words_count_towards_what_one_name_may_list(
+    database: Database, joint: str
+) -> None:
+    longest = joint.join(f"skill{number}" for number in range(51))
+
+    (refused,) = await searches(database, longest)
+
+    assert refused.state == "unreadable"
 
 
 async def test_one_name_listing_more_than_any_line_of_skills_is_unreadable(
@@ -744,6 +1071,27 @@ async def test_every_entry_of_the_tables_is_a_spelling_of_one_skill(database: Da
                 for word in (*row.not_right_after, *row.not_right_before)
             ],
         )
+    async with database.unit_of_work() as session:
+        terms = await read_search_words(session, (*table.vendors, *table.ordinary))
+        general = await read_search_words(session, table.general)
+    async with database.unit_of_work() as session:
+        repeated = await read_search_words(session, table.repeated)
+        asking = await read_search_words(
+            session,
+            [
+                *table.asking,
+                *table.linking,
+                *table.asking_repeated,
+                *table.asking_employer,
+            ],
+        )
+    assert all(len(words) == 1 for words in repeated)
+    assert len(repeated) == len(set(repeated))
+    assert not set(repeated) & set(known)
+    assert not set(repeated) & set(single)
+    assert all(asking)
+    assert all(len(words) == 1 for words in terms)
+    assert all(general)
     assert all(len(words) == 1 for words in beside)
     assert all(len(words) == 1 for words in single)
     assert len(single) == len(set(single))

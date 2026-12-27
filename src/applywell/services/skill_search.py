@@ -11,7 +11,7 @@ from applywell.db.search_words import read_search_words
 from applywell.schemas.open_jobs import WordSet
 from applywell.schemas.skills import SkillSearch, SkillSpellings
 from applywell.services.job_filter import equal_spellings
-from applywell.services.skill_names import Skill, Vocabulary, texts_read_in
+from applywell.services.skill_names import Skill, Vocabulary, shapes_around, texts_read_in
 from applywell.services.skill_proof import ProofRules, read_proof_rules
 
 
@@ -28,6 +28,13 @@ def skill_spellings() -> SkillSpellings:
     return SkillSpellings.model_validate(tomllib.loads(listed.read_text(encoding="utf-8")))
 
 
+@cache
+def ordinary_words() -> frozenset[str]:
+    """English words and names of people and places, as a posting's words are stored."""
+    listed = files(__package__).joinpath("ordinary_words.txt")
+    return frozenset(listed.read_text(encoding="utf-8").split())
+
+
 async def read_skill_searches(
     session: AsyncSession, names: Sequence[str]
 ) -> tuple[SkillSearch, ...]:
@@ -35,8 +42,8 @@ async def read_skill_searches(
     name that lists several skills is among the names of each."""
     if not names:
         return ()
-    vocabulary = await _read_vocabulary(session, names)
     rules = await read_proof_rules(session, skill_spellings())
+    vocabulary = await _read_vocabulary(session, names, rules)
     wanted: dict[Skill, _Wanted] = {}
     for name in names:
         for meaning in vocabulary.meanings(name):
@@ -64,21 +71,37 @@ def _search(skill: _Wanted, vocabulary: Vocabulary, rules: ProofRules) -> SkillS
         else ()
     )
     if spellings or proof:
-        return SkillSearch(names=names, state="searchable", spellings=spellings, proof=proof)
+        single_words = (spelling[0] for spelling in spellings if len(spelling) == 1)
+        return SkillSearch(
+            names=names,
+            state="searchable",
+            spellings=spellings,
+            proof=proof,
+            at_employer=rules.proof_at_employer(single_words, said),
+        )
     return SkillSearch(names=names, state="unproven" if any(skill.spellings) else "unreadable")
 
 
-async def _read_vocabulary(session: AsyncSession, names: Sequence[str]) -> Vocabulary:
+async def _read_vocabulary(
+    session: AsyncSession, names: Sequence[str], rules: ProofRules
+) -> Vocabulary:
     table = skill_spellings()
     groups = tuple(group.spellings for group in (*equal_spellings().group, *table.group))
-    texts = tuple(
-        dict.fromkeys(chain(chain.from_iterable(map(texts_read_in, names)), table.known, *groups))
-    )
+    around = shapes_around(table.general, table.vendors)
+    read_in_names = chain.from_iterable(texts_read_in(name, around) for name in names)
+    texts = tuple(dict.fromkeys(chain(read_in_names, table.known, table.ordinary, *groups)))
     words = dict(zip(texts, await read_search_words(session, texts), strict=True))
     group_of: dict[WordSet, Skill] = {}
     for spellings in groups:
         group = tuple(words[spelling] for spelling in spellings)
         group_of.update(dict.fromkeys(group, group))
     return Vocabulary(
-        words=words, group_of=group_of, known=frozenset(words[it] for it in table.known)
+        words=words,
+        group_of=group_of,
+        known=frozenset(words[it] for it in table.known),
+        around=around,
+        ordinary=ordinary_words()
+        | frozenset(chain.from_iterable(words[it] for it in table.ordinary)),
+        listed=frozenset(rules.listed),
+        unprovable=rules.unprovable,
     )

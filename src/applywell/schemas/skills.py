@@ -21,6 +21,7 @@ class Wording[Phrase](BaseModel):
     not_after: tuple[Phrase, ...] = Field(min_length=1)
     after_listed: tuple[Phrase, ...] = Field(min_length=1)
     end: tuple[Phrase, ...] = Field(min_length=1)
+    not_before_asked: tuple[Phrase, ...] = Field(min_length=1)
 
 
 class ListedWord(BaseModel):
@@ -39,6 +40,14 @@ class SkillSpellings(BaseModel):
     group: tuple[SpellingGroup, ...] = Field(min_length=1)
     known: tuple[str, ...] = Field(min_length=1)
     unprovable: tuple[str, ...]
+    general: tuple[str, ...] = Field(min_length=1)
+    vendors: tuple[str, ...] = Field(min_length=1)
+    ordinary: tuple[str, ...]
+    asking: tuple[str, ...] = Field(min_length=1)
+    linking: tuple[str, ...] = Field(min_length=1)
+    asking_repeated: tuple[str, ...] = Field(min_length=1)
+    asking_employer: tuple[str, ...] = Field(min_length=1)
+    repeated: tuple[str, ...] = Field(min_length=1)
     wording: Wording[str]
     listed: tuple[ListedWord, ...]
 
@@ -51,6 +60,7 @@ class WordProof(BaseModel):
     word: str = Field(min_length=1, repr=False)
     listed: bool = False
     company: tuple[WordSet, ...] = Field(default=(), repr=False)
+    asked: tuple[WordSet, ...] = Field(default=(), repr=False)
     unless: tuple[WordSet, ...] = Field(default=(), repr=False)
     not_right_after: tuple[str, ...] = Field(default=(), repr=False)
     not_right_before: tuple[str, ...] = Field(default=(), repr=False)
@@ -64,7 +74,9 @@ class Proof(BaseModel):
 
 
 class SkillSearch(BaseModel):
-    """A posting names the skill when it holds one of the `spellings`, or proves a word."""
+    """A posting names the skill when it holds one of the `spellings`, or proves a word. In a
+    posting of an employer whose name is one of them, that spelling counts only as `at_employer`
+    proves it."""
 
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
@@ -72,6 +84,7 @@ class SkillSearch(BaseModel):
     state: SkillState
     spellings: tuple[WordSet, ...] = Field(default=(), repr=False)
     proof: Proof | None = None
+    at_employer: Proof | None = None
 
     @model_validator(mode="after")
     def require_something_to_search_for_only_when_searchable(self) -> Self:

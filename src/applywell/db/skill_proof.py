@@ -7,7 +7,7 @@ from sqlalchemy import ColumnClause, ColumnElement, case, func, literal_column
 from sqlalchemy.dialects.postgresql import TSQUERY
 
 from applywell.schemas.open_jobs import WordSet
-from applywell.schemas.skills import SkillSearch, Wording, WordProof
+from applywell.schemas.skills import Proof, Wording, WordProof
 
 _CONFIGURATION: ColumnClause[str] = literal_column("'simple'::regconfig")
 # `search_words` puts this word where a phrase ends.
@@ -16,10 +16,10 @@ _PHRASE_END = "qqend"
 _NO_WORD = "qqnone"
 
 
-def named_by(skill: SkillSearch) -> ColumnElement[str]:
-    queries = [_phrase(words) for words in skill.spellings]
-    if skill.proof:
-        queries += [_proving(proof, skill.proof.wording) for proof in skill.proof.words]
+def named_by(spellings: Sequence[WordSet], proof: Proof | None) -> ColumnElement[str]:
+    queries = [_phrase(words) for words in spellings]
+    if proof:
+        queries += [_proving(word, proof.wording) for word in proof.words]
     return reduce(lambda either, query: either.op("||")(query), queries)
 
 
@@ -63,6 +63,9 @@ def _proof_text(proof: WordProof, wording: Wording[WordSet]) -> str:
     # "proficiency in writing code" names what is written, not a skill called writing.
     if not proof.word.endswith("ing"):
         ways += [f"{before} <-> {ending}" for before in _any_of(wording.before)]
+        # One phrase at a time: the negation has to stand against its first word.
+        invited = _one_of(tuple(word for words in wording.not_before_asked for word in words))
+        ways += [f"(!{invited} <-> {_chain(words)} <-> {ending})" for words in proof.asked]
     unless = "".join(f" & !{phrase}" for phrase in _any_of(proof.unless))
     # Company words prove nothing in a posting without the word, which is also put aside here
     # before any phrase is looked for.
@@ -78,8 +81,12 @@ def _any_of(phrases: Sequence[WordSet]) -> tuple[str, ...]:
     of alternatives that differ in length."""
     by_length: dict[int, list[str]] = {}
     for words in phrases:
-        by_length.setdefault(len(words), []).append(" <-> ".join(map(_lexeme, words)))
+        by_length.setdefault(len(words), []).append(_chain(words))
     return tuple(f"({' | '.join(alike)})" for alike in by_length.values())
+
+
+def _chain(words: WordSet) -> str:
+    return " <-> ".join(map(_lexeme, words))
 
 
 def _lexeme(word: str) -> str:
