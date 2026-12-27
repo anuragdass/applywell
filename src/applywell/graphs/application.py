@@ -24,10 +24,10 @@ from applywell.services.application_answers import (
     keep_settled,
     leave_the_rest,
     questions_for_the_model,
+    recall_given,
     state_of,
     with_facts_keys,
 )
-from applywell.services.job_places import read_only_market
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,12 +77,14 @@ def _unless_withdrawn(state: _Loaded) -> Literal["settle_by_code", "__end__"]:
 
 def _settle_by_code(state: _WithBasis) -> _FoundOutcomes:
     basis = state["basis"]
+    job = JobAsked.at(basis.company, basis.locations)
     outcomes = answer_by_code(
         basis.form,
         Applicant(basis.email, basis.resume_format, basis.facts),
-        JobAsked(basis.company, read_only_market(basis.locations)),
+        job,
     )
-    return {"outcomes": keep_settled(outcomes, basis.settled, basis.facts)}
+    kept = keep_settled(outcomes, basis.settled, basis.facts)
+    return {"outcomes": recall_given(basis.form, kept, basis.given, job)}
 
 
 def _if_the_model_can_help(state: _Settled) -> Literal["settle_by_model", "keep"]:

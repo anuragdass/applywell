@@ -21,12 +21,14 @@ from sqlalchemy.orm import InstrumentedAttribute
 
 from applywell.db.clock import from_now
 from applywell.db.events import publish_event
-from applywell.db.job_decisions import wants_to_apply
+from applywell.db.given_answers import list_given_answers
+from applywell.db.job_decisions import decision_counts, wants_to_apply
 from applywell.db.models import (
     AccountRecord,
     ApplicationAnswerRecord,
     ApplicationFormRecord,
     ApplicationRecord,
+    GivenAnswerRecord,
     JobBoardRecord,
     JobDecisionRecord,
     JobPostingRecord,
@@ -39,6 +41,8 @@ from applywell.schemas.applications import (
     ApplicationClaim,
     ApplicationState,
     SettledQuestion,
+    StoredApplication,
+    WantedApplication,
     WantedJob,
 )
 from applywell.schemas.events import ApplicationsChanged
@@ -137,16 +141,13 @@ async def load_basis(session: AsyncSession, claim: ApplicationClaim) -> Applicat
     row = found.mappings().one_or_none()
     if row is None:
         return None
-    settled = await session.execute(
-        select(_ANSWER.outcome, _ANSWER.facts_key).where(
-            _ANSWER.application_id == claim.application_id
-        )
-    )
+    settled = await _read_answers(session, claim.application_id)
     return ApplicationBasis.model_validate(
         {
             **row,
             "facts": await list_confirmed_facts(session, claim.account_id),
-            "settled": tuple(settled.mappings()),
+            "settled": settled,
+            "given": await list_given_answers(session, claim.account_id),
         }
     )
 
@@ -185,6 +186,106 @@ async def put_back_waiting_preparation(
     )
 
 
+async def list_wanted(
+    session: AsyncSession, account_id: UUID, *, only: UUID | None = None
+) -> tuple[WantedApplication, ...]:
+    """Every job the person said yes to, the latest first."""
+    open_questions = (
+        select(func.count())
+        .where(
+            _ANSWER.application_id == _APPLICATION.id,
+            _ANSWER.outcome["outcome"].astext == "for_the_person",
+        )
+        .correlate(_APPLICATION)
+        .scalar_subquery()
+    )
+    wanted = (
+        select(
+            JobPostingRecord.id.label("posting_id"),
+            JobPostingRecord.title,
+            func.coalesce(JobBoardRecord.company, JobPostingRecord.company).label("company"),
+            JobPostingRecord.locations.label("places"),
+            JobPostingRecord.url,
+            JobBoardRecord.platform,
+            decision_counts().label("still_open"),
+            _APPLICATION.state,
+            open_questions.label("open_questions"),
+        )
+        .select_from(JobDecisionRecord)
+        .join(JobPostingRecord, JobPostingRecord.id == JobDecisionRecord.posting_id)
+        .join(JobBoardRecord, JobBoardRecord.id == JobPostingRecord.board_id)
+        .outerjoin(
+            _APPLICATION,
+            and_(
+                _APPLICATION.account_id == JobDecisionRecord.account_id,
+                _APPLICATION.posting_id == JobDecisionRecord.posting_id,
+            ),
+        )
+        .where(JobDecisionRecord.account_id == account_id, JobDecisionRecord.decision == "apply")
+        .order_by(JobDecisionRecord.decided_at.desc(), JobPostingRecord.id)
+    )
+    if only is not None:
+        wanted = wanted.where(JobPostingRecord.id == only)
+    return tuple(
+        WantedApplication.model_validate(row) for row in (await session.execute(wanted)).mappings()
+    )
+
+
+async def find_application(
+    session: AsyncSession, job: WantedJob, *, to_change: bool = False
+) -> StoredApplication | None:
+    query = (
+        select(
+            _APPLICATION.id.label("application_id"),
+            _APPLICATION.state,
+            ApplicationFormRecord.form,
+            func.coalesce(JobBoardRecord.company, JobPostingRecord.company).label("company"),
+            JobPostingRecord.locations,
+        )
+        .join(JobPostingRecord, JobPostingRecord.id == _APPLICATION.posting_id)
+        .join(JobBoardRecord, JobBoardRecord.id == JobPostingRecord.board_id)
+        .join(ApplicationFormRecord, ApplicationFormRecord.posting_id == JobPostingRecord.id)
+        .where(_APPLICATION.account_id == job.account_id, _APPLICATION.posting_id == job.posting_id)
+    )
+    if to_change:
+        query = query.with_for_update(of=_APPLICATION)
+    row = (await session.execute(query)).mappings().one_or_none()
+    if row is None:
+        return None
+    settled = await _read_answers(session, row["application_id"])
+    return StoredApplication.model_validate({**row, "settled": settled})
+
+
+async def change_answers(
+    session: AsyncSession,
+    account_id: UUID,
+    application_id: UUID,
+    changed: Sequence[SettledQuestion],
+    state: ApplicationState,
+) -> None:
+    """A preparation that is under way is started again, since it has not seen these answers."""
+    await session.execute(
+        update(_APPLICATION)
+        .where(_APPLICATION.id == application_id)
+        .values(
+            state=state,
+            next_step_at=func.now() if state == "preparing" else None,
+            leased_until=None,
+            unfinished_claims=0,
+            updated_at=func.now(),
+        )
+    )
+    await _write_answers(session, application_id, changed)
+    await publish_event(session, account_id, ApplicationsChanged())
+
+
+async def _read_answers(session: AsyncSession, application_id: UUID) -> tuple[SettledQuestion, ...]:
+    answers = await session.execute(
+        select(_ANSWER.outcome, _ANSWER.facts_key).where(_ANSWER.application_id == application_id)
+    )
+    return tuple(SettledQuestion.model_validate(row) for row in answers.mappings())
+
+
 async def _end_claim(session: AsyncSession, claim: ApplicationClaim, **outcome: object) -> bool:
     """Writes nothing when a newer claim, known by its other lease end, has taken over."""
     ended = await session.scalar(
@@ -208,6 +309,12 @@ async def _keep_answers(
             _ANSWER.question_id.not_in([one.outcome.question_id for one in settled]),
         )
     )
+    await _write_answers(session, application_id, settled)
+
+
+async def _write_answers(
+    session: AsyncSession, application_id: UUID, settled: Sequence[SettledQuestion]
+) -> None:
     if not settled:
         return
     statement = insert(_ANSWER).values(
@@ -242,7 +349,7 @@ def _is_due(basis_key: ColumnElement[str] | str) -> ColumnElement[bool]:
 
 
 def _basis_key(account_id: InstrumentedAttribute[UUID]) -> ColumnElement[str]:
-    """Changes with every confirmed fact and with the resume."""
+    """Changes with every confirmed fact, every answer given for all jobs, and the resume."""
     fact = func.concat(cast(ProfileFactRecord.id, Text), cast(ProfileFactRecord.value, Text))
     facts = (
         select(func.string_agg(fact, aggregate_order_by(literal("\n"), ProfileFactRecord.id)))
@@ -258,4 +365,13 @@ def _basis_key(account_id: InstrumentedAttribute[UUID]) -> ColumnElement[str]:
         .correlate_except(ResumeRecord)
         .scalar_subquery()
     )
-    return func.md5(func.concat(facts, "\n", resume), type_=Text)
+    kept = func.concat(GivenAnswerRecord.question_key, cast(GivenAnswerRecord.value, Text))
+    given = (
+        select(
+            func.string_agg(kept, aggregate_order_by(literal("\n"), GivenAnswerRecord.question_key))
+        )
+        .where(GivenAnswerRecord.account_id == account_id)
+        .correlate_except(GivenAnswerRecord)
+        .scalar_subquery()
+    )
+    return func.md5(func.concat(facts, "\n", given, "\n", resume), type_=Text)

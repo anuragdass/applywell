@@ -1,0 +1,324 @@
+import asyncio
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy import func, select, update
+
+from applywell.config import Settings
+from applywell.db.connection import Database
+from applywell.db.models import ApplicationRecord, EventRecord, JobBoardRecord, JobPostingRecord
+from applywell.schemas.application_answers import (
+    Answered,
+    PersonAnswer,
+    TextAnswer,
+)
+from applywell.schemas.application_forms import AnswerField, Question
+from applywell.schemas.applications import WantedApplication, WantedJob
+from applywell.schemas.profile import Residence
+from applywell.services.applications import (
+    ApplicationNotFoundError,
+    ApplicationView,
+    answer_questions,
+    forget_answer_for_all_jobs,
+    list_answers_for_all_jobs,
+    list_applications,
+    read_application,
+)
+from tests.conftest import add_account
+from tests.graphs.test_application import (
+    AUSTIN,
+    EMAIL,
+    HOME,
+    LIVES,
+    WHY,
+    ai,
+    answers,
+    ask_in_form,
+    board_id,
+    due,
+    job,
+    outcomes,
+    prepare,
+    state,
+    stored,
+)
+from tests.services.application_answers.asking import asked
+from tests.services.application_answers.test_by_model import drafted, reviewed, text
+from tests.services.resume_facts.fake_model import UseModel
+from tests.services.test_open_jobs import add_job, decide
+
+__all__ = ["ai", "board_id", "job"]
+
+PRONOUNS = asked("Pronouns", field="question_pronouns")
+
+
+async def view(database: Database, job: WantedJob) -> ApplicationView:
+    return await read_application(job.account_id, job.posting_id, database=database)
+
+
+async def listed(database: Database, account_id: UUID) -> list[WantedApplication]:
+    return list(await list_applications(account_id, database=database))
+
+
+async def answer(
+    database: Database,
+    job: WantedJob,
+    *,
+    keep: bool = False,
+    **given: str | None,
+) -> None:
+    said: dict[str, PersonAnswer | None] = {
+        name: None if words is None else TextAnswer(text=words) for name, words in given.items()
+    }
+    await answer_questions(
+        job, said, for_all_jobs=frozenset(given) if keep else frozenset(), database=database
+    )
+
+
+@pytest.fixture
+async def other_job(database: Database, board_id: UUID, job: WantedJob) -> WantedJob:
+    posting_id = await add_job(database, board_id, "Florist")
+    await decide(database, job.account_id, posting_id, "apply")
+    return WantedJob(account_id=job.account_id, posting_id=posting_id)
+
+
+async def test_every_wanted_job_is_listed_however_far_it_has_come(
+    database: Database, ai: Settings, job: WantedJob, other_job: WantedJob
+) -> None:
+    await ask_in_form(database, job.posting_id, EMAIL, PRONOUNS, WHY)
+    await prepare(database, ai, job, with_model=False)
+
+    latest, first = await listed(database, job.account_id)
+
+    assert (latest.title, latest.state, latest.open_questions) == ("Florist", None, 0)
+    assert (first.title, first.company) == ("Gardener", "Example Orchard")
+    assert (first.state, first.open_questions, first.still_open) == ("needs_you", 2, True)
+
+
+async def test_a_job_that_closed_is_still_listed_and_says_so(
+    database: Database, job: WantedJob
+) -> None:
+    async with database.unit_of_work() as session:
+        await session.execute(update(JobPostingRecord).values(closed_at=func.now()))
+
+    [closed] = await listed(database, job.account_id)
+
+    assert not closed.still_open
+
+
+async def test_nobody_sees_or_answers_for_another_account(
+    database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await prepare(database, ai, job)
+    stranger = await add_account(database, "other@example.com")
+    theirs = job.model_copy(update={"account_id": stranger})
+
+    assert await listed(database, stranger) == []
+    with pytest.raises(ApplicationNotFoundError):
+        await view(database, theirs)
+    with pytest.raises(ApplicationNotFoundError):
+        await answer(database, theirs, email="mine@example.com")
+
+
+async def test_a_job_that_is_not_wanted_has_no_application(
+    database: Database, job: WantedJob
+) -> None:
+    with pytest.raises(ApplicationNotFoundError):
+        await view(database, job.model_copy(update={"posting_id": uuid4()}))
+
+
+async def test_an_application_whose_form_is_not_read_has_no_questions_yet(
+    database: Database, other_job: WantedJob
+) -> None:
+    waiting = await view(database, other_job)
+
+    assert (waiting.wanted.state, waiting.questions) == (None, ())
+    with pytest.raises(ApplicationNotFoundError):
+        await answer(database, other_job, question_pronouns="they/them")
+
+
+async def test_an_answer_is_shown_with_the_facts_it_rests_on(
+    database: Database, ai: Settings, use_model: UseModel, job: WantedJob
+) -> None:
+    hidden = asked("Latitude", "hidden", field="latitude")
+    await ask_in_form(database, job.posting_id, HOME, hidden)
+    fact_id = await state(AUSTIN, database, job)
+    use_model(drafted(text("Austin", LIVES)), reviewed(True))
+    await prepare(database, ai, job)
+
+    [shown] = (await view(database, job)).questions
+
+    assert shown.question == HOME
+    assert [(fact.id, fact.value) for fact in shown.facts] == [(fact_id, AUSTIN)]
+
+
+async def test_a_question_that_cannot_be_read_is_named(
+    database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask_in_form(database, job.posting_id, EMAIL, unreadable=None)
+    await prepare(database, ai, job)
+
+    assert (await view(database, job)).unreadable == ("New",)
+
+
+async def test_the_last_answer_makes_the_application_ready(
+    database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask_in_form(database, job.posting_id, PRONOUNS, WHY)
+    await prepare(database, ai, job, with_model=False)
+
+    await answer(database, job, question_pronouns="they/them")
+    assert (await stored(database)).state == "needs_you"
+    await answer(database, job, question_why="The trees.")
+
+    assert (await stored(database)).state == "ready"
+    assert await due(database) == []
+    async with database.unit_of_work() as session:
+        kinds = (await session.scalars(select(EventRecord.kind))).all()
+    assert kinds.count("applications_changed") == 3
+
+
+async def test_what_the_person_said_outlives_every_change_of_the_profile(
+    database: Database, ai: Settings, job: WantedJob
+) -> None:
+    hobbies = asked("Hobbies", field="question_hobbies", required=False)
+    await ask_in_form(database, job.posting_id, HOME, EMAIL, hobbies)
+    await prepare(database, ai, job, with_model=False)
+    await answer(
+        database, job, question_home="Dallas", email="work@example.com", question_hobbies=None
+    )
+    said = await answers(database)
+
+    await state(Residence(city="Boston", country="US"), database, job)
+    await prepare(database, ai, job)
+
+    assert await answers(database) == said
+    assert said["email"]["value"] == {"kind": "text", "text": "work@example.com"}
+    assert said["question_hobbies"]["by_the_person"] is True
+
+
+async def test_an_answer_given_during_the_preparation_is_not_lost(
+    database: Database, ai: Settings, use_model: UseModel, job: WantedJob
+) -> None:
+    await ask_in_form(database, job.posting_id, HOME)
+    use_model(drafted(), meanwhile=lambda: answer(database, job, question_home="Dallas"))
+
+    await prepare(database, ai, job)
+
+    assert await due(database) == [job]
+    use_model()
+    await prepare(database, ai, job)
+    assert (await stored(database)).state == "ready"
+    assert (await answers(database))["question_home"]["origin"] == "person"
+
+
+async def test_two_answers_at_once_are_both_kept(
+    database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask_in_form(database, job.posting_id, PRONOUNS, WHY)
+    await prepare(database, ai, job, with_model=False)
+
+    await asyncio.gather(
+        answer(database, job, question_pronouns="they/them"),
+        answer(database, job, question_why="The trees."),
+    )
+
+    assert (await stored(database)).state == "ready"
+
+
+async def test_an_answer_for_all_jobs_settles_the_others(
+    database: Database, ai: Settings, job: WantedJob, other_job: WantedJob
+) -> None:
+    for one in (job, other_job):
+        await ask_in_form(database, one.posting_id, PRONOUNS)
+        await prepare(database, ai, one, with_model=False)
+    assert await due(database) == []
+
+    await answer(database, job, keep=True, question_pronouns="they/them")
+    for one in await due(database):
+        await prepare(database, ai, one)
+
+    assert {one.state for one in await listed(database, job.account_id)} == {"ready"}
+    [recalled] = (await view(database, other_job)).questions
+    assert recalled.outcome == Answered(
+        question_id="question_pronouns", value=TextAnswer(text="they/them"), origin="given_before"
+    )
+    assert await due(database) == []
+
+
+async def test_an_answer_for_one_job_only_stays_there(
+    database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask_in_form(database, job.posting_id, PRONOUNS, WHY)
+    await prepare(database, ai, job, with_model=False)
+
+    await answer(database, job, question_pronouns="they/them")
+    await answer(database, job, keep=True, question_why="The trees.")
+
+    assert await list_answers_for_all_jobs(job.account_id, database=database) == ()
+
+
+async def test_a_changed_or_forgotten_answer_follows_where_it_was_used(
+    database: Database, ai: Settings, job: WantedJob, other_job: WantedJob
+) -> None:
+    for one in (job, other_job):
+        await ask_in_form(database, one.posting_id, PRONOUNS)
+        await prepare(database, ai, one, with_model=False)
+    await answer(database, job, keep=True, question_pronouns="they/them")
+    await prepare(database, ai, other_job, with_model=False)
+
+    await answer(database, job, keep=True, question_pronouns="she/her")
+    await prepare(database, ai, other_job, with_model=False)
+    [changed] = (await view(database, other_job)).questions
+    assert isinstance(changed.outcome, Answered)
+    assert changed.outcome.value == TextAnswer(text="she/her")
+
+    [given] = await list_answers_for_all_jobs(job.account_id, database=database)
+    await forget_answer_for_all_jobs(job.account_id, given.question_key, database=database)
+    await prepare(database, ai, other_job, with_model=False)
+    [forgotten] = (await view(database, other_job)).questions
+    assert forgotten.outcome.outcome == "for_the_person"
+
+
+@pytest.mark.parametrize(
+    ("alternatives", "expected"),
+    [((), "cannot_continue"), ((AnswerField(id="text", kind="long_text"),), "needs_you")],
+    ids=["file only", "or text"],
+)
+async def test_a_needed_file_can_only_be_answered_in_words(
+    database: Database,
+    ai: Settings,
+    job: WantedJob,
+    alternatives: tuple[AnswerField, ...],
+    expected: str,
+) -> None:
+    letter = asked("Cover letter", "file", field="cover_letter")
+    question: Question = letter.model_copy(update={"alternatives": alternatives})
+    await ask_in_form(database, job.posting_id, question)
+
+    await prepare(database, ai, job)
+
+    assert (await stored(database)).state == expected
+
+
+async def test_a_platform_that_publishes_no_questions_is_named(
+    database: Database, job: WantedJob
+) -> None:
+    async with database.unit_of_work() as session:
+        await session.execute(update(JobBoardRecord).values(platform="ashby"))
+
+    [one] = await listed(database, job.account_id)
+
+    assert one.platform == "ashby"
+
+
+async def test_an_unknown_question_changes_nothing(
+    database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await prepare(database, ai, job)
+
+    await answer(database, job, made_up="words")
+
+    assert await outcomes(database) == {"email": "answered"}
+    async with database.unit_of_work() as session:
+        assert await session.scalar(select(ApplicationRecord.state)) == "ready"

@@ -3,8 +3,9 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, Field
 
-from applywell.schemas.application_answers import QuestionOutcome
+from applywell.schemas.application_answers import GivenAnswer, QuestionOutcome
 from applywell.schemas.application_forms import ApplicationForm, FormModel
+from applywell.schemas.jobs import Platform
 from applywell.schemas.profile import ConfirmedFact
 from applywell.schemas.resumes import ResumeFormat
 
@@ -42,3 +43,30 @@ class ApplicationBasis(FormModel):
     resume_format: ResumeFormat | None
     facts: tuple[ConfirmedFact, ...] = Field(repr=False)
     settled: tuple[SettledQuestion, ...] = Field(repr=False)
+    given: tuple[GivenAnswer, ...] = Field(repr=False)
+
+
+class StoredApplication(FormModel):
+    """An application as it stands, with the job it is for."""
+
+    application_id: UUID
+    state: ApplicationState
+    form: ApplicationForm
+    company: str | None
+    locations: tuple[str, ...]
+    settled: tuple[SettledQuestion, ...] = Field(repr=False)
+
+
+class WantedApplication(FormModel):
+    """A job the person said yes to, however far its application has come."""
+
+    posting_id: UUID
+    title: str
+    company: str | None
+    places: tuple[str, ...]
+    url: str
+    platform: Platform
+    still_open: bool
+    state: ApplicationState | None
+    """None until its form is read."""
+    open_questions: int = Field(ge=0)

@@ -526,6 +526,21 @@ class ApplicationAnswerRecord(Base):
     """Another one than that of the same facts today means that they were corrected since."""
 
 
+class GivenAnswerRecord(Base):
+    """What the person answered once and wants to be used wherever the same is asked again."""
+
+    __tablename__ = "given_answers"
+    __table_args__ = (CheckConstraint("jsonb_typeof(value) = 'object'", name="value_object"),)
+
+    account_id: Mapped[UUID] = mapped_column(
+        ForeignKey(AccountRecord.id, ondelete="CASCADE"), primary_key=True
+    )
+    question_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    label: Mapped[str] = mapped_column(Text)
+    value: Mapped[dict[str, object]] = mapped_column(JSONB)
+    given_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class SkillMatchStateRecord(Base):
     __tablename__ = "skill_match_states"
     __table_args__ = (
