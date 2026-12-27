@@ -17,6 +17,8 @@ let areaWithFocus = null;
 // What an answer refreshed beside the place that was pressed.
 const besideThePress = new WeakSet();
 let nextPageNotice = null;
+// The message a failed refresh of an area left, which the next good answer to it takes away.
+const refreshFailures = new WeakMap();
 
 function announce(message) {
   announcer.replaceChildren(message);
@@ -297,6 +299,21 @@ window.addEventListener("pageshow", (event) => {
 
 document.addEventListener("htmx:beforeRequest", (event) => {
   const { elt, requestConfig, xhr } = event.detail;
+  const notices = document.getElementById("notices");
+  // A press that succeeds outdates what was said before it was made, and nothing said later.
+  const outdated = isSubmission(requestConfig)
+    ? [...notices.children]
+    : [refreshFailures.get(elt)];
+  xhr.addEventListener("load", () => {
+    if (xhr.status >= 400) {
+      return;
+    }
+    outdated.forEach((message) => message?.remove());
+    // The space around a swapped message would keep the empty box, and its gap, on the page.
+    if (notices.childElementCount === 0) {
+      notices.replaceChildren();
+    }
+  });
   if (isSubmission(requestConfig)) {
     const key = keyOf(elt);
     // htmx reports on the form that sent the request, which a live refresh may have removed.
@@ -324,14 +341,20 @@ document.addEventListener("htmx:beforeSwap", (event) => {
   const { requestConfig, target, isError } = event.detail;
   formsBeforeSwap = formIds();
   // Refreshes and answers can pass each other: such an area drops an overtaken one and asks again.
+  // It asks after a failed press too, as no event may come to correct what it shows.
   const area = requestConfig.target;
-  if (isSubmission(requestConfig) && !isError && "redrawnAfterAnswers" in area.dataset) {
+  const asksAgain = !isError || requestConfig.verb === "post";
+  if (isSubmission(requestConfig) && asksAgain && "redrawnAfterAnswers" in area.dataset) {
     event.detail.shouldSwap &&= requestConfig.elt.isConnected;
     htmx.trigger(area, "redraw");
   }
   // An error is sent for the top of the page. A form with a place of its own has it shown there.
   if (target.id === "notices") {
     event.detail.target = noticesOf(requestConfig.elt);
+    // A refresh takes no message away, also not to put its own in the place of one.
+    if (!isSubmission(requestConfig)) {
+      event.detail.shouldSwap &&= target.childElementCount === 0;
+    }
   }
   areaWithFocus = target.contains(document.activeElement) ? target : null;
 });
@@ -346,6 +369,9 @@ document.addEventListener("htmx:afterSwap", (event) => {
   const answersPress =
     isSubmission(event.detail.requestConfig) && !besideThePress.has(event.target);
   quietNewForms(event.target, answersPress);
+  if (!isSubmission(event.detail.requestConfig) && event.target.id === "notices") {
+    refreshFailures.set(event.detail.requestConfig.elt, event.target.firstElementChild);
+  }
   // htmx reports an inner swap on the element that was swapped into, not on what arrived.
   const { elt } = event.detail.requestConfig;
   if (event.target.id === elt.dataset.notices) {

@@ -9,7 +9,7 @@ from applywell.db.events import send_heartbeat
 from applywell.schemas.agent import WorkerStatus
 from tests.conftest import eventually
 from tests.web.conftest import RunningApp, running_app
-from tests.web.markup import element, elements
+from tests.web.markup import elements
 from tests.web.test_live_updates import terminate_listener
 
 HTMX = {"HX-Request": "true"}
@@ -114,21 +114,6 @@ async def test_a_reconnected_listener_checks_again_before_judging_the_worker(
         await eventually(reconnected)
         assert app.context.presence.status is WorkerStatus.STARTING
         await eventually(offline)
-
-
-async def test_an_old_notice_is_cleared_by_the_next_successful_action(
-    app: RunningApp, database: Database
-) -> None:
-    async with app.signed_in_client() as (client, token):
-        fragment = (
-            await client.post("/agent/pause", data={"csrf_token": token}, headers=HTMX)
-        ).text
-
-    assert element(fragment, "notices").attributes == {
-        "id": "notices",
-        "hx-swap-oob": "innerHTML",
-    }
-    assert fragment.rstrip().endswith('<div id="notices" hx-swap-oob="innerHTML"></div>')
 
 
 async def test_health_reports_readiness(app: RunningApp) -> None:

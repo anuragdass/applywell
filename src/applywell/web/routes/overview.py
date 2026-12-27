@@ -35,7 +35,7 @@ router = APIRouter()
 def agent_status_fragment(request: Request, context: AppContext, agent: AgentState) -> Response:
     return templates.TemplateResponse(
         request,
-        "partials/agent_status_update.html",
+        "partials/agent_status.html",
         {"agent": agent, "worker": context.presence.status},
     )
 
