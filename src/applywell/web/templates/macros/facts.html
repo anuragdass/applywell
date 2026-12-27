@@ -15,7 +15,7 @@
 {% macro message(said, id="said") %}
 <div class="fact-said" id="{{ id }}" tabindex="-1" data-focus>
   {% set words %}{% if said.name %}{{ said.lead }} <bdi>{{ said.name }}</bdi>. {% endif %}{{ said.words }}{% endset %}
-  {{ ui.notice(words|trim, tone="info" if said.said in ("confirmed", "confirmed_at_once", "removed") else "warning") }}
+  {{ ui.notice(words|trim, tone="info" if said.said in ("confirmed", "confirmed_at_once", "removed", "corrected") else "warning") }}
 </div>
 {% endmacro %}
 
@@ -83,6 +83,7 @@
       {{ ui.button("This is right", variant="secondary", busy_label="Confirming", about="for " ~ item.spoken_name) }}
     {% endcall %}
     {% endif %}
+    {{ ui.button("Correct", variant="quiet", href=check_path ~ "/" ~ item.id ~ "/correct", about=item.spoken_name) }}
     {% if item.evidence %}
     {% call ui.disclosure("From your resume", about="for " ~ item.spoken_name, open=item.doubts|length > 0) %}
       <blockquote class="fact__quote"><bdi>{{ item.evidence }}</bdi></blockquote>

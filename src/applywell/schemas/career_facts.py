@@ -2,6 +2,15 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 
+from applywell.schemas.career import (
+    CareerValue,
+    Certification,
+    Education,
+    Job,
+    Language,
+    Link,
+    Skill,
+)
 from applywell.schemas.profile import Fact
 from applywell.schemas.resume_facts import FactPart
 from applywell.schemas.stored_resumes import ResumeSummary
@@ -30,6 +39,30 @@ class CareerFacts(BaseModel):
         """The waiting facts with no doubt, which can be confirmed all at once."""
         return tuple(
             fact.id for fact in self._every_fact() if fact.confirmed_at is None and not fact.doubts
+        )
+
+    def value_of(self, fact_id: UUID) -> CareerValue | None:
+        return next(
+            (
+                fact.value
+                for fact in self._every_fact()
+                if fact.id == fact_id
+                and isinstance(
+                    fact.value, Job | Education | Skill | Certification | Language | Link
+                )
+            ),
+            None,
+        )
+
+    def stated_as(self, value: CareerValue) -> UUID | None:
+        """The fact that the person themselves gave exactly this value."""
+        return next(
+            (
+                fact.id
+                for fact in self._every_fact()
+                if fact.source == "user" and fact.value == value
+            ),
+            None,
         )
 
     def _every_fact(self) -> tuple[Fact, ...]:

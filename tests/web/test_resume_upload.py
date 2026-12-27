@@ -40,6 +40,7 @@ from applywell.web.resume_wording import (
     refusal_sentence,
 )
 from applywell.web.routes import resume
+from applywell.web.routes.correct import CORRECT_PATH
 from applywell.web.setup_steps import JOB_PREFERENCES
 from tests.conftest import delete_account, eventually
 from tests.services.reading_samples import ANSWER, FILES, ITEMS, stored_reading
@@ -718,7 +719,8 @@ def route_paths(app: RunningApp) -> set[str]:
 
 
 async def test_every_other_path_keeps_the_small_body_limit(app: RunningApp) -> None:
-    paths = route_paths(app) | {"/nowhere", f"{PATH}/", "/static/css/app.css"}
+    look_alikes = {"/profile/check/a/b/correct", "/profile/check/a/correct/more"}
+    paths = route_paths(app) | look_alikes | {"/nowhere", f"{PATH}/", "/static/css/app.css"}
     larger = b"x" * (16 * 1024 + 1)
     async with app.signed_in_client() as (client, _):
         refused = {
@@ -731,6 +733,7 @@ async def test_every_other_path_keeps_the_small_body_limit(app: RunningApp) -> N
     assert {path for path, status in refused.items() if status != 413} == {
         PATH,
         JOB_PREFERENCES.path,
+        CORRECT_PATH,
     }
     assert other_method.status_code == 413
 

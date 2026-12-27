@@ -22,6 +22,7 @@ class Said(StrEnum):
     GONE = "gone"
     REMOVED = "removed"
     REPEATED = "repeated"
+    CORRECTED = "corrected"
 
 
 class _Query(BaseModel):
