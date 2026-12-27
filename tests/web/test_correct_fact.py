@@ -131,7 +131,7 @@ async def test_the_form_holds_what_is_stored(app: RunningApp, database: Database
         "end_year": "",
         "highlights": "Pruned the orchard",
     }
-    assert element(page, "correct-cancel").attributes["href"] == f"{PATH}#fact-{job.id}"
+    assert element(page, "form-cancel").attributes["href"] == f"{PATH}#fact-{job.id}"
     assert of_link == {"kind": "link", "link_kind": "other", "url": "https://example.com/asha"}
 
 
@@ -286,7 +286,7 @@ async def test_a_fact_that_changed_elsewhere_is_left_as_it_is(
     assert filled(response.text) == fields
     buttons = [item for item in elements(response.text) if item.tag == "button"]
     assert [item.attributes.get("type") for item in buttons] == ["submit"]
-    assert element(response.text, "correct-back").attributes["href"] == PATH
+    assert element(response.text, "form-back").attributes["href"] == PATH
     assert await facts_of(database, account_id) == left
 
 

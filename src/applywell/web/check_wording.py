@@ -9,6 +9,11 @@ from applywell.schemas.resume_facts import Doubt, FactPart, LinkKind, PartialDat
 CONFIRMED = "Confirmed"
 REMOVED = "Removed"
 CORRECTED = "Saved and confirmed"
+SEE_THE_ONE = "See the one you already have"
+CORRECT_REASON = (
+    "What you save is confirmed. "
+    "If your resume is read the same way again, the old wording is not listed again."
+)
 ALREADY_HAS = "Your profile already has this."
 GONE_WHILE_CORRECTING = (
     "This was removed or changed after you opened this page, so nothing was saved. "
