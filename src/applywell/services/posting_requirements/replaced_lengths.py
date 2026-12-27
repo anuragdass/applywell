@@ -23,6 +23,7 @@ _LEADS_TO_A_QUALIFICATION = re.compile(
     r"(?:(?!(?:and|with|plus|including)\b)[\w'-]+\s+){0,4}"
 )
 _ADDS_A_LENGTH = re.compile(rf"(?:\W|\b(?:and|plus|with)\b)*{_BEFORE_A_LENGTH}")
+_HAS_ITS_OWN = re.compile(rf"(?:\s+[\w'-]+){{0,6}}?\s+with\b{_BEFORE_A_LENGTH}")
 _SIDE_ENDS = re.compile(r"[.;,()]|\b(?:and|plus)\b")
 _SENTENCE_ENDS = re.compile(r"[.;]\s+\S")
 _WITH = re.compile(r"\bwith\b")
@@ -73,10 +74,25 @@ def _choices(low: str) -> list[_Choice]:
         if after is None or not _follows(low, turn.end(), after):
             continue
         before = _side_before(low, [term for term in terms if term.end <= turn.start()], turn)
-        if after.kind == "length" or any(term.kind == "length" for term in before):
+        if (
+            after.kind == "length"
+            or any(term.kind == "length" for term in before)
+            or _set_apart_with_a_length(low, turn, after, lengths)
+        ):
             start = before[0].start if before else turn.start()
             choices.append(_Choice(start, turn.start(), _end_of_side(low, after, lengths)))
     return choices
+
+
+def _set_apart_with_a_length(
+    low: str, turn: re.Match[str], after: _Term, lengths: Sequence[_Term]
+) -> bool:
+    """ "A degree, or a diploma with 6 years" asks 6 years of one side; without the comma, or with
+    more commas as in "a BSc, MSc, or PhD with 6 years", they may be asked of all."""
+    if low[: turn.start()].count(",") != 1 or not low[: turn.start()].rstrip().endswith(","):
+        return False
+    own = next((it for it in lengths if it.start >= after.end), None)
+    return own is not None and _HAS_ITS_OWN.fullmatch(low, after.end, own.start) is not None
 
 
 def _follows(low: str, turn_end: int, after: _Term) -> bool:

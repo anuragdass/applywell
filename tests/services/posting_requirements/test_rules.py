@@ -860,6 +860,9 @@ GENERAL = ""
         ("5 or 6 years of experience and a degree", [(GENERAL, 5)], ["must"]),
         ("5 years of experience. Travel by bus or a licence", [(GENERAL, 5)], ["must"]),
         ("A BSc or MSc plus 5 years of experience", [(GENERAL, 5)], ["must"]),
+        ("A BSc or MSc with 5 years of experience", [(GENERAL, 5)], ["must"]),
+        ("A BSc, MSc, or PhD with 5 years of experience", [(GENERAL, 5)], ["must"]),
+        ("B.Tech, or Diploma in Civil with minimum 6 years on site", [("site", 6)], ["unclear"]),
         ("A bachelor's or master's degree", [("bachelor's", None), ("master's", None)], ["must"]),
     ],
 )
