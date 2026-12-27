@@ -1844,7 +1844,7 @@ html:not(.can-upload) .file[data-view="empty"]:not([data-state]) .file__body {
 }
 
 .job__copies .link {
-  display: inline-block;
+  display: inline-flex;
   padding-block: var(--space-3);
 }
 
