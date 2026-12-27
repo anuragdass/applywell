@@ -11,6 +11,10 @@
 {{ forms.yes_no(sponsorship, "Will you need visa sponsorship in " ~ place ~ ", now or in the future?", value=sponsorship_value, errors=errors.get(sponsorship, ()), hint="Yes if an employer will ever need to get, move or extend your work visa, even if you can work there today.") }}
 {% endmacro %}
 {% block reason %}Most applications ask this. {{ product_name }} never guesses it.{% endblock %}
+{% block answers %}
+{% if saved_words %}{{ ui.notice(saved_words, announce=true) }}{% endif %}
+{{ super() }}
+{% endblock %}
 {% block fields %}
 {% if questions.markets|length == 1 %}
 {{ country_questions(questions.markets[0]) }}

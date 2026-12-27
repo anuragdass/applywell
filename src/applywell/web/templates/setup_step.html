@@ -6,18 +6,26 @@
 {% endblock %}
 {% block heading %}
 <div class="page-heading">
-  <p class="page-heading__place">Your setup, step {{ step_number }} of {{ step_count }}</p>
+  {% if place %}
+  <p class="page-heading__place">{{ place }}</p>
+  {% endif %}
   <h1>{{ step.title }}</h1>
   <p class="page-heading__reason">{% block reason %}{% endblock %}</p>
 </div>
 {% endblock %}
 {% block content %}
 {% block answers %}
-{% set save = "Save and continue" %}
 {% if errors %}{{ forms.error_summary(errors, save, "Nothing from this page has been saved.") }}{% endif %}
-{% call forms.form(step.key ~ "-form", step.path, session_csrf_token, class="panel form", attributes={"novalidate": ""}) %}
+{% call forms.form(step.key ~ "-form", step_path, session_csrf_token, class="panel form", attributes={"novalidate": ""}) %}
 {% block fields scoped %}{% endblock %}
+{% if cancel_path %}
+{% call ui.button_row() %}
+  {{ ui.button(save, busy_label="Saving") }}
+  {{ ui.button("Cancel", variant="secondary", href=cancel_path) }}
+{% endcall %}
+{% else %}
 {{ ui.button(save, busy_label="Saving") }}
+{% endif %}
 {% endcall %}
 {% endblock %}
 {% block skip %}

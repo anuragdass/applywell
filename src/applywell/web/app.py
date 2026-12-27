@@ -18,8 +18,9 @@ from applywell.web.context import AppContext
 from applywell.web.dependencies import verify_csrf_token
 from applywell.web.errors import register_error_handlers
 from applywell.web.file_rules import RESUME_FILE
+from applywell.web.journey import Journey
 from applywell.web.middleware.access import AccessMiddleware, handle_missing_account
-from applywell.web.middleware.body_limit import BodyLimitMiddleware, PathLimit
+from applywell.web.middleware.body_limit import BodyLimitMiddleware, PathLimit, UploadLimit
 from applywell.web.middleware.headers import SecurityHeadersMiddleware
 from applywell.web.routes import (
     add,
@@ -32,6 +33,7 @@ from applywell.web.routes import (
     health,
     jobs,
     overview,
+    profile,
     resume,
     setup,
 )
@@ -93,9 +95,14 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
     app.add_middleware(
         BodyLimitMiddleware,
         max_body_bytes=MAX_BODY_BYTES,
-        upload=PathLimit(RESUME.path, MAX_UPLOAD_BYTES),
+        upload=UploadLimit(
+            frozenset(journey.path_of(RESUME) for journey in Journey), MAX_UPLOAD_BYTES
+        ),
         long_forms=(
-            PathLimit(JOB_PREFERENCES.path, MAX_JOB_PREFERENCES_BYTES),
+            *(
+                PathLimit(journey.path_of(JOB_PREFERENCES), MAX_JOB_PREFERENCES_BYTES)
+                for journey in Journey
+            ),
             PathLimit(correct.CORRECT_PATH, MAX_JOB_FORM_BYTES),
             PathLimit(check.ADD_PATH.format(kind="job"), MAX_JOB_FORM_BYTES),
             *(
@@ -120,6 +127,7 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
     for module in (
         auth,
         overview,
+        profile,
         jobs,
         add,
         check,
@@ -131,7 +139,9 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
         alerts,
     ):
         app.include_router(module.router)
-    app.include_router(resume.uploads)
+    for journey in Journey:
+        for steps in (setup.steps, resume.steps, resume.uploads):
+            app.include_router(steps, prefix=journey)
     if context.settings.debug:
         app.include_router(gallery.router)
     return app

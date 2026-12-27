@@ -62,7 +62,7 @@ async def test_an_account_that_finished_setup_before_this_step_is_not_led_back(
 
     assert start.headers["location"] == "/"
     assert QUIET_LINE in overview
-    assert f'href="{PATH}"' in overview
+    assert 'href="/profile/resume"' in overview
     assert page.status_code == 200
 
 

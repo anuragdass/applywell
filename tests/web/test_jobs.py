@@ -13,11 +13,13 @@ from applywell.schemas.profile import JobPreferences
 from applywell.schemas.resume_facts import PartialDate
 from applywell.services import open_jobs
 from applywell.services.profile import add_facts, save_job_preferences, save_user_fact
+from applywell.web.journey import Journey
 from applywell.web.setup_steps import JOB_PREFERENCES
 from tests.services.test_open_jobs import Job, add_board, add_job, days_before
 from tests.web.conftest import RunningApp
 from tests.web.markup import element, elements
 
+PREFERENCES_PATH = Journey.PROFILE.path_of(JOB_PREFERENCES)
 HTMX = {"HX-Request": "true"}
 OTHER = "other@example.com"
 PREFERENCES = JobPreferences(
@@ -120,7 +122,7 @@ async def test_without_preferences_the_page_asks_which_jobs_are_wanted(
 
     assert "Showing all open jobs in your countries." in page
     assert "Tell Applywell which jobs you want" in page
-    assert JOB_PREFERENCES.path in links(page)
+    assert PREFERENCES_PATH in links(page)
     assert "/jobs?show=all" not in links(page)
     assert titles(page) == ["Gardener"]
 
@@ -169,7 +171,7 @@ async def test_when_no_job_fits_the_page_offers_all_jobs_and_the_preferences(
     assert "No jobs that fit you are waiting" in page
     assert "Companies you asked to avoid are left out." in page
     assert links(page).count("/jobs?show=all") == 1
-    assert links(page).count(JOB_PREFERENCES.path) == 1
+    assert links(page).count(PREFERENCES_PATH) == 1
 
 
 @pytest.mark.usefixtures("pages_of_two")
@@ -286,7 +288,7 @@ async def test_an_empty_list_says_to_look_again_later(app: RunningApp, database:
     assert "No jobs are waiting for your choice" in page
     assert "Look again later." in page
     assert paths(page) == ["/jobs"]
-    assert f'href="{JOB_PREFERENCES.path}"' in page
+    assert f'href="{PREFERENCES_PATH}"' in page
 
 
 @pytest.mark.usefixtures("pages_of_two")

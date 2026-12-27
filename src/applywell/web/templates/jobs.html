@@ -29,7 +29,7 @@
     {% elif page.preferences_saved or page.by_skills %}
     {{ ui.button("Show only jobs that fit me", variant="secondary", href=matching_path) }}
     {% endif %}
-    {{ ui.button(change_label, variant="quiet" if page.preferences_saved else "secondary", href=preferences_step.path) }}
+    {{ ui.button(change_label, variant="quiet" if page.preferences_saved else "secondary", href=preferences_path) }}
   {% endcall %}
   {% endif %}
 </div>
@@ -45,7 +45,7 @@
   {% call ui.empty_state("inbox", empty_title, empty_text) %}
     {% call ui.button_row() %}
       {{ ui.button("Show all open jobs", href=all_jobs_path) }}
-      {{ ui.button(change_label, variant="secondary", href=preferences_step.path) }}
+      {{ ui.button(change_label, variant="secondary", href=preferences_path) }}
     {% endcall %}
   {% endcall %}
 {% endcall %}

@@ -11,8 +11,6 @@ from applywell.services.profile import (
 )
 from applywell.services.resumes import has_resume_or_skipped_it
 
-SETUP_PATH = "/setup"
-
 
 @dataclass(frozen=True)
 class SetupStep:
@@ -22,14 +20,6 @@ class SetupStep:
     is_complete: Callable[[UUID, Database], Awaitable[bool]]
     holds_setup_open: bool = True
     skip_note: str = ""
-
-    @property
-    def path(self) -> str:
-        return f"{SETUP_PATH}/{self.key}"
-
-    @property
-    def skip_path(self) -> str:
-        return f"{self.path}/skip"
 
 
 async def _has_basics(account_id: UUID, database: Database) -> bool:

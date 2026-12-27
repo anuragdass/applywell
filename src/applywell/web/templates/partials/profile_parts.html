@@ -1,0 +1,26 @@
+{% import "macros/ui.html" as ui %}
+{% for part in parts %}
+<section class="panel profile-part" aria-labelledby="profile-{{ part.key }}">
+  <div class="profile-part__heading">
+    <h2 id="profile-{{ part.key }}">{{ part.title }}</h2>
+    {% if part.path %}{{ ui.button(part.action, variant="secondary", href=part.path, id="change-" ~ part.key, about=part.title) }}{% endif %}
+  </div>
+  {% if part.answers %}
+  <dl class="answers">
+    {% for answer in part.answers %}
+    <div class="answers__one">
+      <dt>{{ answer.label }}</dt>
+      <dd{% if answer.missing %} class="muted"{% endif %}>
+        <ul>
+          {% for value in answer.values %}
+          <li><bdi>{{ value }}</bdi></li>
+          {% endfor %}
+        </ul>
+      </dd>
+    </div>
+    {% endfor %}
+  </dl>
+  {% endif %}
+  {% if part.note %}<p class="muted">{{ part.note }}</p>{% endif %}
+</section>
+{% endfor %}

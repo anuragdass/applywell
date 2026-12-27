@@ -129,7 +129,7 @@ async def test_a_person_sends_replaces_removes_and_skips_a_resume(
         await expect(page).to_have_url(work_url)
         await page.goto(f"{app.url}/")
         await page.get_by_role("link", name="Add your resume").click()
-        await expect(page).to_have_url(resume_url)
+        await expect(page).to_have_url(f"{app.url}/profile/resume")
         await chromium.close()
 
 

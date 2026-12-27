@@ -17,6 +17,7 @@ from applywell.services.resumes import find_resume
 from applywell.web.check_wording import waiting_sentence
 from applywell.web.context import AppContext
 from applywell.web.dependencies import Context, CurrentSession, DatabaseSession
+from applywell.web.journey import Journey
 from applywell.web.routes.check import profile_link
 from applywell.web.setup_steps import (
     BASICS,
@@ -27,7 +28,7 @@ from applywell.web.setup_steps import (
 from applywell.web.templating import templates
 from applywell.web.work_eligibility_form import MARKET_NAMES_IN_A_SENTENCE
 
-PROFILE_PATH: Final = "/overview/profile"
+PROFILE_LINK_PATH: Final = "/overview/profile"
 
 router = APIRouter()
 
@@ -54,13 +55,17 @@ async def show_overview(request: Request, context: Context, user: CurrentSession
         {
             "agent": agent,
             "worker": context.presence.status,
-            "unfinished_step": None if basics_done else BASICS,
-            "missing_resume_step": RESUME if basics_done and resume is None else None,
-            "missing_preferences_step": (
-                JOB_PREFERENCES if basics_done and preferences is None else None
+            "unfinished_path": None if basics_done else Journey.SETUP.path_of(BASICS),
+            "missing_resume_path": (
+                Journey.PROFILE.path_of(RESUME) if basics_done and resume is None else None
+            ),
+            "missing_preferences_path": (
+                Journey.PROFILE.path_of(JOB_PREFERENCES)
+                if basics_done and preferences is None
+                else None
             ),
             **await profile_fields(user.account.id, context.database),
-            "skipped_step": WORK_ELIGIBILITY,
+            "skipped_path": Journey.PROFILE.path_of(WORK_ELIGIBILITY),
             "skipped_places": [
                 MARKET_NAMES_IN_A_SENTENCE[market]
                 for market in questions.markets
@@ -74,12 +79,12 @@ async def profile_fields(account_id: UUID, database: Database) -> dict[str, obje
     link = profile_link(await count_facts(account_id, database=database), ready=True)
     return {
         "profile_link": link,
-        "profile_path": PROFILE_PATH,
+        "profile_link_path": PROFILE_LINK_PATH,
         "waiting_words": waiting_sentence(link.to_check) if link and link.to_check else None,
     }
 
 
-@router.get(PROFILE_PATH)
+@router.get(PROFILE_LINK_PATH)
 async def show_profile_link(request: Request, context: Context, user: CurrentSession) -> Response:
     fields = await profile_fields(user.account.id, context.database)
     return templates.TemplateResponse(request, "partials/overview_profile.html", fields)

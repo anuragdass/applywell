@@ -23,6 +23,9 @@
           {{ ui.nav_link("Jobs", "/jobs", icon_name="inbox", current=request.url.path == "/jobs" or request.url.path.startswith("/jobs/")) }}
         </li>
         <li>
+          {{ ui.nav_link("Profile", "/profile", icon_name="user-round", current=request.url.path == "/profile" or request.url.path.startswith("/profile/")) }}
+        </li>
+        <li>
           {{ ui.nav_link("Settings", "/settings", icon_name="settings", current=request.url.path == "/settings" or request.url.path.startswith("/settings/")) }}
         </li>
       </ul>

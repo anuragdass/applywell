@@ -409,11 +409,11 @@ async def test_each_state_without_facts_says_what_to_do(
         read_empty = (await client.get(PATH)).text
 
     assert "There is nothing to check yet" in nothing
-    assert "/setup/resume" in links(nothing)
+    assert "/profile/resume" in links(nothing)
     assert "Waiting to be read." in waiting
     assert "This page updates by itself." in waiting
     assert "your resume has to be read again" in read_empty
-    assert "/setup/resume" in links(read_empty)
+    assert "/profile/resume" in links(read_empty)
 
 
 async def test_when_all_is_confirmed_the_page_leads_to_the_jobs(
@@ -612,7 +612,7 @@ async def test_a_failed_reading_without_earlier_facts_says_so_and_leads_to_the_r
     for answer in (live.text, page):
         assert "Nothing could be read" in answer
         assert "could not read it." in answer
-        assert "/setup/resume" in links(answer)
+        assert "/profile/resume" in links(answer)
     assert live.headers["HX-Retarget"] == "#check"
 
 
@@ -648,7 +648,7 @@ async def test_one_notice_follows_every_state_of_a_reading_beside_earlier_facts(
     for answer in (failed, failed_again):
         assert notices(answer) == 1
         assert "could not read it." in answer
-        assert "/setup/resume" in links(answer)
+        assert "/profile/resume" in links(answer)
         assert BEING_READ not in answer
     for answer in (waiting, being_read):
         assert notices(answer) == 1

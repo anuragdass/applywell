@@ -31,6 +31,7 @@ from applywell.services.resumes import keep_resume
 from applywell.web.app import MAX_UPLOAD_BYTES, create_app
 from applywell.web.career_form import NAME_BOXES
 from applywell.web.file_rules import RESUME_FILE, shown_size
+from applywell.web.journey import Journey
 from applywell.web.middleware.body_limit import UploadRefusal, UploadRefusedError
 from applywell.web.resume_wording import (
     NO_FILE,
@@ -43,7 +44,7 @@ from applywell.web.resume_wording import (
 )
 from applywell.web.routes import resume
 from applywell.web.routes.correct import CORRECT_PATH
-from applywell.web.setup_steps import JOB_PREFERENCES
+from applywell.web.setup_steps import JOB_PREFERENCES, RESUME
 from tests.conftest import delete_account, eventually
 from tests.services.reading_samples import ANSWER, FILES, ITEMS, stored_reading
 from tests.services.resume_facts.fake_model import UseModel, items_reply, reply
@@ -633,12 +634,18 @@ async def test_only_so_many_files_are_taken_in_at_once(
             async with asyncio.timeout(10):
                 await counted.wait()
             second = await send_file(client, token)
+            from_the_profile = await client.post(
+                Journey.PROFILE.path_of(RESUME),
+                content=form_body(token, resume_part()),
+                headers={"Content-Type": CONTENT_TYPE},
+            )
             release.set()
             finished = await first
             third = await send_file(client, token)
 
         busy = refusal_sentence(UploadRefusedError(UploadRefusal.BUSY))
         assert_refused(second, busy, 503)
+        assert_refused(from_the_profile, busy, 503)
         assert (finished.status_code, third.status_code) == (303, 303)
 
 
@@ -735,8 +742,7 @@ async def test_every_other_path_keeps_the_small_body_limit(app: RunningApp) -> N
     changes = {f"{PATH}/remove", f"{PATH}/read-again", PATH}
     assert {"/login", "/signup", "/setup/basics"} | changes <= paths
     assert {path for path, status in refused.items() if status != 413} == {
-        PATH,
-        JOB_PREFERENCES.path,
+        *(journey.path_of(step) for journey in Journey for step in (RESUME, JOB_PREFERENCES)),
         CORRECT_PATH,
         *(f"/profile/check/add/{kind}" for kind in ("job", *NAME_BOXES)),
     }

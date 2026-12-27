@@ -24,6 +24,7 @@ from tests.web.test_setup import marked, summary_links
 
 PATH = "/setup/job-preferences"
 SKIP_PATH = "/setup/job-preferences/skip"
+CHANGE_PATH = "/profile/job-preferences"
 FORM_TYPE = {"Content-Type": "application/x-www-form-urlencoded"}
 ANSWERS: dict[str, object] = {
     "roles": "Glassblower\r\nBeekeeper",
@@ -73,7 +74,7 @@ def offers_to_skip(page: str) -> bool:
 
 
 def links_here(page: str) -> int:
-    return sum(item.attributes.get("href") == PATH for item in elements(page))
+    return sum(item.attributes.get("href") == CHANGE_PATH for item in elements(page))
 
 
 async def test_setup_leads_here_last_and_to_the_overview_once_saved(app: RunningApp) -> None:
