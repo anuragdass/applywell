@@ -1,0 +1,92 @@
+"""What is still open on a form, and what stays from the last time it was gone through."""
+
+import hashlib
+from collections.abc import Mapping, Sequence
+
+from applywell.schemas.application_answers import (
+    Answered,
+    ForTheModel,
+    ForThePerson,
+    LeftEmpty,
+    QuestionOutcome,
+)
+from applywell.schemas.application_forms import ApplicationForm, Question
+from applywell.schemas.applications import ApplicationState, SettledQuestion
+from applywell.schemas.profile import ConfirmedFact
+
+
+def keep_settled(
+    outcomes: Sequence[QuestionOutcome],
+    settled: Sequence[SettledQuestion],
+    facts: Sequence[ConfirmedFact],
+) -> tuple[QuestionOutcome, ...]:
+    """The model is asked once about a question, unless the facts of its answer have changed."""
+    before = {one.outcome.question_id: one for one in settled}
+    return tuple(
+        kept.outcome
+        if isinstance(outcome, ForTheModel)
+        and (kept := before.get(outcome.question_id))
+        and _still_holds(kept, facts)
+        else outcome
+        for outcome in outcomes
+    )
+
+
+def questions_for_the_model(
+    form: ApplicationForm, outcomes: Sequence[QuestionOutcome]
+) -> tuple[Question, ...]:
+    waiting = {one.question_id for one in outcomes if isinstance(one, ForTheModel)}
+    return tuple(question for question in form.questions if question.id in waiting)
+
+
+def leave_the_rest(
+    form: ApplicationForm,
+    outcomes: Sequence[QuestionOutcome],
+    answered: Mapping[str, Answered],
+) -> tuple[QuestionOutcome, ...]:
+    """What the model could not answer goes to the person, or stays empty where it may."""
+    required = {question.id for question in form.questions if question.required}
+    return tuple(
+        answered.get(outcome.question_id) or _unanswered(outcome.question_id, required)
+        if isinstance(outcome, ForTheModel)
+        else outcome
+        for outcome in outcomes
+    )
+
+
+def state_of(form: ApplicationForm, outcomes: Sequence[QuestionOutcome]) -> ApplicationState:
+    if any(question.required is not False for question in form.unreadable):
+        return "cannot_continue"
+    if any(isinstance(outcome, ForTheModel) for outcome in outcomes):
+        return "preparing"
+    if any(isinstance(outcome, ForThePerson) for outcome in outcomes):
+        return "needs_you"
+    return "ready"
+
+
+def with_facts_keys(
+    outcomes: Sequence[QuestionOutcome], facts: Sequence[ConfirmedFact]
+) -> tuple[SettledQuestion, ...]:
+    return tuple(
+        SettledQuestion(outcome=outcome, facts_key=_facts_key(outcome, facts))
+        for outcome in outcomes
+    )
+
+
+def _unanswered(question_id: str, required: set[str]) -> ForThePerson | LeftEmpty:
+    if question_id in required:
+        return ForThePerson(question_id=question_id)
+    return LeftEmpty(question_id=question_id)
+
+
+def _still_holds(settled: SettledQuestion, facts: Sequence[ConfirmedFact]) -> bool:
+    return (
+        not isinstance(settled.outcome, ForTheModel)
+        and _facts_key(settled.outcome, facts) == settled.facts_key
+    )
+
+
+def _facts_key(outcome: QuestionOutcome, facts: Sequence[ConfirmedFact]) -> str:
+    used = set(outcome.fact_ids) if isinstance(outcome, Answered) else set()
+    said = sorted(f"{fact.id} {fact.value.model_dump_json()}" for fact in facts if fact.id in used)
+    return hashlib.sha256("\n".join(said).encode()).hexdigest()

@@ -146,6 +146,12 @@ class Settings(BaseSettings):
     board_sweep_interval_seconds: float = Field(default=60, ge=1, le=3600)
     board_sweep_limit: int = Field(default=20, ge=1, le=1000)
     board_refresh_interval_seconds: int = Field(default=14_400, ge=1, le=604_800)
+    application_sweep_interval_seconds: float = Field(default=5, ge=1, le=3600)
+    application_sweep_limit: int = Field(default=10, ge=1, le=1000)
+    application_lease_seconds: int = Field(default=300, ge=2, le=86_400)
+    application_max_attempts: int = Field(default=3, ge=1, le=20)
+    application_retry_seconds: int = Field(default=60, ge=1, le=86_400)
+    application_wait_seconds: int = Field(default=900, ge=1, le=86_400)
     application_form_timeout_seconds: float = Field(default=15, ge=0.1, le=300)
     application_form_max_response_bytes: int = Field(default=2_000_000, ge=1, le=25_000_000)
     application_form_lease_seconds: int = Field(default=60, ge=2, le=86_400)
@@ -439,6 +445,14 @@ class Settings(BaseSettings):
             raise ValueError("APPLICATION_FORM_TIMEOUT_SECONDS must be below TASK_DEADLINE_SECONDS")
         if self.application_form_lease_seconds <= self.task_time_limit_seconds:
             raise ValueError("APPLICATION_FORM_LEASE_SECONDS must exceed TASK_TIME_LIMIT_SECONDS")
+        return self
+
+    @model_validator(mode="after")
+    def require_consistent_applications(self) -> Self:
+        if self.application_lease_seconds <= self.slow_task_time_limit_seconds:
+            raise ValueError("APPLICATION_LEASE_SECONDS must exceed SLOW_TASK_TIME_LIMIT_SECONDS")
+        if self.application_retry_seconds > self.application_wait_seconds:
+            raise ValueError("APPLICATION_RETRY_SECONDS must not exceed APPLICATION_WAIT_SECONDS")
         return self
 
     @model_validator(mode="after")
