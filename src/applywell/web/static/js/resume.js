@@ -45,8 +45,6 @@ function keepFocus() {
 let lastResume = shownResume();
 let focusWasOnResume = false;
 
-document.documentElement.classList.add("can-follow");
-
 document.addEventListener("htmx:beforeSwap", () => {
   focusWasOnResume = Boolean(document.activeElement.closest("#stored-resume, #resume-skip"));
 });
