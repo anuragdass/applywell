@@ -25,9 +25,11 @@ from applywell.db.job_postings import (
     add_job_board,
 )
 from applywell.db.models import JobBoardRecord, JobPostingRecord
+from applywell.schemas.experience import ExperienceAsked
 from applywell.schemas.job_boards import JobBoard, JobBoardAddress, RefreshSummary
 from applywell.schemas.job_places import JobPlaces
-from applywell.services import job_boards, job_places
+from applywell.services import job_boards, listing_reading
+from applywell.services.experience_asked import read_experience_asked
 from applywell.services.job_board_links import UnsupportedSiteError
 from applywell.services.job_boards import (
     add_job_board_from_link,
@@ -864,7 +866,7 @@ async def test_a_better_reader_corrects_an_unchanged_posting_at_the_next_refresh
     before = (await stored_postings(database))["1"]
     assert (before.markets, before.has_unplaced_text) == ([], False)
     better = JobPlaces(markets=frozenset({"india"}), has_unplaced_text=True)
-    monkeypatch.setattr(job_places, "read_job_places", lambda locations: better)
+    monkeypatch.setattr(listing_reading, "read_job_places", lambda locations: better)
 
     summary = await refresh(database, settings, board_id, jobs)
 
@@ -888,26 +890,44 @@ async def test_a_different_location_brings_its_places_with_it(
     assert (after.markets, after.has_unplaced_text) == (["india"], False)
 
 
-@pytest.mark.parametrize("by_link", [False, True], ids=["refresh", "add by link"])
-async def test_the_loop_runs_and_no_session_is_held_while_places_are_read(
+@dataclass(frozen=True)
+class HeldReading:
+    reader: str
+    real: Callable[..., object]
+    by_link: bool
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        HeldReading(reader, real, by_link)
+        for reader, real in (
+            ("read_job_places", read_job_places),
+            ("read_experience_asked", read_experience_asked),
+        )
+        for by_link in (False, True)
+    ],
+    ids=lambda case: f"{case.reader}, {'add by link' if case.by_link else 'refresh'}",
+)
+async def test_the_loop_runs_and_no_session_is_held_while_postings_are_read(
     database: Database,
     settings: Settings,
     saver: Database,
     monkeypatch: pytest.MonkeyPatch,
-    by_link: bool,
+    case: HeldReading,
 ) -> None:
-    board_id = None if by_link else await add(database)
+    board_id = None if case.by_link else await add(database)
     loop = asyncio.get_running_loop()
     reading = asyncio.Event()
     release = threading.Event()
     released: list[bool] = []
 
-    def held(locations: tuple[str, ...]) -> JobPlaces:
+    def held(*arguments: object) -> object:
         loop.call_soon_threadsafe(reading.set)
         released.append(release.wait(5))
-        return read_job_places(locations)
+        return case.real(*arguments)
 
-    monkeypatch.setattr(job_places, "read_job_places", held)
+    monkeypatch.setattr(listing_reading, case.reader, held)
     jobs = feed(greenhouse_job(1))
     saving: asyncio.Task[object] = asyncio.create_task(
         add_by_link(saver, settings, jobs)
@@ -923,3 +943,133 @@ async def test_the_loop_runs_and_no_session_is_held_while_places_are_read(
 
     assert released == [True]
     assert (await stored_postings(database)).keys() == {"1"}
+
+
+FIVE_YEARS = "You have 5+ years of experience in pruning."
+
+
+async def stored_experience(database: Database) -> dict[str, tuple[str, float | None, str | None]]:
+    postings = await stored_postings(database)
+    return {
+        key: (it.experience_state, it.experience_minimum_years, it.experience_evidence)
+        for key, it in postings.items()
+    }
+
+
+async def test_a_refresh_keeps_the_years_each_posting_asks_for(
+    database: Database, settings: Settings
+) -> None:
+    board_id = await add(database)
+    jobs = feed(
+        greenhouse_job(1, content=f"<p>{FIVE_YEARS}</p>"),
+        greenhouse_job(2),
+        greenhouse_job(3, content="<p>Several years of experience.</p>"),
+    )
+    await refresh(database, settings, board_id, jobs)
+
+    assert await stored_experience(database) == {
+        "1": ("decided", 5, FIVE_YEARS),
+        "2": ("none_stated", None, None),
+        "3": ("unclear", None, None),
+    }
+    before = {key: stored_fields(it) for key, it in (await stored_postings(database)).items()}
+
+    summary = await refresh(database, settings, board_id, jobs)
+
+    assert summary == RefreshSummary(rejected=0)
+    after = {key: stored_fields(it) for key, it in (await stored_postings(database)).items()}
+    assert after == before
+
+
+async def test_a_changed_description_changes_the_reading_with_the_content(
+    database: Database, settings: Settings
+) -> None:
+    board_id = await add(database)
+    await refresh(database, settings, board_id, feed(greenhouse_job(1)))
+
+    summary = await refresh(
+        database, settings, board_id, feed(greenhouse_job(1, content=f"<p>{FIVE_YEARS}</p>"))
+    )
+
+    assert summary == RefreshSummary(changed=1, rejected=0)
+    assert await stored_experience(database) == {"1": ("decided", 5, FIVE_YEARS)}
+
+
+async def test_a_posting_stored_unread_is_read_at_the_next_refresh(
+    database: Database, settings: Settings
+) -> None:
+    board_id = await add(database)
+    jobs = feed(greenhouse_job(1, content=f"<p>{FIVE_YEARS}</p>"))
+    await refresh(database, settings, board_id, jobs)
+    async with database.unit_of_work() as session:
+        await session.execute(
+            text(
+                "UPDATE job_postings SET experience_state = DEFAULT, "
+                "experience_minimum_years = NULL, experience_evidence = NULL"
+            )
+        )
+    assert await stored_experience(database) == {"1": ("unread", None, None)}
+
+    summary = await refresh(database, settings, board_id, jobs)
+
+    assert summary == RefreshSummary(rejected=0)
+    assert await stored_experience(database) == {"1": ("decided", 5, FIVE_YEARS)}
+
+
+async def test_a_better_reader_corrects_stored_rows_without_counting_them_as_changed(
+    database: Database, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    board_id = await add(database)
+    jobs = feed(greenhouse_job(1, content=f"<p>{FIVE_YEARS}</p>"))
+    await refresh(database, settings, board_id, jobs)
+    before = (await stored_postings(database))["1"]
+
+    def better(title: str, description: str) -> ExperienceAsked:
+        return ExperienceAsked(demands=(), deciding=None, unread_sentences=("Pruning.",))
+
+    monkeypatch.setattr(listing_reading, "read_experience_asked", better)
+
+    summary = await refresh(database, settings, board_id, jobs)
+
+    assert summary == RefreshSummary(rejected=0)
+    assert await stored_experience(database) == {"1": ("unclear", None, None)}
+    after = (await stored_postings(database))["1"]
+    assert (after.description, after.source_updated_at, after.first_seen_at) == (
+        before.description,
+        before.source_updated_at,
+        before.first_seen_at,
+    )
+
+
+def column_values(record: JobBoardRecord | JobPostingRecord) -> dict[str, object]:
+    return {column.key: getattr(record, column.key) for column in record.__table__.columns}
+
+
+async def stored_rows(database: Database) -> dict[str, dict[str, object]]:
+    postings = await stored_postings(database)
+    return {key: column_values(posting) for key, posting in postings.items()}
+
+
+async def test_a_reader_that_breaks_fails_the_refresh_and_stores_nothing(
+    database: Database, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    board_id = await add(database)
+    await refresh(database, settings, board_id, feed(*map(greenhouse_job, range(25))))
+    board = await stored_board(database, board_id)
+    postings = await stored_rows(database)
+    broken = RuntimeError("the reader broke")
+
+    def breaking(title: str, description: str) -> ExperienceAsked:
+        if title == "Gardener 15":
+            raise broken
+        return read_experience_asked(title, description)
+
+    monkeypatch.setattr(listing_reading, "read_experience_asked", breaking)
+    changed = (greenhouse_job(number, content=f"<p>{FIVE_YEARS}</p>") for number in range(1, 26))
+
+    with pytest.raises(RuntimeError) as raised:
+        await refresh(database, settings, board_id, feed(*changed))
+
+    assert raised.value is broken
+    assert column_values(await stored_board(database, board_id)) == column_values(board)
+    assert await stored_rows(database) == postings

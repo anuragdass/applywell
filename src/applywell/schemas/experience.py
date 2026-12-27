@@ -55,3 +55,27 @@ class ExperienceAsked(ExperienceModel):
         if self.deciding is not None and self.deciding.requirement == "preferred":
             raise ValueError("a preferred demand cannot decide")
         return self
+
+
+class PostingExperience(ExperienceModel):
+    """What is kept of the reading of a posting; the rest is read again from its one description."""
+
+    state: ExperienceState
+    minimum_years: float | None = Field(ge=0, le=MOST_YEARS)
+    evidence: str | None = Field(min_length=1, max_length=EVIDENCE_LENGTH)
+
+    @classmethod
+    def from_asked(cls, asked: ExperienceAsked) -> Self:
+        deciding = asked.deciding
+        return cls(
+            state=asked.state,
+            minimum_years=deciding.minimum_years if deciding else None,
+            evidence=deciding.evidence if deciding else None,
+        )
+
+    @model_validator(mode="after")
+    def _a_figure_and_its_words_exactly_when_decided(self) -> Self:
+        decided = self.state == "decided"
+        if (self.minimum_years is not None) != decided or (self.evidence is not None) != decided:
+            raise ValueError("a figure and its words belong to a decided reading only")
+        return self

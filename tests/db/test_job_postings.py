@@ -21,8 +21,16 @@ from applywell.db.job_postings import (
     store_starter_boards,
 )
 from applywell.db.models import JobBoardRecord, JobPostingRecord
-from applywell.schemas.job_boards import BoardRead, JobBoard, JobBoardAddress, RefreshSummary
-from applywell.schemas.job_places import JobPlaces, PlacedListing, PlacedPosting
+from applywell.schemas.experience import PostingExperience
+from applywell.schemas.job_boards import (
+    BoardRead,
+    JobBoard,
+    JobBoardAddress,
+    ReadListing,
+    ReadPosting,
+    RefreshSummary,
+)
+from applywell.schemas.job_places import JobPlaces
 from applywell.schemas.jobs import JobPosting
 from applywell.schemas.starter_companies import StarterCompany
 from tests.conftest import count_blocked_on_a_lock, eventually, is_blocked_on_a_lock
@@ -43,11 +51,12 @@ async def start(database: Database, board: JobBoard) -> BoardRead:
         return await start_board_read(session, board.id)
 
 
-async def save(database: Database, read: BoardRead, listing: PlacedListing) -> RefreshSummary:
+async def save(database: Database, read: BoardRead, listing: ReadListing) -> RefreshSummary:
     async with database.unit_of_work() as session:
         return await save_listing(session, read, listing)
 
 
+NO_YEARS = PostingExperience(state="none_stated", minimum_years=None, evidence=None)
 UNREAD = JobPlaces(markets=frozenset(), has_unplaced_text=True)
 IN_BOTH = JobPlaces(markets=frozenset({"us", "india"}), has_unplaced_text=False)
 ELSEWHERE = JobPlaces(markets=frozenset(), has_unplaced_text=False)
@@ -55,10 +64,10 @@ ELSEWHERE = JobPlaces(markets=frozenset(), has_unplaced_text=False)
 
 def listing(
     *external_ids: str, description: str = "Grow things.", places: JobPlaces = UNREAD
-) -> PlacedListing:
-    return PlacedListing(
+) -> ReadListing:
+    return ReadListing(
         postings=tuple(
-            PlacedPosting(
+            ReadPosting(
                 posting=JobPosting(
                     platform="greenhouse",
                     board="example-orchard",
@@ -73,6 +82,7 @@ def listing(
                     updated_at=None,
                 ),
                 places=places,
+                experience=NO_YEARS,
             )
             for external_id in external_ids
         ),
@@ -358,7 +368,7 @@ async def test_the_places_of_each_posting_are_stored(database: Database) -> None
     board = await add(database, ORCHARD)
     first = listing("both", places=IN_BOTH)
     second = listing("elsewhere", places=ELSEWHERE)
-    together = PlacedListing(postings=first.postings + second.postings, rejected=())
+    together = ReadListing(postings=first.postings + second.postings, rejected=())
 
     await save(database, await start(database, board), together)
 
@@ -436,7 +446,9 @@ async def test_the_database_refuses_an_unknown_market(database: Database, market
             )
 
 
-async def rows_written_to_places(database: Database, read: BoardRead, placed: PlacedListing) -> int:
+async def rows_written_to_places(
+    database: Database, read: BoardRead, listing_with_readings: ReadListing
+) -> int:
     written: list[int] = []
 
     def count(_connection: object, cursor: DBAPICursor, statement: str, *_: object) -> None:
@@ -445,7 +457,7 @@ async def rows_written_to_places(database: Database, read: BoardRead, placed: Pl
 
     event.listen(database.engine.sync_engine, "after_cursor_execute", count)
     try:
-        await save(database, read, placed)
+        await save(database, read, listing_with_readings)
     finally:
         event.remove(database.engine.sync_engine, "after_cursor_execute", count)
     assert written
@@ -479,3 +491,140 @@ async def test_correcting_places_leaves_the_same_id_on_another_board_alone(
         records = await session.scalars(select(JobPostingRecord))
         places = {it.board_id: (it.markets, it.has_unplaced_text) for it in records}
     assert places == {first.id: ([], False), second.id: (["india", "us"], False)}
+
+
+DECIDED = PostingExperience(state="decided", minimum_years=2.5, evidence="2.5 years of pruning")
+MORE_YEARS = PostingExperience(state="decided", minimum_years=4, evidence="2.5 years of pruning")
+OTHER_WORDS = PostingExperience(state="decided", minimum_years=4, evidence="4 years of pruning")
+UNCLEAR = PostingExperience(state="unclear", minimum_years=None, evidence=None)
+
+
+def asking(experience: PostingExperience, *external_ids: str) -> ReadListing:
+    return ReadListing(
+        postings=tuple(
+            it.model_copy(update={"experience": experience})
+            for it in listing(*external_ids).postings
+        ),
+        rejected=(),
+    )
+
+
+async def stored_experience(database: Database) -> dict[str, tuple[str, float | None, str | None]]:
+    async with database.unit_of_work() as session:
+        records = await session.scalars(select(JobPostingRecord))
+        return {
+            it.external_id: (
+                it.experience_state,
+                it.experience_minimum_years,
+                it.experience_evidence,
+            )
+            for it in records
+        }
+
+
+async def rows_written_to_experience(
+    database: Database, read: BoardRead, listing_with_readings: ReadListing
+) -> int:
+    written: list[int] = []
+
+    def count(_connection: object, cursor: DBAPICursor, statement: str, *_: object) -> None:
+        if statement.startswith("UPDATE job_postings SET experience_state"):
+            written.append(cursor.rowcount)
+
+    event.listen(database.engine.sync_engine, "after_cursor_execute", count)
+    try:
+        summary = await save(database, read, listing_with_readings)
+    finally:
+        event.remove(database.engine.sync_engine, "after_cursor_execute", count)
+    assert summary == RefreshSummary(rejected=0)
+    assert written
+    return sum(written)
+
+
+async def test_another_reading_of_the_same_content_is_written_but_not_counted(
+    database: Database,
+) -> None:
+    board = await add(database, ORCHARD)
+    await save(database, await start(database, board), asking(DECIDED, "1", "2"))
+
+    for experience, stored, rows in (
+        (DECIDED, ("decided", 2.5, "2.5 years of pruning"), 0),
+        (MORE_YEARS, ("decided", 4, "2.5 years of pruning"), 2),
+        (OTHER_WORDS, ("decided", 4, "4 years of pruning"), 2),
+        (UNCLEAR, ("unclear", None, None), 2),
+        (UNCLEAR, ("unclear", None, None), 0),
+        (NO_YEARS, ("none_stated", None, None), 2),
+        (DECIDED, ("decided", 2.5, "2.5 years of pruning"), 2),
+    ):
+        read = await start(database, board)
+
+        written = await rows_written_to_experience(database, read, asking(experience, "1", "2"))
+
+        assert written == rows
+        assert await stored_experience(database) == {"1": stored, "2": stored}
+
+
+async def test_each_posting_keeps_its_own_reading_beside_the_same_id_on_another_board(
+    database: Database,
+) -> None:
+    first = await add(database, ORCHARD)
+    second = await add(database, JobBoardAddress(platform="ashby", name="example-orchard"))
+    await save(database, await start(database, first), asking(UNCLEAR, "1"))
+    await save(database, await start(database, second), asking(UNCLEAR, "1", "2"))
+    together = ReadListing(
+        postings=asking(DECIDED, "1").postings + asking(NO_YEARS, "2").postings, rejected=()
+    )
+
+    await save(database, await start(database, second), together)
+
+    async with database.unit_of_work() as session:
+        records = await session.scalars(select(JobPostingRecord))
+        states = {(it.board_id, it.external_id): it.experience_state for it in records}
+    assert states == {
+        (first.id, "1"): "unclear",
+        (second.id, "1"): "decided",
+        (second.id, "2"): "none_stated",
+    }
+
+
+@pytest.mark.parametrize(
+    ("state", "years", "evidence", "constraint"),
+    [
+        ("guessed", None, None, "known_experience_state"),
+        ("decided", None, "5 years", "experience_years_when_decided"),
+        ("unread", 5, None, "experience_years_when_decided"),
+        ("decided", 5, None, "experience_evidence_when_decided"),
+        ("unclear", None, "5 years", "experience_evidence_when_decided"),
+        ("decided", -1, "5 years", "experience_years_from_0_to_50"),
+        ("decided", 51, "51 years", "experience_years_from_0_to_50"),
+        ("decided", float("nan"), "5 years", "experience_years_from_0_to_50"),
+    ],
+)
+async def test_the_database_refuses_an_impossible_reading(
+    database: Database, state: str, years: float | None, evidence: str | None, constraint: str
+) -> None:
+    board = await add(database, ORCHARD)
+    await save(database, await start(database, board), listing("1"))
+
+    with pytest.raises(IntegrityError, match=constraint):
+        async with database.unit_of_work() as session:
+            await session.execute(
+                update(JobPostingRecord).values(
+                    experience_state=state,
+                    experience_minimum_years=years,
+                    experience_evidence=evidence,
+                )
+            )
+
+
+@pytest.mark.parametrize(
+    ("state", "years", "evidence"),
+    [("decided", None, "5 years"), ("decided", 5, None), ("unclear", 5, "5 years")],
+)
+def test_a_reading_has_a_figure_and_its_words_exactly_when_decided(
+    state: str, years: float | None, evidence: str | None
+) -> None:
+    with pytest.raises(ValidationError):
+        PostingExperience.model_validate(
+            {"state": state, "minimum_years": years, "evidence": evidence}
+        )
