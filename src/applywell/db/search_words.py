@@ -35,6 +35,27 @@ _SINGULARS: Final = (
     (r"\m(bus|[a-z]{2,}(ch|sh|x|ss))es?\M", r"\1"),
     (r"\m(?!news\M)([a-z]{2,}[a-rt-z])s\M", r"\1"),
 )
+_PHRASE_ENDS: Final = (
+    r"[.!?;:](?=\s+\S)|[\u2022\u2023\u25aa\u25cf\u25e6|]|\n\s*\n|\n\s*[-*\u00b7\u2013]\s"
+)
+# No word anyone writes: it takes a position, so no phrase matches across the end it marks.
+_PHRASE_END: Final = " qqend "
+_SPELLED_APART: Final = (
+    (r"(https?://|www\.)\S+|\S+@\S+\.[a-z]+", " "),
+    (r"([a-z0-9])\.js\M", r"\1js"),
+    # Not "cpp" as in titles: in a post that is also a security or payroll certificate.
+    (r"\mc\+\+", " c plus plus "),
+    (r"\mjava[- ]script\M", "javascript"),
+    (r"\me[- ]mail\M", "email"),
+    (r"\mno[- ]sql\M", "nosql"),
+    (r"(\d) ?ml\M", r"\1 millilitre"),
+)
+# A tsvector over one megabyte is refused, which would fail the save of a whole job board.
+_MOST_SEARCHED: Final = 100_000
+_MOST_READ: Final = 50_000
+# NFKD is quadratic, and cannot be cancelled, over combining marks: an unseen joiner ends each run.
+_LONG_RUN: Final = r"([^\u0001-\u007f]{30})"
+_GRAPHEME_JOINER: Final = 0x34F
 _LEGAL_ENDINGS: Final = (
     "inc|incorporated|ltd|limited|pvt|private|pte|pty|llc|llp|lp|plc|corp|corporation|co|company"
     "|gmbh"
@@ -48,8 +69,16 @@ _COMPANY_ENDINGS: Final = rf"( +(and +)?(p +(ltd|limited)|{_LEGAL_ENDINGS}))+$"
 
 
 def title_words(text: SQLColumnExpression[str]) -> ColumnElement[list[str]]:
-    words = _replaced(_folded(text), *_NAMES_WITH_SIGNS, (_SEPARATORS, " "), *_SINGULARS)
-    return func.string_to_array(func.btrim(words), " ", type_=ARRAY(Text))
+    words = _words(_folded(text))
+    return func.string_to_array(words, " ", type_=ARRAY(Text))
+
+
+def search_words(text: SQLColumnExpression[str]) -> ColumnElement[str]:
+    joiner = literal(r"\1", Text).concat(func.chr(_GRAPHEME_JOINER))
+    read = func.left(text, _MOST_READ, type_=Text)
+    bounded = func.regexp_replace(read, _LONG_RUN, joiner, "g", type_=Text)
+    marked = _replaced(_folded(bounded), *_SPELLED_APART, (_PHRASE_ENDS, _PHRASE_END))
+    return func.left(_words(marked), _MOST_SEARCHED, type_=Text)
 
 
 def company_key(name: SQLColumnExpression[str]) -> ColumnElement[str]:
@@ -70,6 +99,11 @@ async def read_title_words(
 async def read_company_keys(session: AsyncSession, names: Sequence[str]) -> tuple[str, ...]:
     keys = await session.scalars(select(company_key(_each(names).c.value)))
     return tuple(key for key in keys if key)
+
+
+def _words(folded: SQLColumnExpression[str]) -> ColumnElement[str]:
+    words = _replaced(folded, *_NAMES_WITH_SIGNS, (_SEPARATORS, " "), *_SINGULARS)
+    return func.btrim(words, type_=Text)
 
 
 def _each(texts: Sequence[str]) -> TableValuedAlias:

@@ -23,6 +23,7 @@ BEFORE_WORDS_REVISION = "75eca0c76254"
 BEFORE_PLACES_REVISION = "d99cd0bca2cf"
 BEFORE_EXPERIENCE_REVISION = "965050480faa"
 BEFORE_CORRECTIONS_REVISION = "31c39760a55d"
+BEFORE_SEARCH_REVISION = "31c39760a55d"
 
 
 async def test_models_and_migrations_agree(migrated: None) -> None:
@@ -223,6 +224,38 @@ async def test_facts_stored_before_corrections_were_remembered_stay_valid(
         await asyncio.to_thread(command.downgrade, config, BEFORE_CORRECTIONS_REVISION)
         async with database.unit_of_work() as session:
             assert await session.scalar(text("SELECT count(*) FROM profile_facts")) == 2
+    finally:
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+
+async def test_postings_already_stored_can_be_searched_right_after_the_upgrade(
+    database: Database,
+) -> None:
+    config = Config(ROOT / "alembic.ini")
+    await asyncio.to_thread(command.downgrade, config, BEFORE_SEARCH_REVISION)
+    try:
+        async with database.unit_of_work() as session:
+            await session.execute(
+                text(
+                    "WITH board AS (INSERT INTO job_boards (platform, name) "
+                    "VALUES ('ashby', 'example-orchard') RETURNING id) "
+                    "INSERT INTO job_postings (board_id, external_id, title, locations, "
+                    "description, url, first_seen_at, last_seen_at) SELECT id, '1', "
+                    "'Gardener', '{Pune}', 'Patient care.', 'https://jobs.example.com/1', "
+                    "now(), now() FROM board"
+                )
+            )
+
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+        async with database.unit_of_work() as session:
+            found = await session.scalar(
+                text(
+                    "SELECT count(*) FROM job_postings "
+                    "WHERE search_vector @@ phraseto_tsquery('simple', 'patient care')"
+                )
+            )
+            assert found == 1
     finally:
         await asyncio.to_thread(command.upgrade, config, "head")
 

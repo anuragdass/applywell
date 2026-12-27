@@ -299,6 +299,28 @@ async def test_a_save_that_waited_stores_its_text_over_what_was_written_meanwhil
     assert stored == f"1 {newer_text}"
 
 
+async def test_a_text_that_would_take_hours_to_normalize_does_not_hold_up_its_board(
+    database: Database,
+) -> None:
+    read = await start(database, await add(database, ORCHARD))
+    marks = "\u0591\u05b0" * 250_000
+    ordinary = listing("1", "2")
+    hostile, plain = ordinary.postings
+    hostile = hostile.model_copy(
+        update={"posting": hostile.posting.model_copy(update={"description": marks})}
+    )
+
+    async with asyncio.timeout(20):
+        saved = await save(database, read, ReadListing(postings=(hostile, plain), rejected=()))
+
+    assert saved.new == 2
+    async with database.unit_of_work() as session:
+        searched = select(JobPostingRecord.external_id).where(
+            JobPostingRecord.search_vector.match("grow", postgresql_regconfig="simple")
+        )
+        assert list(await session.scalars(searched)) == ["2"]
+
+
 def starter(company: str, address: JobBoardAddress) -> StarterCompany:
     return StarterCompany(company=company, address=address, markets=("us",))
 

@@ -9,6 +9,7 @@ import httpx2
 import pytest
 from pydantic import JsonValue
 from sqlalchemy import exc, select, text
+from sqlalchemy.orm import undefer
 
 from applywell.clients.job_feed import (
     BoardNameInvalidError,
@@ -75,7 +76,8 @@ async def stored_board(database: Database, board_id: UUID) -> JobBoardRecord:
 
 async def stored_postings(database: Database) -> dict[str, JobPostingRecord]:
     async with database.unit_of_work() as session:
-        records = await session.scalars(select(JobPostingRecord))
+        whole = select(JobPostingRecord).options(undefer(JobPostingRecord.search_vector))
+        records = await session.scalars(whole)
         return {record.external_id: record for record in records}
 
 
