@@ -30,6 +30,7 @@ from applywell.web.job_cards import (
 from applywell.web.job_reasons import reasons_against, reasons_for
 from applywell.web.journey import SETUP_PATH, Journey
 from applywell.web.reading_words import reads_postings, unread_sentence
+from applywell.web.reason import listed
 from applywell.web.setup_steps import JOB_PREFERENCES
 from applywell.web.templating import templates
 
@@ -158,6 +159,9 @@ async def show_jobs(
             "unfit_path": list_path("unfit"),
             "all_jobs_path": list_path("all"),
             "unread_words": await _unread_words(context, user, page.jobs),
+            "unknown_cities_words": listed([f"“{city}”" for city in page.unknown_cities], "or")
+            if page.unknown_cities
+            else None,
         },
     )
 

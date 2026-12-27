@@ -6,11 +6,13 @@ import pytest
 
 from applywell.schemas.experience import ExperienceAsked, PostingExperience
 from applywell.schemas.job_places import JobPlaces
+from applywell.schemas.job_traits import JobTraits
 from applywell.schemas.jobs import BoardListing, JobPosting, RejectedPosting
 from applywell.services import listing_reading
 from applywell.services.experience_asked import read_experience_asked
 from applywell.services.job_places import read_job_places
-from applywell.services.listing_reading import read_places_and_experience
+from applywell.services.job_traits import read_job_traits
+from applywell.services.listing_reading import read_listing_details
 from tests.conftest import eventually
 
 FIVE_YEARS = "You have 5+ years of experience in pruning."
@@ -61,7 +63,7 @@ async def test_a_large_listing_is_read_in_order_reading_each_location_list_once(
 
     monkeypatch.setattr(listing_reading, "read_job_places", counted)
 
-    read = await read_places_and_experience(BoardListing(postings=postings, rejected=rejected))
+    read = await read_listing_details(BoardListing(postings=postings, rejected=rejected))
 
     assert asked == lists
     assert tuple(it.posting for it in read.postings) == postings
@@ -88,7 +90,7 @@ async def test_each_posting_gets_the_years_its_own_title_and_description_ask_for
 
     monkeypatch.setattr(listing_reading, "read_experience_asked", counted)
 
-    read = await read_places_and_experience(BoardListing(postings=postings, rejected=()))
+    read = await read_listing_details(BoardListing(postings=postings, rejected=()))
 
     assert len(asked) == len(set(asked)) == 4
     five = PostingExperience(state="decided", minimum_years=5, evidence=FIVE_YEARS)
@@ -100,8 +102,24 @@ async def test_each_posting_gets_the_years_its_own_title_and_description_ask_for
     ]
 
 
+async def test_each_posting_gets_the_traits_its_own_title_and_places_state() -> None:
+    postings = (
+        posting(1, ("Pune",), title="Senior Gardener"),
+        posting(2, ("Remote - US",), title="Senior Gardener"),
+        posting(3, ("Pune",), title="Gardener"),
+    )
+
+    read = await read_listing_details(BoardListing(postings=postings, rejected=()))
+
+    assert [it.traits for it in read.postings] == [
+        JobTraits(levels=("senior",), cities=("Pune",)),
+        JobTraits(levels=("senior",), workplaces=("remote",)),
+        JobTraits(cities=("Pune",)),
+    ]
+
+
 async def test_an_empty_listing_has_nothing_to_read() -> None:
-    read = await read_places_and_experience(BoardListing(postings=(), rejected=()))
+    read = await read_listing_details(BoardListing(postings=(), rejected=()))
 
     assert read.postings == ()
 
@@ -110,14 +128,23 @@ async def test_an_empty_listing_has_nothing_to_read() -> None:
 @pytest.mark.parametrize(
     ("reader", "real", "per_thread_call"),
     [
-        ("read_job_places", read_job_places, listing_reading._PLACES_PER_THREAD_CALL),
+        (
+            "read_job_places",
+            read_job_places,
+            listing_reading._TITLES_AND_PLACES_PER_THREAD_CALL,
+        ),
+        (
+            "read_job_traits",
+            read_job_traits,
+            listing_reading._TITLES_AND_PLACES_PER_THREAD_CALL,
+        ),
         (
             "read_experience_asked",
             read_experience_asked,
             listing_reading._DESCRIPTIONS_PER_THREAD_CALL,
         ),
     ],
-    ids=["places", "experience"],
+    ids=["places", "traits", "experience"],
 )
 async def test_a_stopped_reading_reads_no_further_than_the_piece_in_hand(
     monkeypatch: pytest.MonkeyPatch,
@@ -148,7 +175,7 @@ async def test_a_stopped_reading_reads_no_further_than_the_piece_in_hand(
 
     async def limited() -> None:
         async with asyncio.timeout(seconds):
-            await read_places_and_experience(listing)
+            await read_listing_details(listing)
 
     reading = asyncio.create_task(limited())
     await asyncio.to_thread(started.wait, 5)

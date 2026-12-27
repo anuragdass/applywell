@@ -6,11 +6,12 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from applywell.schemas.job_decisions import JobState
 from applywell.schemas.job_fit import JobFit
+from applywell.schemas.job_traits import AcceptedTraits
 from applywell.schemas.jobs import FeedMoment, HttpsUrl, Workplace
 from applywell.schemas.profile import Market
 
 type JobView = Literal["matching", "unfit", "all"]
-"""`unfit` holds the jobs that would match, but clearly ask for more than the profile shows."""
+"""`unfit` holds the jobs that would match, but clearly go against the profile or a preference."""
 type SkillSearchState = Literal["looking_up", "failed", "up_to_date"]
 type WordSet = tuple[str, ...]
 
@@ -75,6 +76,8 @@ class JobFilter(BaseModel):
 
     markets: tuple[Market, ...] = Field(repr=False)
     avoided_companies: tuple[str, ...] = Field(default=(), repr=False)
+    accepted: AcceptedTraits = Field(default=AcceptedTraits(), repr=False)
+    """Only sorts out jobs that match, so it needs a rule for the fit."""
     fit: FitRule | None = None
     left_out: bool = False
     """The jobs that match and are left out, in place of those that are kept."""
@@ -161,3 +164,5 @@ class OpenJobsPage(BaseModel):
     view: JobView
     preferences_saved: bool
     companies_avoided: bool
+    unknown_cities: tuple[str, ...] = Field(default=(), repr=False)
+    """The preferred cities that keep all of them from being used."""

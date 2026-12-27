@@ -8,6 +8,12 @@ from typing import Final
 from uuid import UUID
 
 from applywell.schemas.job_fit import JobFit, PostingSignals, YearsAsked, YearsComparison
+from applywell.schemas.job_traits import (
+    AcceptedTraits,
+    LevelMismatch,
+    PreferenceMismatch,
+    WorkplaceMismatch,
+)
 from applywell.schemas.open_jobs import FitRule, WantedRole
 from applywell.schemas.skills import CountedSkill
 from applywell.schemas.time_worked import TimeWorked
@@ -56,6 +62,18 @@ def fit_of(
         skills=_skills_named(signals.skill_positions, skills, names),
         years=_years_asked(signals, worked),
         years_unclear=signals.experience_state == "unclear",
+    )
+
+
+def mismatch_of(signals: PostingSignals, accepted: AcceptedTraits) -> PreferenceMismatch:
+    return PreferenceMismatch(
+        level=None
+        if signals.level_accepted
+        else LevelMismatch(stated=signals.stated_levels, accepted=accepted.levels),
+        workplace=None
+        if signals.workplace_accepted
+        else WorkplaceMismatch(stated=signals.stated_workplaces, accepted=accepted.workplaces),
+        in_another_city=not signals.city_accepted,
     )
 
 

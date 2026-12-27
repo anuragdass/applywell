@@ -17,6 +17,7 @@ from applywell.db.connection import Database
 from applywell.db.job_decisions import JobNotFoundError
 from applywell.db.models import JobBoardRecord, JobPostingRecord
 from applywell.schemas.job_decisions import Decision
+from applywell.schemas.jobs import Workplace
 from applywell.schemas.open_jobs import (
     AccountJob,
     JobFilter,
@@ -26,7 +27,7 @@ from applywell.schemas.open_jobs import (
     OpenListing,
     ShownJob,
 )
-from applywell.schemas.profile import Market, Markets, ProposedFact
+from applywell.schemas.profile import Level, Market, Markets, ProposedFact
 from applywell.services import open_jobs
 from applywell.services.job_decisions import decide_on_job
 from applywell.services.open_jobs import (
@@ -70,6 +71,9 @@ class Job:
     description: str = "Grow things."
     experience: str = "unread"
     asks_years: float | None = None
+    levels: tuple[Level, ...] = ()
+    workplaces: tuple[Workplace, ...] = ()
+    cities: tuple[str, ...] | None = None
 
 
 async def add_job(database: Database, board_id: UUID, title: str, job: Job = Job()) -> UUID:
@@ -89,6 +93,9 @@ async def add_job(database: Database, board_id: UUID, title: str, job: Job = Job
             experience_state="decided" if job.asks_years is not None else job.experience,
             experience_minimum_years=job.asks_years,
             experience_evidence=None if job.asks_years is None else "Years asked.",
+            stated_levels=list(job.levels),
+            stated_workplaces=list(job.workplaces),
+            stated_cities=None if job.cities is None else list(job.cities),
             url="https://jobs.example.com/1",
             source_published_at=job.published,
             first_seen_at=job.seen,

@@ -19,6 +19,7 @@ from applywell.schemas.open_jobs import (
     WordSet,
 )
 from applywell.schemas.profile import JobPreferences, Market
+from applywell.services.job_traits import accepted_traits
 
 type _Group = tuple[WordSet, ...]
 
@@ -46,7 +47,12 @@ async def job_filter_for(
 ) -> JobFilter:
     avoided = () if preferences is None else preferences.companies_to_avoid
     keys = await read_company_keys(session, avoided) if avoided else ()
-    return JobFilter(markets=markets, avoided_companies=keys, fit=fit)
+    return JobFilter(
+        markets=markets,
+        avoided_companies=keys,
+        accepted=accepted_traits(preferences),
+        fit=fit,
+    )
 
 
 async def wanted_roles(session: AsyncSession, roles: Sequence[str]) -> tuple[WantedRole, ...]:

@@ -9,6 +9,7 @@ from sqlalchemy import event, func, select, text, update
 from sqlalchemy.engine.interfaces import DBAPICursor
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
 
 from applywell.db.connection import Database
 from applywell.db.job_postings import (
@@ -32,6 +33,7 @@ from applywell.schemas.job_boards import (
     RefreshSummary,
 )
 from applywell.schemas.job_places import JobPlaces
+from applywell.schemas.job_traits import JobTraits
 from applywell.schemas.jobs import JobPosting
 from applywell.schemas.starter_companies import StarterCompany
 from tests.conftest import count_blocked_on_a_lock, eventually, is_blocked_on_a_lock
@@ -58,13 +60,17 @@ async def save(database: Database, read: BoardRead, listing: ReadListing) -> Ref
 
 
 NO_YEARS = PostingExperience(state="none_stated", minimum_years=None, evidence=None)
+NO_TRAITS = JobTraits()
 UNREAD = JobPlaces(markets=frozenset(), has_unplaced_text=True)
 IN_BOTH = JobPlaces(markets=frozenset({"us", "india"}), has_unplaced_text=False)
 ELSEWHERE = JobPlaces(markets=frozenset(), has_unplaced_text=False)
 
 
 def listing(
-    *external_ids: str, description: str = "Grow things.", places: JobPlaces = UNREAD
+    *external_ids: str,
+    description: str = "Grow things.",
+    places: JobPlaces = UNREAD,
+    traits: JobTraits = NO_TRAITS,
 ) -> ReadListing:
     return ReadListing(
         postings=tuple(
@@ -84,6 +90,7 @@ def listing(
                 ),
                 places=places,
                 experience=NO_YEARS,
+                traits=traits,
             )
             for external_id in external_ids
         ),
@@ -555,6 +562,79 @@ async def test_the_database_refuses_an_unknown_market(database: Database, market
                 text("UPDATE job_postings SET markets = CAST(:markets AS text[])"),
                 {"markets": markets},
             )
+
+
+type StoredTraits = tuple[list[str], list[str], list[str] | None]
+SENIOR_IN_PUNE = JobTraits(levels=("senior",), workplaces=("hybrid", "onsite"), cities=("Pune",))
+STORED_SENIOR_IN_PUNE: StoredTraits = (["senior"], ["hybrid", "onsite"], ["Pune"])
+
+
+async def stored_traits(database: Database) -> dict[str, StoredTraits]:
+    async with database.unit_of_work() as session:
+        records = await session.scalars(select(JobPostingRecord))
+        return {
+            it.external_id: (it.stated_levels, it.stated_workplaces, it.stated_cities)
+            for it in records
+        }
+
+
+async def test_other_traits_for_the_same_content_are_written_but_not_counted(
+    database: Database,
+) -> None:
+    board = await add(database, ORCHARD)
+    kept = listing("kept", traits=SENIOR_IN_PUNE)
+
+    for traits, stored in (
+        (SENIOR_IN_PUNE, STORED_SENIOR_IN_PUNE),
+        (JobTraits(), ([], [], None)),
+        (JobTraits(levels=("mid",), cities=("Pune", "Mumbai")), (["mid"], [], ["Pune", "Mumbai"])),
+    ):
+        together = ReadListing(
+            postings=kept.postings + listing("1", traits=traits).postings, rejected=()
+        )
+        await save(database, await start(database, board), together)
+
+        assert await stored_traits(database) == {"kept": STORED_SENIOR_IN_PUNE, "1": stored}
+
+    summary = await save(database, await start(database, board), kept)
+    assert summary == RefreshSummary(closed=1, rejected=0)
+
+
+async def test_correcting_traits_leaves_the_same_id_on_another_board_alone(
+    database: Database,
+) -> None:
+    first = await add(database, ORCHARD)
+    second = await add(database, JobBoardAddress(platform="ashby", name="example-orchard"))
+    for board in (first, second):
+        await save(database, await start(database, board), listing("1"))
+
+    await save(database, await start(database, second), listing("1", traits=SENIOR_IN_PUNE))
+
+    async with database.unit_of_work() as session:
+        records = await session.scalars(select(JobPostingRecord))
+        assert {it.board_id: it.stated_levels for it in records} == {
+            first.id: [],
+            second.id: ["senior"],
+        }
+
+
+@pytest.mark.parametrize(
+    ("trait", "values"),
+    [
+        (JobPostingRecord.stated_levels, ["boss"]),
+        (JobPostingRecord.stated_workplaces, ["remote", "moon"]),
+    ],
+    ids=["level", "workplace"],
+)
+async def test_the_database_refuses_an_unknown_trait(
+    database: Database, trait: InstrumentedAttribute[list[str]], values: list[str]
+) -> None:
+    board = await add(database, ORCHARD)
+    await save(database, await start(database, board), listing("1"))
+
+    with pytest.raises(IntegrityError, match=f"known_{trait.key}"):
+        async with database.unit_of_work() as session:
+            await session.execute(update(JobPostingRecord).values({trait.key: values}))
 
 
 async def rows_written_to_places(

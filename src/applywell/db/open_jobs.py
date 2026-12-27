@@ -29,6 +29,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import ARRAY, distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql.roles import TypedColumnsClauseRole
 
 from applywell.db.job_decisions import decided_jobs, decision_counts
@@ -41,6 +42,7 @@ from applywell.db.models import (
     SkillMatchRecord,
 )
 from applywell.schemas.job_fit import PostingSignals
+from applywell.schemas.job_traits import AcceptedTraits
 from applywell.schemas.open_jobs import (
     FitRule,
     JobCopy,
@@ -90,7 +92,9 @@ async def read_listing(
         listed = _page_of(_newest(conditions), after=after, limit=limit)
         return await _read(session, job_filter, listed, counts)
     fitting = _fitting(account_id, job_filter, rule)
-    kept = and_(_within_reach(fitting.c.minimum_years, rule), ~fitting.c.ruled_out)
+    kept = and_(
+        _within_reach(fitting.c.minimum_years, rule), ~fitting.c.ruled_out, fitting.c.accepted
+    )
     jobs = func.count(distinct(fitting.c.same_job_id))
     left_out = jobs - jobs.filter(kept)
     counts = (
@@ -182,6 +186,7 @@ async def read_signals(
     account_id: UUID,
     posting_ids: Sequence[UUID],
     roles: Sequence[WantedRole],
+    accepted: AcceptedTraits,
 ) -> dict[UUID, PostingSignals]:
     fitting_roles = [(_fits(role), position) for position, role in enumerate(roles)]
     result = await session.execute(
@@ -194,6 +199,11 @@ async def read_signals(
             JobPostingRecord.experience_state,
             JobPostingRecord.experience_minimum_years.label("minimum_years"),
             JobPostingRecord.experience_evidence.label("evidence"),
+            JobPostingRecord.stated_levels,
+            JobPostingRecord.stated_workplaces,
+            _level_accepted(accepted).label("level_accepted"),
+            _workplace_accepted(accepted).label("workplace_accepted"),
+            _city_accepted(accepted).label("city_accepted"),
         )
         .outerjoin(
             SkillMatchRecord,
@@ -308,6 +318,11 @@ def _fitting(account_id: UUID, job_filter: JobFilter, rule: FitRule) -> CTE:
             _fits_a_role(rule.roles).label("title_fits"),
             func.coalesce(named.c.skills, 0).label("rare_skills"),
             func.coalesce(PostingVerdictRecord.ruled_out, false()).label("ruled_out"),
+            and_(
+                _level_accepted(job_filter.accepted),
+                _workplace_accepted(job_filter.accepted),
+                _city_accepted(job_filter.accepted),
+            ).label("accepted"),
         )
         .join(JobBoardRecord, JobBoardRecord.id == JobPostingRecord.board_id)
         .outerjoin(named, named.c.posting_id == JobPostingRecord.id)
@@ -359,6 +374,34 @@ def _within_reach(minimum_years: ColumnElement[float | None], rule: FitRule) -> 
     if rule.asked_years_at_most is None:
         return true()
     return or_(minimum_years.is_(None), minimum_years <= rule.asked_years_at_most)
+
+
+def _level_accepted(accepted: AcceptedTraits) -> ColumnElement[bool]:
+    return _states_nothing_else(JobPostingRecord.stated_levels, accepted.levels)
+
+
+def _workplace_accepted(accepted: AcceptedTraits) -> ColumnElement[bool]:
+    return _states_nothing_else(JobPostingRecord.stated_workplaces, accepted.workplaces)
+
+
+def _states_nothing_else(
+    stated: InstrumentedAttribute[list[str]], accepted: Sequence[str]
+) -> ColumnElement[bool]:
+    if not accepted:
+        return true()
+    return or_(func.cardinality(stated) == 0, stated.overlap(list(accepted)))
+
+
+def _city_accepted(accepted: AcceptedTraits) -> ColumnElement[bool]:
+    if not accepted.cities:
+        return true()
+    cities = JobPostingRecord.stated_cities
+    done_from_anywhere = (
+        JobPostingRecord.stated_workplaces.contains(["remote"])
+        if "remote" in accepted.workplaces
+        else false()
+    )
+    return or_(cities.is_(None), cities.overlap(list(accepted.cities)), done_from_anywhere)
 
 
 def _open_and_undecided(account_id: UUID, job_filter: JobFilter) -> tuple[ColumnElement[bool], ...]:

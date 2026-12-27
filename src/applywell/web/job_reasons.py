@@ -3,10 +3,18 @@
 from typing import Final
 
 from applywell.schemas.job_fit import ComparedRequirement, JobFit, YearsAsked
+from applywell.schemas.job_traits import PreferenceMismatch
+from applywell.schemas.jobs import Workplace
+from applywell.web.job_preferences_form import LEVEL_NAMES, WORKPLACE_NAMES
 from applywell.web.reason import Reason, listed, months_in_words, years_in_words
 from applywell.web.requirement_reasons import requirements_met, requirements_open
 
 SKILLS_NAMED_AT_MOST: Final = 10
+_WORK_IS: Final[dict[Workplace, str]] = {
+    "remote": "remote",
+    "hybrid": "hybrid",
+    "onsite": "on site",
+}
 
 
 def reasons_for(fit: JobFit) -> tuple[Reason, ...]:
@@ -23,6 +31,27 @@ def reasons_for(fit: JobFit) -> tuple[Reason, ...]:
 
 
 def reasons_against(fit: JobFit) -> tuple[Reason, ...]:
+    return (*_not_as_preferred(fit.mismatch), *_asked_for(fit))
+
+
+def _not_as_preferred(mismatch: PreferenceMismatch) -> tuple[Reason, ...]:
+    reasons: list[Reason] = []
+    if mismatch.level is not None:
+        level = listed([LEVEL_NAMES[one] for one in mismatch.level.stated], "or")
+        wanted = listed([LEVEL_NAMES[one] for one in mismatch.level.accepted], "or")
+        reasons.append(
+            Reason(words=f"By its title the level is {level}, and you look for {wanted}")
+        )
+    if mismatch.workplace is not None:
+        is_done = listed([_WORK_IS[place] for place in mismatch.workplace.stated], "or")
+        chosen = listed([WORKPLACE_NAMES[place] for place in mismatch.workplace.accepted], "or")
+        reasons.append(Reason(words=f"The work is {is_done}, and you chose {chosen}"))
+    if mismatch.in_another_city:
+        reasons.append(Reason(words="It is not in or near a city you named"))
+    return tuple(reasons)
+
+
+def _asked_for(fit: JobFit) -> tuple[Reason, ...]:
     read = fit.requirements
     if read is None:
         return _years_open(fit)

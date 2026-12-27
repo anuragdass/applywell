@@ -31,8 +31,9 @@ from applywell.schemas.profile import ConfirmedFact, JobPreferences, Market
 from applywell.schemas.skills import AccountSkills
 from applywell.schemas.time_worked import TimeWorked
 from applywell.services.job_filter import job_filter_for, wanted_roles
-from applywell.services.job_fit import fit_of, fit_rule
+from applywell.services.job_fit import fit_of, fit_rule, mismatch_of
 from applywell.services.job_requirements import read_compared_requirements
+from applywell.services.job_traits import accepted_traits, unknown_cities
 from applywell.services.profile import chosen_markets, saved_job_preferences
 from applywell.services.time_worked import time_worked
 
@@ -147,6 +148,7 @@ async def read_open_jobs(
         by_skills=bool(person.skill_names),
         skill_search=_skill_search(person.confirmed, person.matches) if rule else "up_to_date",
         companies_avoided=bool(job_filter.avoided_companies),
+        unknown_cities=unknown_cities(person.preferences),
     )
 
 
@@ -179,14 +181,20 @@ async def _fit_rule_of(session: AsyncSession, person: _Person) -> FitRule:
 async def _read_fits(
     session: AsyncSession, account_id: UUID, person: _Person, job_ids: Sequence[UUID]
 ) -> dict[UUID, JobFit]:
-    signals = await open_jobs.read_signals(session, account_id, job_ids, person.roles)
+    accepted = accepted_traits(person.preferences)
+    signals = await open_jobs.read_signals(session, account_id, job_ids, person.roles, accepted)
     requirements = await read_compared_requirements(
         session, job_ids, person.confirmed, person.today
     )
     return {
         job_id: fit_of(
             found, person.roles, person.matches.skills, person.skill_names, person.worked
-        ).model_copy(update={"requirements": requirements.get(job_id)})
+        ).model_copy(
+            update={
+                "mismatch": mismatch_of(found, accepted),
+                "requirements": requirements.get(job_id),
+            }
+        )
         for job_id, found in signals.items()
     }
 

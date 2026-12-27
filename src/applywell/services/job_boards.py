@@ -30,7 +30,7 @@ from applywell.schemas.job_boards import (
 from applywell.schemas.jobs import BoardListing
 from applywell.services.job_board_links import job_board_address
 from applywell.services.listing_grouping import find_same_jobs, sketch_listing
-from applywell.services.listing_reading import read_places_and_experience
+from applywell.services.listing_reading import read_listing_details
 from applywell.services.same_job import Sketch
 from applywell.services.starter_companies import starter_companies
 
@@ -41,9 +41,7 @@ async def add_job_board_from_link(
     address = job_board_address(link)
     async with database.unit_of_work() as session:
         await require_unstored_job_board(session, address)
-    listing_with_readings = await read_places_and_experience(
-        await _list_jobs(address, http, settings)
-    )
+    listing_with_readings = await read_listing_details(await _list_jobs(address, http, settings))
     sketches = await sketch_listing(listing_with_readings)
     async with database.unit_of_work() as session:
         board = await add_job_board(session, address)
@@ -70,7 +68,7 @@ async def refresh_job_board(
         async with database.unit_of_work() as session:
             await record_read_failure(session, read, error.code)
         raise
-    listing_with_readings = await read_places_and_experience(listing)
+    listing_with_readings = await read_listing_details(listing)
     sketches = await sketch_listing(listing_with_readings)
     async with database.unit_of_work() as session:
         return await _save(session, read, listing_with_readings, sketches, settings)
