@@ -10,6 +10,7 @@ from starlette.requests import Request
 
 from applywell import PRODUCT_NAME
 from applywell.web.context import find_user_session, get_context
+from applywell.web.cookies import alerts_browser
 from applywell.web.file_rules import shown_name
 from applywell.web.job_cards import company_colour, company_initial
 
@@ -19,10 +20,10 @@ ANSWER_MARGIN_SECONDS = 5
 IDENTIFIER = re.compile(r'<[^<>]*\sid="([^"]*)"')
 
 
-def session_context(request: Request) -> dict[str, str | None]:
+def session_context(request: Request) -> dict[str, str | bool | None]:
     session = find_user_session(request)
     token = get_context(request).csrf.token(str(session.session.id)) if session else None
-    return {"session_csrf_token": token}
+    return {"session_csrf_token": token, "alerts_known_here": alerts_browser(request) is not None}
 
 
 def answer_limit(request: Request) -> dict[str, int]:

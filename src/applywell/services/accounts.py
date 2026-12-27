@@ -24,6 +24,7 @@ from applywell.db.accounts import (
     stored_email,
 )
 from applywell.db.connection import DATABASE_UNAVAILABLE, Database
+from applywell.db.push_subscriptions import delete_subscription
 from applywell.schemas.accounts import (
     Account,
     AccountEmail,
@@ -126,9 +127,13 @@ class AccountService:
         async with self._database.unit_of_work() as session:
             return await find_live_session(session, hash_session_token(token))
 
-    async def end_session(self, session_id: UUID) -> None:
+    async def end_session(self, session_id: UUID, browser: UUID | None) -> None:
+        """Ends it together with the alerts of the browser that is signing out."""
         async with self._database.unit_of_work() as session:
+            # The session first: a browser turning alerts on holds it until it has written.
             await end_session(session, session_id)
+            if browser:
+                await delete_subscription(session, browser)
 
     async def change_password(
         self, signed_in: LiveSession, current_password: SecretStr, new_password: SecretStr

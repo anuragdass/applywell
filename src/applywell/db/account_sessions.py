@@ -64,6 +64,20 @@ async def is_live_session(session: AsyncSession, sought: AccountSession) -> bool
     return found is not None
 
 
+async def hold_live_session(session: AsyncSession, sought: AccountSession) -> bool:
+    """Whether the session is live; ending it then waits for this transaction."""
+    found = await session.scalar(
+        select(AccountSessionRecord.id)
+        .where(
+            AccountSessionRecord.id == sought.id,
+            AccountSessionRecord.account_id == sought.account_id,
+            AccountSessionRecord.expires_at > func.now(),
+        )
+        .with_for_update(read=True, key_share=True)
+    )
+    return found is not None
+
+
 async def end_session(session: AsyncSession, session_id: UUID) -> None:
     await session.execute(delete(AccountSessionRecord).where(AccountSessionRecord.id == session_id))
 

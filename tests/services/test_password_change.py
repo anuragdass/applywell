@@ -210,7 +210,7 @@ async def test_hashing_that_cannot_run_changes_nothing(
 
 
 async def end_own(service: AccountService, database: Database, signed_in: SignedIn) -> None:
-    await service.end_session(signed_in.session.id)
+    await service.end_session(signed_in.session.id, None)
 
 
 async def expire_own(service: AccountService, database: Database, signed_in: SignedIn) -> None:
@@ -583,7 +583,7 @@ async def test_no_secret_shows_in_errors_or_logs(
             await change(service, mine, current, new)
         errors.append(error.value)
     await change(service, mine)
-    await service.end_session(mine.session.id)
+    await service.end_session(mine.session.id, None)
     with pytest.raises(SessionEndedError) as ended:
         await change(service, mine)
     errors.append(ended.value)

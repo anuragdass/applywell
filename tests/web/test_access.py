@@ -288,7 +288,7 @@ async def test_a_sign_out_while_a_stream_is_being_opened_still_closes_it(
         found = await find_session(token)
         if not signed_out:
             signed_out.append(True)
-            await app.context.accounts.end_session(signed_in.session.id)
+            await app.context.accounts.end_session(signed_in.session.id, None)
             app.context.broker.close_session(signed_in.session.id)
         return found
 

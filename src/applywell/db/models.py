@@ -412,3 +412,27 @@ class SkillMatchRecord(Base):
         ForeignKey(JobPostingRecord.id, ondelete="CASCADE"), primary_key=True
     )
     positions: Mapped[list[int]] = mapped_column(ARRAY(Integer))
+
+
+class PushSubscriptionRecord(Base):
+    __tablename__ = "push_subscriptions"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, server_default=func.uuidv7())
+    account_id: Mapped[UUID] = mapped_column(
+        ForeignKey(AccountRecord.id, ondelete="CASCADE"), index=True
+    )
+    endpoint: Mapped[str] = mapped_column(Text, unique=True)
+    p256dh: Mapped[str] = mapped_column(Text)
+    auth: Mapped[str] = mapped_column(Text)
+    server_key: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PushKeyRecord(Base):
+    """The key pair that local mode makes for itself."""
+
+    __tablename__ = "push_keys"
+    __table_args__ = (CheckConstraint("id = 1", name="only_one"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    private_key: Mapped[str] = mapped_column(Text)

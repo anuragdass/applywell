@@ -23,6 +23,7 @@ from applywell.web.middleware.body_limit import BodyLimitMiddleware, PathLimit
 from applywell.web.middleware.headers import SecurityHeadersMiddleware
 from applywell.web.routes import (
     add,
+    alerts,
     auth,
     check,
     correct,
@@ -50,11 +51,12 @@ logger = logging.getLogger(__name__)
 
 
 def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
-    def stop_if_listener_failed(listening: asyncio.Task[None]) -> None:
-        if listening.cancelled():
+    def stop_if_failed(task: asyncio.Task[None]) -> None:
+        if task.cancelled() or task.exception() is None:
             return
         logger.critical(
-            "The database listener failed, stopping the server", exc_info=listening.exception()
+            "A background task of the server failed, stopping the server",
+            exc_info=task.exception(),
         )
         stop_server()
 
@@ -62,15 +64,21 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
     async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
         context.presence.start()
         listening = asyncio.create_task(context.listener.run())
-        listening.add_done_callback(stop_if_listener_failed)
+        listening.add_done_callback(stop_if_failed)
+        making_keys = asyncio.create_task(
+            context.alerts.make_local_keys(context.listener.connected)
+        )
+        making_keys.add_done_callback(stop_if_failed)
         try:
             yield
         finally:
             context.broker.close()
             context.presence.stop()
             listening.cancel()
-            await asyncio.wait([listening])
+            making_keys.cancel()
+            await asyncio.wait([listening, making_keys])
             await context.redis.aclose()
+            await context.alerts.aclose()
             await context.database.dispose()
 
     app = FastAPI(
@@ -109,7 +117,19 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
     app.add_exception_handler(NoMarketsChosenError, jobs.handle_no_markets)
     app.mount("/static", StaticFiles(directory=STATIC_DIRECTORY), name="static")
     # Before the pages of one fact, whose addresses would else take "add" for a fact's id.
-    for module in (auth, overview, jobs, add, check, correct, setup, resume, events, health):
+    for module in (
+        auth,
+        overview,
+        jobs,
+        add,
+        check,
+        correct,
+        setup,
+        resume,
+        events,
+        health,
+        alerts,
+    ):
         app.include_router(module.router)
     app.include_router(resume.uploads)
     if context.settings.debug:

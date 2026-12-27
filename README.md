@@ -97,6 +97,19 @@ To check the mail settings, send yourself a test email. It prints whether the se
 docker compose run --rm --build --no-deps preflight python -m applywell.send_test_email you@example.com
 ```
 
+**Browser alerts**, turned on per browser under Settings. Local mode needs nothing. Production offers them only with both of these, and over HTTPS.
+
+| Variable | Default | What it is |
+|---|---|---|
+| `VAPID_PRIVATE_KEY` | made by the app in local mode, none in production | Signs the alerts. Changing it turns alerts off in every browser |
+| `VAPID_CONTACT_EMAIL` | none | An address the browsers' push services can reach you at |
+
+To make a key:
+
+```sh
+docker compose run --rm --build --no-deps preflight python -m applywell.new_push_keys
+```
+
 Timeouts, connection pools and limits are listed in [`.env.example`](.env.example) with their defaults.
 
 **AI model** (no feature uses it yet)

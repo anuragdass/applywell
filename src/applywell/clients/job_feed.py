@@ -2,14 +2,13 @@ import asyncio
 import time
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
-from email.utils import parsedate_to_datetime
 from typing import ClassVar
 
 import httpx2
 from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
 
 from applywell.clients.html_text import UnreadableMarkupError
+from applywell.clients.retry_after import retry_after_seconds
 from applywell.config import Settings
 from applywell.schemas.jobs import (
     REJECTION_REASON_LENGTH,
@@ -21,7 +20,6 @@ from applywell.schemas.jobs import (
     RejectedPosting,
 )
 
-_LONGEST_RETRY_AFTER_SECONDS = 86_400.0
 _SECONDS_PER_TURN = 0.05
 # More threads would only share one interpreter lock, and the event loop would wait longer for it.
 _reading_thread = ThreadPoolExecutor(1, thread_name_prefix="feed-reading")
@@ -171,7 +169,7 @@ def _require_success(response: httpx2.Response, not_found: JobFeedError | None) 
     if status == httpx2.codes.TOO_MANY_REQUESTS or httpx2.codes.is_server_error(status):
         raise BoardUnavailableError(
             f"the job board answered with status {status}",
-            _retry_after_seconds(response.headers.get("Retry-After")),
+            retry_after_seconds(response.headers.get("Retry-After")),
         )
     raise FeedResponseInvalidError(f"the job board answered with status {status}")
 
@@ -179,21 +177,6 @@ def _require_success(response: httpx2.Response, not_found: JobFeedError | None) 
 def _require_single_encoding(response: httpx2.Response) -> None:
     if len(response.headers.get_list("content-encoding", split_commas=True)) > 1:
         raise FeedResponseInvalidError("the response is encoded more than once")
-
-
-def _retry_after_seconds(value: str | None) -> float | None:
-    if value is None:
-        return None
-    if value.isascii() and value.isdigit():
-        return min(float(value), _LONGEST_RETRY_AFTER_SECONDS)
-    try:
-        moment = parsedate_to_datetime(value)
-    except ValueError:
-        return None
-    if moment.tzinfo is None:
-        return None
-    remaining = (moment - datetime.now(UTC)).total_seconds()
-    return min(max(0.0, remaining), _LONGEST_RETRY_AFTER_SECONDS)
 
 
 def _identify(item: JsonValue) -> str | None:
