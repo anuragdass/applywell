@@ -1,0 +1,143 @@
+# Skill names in job postings. Each entry is normalised like a posting before use. The groups of
+# equal_spellings.toml count here too.
+
+# Single words, and names joined by a sign. At least 99 in 100 posts that use one mean the same
+# thing, and no other trade usually lists it for something else. A word missing here only waits.
+known = [
+    "ai", "airtable", "angular", "angularjs", "ansible", "autocad", "aws", "azure", "bash",
+    "bookkeeper", "bookkeeping", "budgeting", "carpentry", "cicd", "clickhouse", "cnc",
+    "copywriting", "cosmetology", "cpr", "csharp", "css3", "databricks", "devops", "django",
+    "docker", "dotnet", "ehr", "elasticsearch", "etl", "fastapi", "figma", "flask",
+    "forklift", "fpga", "frontend", "fsharp", "fullstack", "gaap", "genai", "github",
+    "gitlab", "golang", "graphql", "grpc", "hadoop", "hipaa", "html", "html5", "hubspot",
+    "hvac", "ifrs", "indesign", "iot", "java", "javascript", "jenkins", "jira", "js", "k8s",
+    "kafka", "kotlin", "kpi", "kubernetes", "langchain", "linux", "litigation", "looker",
+    "machining", "matlab", "merchandising", "microservices", "ml", "mlops", "mongodb",
+    "mysql", "negotiation", "netsuite", "nextjs", "nodejs", "nosql", "oop", "osha",
+    "payroll", "pcb", "perl", "phlebotomy", "photography", "photoshop", "php", "plsql",
+    "pmp", "postgres", "postgresql", "powerpoint", "powershell", "procurement", "python",
+    "pytorch", "qa", "quickbooks", "reactjs", "redis", "rn", "rnd", "ruby", "salesforce",
+    "scala", "scrum", "seo", "snowflake", "soldering", "solidworks", "springboot", "sql",
+    "tableau", "tcp/ip", "tensorflow", "terraform", "typescript", "ui", "underwriting",
+    "ux", "verilog", "vuejs", "welding", "zendesk",
+]
+
+[[group]]
+spellings = ["postgresql", "postgres", "postgre sql"]
+
+[[group]]
+spellings = ["kubernetes", "k8s"]
+
+[[group]]
+spellings = ["amazon web services", "aws"]
+
+[[group]]
+spellings = ["google cloud platform", "google cloud", "gcp"]
+
+[[group]]
+spellings = ["microsoft azure", "azure"]
+
+[[group]]
+spellings = ["nextjs", "next js"]
+
+[[group]]
+spellings = ["vuejs", "vue js", "vue"]
+
+[[group]]
+spellings = ["csharp", "c sharp"]
+
+[[group]]
+spellings = ["fsharp", "f sharp"]
+
+[[group]]
+spellings = ["ci cd", "cicd"]
+
+[[group]]
+spellings = ["pl sql", "plsql"]
+
+[[group]]
+spellings = ["natural language processing", "nlp"]
+
+[[group]]
+spellings = ["large language model", "llm"]
+
+[[group]]
+spellings = ["search engine optimization", "search engine optimisation", "seo"]
+
+[[group]]
+spellings = ["customer relationship management", "crm"]
+
+[[group]]
+spellings = ["enterprise resource planning", "erp"]
+
+[[group]]
+spellings = ["generally accepted accounting principles", "gaap"]
+
+[[group]]
+spellings = ["microsoft excel", "ms excel", "advanced excel", "excel"]
+
+[[group]]
+spellings = ["microsoft word", "ms word"]
+
+[[group]]
+spellings = ["microsoft powerpoint", "ms powerpoint", "powerpoint"]
+
+[[group]]
+spellings = ["microsoft office", "ms office", "microsoft office suite", "ms office suite"]
+
+[[group]]
+spellings = ["apache spark", "spark"]
+
+[[group]]
+spellings = ["apache airflow", "airflow"]
+
+[[group]]
+spellings = ["spring boot", "springboot"]
+
+[[group]]
+spellings = ["restful api", "rest api"]
+
+[[group]]
+spellings = ["forklift licence", "forklift license"]
+
+[[group]]
+spellings = ["html", "html5", "hypertext markup language"]
+
+[[group]]
+spellings = ["css", "css3", "cascading style sheets"]
+
+[[group]]
+spellings = ["sql", "structured query language"]
+
+[[group]]
+spellings = ["object oriented programming", "oop"]
+
+[[group]]
+spellings = ["test driven development", "tdd"]
+
+[[group]]
+spellings = ["key performance indicator", "kpi"]
+
+[[group]]
+spellings = ["internet of things", "iot"]
+
+[[group]]
+spellings = ["electronic health record", "ehr"]
+
+[[group]]
+spellings = ["electronic medical record", "emr"]
+
+[[group]]
+spellings = ["good manufacturing practice", "gmp"]
+
+[[group]]
+spellings = ["project management professional", "pmp"]
+
+[[group]]
+spellings = ["cardiopulmonary resuscitation", "cpr"]
+
+[[group]]
+spellings = ["financial planning and analysis", "fp&a"]
+
+[[group]]
+spellings = ["mergers and acquisitions", "m&a"]

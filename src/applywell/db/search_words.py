@@ -1,3 +1,4 @@
+import re
 from collections.abc import Sequence
 from typing import Final
 
@@ -40,6 +41,9 @@ _PHRASE_ENDS: Final = (
 )
 # No word anyone writes: it takes a position, so no phrase matches across the end it marks.
 _PHRASE_END: Final = " qqend "
+_ENDS_AROUND: Final = re.compile(
+    rf"^(?:{_PHRASE_END.strip()}(?: |$))+|(?: {_PHRASE_END.strip()})+$"
+)
 _SPELLED_APART: Final = (
     (r"(https?://|www\.)\S+|\S+@\S+\.[a-z]+", " "),
     (r"([a-z0-9])\.js\M", r"\1js"),
@@ -94,6 +98,15 @@ async def read_title_words(
     given = _each(texts)
     rows = await session.scalars(select(title_words(given.c.value)).order_by(given.c.position))
     return tuple(tuple(words) for words in rows)
+
+
+async def read_search_words(
+    session: AsyncSession, texts: Sequence[str]
+) -> tuple[tuple[str, ...], ...]:
+    given = _each(texts)
+    rows = await session.scalars(select(search_words(given.c.value)).order_by(given.c.position))
+    # A list sign around a name ends no phrase within it.
+    return tuple(tuple(_ENDS_AROUND.sub("", words).split()) for words in rows)
 
 
 async def read_company_keys(session: AsyncSession, names: Sequence[str]) -> tuple[str, ...]:
