@@ -4,15 +4,12 @@
 const area = document.getElementById("check-area");
 let focusBefore = null;
 
-document.addEventListener("htmx:beforeSwap", (event) => {
-  if (!event.detail.shouldSwap) {
+document.addEventListener("htmx:beforeSwap", () => {
+  // An answer can arrive before the one that took the focus away has settled.
+  if (focusBefore?.isConnected === false && document.activeElement === document.body) {
     return;
   }
-  // An answer can arrive before the one that took the focus away has settled.
-  const beingMoved = focusBefore?.isConnected === false && document.activeElement === document.body;
-  if (!beingMoved) {
-    focusBefore = area.contains(document.activeElement) ? document.activeElement : null;
-  }
+  focusBefore = area.contains(document.activeElement) ? document.activeElement : null;
   for (const element of area.querySelectorAll("[data-focus]")) {
     element.removeAttribute("data-focus");
   }

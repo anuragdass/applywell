@@ -354,6 +354,35 @@ async def test_focus_that_the_person_took_away_is_not_pulled_back(
         await chromium.close()
 
 
+async def test_an_answer_that_arrives_before_the_last_one_settled_keeps_the_focus_due(
+    app: RunningApp, database: Database
+) -> None:
+    await app.complete_setup()
+    account_id = await account_of(app)
+    await read(database, account_id, checked(skills=(skill("Pruning"), skill("Grafting"))))
+    async with async_playwright() as playwright:
+        chromium = await playwright.chromium.launch()
+        page = await chromium.new_page()
+        await page.clock.install()
+        await page.goto(f"{app.url}{PATH}")
+        await fill_access_form(page)
+        await press(page, "Sign in")
+        await page.goto(f"{app.url}{PATH}")
+        await open_streams(app, 1)
+        # A stopped clock holds htmx back from settling what it has swapped in.
+        await page.clock.pause_at(await page.evaluate("Date.now() + 60000"))
+        state = fact(page, "Pruning").locator(".fact__state")
+        await page.get_by_role("button", name="This is right for Pruning").press("Enter")
+        await expect(state).to_have_text("Confirmed")
+
+        await upload(database, account_id, version=2)
+        await expect(page.locator("#check-news .notice")).to_be_visible()
+        await page.clock.run_for(1000)
+
+        await expect(state).to_be_focused()
+        await chromium.close()
+
+
 async def test_the_one_notice_follows_a_reading_while_the_page_is_open(
     app: RunningApp, database: Database
 ) -> None:
