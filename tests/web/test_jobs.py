@@ -147,7 +147,6 @@ async def test_the_page_says_it_shows_the_preferred_roles_and_leads_to_all_jobs_
     assert "1 job for you" in matching
     assert "2 open jobs" in every
     assert "for you" not in every
-    assert "Level, workplace and city are not used yet." in matching
     assert "/jobs?show=all" in links(matching)
     assert titles(every) == ["Gardener", "Baker"]
     assert "whatever the role" in every
@@ -225,7 +224,7 @@ async def test_a_person_with_skills_is_told_what_decides_and_what_is_left_out(
 
     assert "or that name two or more of your less common skills" in first
     assert "The best fits come first." in first
-    assert "1 job is left out because it clearly asks for more than your profile shows." in first
+    assert "1 job is left out because it clearly does not fit your profile" in first
     assert "Jobs that fit your skills are still being looked up." in first
     assert "Show more jobs" in first
     assert "the best 2 of 3" in first
@@ -253,7 +252,10 @@ async def test_without_skills_the_jobs_are_newest_first_and_those_left_out_are_c
     async with app.signed_in_client() as (client, _):
         first = (await client.get("/jobs")).text
 
-    assert "2 jobs are left out because they clearly ask for more than your profile shows." in first
+    assert (
+        "2 jobs are left out because they clearly do not fit your profile or what you want."
+        in first
+    )
     assert "the newest 2 of 3" in first
     assert "Show older jobs" in first
     assert "best" not in first
@@ -608,12 +610,12 @@ async def test_a_job_left_out_is_found_with_its_reasons(
         left_out = (await client.get("/jobs?show=more")).text
 
     assert titles(matching) == []
-    assert "1 job is left out because it clearly asks for more" in matching
+    assert "1 job is left out because it clearly does not fit" in matching
     assert links(matching).count("/jobs?show=more") == 1
     assert links(matching).count("/jobs?show=all") == 1
     assert links(matching).count(PREFERENCES_PATH) == 1
     assert titles(left_out) == ["Gardener"]
-    assert "1 job that asks for more" in left_out
+    assert "1 job left out" in left_out
     assert "the education in your profile is below that" in left_out
     assert "A master&#39;s degree &lt;b&gt;is&lt;/b&gt; required." in left_out
     assert "/profile/check/add/skill?name=Espalier+%26+topiary" in links(left_out)
@@ -655,3 +657,39 @@ async def test_a_job_not_read_in_full_says_so_on_the_list_and_on_its_page(
     assert "This job has not been read in full" in single
     assert "read in full" not in gone
     assert token
+
+
+async def test_a_job_against_a_preference_is_left_out_and_says_why(
+    app: RunningApp, database: Database
+) -> None:
+    await app.complete_setup()
+    account_id = await app.create_account()
+    preferences = preferring("Gardener").model_copy(update={"levels": frozenset({"mid"})})
+    await save_job_preferences(account_id, preferences, database=database)
+    board = await add_board(database, "example-orchard", "Example Orchard")
+    await add_job(database, board, "Lead Gardener", Job(markets=("india",), levels=("lead",)))
+    async with app.signed_in_client() as (client, _):
+        matching = (await client.get("/jobs")).text
+        left_out = (await client.get("/jobs?show=more")).text
+
+    assert titles(matching) == []
+    assert "1 job is left out because it clearly does not fit" in matching
+    assert titles(left_out) == ["Lead Gardener"]
+    assert "By its title the level is Lead, and you look for Mid level" in left_out
+
+
+async def test_the_page_names_the_cities_it_does_not_know(
+    app: RunningApp, database: Database
+) -> None:
+    await app.complete_setup()
+    account_id = await app.create_account()
+    preferences = preferring("Gardener").model_copy(
+        update={"cities": ("Austin", "Zzyzx", "Back & Beyond"), "open_to_relocation": False}
+    )
+    await save_job_preferences(account_id, preferences, database=database)
+    async with app.signed_in_client() as (client, _):
+        matching = (await client.get("/jobs")).text
+        every = (await client.get("/jobs?show=all")).text
+
+    assert "does not know “Zzyzx” or “Back &amp; Beyond”" in matching
+    assert "Zzyzx" not in every

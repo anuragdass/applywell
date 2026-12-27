@@ -128,9 +128,9 @@ BEST_JOBS: Final = ListWords(**_FOR_YOU, **_BY_FIT)
 NEWEST_JOBS: Final = ListWords(**_FOR_YOU, **_BY_DATE)
 OPEN_JOBS: Final = ListWords(none="Open jobs", one="open job", many="open jobs", **_BY_DATE)
 UNFIT_JOBS: Final = ListWords(
-    none="Jobs that ask for more",
-    one="job that asks for more",
-    many="jobs that ask for more",
+    none="Jobs left out",
+    one="job left out",
+    many="jobs left out",
     further="These are further down the list.",
     rest="more",
     first="first",

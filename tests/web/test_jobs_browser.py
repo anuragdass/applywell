@@ -437,7 +437,7 @@ async def test_what_a_job_left_out_asks_for_is_added_from_its_card(
     page = await open_jobs_page(chromium, app)
     await page.set_viewport_size({"width": width, "height": 900})
     await page.get_by_role("link", name="Show jobs left out").press("Enter")
-    await expect(page.get_by_role("heading", name="1 job that asks for more")).to_be_visible()
+    await expect(page.get_by_role("heading", name="1 job left out")).to_be_visible()
     assert await page.evaluate(SIDEWAYS_OVERFLOW) == 0
     assert await page.evaluate(SMALL_TARGETS) == []
 

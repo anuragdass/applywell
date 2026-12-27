@@ -1,6 +1,7 @@
 import pytest
 
 from applywell.schemas.job_fit import JobFit, YearsAsked, YearsComparison
+from applywell.schemas.job_traits import LevelMismatch, PreferenceMismatch, WorkplaceMismatch
 from applywell.web.job_reasons import reasons_against, reasons_for
 from applywell.web.reason import Reason
 
@@ -99,3 +100,20 @@ def test_unclear_years_are_said_to_be_unclear() -> None:
     [reason] = reasons_against(JobFit(years_unclear=True))
 
     assert reason.words == "It is not clear how much experience the job asks for"
+
+
+def test_what_goes_against_a_preference_comes_first_and_names_both_sides() -> None:
+    mismatch = PreferenceMismatch(
+        level=LevelMismatch(stated=("senior", "lead"), accepted=("entry", "mid")),
+        workplace=WorkplaceMismatch(stated=("hybrid", "onsite"), accepted=("remote",)),
+        in_another_city=True,
+    )
+
+    reasons = reasons_against(JobFit(years_unclear=True, mismatch=mismatch))
+
+    assert [reason.words for reason in reasons] == [
+        "By its title the level is Senior or Lead, and you look for Entry level or Mid level",
+        "The work is hybrid or on site, and you chose Remote",
+        "It is not in or near a city you named",
+        "It is not clear how much experience the job asks for",
+    ]
