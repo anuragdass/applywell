@@ -39,6 +39,9 @@ class SkillSpellings(BaseModel):
     group: tuple[SpellingGroup, ...] = Field(min_length=1)
     known: tuple[str, ...] = Field(min_length=1)
     unprovable: tuple[str, ...]
+    general: tuple[str, ...] = Field(min_length=1)
+    vendors: tuple[str, ...] = Field(min_length=1)
+    ordinary: tuple[str, ...]
     wording: Wording[str]
     listed: tuple[ListedWord, ...]
 

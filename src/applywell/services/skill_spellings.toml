@@ -4,20 +4,22 @@
 # Single words, and names joined by a sign. At least 99 in 100 posts that use one mean the same
 # thing, and no other trade usually lists it for something else. A word missing here only waits.
 known = [
-    "ai", "airtable", "angular", "angularjs", "ansible", "autocad", "aws", "azure", "bash",
-    "bookkeeper", "bookkeeping", "budgeting", "carpentry", "cicd", "clickhouse", "cnc",
-    "copywriting", "cosmetology", "cpr", "csharp", "css3", "databricks", "devops", "django",
-    "docker", "dotnet", "ehr", "elasticsearch", "etl", "fastapi", "figma", "flask",
-    "forklift", "fpga", "frontend", "fsharp", "fullstack", "gaap", "genai", "github",
-    "gitlab", "golang", "graphql", "grpc", "hadoop", "hipaa", "html", "html5", "hubspot",
-    "hvac", "ifrs", "indesign", "iot", "java", "javascript", "jenkins", "jira", "js", "k8s",
-    "kafka", "kotlin", "kpi", "kubernetes", "langchain", "linux", "litigation", "looker",
-    "machining", "matlab", "merchandising", "microservices", "ml", "mlops", "mongodb",
-    "mysql", "negotiation", "netsuite", "nextjs", "nodejs", "nosql", "oop", "osha",
-    "payroll", "pcb", "perl", "phlebotomy", "photography", "photoshop", "php", "plsql",
-    "pmp", "postgres", "postgresql", "powerpoint", "powershell", "procurement", "python",
-    "pytorch", "qa", "quickbooks", "reactjs", "redis", "rn", "rnd", "ruby", "salesforce",
-    "scala", "scrum", "seo", "snowflake", "soldering", "solidworks", "springboot", "sql",
+    "ai", "airtable", "angular", "angularjs", "ansible", "argocd", "autocad", "aws",
+    "azure", "bash", "bigquery", "bookkeeper", "bookkeeping", "budgeting", "carpentry",
+    "cicd", "clickhouse", "cnc", "copywriting", "cosmetology", "cpr", "csharp", "css3",
+    "databricks", "datadog", "devops", "django", "docker", "dotnet", "ehr", "elasticsearch",
+    "etl", "fastapi", "figma", "flask", "forklift", "fpga", "frontend", "fsharp",
+    "fullstack", "gaap", "genai", "github", "gitlab", "golang", "grafana", "graphql",
+    "grpc", "hadoop", "hipaa", "html", "html5", "hubspot", "hvac", "ifrs", "indesign",
+    "iot", "java", "javascript", "jenkins", "jira", "js", "jwt", "k8s", "kafka", "kotlin",
+    "kpi", "kubernetes", "langchain", "linux", "litigation", "looker", "machining",
+    "matlab", "merchandising", "microservices", "ml", "mlops", "mongodb", "mysql",
+    "negotiation", "netsuite", "nextjs", "nodejs", "nosql", "numpy", "okta", "oop", "osha",
+    "payroll", "pcb", "perl", "phlebotomy", "photography", "photoshop", "php", "playwright",
+    "plsql", "pmp", "postgres", "postgresql", "powerpoint", "powershell", "procurement",
+    "prometheus", "python", "pytorch", "qa", "quickbooks", "reactjs", "redis", "rn", "rnd",
+    "ruby", "salesforce", "scala", "scrum", "sdk", "selenium", "seo", "sharepoint",
+    "snowflake", "soldering", "solidworks", "splunk", "springboot", "sql", "sre", "sso",
     "tableau", "tcp/ip", "tensorflow", "terraform", "typescript", "ui", "underwriting",
     "ux", "verilog", "vuejs", "welding", "zendesk",
 ]
@@ -28,6 +30,35 @@ unprovable = [
     # Mostly the first word of a longer name, such as "data analysis" or "project management".
     "data", "project", "product", "customer", "business", "system", "software", "service",
     "program", "cloud", "network",
+]
+
+# Terms that say what is done with a named thing. One that follows a name is set aside, and none
+# is taken from inside a longer name.
+general = [
+    "administration", "agent", "analytics", "api", "application", "automation",
+    "certification", "ci/cd", "configuration", "dashboard", "data", "database",
+    "deployment", "design", "development", "evaluation", "experience", "expertise",
+    "framework", "infrastructure", "integration", "library", "management", "modeling",
+    "monitoring", "observability", "orchestration", "pipeline", "platform", "programming",
+    "queries", "reporting", "scripting", "security", "service", "testing", "tool",
+    "tooling", "tracing", "workflow",
+]
+
+# Companies whose name a resume puts before a product's own.
+vendors = ["amazon", "apache", "aws", "google", "microsoft"]
+
+# Words the word list lacks that postings write as ordinary ones, or about themselves.
+ordinary = [
+    "agentic", "allyship", "anonymize", "architected", "benchmarked", "biopharma",
+    "bootcamp", "borderless", "coworking", "crypto", "cyber", "cyberattack",
+    "decarbonization", "enablement", "eval", "gapped", "hackathon", "healthtech",
+    "impactful", "incentivized", "inclusivity", "interpretability", "intra", "lifecycle",
+    "lockdown", "mateo", "menlo", "merch", "multimodal", "multiplatform", "multitasker",
+    "natively", "neurodiversity", "notetaker", "offboarding", "offline", "onboarding",
+    "outsized", "palo", "pathing", "paytech", "productize", "realtime", "reimagine",
+    "reimagined", "reimagining", "roadmap", "rollout", "skillset", "socio", "steerco",
+    "strategize", "strategizing", "superintelligence", "timeframe", "tradeoff",
+    "transformative", "upskill", "upskilling", "uptime", "wellbeing", "workstream",
 ]
 
 [[group]]
@@ -349,25 +380,10 @@ word = "sage"
 word = "helm"
 
 [[listed]]
-word = "argocd"
-
-[[listed]]
-word = "grafana"
-
-[[listed]]
 word = "dbt"
 
 [[listed]]
-word = "bigquery"
-
-[[listed]]
 word = "redshift"
-
-[[listed]]
-word = "datadog"
-
-[[listed]]
-word = "splunk"
 
 [[listed]]
 word = "slack"
@@ -376,8 +392,30 @@ word = "slack"
 word = "workday"
 
 [[listed]]
-word = "numpy"
-
-[[listed]]
 word = "zoom"
 not_right_before = ["in", "out"]
+
+[[listed]]
+word = "mcp"
+company = ["model context protocol", "llm", "agentic", "ai agent"]
+
+[[listed]]
+word = "sse"
+company = ["server sent events", "websocket"]
+
+[[listed]]
+word = "drf"
+company = ["django"]
+
+[[listed]]
+word = "iac"
+company = ["infrastructure as code", "terraform", "cloudformation", "ansible"]
+
+[[listed]]
+word = "sox"
+company = ["sarbanes oxley", "audit", "compliance", "control"]
+
+[[listed]]
+word = "deutsch"
+company = ["englisch", "englischkenntnisse", "fließend", "fließende", "auf deutsch", "fluent"]
+not_right_before = ["telekom"]
