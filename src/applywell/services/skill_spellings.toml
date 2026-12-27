@@ -47,6 +47,36 @@ general = [
 # Companies whose name a resume puts before a product's own.
 vendors = ["amazon", "apache", "aws", "google", "microsoft"]
 
+# What a posting writes before a skill it asks for, each followed by `linking` with or without
+# "the". Read for a `repeated` word, and for an employer's own name, which also takes
+# `asking_employer`: "experience on" alone mostly praises what a company offers.
+asking = ["experience", "expertise", "familiar", "familiarity", "proficiency", "proficient"]
+linking = ["in", "using", "with"]
+asking_repeated = ["knowledge of"]
+asking_employer = ["proficiency on", "proficient on"]
+
+# Words that postings repeat about their employer, its customers, its benefits or the law, so they
+# need proof. Unlike other words here they are also proven by `asking` phrases and "knowledge of",
+# wherever the sentence ends. A word a resume could list as a skill belongs here, or in `ordinary`,
+# when it is found in 15 or more postings and, in 30 of every 100, stands only in sentences (read
+# as `search_words` reads them) repeated across 10 or more postings that do not ask for it.
+repeated = [
+    "aedt", "airbnb", "altersvorsorge", "automazione", "blackrock", "bloomberg", "ccpa",
+    "cerner", "cfdna", "cigna", "cloudflare", "cnbc", "coinbase", "cresta", "cryptoasset",
+    "csrd", "dataflow", "deepmind", "dentaire", "devsecops", "doordash",
+    "dpsp", "ebitda", "ecommerce", "elevenagent", "elevenapi", "elevencreative",
+    "elevenlabs", "eppa", "esop", "espp", "fmla", "forrester", "gamemaker", "gartner",
+    "gdpr", "glassdoor", "godaddy", "hdhp", "headspace", "hyperscaler", "instacart",
+    "itar", "kinderbetreuung", "kuberay", "lakebase", "lakeflow", "lakehouse",
+    "lightspeed", "linkedin", "lyft", "macbook", "meddic", "metaview", "mosaiq",
+    "multitenant", "newedge", "nubank", "palantir", "playgami", "prisma", "reddit",
+    "robinhood", "rrsp", "sambarack", "sandler", "seatgeek", "servicenow", "skyrl",
+    "sofi", "softbank", "spotify", "sprachkurse", "stablecoin", "supercomputing",
+    "telehealth", "telekom", "telematic", "telemedicine", "trustpilot", "twilio", "uatp",
+    "uber", "udemy", "vapi", "venmo", "warmepumpen", "waymo", "weiterbildung", "wework",
+    "whatsapp", "zoominfo",
+]
+
 # Words the word list lacks that postings write as ordinary ones, or about themselves.
 ordinary = [
     "agentic", "allyship", "anonymize", "architected", "benchmarked", "biopharma",
@@ -211,6 +241,10 @@ not_after = [
 ]
 after_listed = [
     "programming", "developer",
+]
+# Before an asking phrase, these make it an invitation rather than a demand.
+not_before_asked = [
+    "get",
 ]
 end = [
     "experience with", "experience in", "knowledge of", "expertise in",

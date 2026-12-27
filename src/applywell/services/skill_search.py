@@ -71,7 +71,14 @@ def _search(skill: _Wanted, vocabulary: Vocabulary, rules: ProofRules) -> SkillS
         else ()
     )
     if spellings or proof:
-        return SkillSearch(names=names, state="searchable", spellings=spellings, proof=proof)
+        single_words = (spelling[0] for spelling in spellings if len(spelling) == 1)
+        return SkillSearch(
+            names=names,
+            state="searchable",
+            spellings=spellings,
+            proof=proof,
+            at_employer=rules.proof_at_employer(single_words, said),
+        )
     return SkillSearch(names=names, state="unproven" if any(skill.spellings) else "unreadable")
 
 

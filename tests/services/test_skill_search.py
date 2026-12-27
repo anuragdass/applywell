@@ -609,6 +609,7 @@ async def test_the_names_inside_a_longer_written_name_are_searched(
         "Airflow pipelines",
         "Data pipelines",
         "Customer onboarding",
+        "Prisma integration",
         "Employee lifecycle management",
     ],
 )
@@ -713,6 +714,95 @@ async def test_initials_in_brackets_are_not_read_as_another_skill(
     assert len(await searches(database, name)) == 1
 
 
+async def test_an_employer_does_not_name_a_skill_by_its_own_name(database: Database) -> None:
+    own = await add_board(database, "langfuse", "Langfuse, Inc.")
+    other = await add_board(database, "example-mill", "Example Mill")
+    alone = await post(database, own, "Join Langfuse today.")
+    proven = await post(database, own, "You are proficient in Langfuse.")
+    listed = await post(database, own, "We use Python and Langfuse.")
+    elsewhere = await post(database, other, "We like Langfuse.")
+
+    found = await mentions(database, "Langfuse")
+
+    assert set(found.postings) == {proven, listed, elsewhere}
+    assert alone not in found.postings
+    assert found.open_counts == (3,)
+
+
+@pytest.mark.parametrize(
+    ("text", "counts"),
+    [
+        ("Proficient on the Langfuse Platform.", True),
+        ("Experience with Langfuse or similar tools.", True),
+        ("Familiarity using the Langfuse console is a bonus.", True),
+        ("Proficiency on Langfuse is expected.", True),
+        ("You are familiar with Langfuse already.", True),
+        ("Get familiar with the Langfuse Console by watching this clip.", False),
+        ("Get familiar with Langfuse in your first week.", False),
+        ("Enjoy a first-rate experience on the Langfuse platform.", False),
+        ("Experience at Langfuse is what you will gain.", False),
+        ("Your experience of Langfuse starts here.", False),
+    ],
+)
+async def test_an_employer_asking_for_its_own_product_counts(
+    database: Database, text: str, counts: bool
+) -> None:
+    own = await add_board(database, "langfuse", "Langfuse")
+    job_id = await post(database, own, text)
+
+    found = await mentions(database, "Langfuse")
+
+    assert (job_id in found.postings) is counts
+
+
+async def test_the_company_of_a_posting_counts_where_its_board_names_none(
+    database: Database,
+) -> None:
+    unnamed = await add_board(database, "example-board")
+    job_id = await post(database, unnamed, "Join Langfuse today.")
+    async with database.unit_of_work() as session:
+        record = await session.get_one(JobPostingRecord, job_id)
+        record.company = "Langfuse"
+
+    found = await mentions(database, "Langfuse")
+
+    assert found.open_counts == (0,)
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("LinkedIn", "Follow us on LinkedIn."),
+        ("GDPR", "See our GDPR candidate privacy notice."),
+    ],
+)
+async def test_a_word_postings_repeat_about_themselves_needs_proof(
+    database: Database, board_id: UUID, name: str, text: str
+) -> None:
+    assert not await is_named(database, board_id, name, text)
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "counts"),
+    [
+        ("GDPR", "Familiarity with GDPR and local rules.", True),
+        ("GDPR", "Sound knowledge of the GDPR across our markets.", True),
+        ("ServiceNow", "Experience with ServiceNow or similar.", True),
+        ("LinkedIn", "Experience using LinkedIn Recruiter daily.", True),
+        ("ITAR", "Expertise in ITAR controls.", True),
+        ("Reddit", "A scientific understanding of Reddit.", False),
+        ("Twilio", "Teams build with us, including Twilio and others.", False),
+        ("GDPR", "We follow privacy rules such as GDPR closely.", False),
+        ("LinkedIn", "Get familiar with LinkedIn by watching this clip.", False),
+        ("Airbnb", "A world-class experience on Airbnb.", False),
+    ],
+)
+async def test_a_repeated_word_counts_where_a_posting_asks_for_it(
+    database: Database, board_id: UUID, name: str, text: str, counts: bool
+) -> None:
+    assert await is_named(database, board_id, name, text) is counts
+
+
 @pytest.mark.parametrize(
     ("text", "counts"),
     [
@@ -725,6 +815,17 @@ async def test_a_telephone_company_is_not_a_language(
     database: Database, board_id: UUID, text: str, counts: bool
 ) -> None:
     assert await is_named(database, board_id, "Deutsch", text) is counts
+
+
+async def test_an_employer_still_names_the_other_spellings_of_its_skill(
+    database: Database,
+) -> None:
+    own = await add_board(database, "postgres", "Postgres")
+    named = await post(database, own, "We run PostgreSQL.")
+
+    found = await mentions(database, "Postgres")
+
+    assert set(found.postings) == {named}
 
 
 @pytest.mark.parametrize(
@@ -973,6 +1074,22 @@ async def test_every_entry_of_the_tables_is_a_spelling_of_one_skill(database: Da
     async with database.unit_of_work() as session:
         terms = await read_search_words(session, (*table.vendors, *table.ordinary))
         general = await read_search_words(session, table.general)
+    async with database.unit_of_work() as session:
+        repeated = await read_search_words(session, table.repeated)
+        asking = await read_search_words(
+            session,
+            [
+                *table.asking,
+                *table.linking,
+                *table.asking_repeated,
+                *table.asking_employer,
+            ],
+        )
+    assert all(len(words) == 1 for words in repeated)
+    assert len(repeated) == len(set(repeated))
+    assert not set(repeated) & set(known)
+    assert not set(repeated) & set(single)
+    assert all(asking)
     assert all(len(words) == 1 for words in terms)
     assert all(general)
     assert all(len(words) == 1 for words in beside)
