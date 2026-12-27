@@ -5,11 +5,6 @@ from uuid import UUID
 from celery import shared_task
 from celery.exceptions import SoftTimeLimitExceeded
 
-from applywell.clients.chat_model import (
-    CutOffAnswerError,
-    EmptyAnswerError,
-    ModelProviderError,
-)
 from applywell.db.connection import DATABASE_UNAVAILABLE
 from applywell.db.resumes import claim_resume_reading, due_resume_ids
 from applywell.schemas.stored_resumes import ResumeClaim
@@ -21,6 +16,7 @@ from applywell.services.resume_reading import (
 )
 from applywell.services.resume_text.errors import ResumeTextError
 from applywell.services.resumes import give_up_if_interrupted
+from applywell.worker.model_problems import described
 from applywell.worker.queues import RESUME_QUEUE, waiting_messages
 from applywell.worker.runtime import WorkerRuntime, run_in_worker, run_slow_in_worker
 from applywell.worker.withheld import WithheldError, withheld
@@ -68,18 +64,9 @@ async def _sweep_resumes(runtime: WorkerRuntime) -> None:
 
 
 def _log_problem(resume_id: UUID, problem: Exception) -> None:
-    level, kind = logging.WARNING, type(problem).__name__
-    match problem:
-        case CutOffAnswerError():
-            kind = f"{kind}, see LLM_MAX_OUTPUT_TOKENS"
-        case EmptyAnswerError():
-            kind = f"{kind}, perhaps out of room: see LLM_MAX_OUTPUT_TOKENS"
-        case ModelProviderError():
-            kind = f"{kind}, {problem.cause}"
-            if problem.raised_at:
-                level, kind = logging.ERROR, f"{kind} at {problem.raised_at}"
-        case ResumeTextError():
-            kind = f"{kind}, {problem.problem}"
+    level, kind = described(problem)
+    if isinstance(problem, ResumeTextError):
+        kind = f"{kind}, {problem.problem}"
     logger.log(level, "Resume %s not read (%s)", resume_id, kind)
 
 
