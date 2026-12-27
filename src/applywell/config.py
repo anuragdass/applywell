@@ -165,6 +165,15 @@ class Settings(BaseSettings):
     resume_reading_wait_seconds: int = Field(default=3600, ge=1, le=86_400)
     resume_sweep_interval_seconds: float = Field(default=15, ge=1, le=3600)
     resume_sweep_limit: int = Field(default=20, ge=1, le=1000)
+    posting_reading_per_day: int = Field(default=50, ge=0, le=100_000)
+    posting_reading_jobs_per_account: int = Field(default=100, ge=1, le=1000)
+    posting_reading_accounts_at_once: int = Field(default=10, ge=1, le=1000)
+    posting_reading_lease_seconds: int = Field(default=300, ge=2, le=86_400)
+    posting_reading_max_attempts: int = Field(default=3, ge=1, le=20)
+    posting_reading_retry_seconds: int = Field(default=60, ge=1, le=86_400)
+    posting_reading_wait_seconds: int = Field(default=900, ge=1, le=86_400)
+    posting_sweep_interval_seconds: float = Field(default=30, ge=1, le=3600)
+    posting_sweep_limit: int = Field(default=5, ge=1, le=1000)
     skill_match_gather_seconds: int = Field(default=300, ge=1, le=3600)
     skill_match_lease_seconds: int = Field(default=60, ge=2, le=86_400)
     skill_match_max_attempts: int = Field(default=3, ge=1, le=20)
@@ -411,6 +420,18 @@ class Settings(BaseSettings):
             )
         if self.feed_timeout_seconds >= self.slow_task_deadline_seconds:
             raise ValueError("FEED_TIMEOUT_SECONDS must be below SLOW_TASK_DEADLINE_SECONDS")
+        return self
+
+    @model_validator(mode="after")
+    def require_consistent_posting_readings(self) -> Self:
+        if self.posting_reading_lease_seconds <= self.slow_task_time_limit_seconds:
+            raise ValueError(
+                "POSTING_READING_LEASE_SECONDS must exceed SLOW_TASK_TIME_LIMIT_SECONDS"
+            )
+        if self.posting_reading_retry_seconds > self.posting_reading_wait_seconds:
+            raise ValueError(
+                "POSTING_READING_RETRY_SECONDS must not exceed POSTING_READING_WAIT_SECONDS"
+            )
         return self
 
     @model_validator(mode="after")
