@@ -35,6 +35,7 @@ from applywell.web.routes import (
     overview,
     profile,
     resume,
+    settings,
     setup,
 )
 from applywell.web.setup_steps import JOB_PREFERENCES, RESUME
@@ -136,6 +137,7 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
         resume,
         events,
         health,
+        settings,
         alerts,
     ):
         app.include_router(module.router)

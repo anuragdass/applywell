@@ -1,6 +1,7 @@
 import asyncio
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from uuid import uuid4
 
 import pytest
 from redis.asyncio import Redis
@@ -42,6 +43,8 @@ def limited(settings: Settings) -> Settings:
             "login_address_window_seconds": 60,
             "sign_up_max_attempts": 2,
             "sign_up_window_seconds": 60,
+            "password_change_max_attempts": 2,
+            "password_change_window_seconds": 120,
         }
     )
 
@@ -128,6 +131,24 @@ async def test_success_clears_that_account_and_address_and_only_its_own_shared_a
     await refused_for(limits.count_sign_in(EMAIL, HOME))
     await limits.count_sign_in("third@example.com", HOME)
     await refused_for(limits.count_sign_in("fourth@example.com", HOME))
+
+
+async def test_password_changes_are_counted_by_account_and_by_themselves(
+    limits: AttemptLimits,
+) -> None:
+    mine, another = uuid4(), uuid4()
+    await limits.count_password_change(mine)
+    second = await limits.count_password_change(mine)
+
+    assert await refused_for(limits.count_password_change(mine)) == 120
+    await limits.count_password_change(another)
+    await limits.count_sign_in(EMAIL, HOME)
+    await limits.withdraw(second)
+    last = await limits.count_password_change(mine)
+    await refused_for(limits.count_password_change(mine))
+    await limits.forgive(last)
+    for _ in range(2):
+        await limits.count_password_change(mine)
 
 
 @pytest.mark.parametrize(

@@ -1,15 +1,19 @@
 {% extends "app.html" %}
-{% block title %}Settings{% endblock %}
+{% block title %}{% if password_errors %}Check your passwords{% else %}Settings{% endif %}{% endblock %}
+{% block head %}
+{{ super() }}
+<script src="/static/js/fields.js" defer></script>
+{% endblock %}
 {% block heading %}<h1>Settings</h1>{% endblock %}
 {% block content %}
+{% if notice %}
+{{ ui.notice(notice.message, tone=notice.tone, announce=true) }}
+{% endif %}
 <section class="panel stack" aria-labelledby="alerts-heading">
   <h2 id="alerts-heading">Alerts</h2>
   <p>Turn alerts on to hear from {{ product_name }} when it needs an answer from you, also while none of its pages is open. Your browser has to be running, and an alert never shows your answers. Alerts stay on until you turn them off or sign out.</p>
   {% if local_mode %}
   <p class="muted">{{ product_name }} runs on your computer, so alerts reach browsers on this computer only.</p>
-  {% endif %}
-  {% if notice %}
-  {{ ui.notice(notice.message, tone=notice.tone, announce=true) }}
   {% endif %}
   {% if not server_key %}
   {{ ui.notice("Whoever runs " ~ product_name ~ " has not set alerts up yet, so there is nothing to turn on.", title="Alerts are not available") }}
@@ -60,5 +64,27 @@
     </div>
   </div>
   {% endif %}
+</section>
+<section class="panel stack" aria-labelledby="password-heading">
+  <h2 id="password-heading">Password</h2>
+  <p>Changing your password signs you out everywhere else and turns off alerts in your other browsers.</p>
+  {% set several = password_errors.current and password_errors.new %}
+  {% if several %}{{ forms.error_summary({"current_password": password_errors.current, "new_password": password_errors.new}, "Change password", "Your password has not been changed yet.") }}{% endif %}
+  {% call forms.form("password-form", "/settings/password", session_csrf_token, class="stack") %}
+    {# Tells a password manager which saved sign-in this is. #}
+    {{ forms.hidden_field("username", email, attributes={"type": "text", "autocomplete": "username", "hidden": ""}) }}
+    {{ forms.password_field("current_password", "Current password", "current-password", errors=password_errors.current, autofocus=password_errors.current and not several) }}
+    {{ forms.password_field("new_password", "New password", "new-password", errors=password_errors.new, hint="At least " ~ min_password_length ~ " characters. A few unrelated words work well.", autofocus=password_errors.new and not several) }}
+    {% call ui.button_row() %}
+      {{ ui.button("Change password", busy_label="Changing password") }}
+    {% endcall %}
+  {% endcall %}
+</section>
+<section class="panel stack" aria-labelledby="elsewhere-heading">
+  <h2 id="elsewhere-heading">Other devices</h2>
+  <p>Signed in on a computer you no longer use, or on someone else's? This signs you out everywhere except here and turns off alerts in your other browsers.</p>
+  {% call forms.form("sign-out-elsewhere", "/settings/sign-out-elsewhere", session_csrf_token) %}
+    {{ ui.button("Sign out everywhere else", variant="secondary", busy_label="Signing out elsewhere") }}
+  {% endcall %}
 </section>
 {% endblock %}

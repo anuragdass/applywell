@@ -16,7 +16,7 @@ from applywell.services.passwords import (
     MAX_PASSWORD_LENGTH,
     PasswordHashingUnavailableError,
 )
-from applywell.web.routes.auth import PASSWORD_PROBLEM_MESSAGES
+from applywell.web.new_password import PASSWORD_PROBLEM_MESSAGES
 from tests.conftest import expire_sessions
 from tests.hashing import watch_hashing
 from tests.web.conftest import (

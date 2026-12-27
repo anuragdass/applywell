@@ -130,6 +130,17 @@ async def delete_subscription(session: AsyncSession, subscription_id: UUID) -> N
     )
 
 
+async def delete_account_subscriptions(
+    session: AsyncSession, account_id: UUID, *, keep: UUID | None
+) -> None:
+    await session.execute(
+        delete(PushSubscriptionRecord).where(
+            PushSubscriptionRecord.account_id == account_id,
+            PushSubscriptionRecord.id.is_distinct_from(keep),
+        )
+    )
+
+
 async def delete_settled_subscription(
     session: AsyncSession, subscription_id: UUID, age_seconds: float
 ) -> bool:

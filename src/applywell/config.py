@@ -92,6 +92,8 @@ class Settings(BaseSettings):
     login_address_window_seconds: int = Field(default=300, ge=1, le=86_400)
     sign_up_max_attempts: int = Field(default=10, ge=1, le=1000)
     sign_up_window_seconds: int = Field(default=3600, ge=1, le=86_400)
+    password_change_max_attempts: int = Field(default=5, ge=1, le=100)
+    password_change_window_seconds: int = Field(default=900, ge=1, le=86_400)
     sign_up: SignUpPolicy | None = None
 
     smtp_host: str | None = None

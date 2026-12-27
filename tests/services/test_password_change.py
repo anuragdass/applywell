@@ -80,7 +80,7 @@ async def change(
     current: str = PASSWORD,
     new: str = NEW_PASSWORD,
 ) -> None:
-    await service.change_password(live(signed_in), SecretStr(current), SecretStr(new))
+    await service.change_password(live(signed_in), SecretStr(current), SecretStr(new), browser=None)
 
 
 async def has_password(database: Database, account_id: UUID, password: str) -> bool:
@@ -190,6 +190,18 @@ async def test_the_current_password_is_not_a_new_one(
     assert await is_live(service, other)
 
 
+async def test_a_form_sent_twice_finds_its_own_change(
+    service: AccountService, mine: SignedIn, database: Database
+) -> None:
+    await change(service, mine)
+    changed = await stored_hash(database, mine.account.id)
+
+    with pytest.raises(UnchangedPasswordError):
+        await change(service, mine)
+
+    assert await stored_hash(database, mine.account.id) == changed
+
+
 async def test_hashing_that_cannot_run_changes_nothing(
     service: AccountService, mine: SignedIn, database: Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -243,7 +255,7 @@ async def test_a_session_that_is_gone_can_change_nothing_and_test_no_password(
         with pytest.raises(SessionEndedError):
             await change(service, mine, current)
     with pytest.raises(SessionEndedError):
-        await service.end_other_sessions(live(mine))
+        await service.end_other_sessions(live(mine), browser=None)
 
     assert work == []
     assert await session_count(database) == remaining
@@ -417,7 +429,7 @@ async def test_cancelling_a_change_writes_nothing(
 
 
 async def end_others(service: AccountService, signed_in: SignedIn) -> None:
-    await service.end_other_sessions(live(signed_in))
+    await service.end_other_sessions(live(signed_in), browser=None)
 
 
 type Lockout = Callable[[AccountService, SignedIn], Coroutine[None, None, None]]
@@ -545,7 +557,7 @@ async def test_ending_other_sessions_keeps_this_one_the_password_and_other_accou
     stranger = await service.register(credentials("other@example.com"))
     before = await stored_hash(database, mine.account.id)
 
-    await service.end_other_sessions(live(mine))
+    await service.end_other_sessions(live(mine), browser=None)
 
     assert await is_live(service, mine)
     assert not await is_live(service, other)

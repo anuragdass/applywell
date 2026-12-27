@@ -10,7 +10,7 @@ let afterRelease = [];
 function setRevealed(button, { type, verb }) {
   document.getElementById(button.getAttribute("aria-controls")).type = type;
   button.querySelector(".button__content span").textContent = verb;
-  button.ariaLabel = `${verb} password`;
+  button.ariaLabel = `${verb} ${button.dataset.reveal}`;
 }
 
 function toggleRevealed(button) {
