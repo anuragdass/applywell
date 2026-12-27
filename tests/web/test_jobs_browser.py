@@ -7,6 +7,7 @@ import pytest
 from playwright.async_api import Browser, Locator, Page, Route, expect
 from sqlalchemy import delete, exc, select
 
+from applywell.config import Settings
 from applywell.db.connection import Database
 from applywell.db.models import JobDecisionRecord, JobPostingRecord
 from applywell.schemas.job_decisions import Decision, DecisionAction
@@ -26,7 +27,7 @@ from tests.web.conftest import (
 )
 from tests.web.test_browser import fill_access_form
 from tests.web.test_check_browser import SMALL_TARGETS
-from tests.web.test_jobs import PREFERENCES, add_jobs
+from tests.web.test_jobs import PREFERENCES, add_jobs, left_out_job
 
 SIDEWAYS_OVERFLOW = "document.documentElement.scrollWidth - document.documentElement.clientWidth"
 LONG_TITLE = "Senior Donaudampfschifffahrtsgesellschaftskapitänsausbildungsleiter " * 3
@@ -426,3 +427,22 @@ async def test_a_failed_choice_is_told_where_it_was_pressed(
         await skip.click()
         await expect(card).to_contain_text("Skipped")
         await expect(card.get_by_role("alert")).to_be_empty()
+
+
+@pytest.mark.parametrize("width", [320, 768, 1440])
+async def test_what_a_job_left_out_asks_for_is_added_from_its_card(
+    chromium: Browser, app: RunningApp, database: Database, settings: Settings, width: int
+) -> None:
+    await left_out_job(app, database, settings)
+    page = await open_jobs_page(chromium, app)
+    await page.set_viewport_size({"width": width, "height": 900})
+    await page.get_by_role("link", name="Show jobs left out").press("Enter")
+    await expect(page.get_by_role("heading", name="1 job that asks for more")).to_be_visible()
+    assert await page.evaluate(SIDEWAYS_OVERFLOW) == 0
+    assert await page.evaluate(SMALL_TARGETS) == []
+
+    await page.get_by_role("link", name="Add Espalier & topiary if you have it").press("Enter")
+
+    await expect(page.get_by_label("Skills")).to_have_value("Espalier & topiary")
+    await page.get_by_role("button", name="Save").press("Enter")
+    await expect(page.locator("#said")).to_contain_text("Espalier & topiary")

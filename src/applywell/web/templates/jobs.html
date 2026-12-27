@@ -8,13 +8,14 @@
 {% set change_label = "Change which jobs you want" if page.preferences_saved else "Tell " ~ product_name ~ " which jobs you want" %}
 <div class="jobs-preferences">
   <p class="muted">
-    {%- if page.view != "matching" %}Showing all open jobs in your countries{{ ", whatever the role" if page.preferences_saved }}.
+    {%- if page.view == "unfit" %}These jobs match your roles or your skills, but clearly ask for more than your profile shows. If something is missing from your profile, add it and the job moves back.
+    {%- elif page.view == "all" %}Showing all open jobs in your countries{{ ", whatever the role" if page.preferences_saved }}.
     {%- elif not page.by_skills %}Showing jobs whose title fits one of your preferred roles, newest first.
     {%- elif page.preferences_saved %}Showing jobs whose title fits one of your preferred roles, or that name two or more of your less common skills. The best fits come first.
     {%- else %}Showing jobs that name two or more of your less common skills. The best fits come first.
     {%- endif %}
-    {%- if page.left_out_for_years == 1 %} 1 job is left out because it asks for over a year more experience than you have.
-    {%- elif page.left_out_for_years %} {{ page.left_out_for_years }} jobs are left out because they ask for over a year more experience than you have.
+    {%- if page.view == "matching" and page.left_out == 1 %} 1 job is left out because it clearly asks for more than your profile shows.
+    {%- elif page.view == "matching" and page.left_out %} {{ page.left_out }} jobs are left out because they clearly ask for more than your profile shows.
     {%- endif %}
     {%- if list.total and page.skill_search == "looking_up" %} Jobs that fit your skills are still being looked up.
     {%- elif list.total and page.skill_search == "failed" %} The last search by your skills did not finish, so some jobs may be missing. It is tried again when your skills or the open jobs change.
@@ -22,14 +23,16 @@
     {%- if page.companies_avoided %} Companies you asked to avoid are left out.{% endif %}
     {%- if page.preferences_saved %} Level, workplace and city are not used yet.{% endif -%}
   </p>
-  {% if page.view != "matching" or list.total %}
+  {% if unread_words %}<p class="muted">{{ unread_words }}</p>{% endif %}
+  {% if page.view != "matching" or list.total or page.left_out %}
   {% call ui.button_row() %}
     {% if page.view == "matching" %}
-    {{ ui.button("Show all open jobs in my countries", variant="secondary", href=all_jobs_path) }}
+    {% if page.left_out %}{{ ui.button("Show jobs left out", variant="secondary", href=unfit_path) }}{% endif %}
+    {% if list.total %}{{ ui.button("Show all open jobs in my countries", variant="secondary", href=all_jobs_path) }}{% endif %}
     {% elif page.preferences_saved or page.by_skills %}
     {{ ui.button("Show only jobs that fit me", variant="secondary", href=matching_path) }}
     {% endif %}
-    {{ ui.button(change_label, variant="quiet" if page.preferences_saved else "secondary", href=preferences_path) }}
+    {% if page.view != "matching" or list.total %}{{ ui.button(change_label, variant="quiet" if page.preferences_saved else "secondary", href=preferences_path) }}{% endif %}
   {% endcall %}
   {% endif %}
 </div>
@@ -49,7 +52,11 @@
     {% endcall %}
   {% endcall %}
 {% endcall %}
+{% elif page.view == "unfit" %}
+{% call jobs.job_list(list, session_csrf_token) %}
+  {{ ui.empty_state("inbox", "No jobs are left out", "Every job that matches your roles or your skills is on the list of jobs for you.") }}
+{% endcall %}
 {% else %}
-{{ jobs.job_list(list, session_csrf_token, every_job=true) }}
+{{ jobs.job_list(list, session_csrf_token) }}
 {% endif %}
 {% endblock %}

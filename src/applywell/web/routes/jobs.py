@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Annotated, Final
 from urllib.parse import urlencode
@@ -6,20 +7,35 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from starlette.responses import RedirectResponse, Response
 
+from applywell.db.agent_state import get_agent_state
+from applywell.schemas.accounts import LiveSession
 from applywell.schemas.job_decisions import DecisionForm, JobState
-from applywell.schemas.open_jobs import AccountJob, JobView, ShownJob
+from applywell.schemas.open_jobs import AccountJob, JobView, OpenJobsPage, ShownJob
 from applywell.services.job_decisions import decide_on_job
 from applywell.services.open_jobs import InvalidCursorError, read_job, read_open_jobs
+from applywell.web.context import AppContext
 from applywell.web.dependencies import Context, CurrentSession
 from applywell.web.errors import error_response
-from applywell.web.job_cards import JobCard, JobList, OtherPlace, PublishedDay
+from applywell.web.job_cards import (
+    BEST_JOBS,
+    NEWEST_JOBS,
+    OPEN_JOBS,
+    UNFIT_JOBS,
+    JobCard,
+    JobList,
+    ListWords,
+    OtherPlace,
+    PublishedDay,
+)
 from applywell.web.job_reasons import reasons_against, reasons_for
 from applywell.web.journey import SETUP_PATH, Journey
+from applywell.web.reading_words import reads_postings, unread_sentence
 from applywell.web.setup_steps import JOB_PREFERENCES
 from applywell.web.templating import templates
 
 JOBS_PATH: Final = "/jobs"
-ALL_JOBS: Final = "all"
+_SHOW: Final[dict[JobView, str | None]] = {"matching": None, "unfit": "more", "all": "all"}
+_VIEW: Final = {show: view for view, show in _SHOW.items()}
 
 router = APIRouter()
 
@@ -71,10 +87,34 @@ async def handle_no_markets(request: Request, _: Exception) -> Response:
 
 
 def list_path(view: JobView, cursor: str | None = None) -> str:
-    query = {"show": ALL_JOBS} if view == "all" else {}
+    show = _SHOW[view]
+    query = {} if show is None else {"show": show}
     if cursor is not None:
         query["cursor"] = cursor
     return f"{JOBS_PATH}?{urlencode(query)}" if query else JOBS_PATH
+
+
+def _words_of(page: OpenJobsPage) -> ListWords:
+    match page.view:
+        case "matching":
+            return BEST_JOBS if page.by_skills else NEWEST_JOBS
+        case "unfit":
+            return UNFIT_JOBS
+        case "all":
+            return OPEN_JOBS
+
+
+async def _unread_words(
+    context: AppContext, user: LiveSession, shown: Sequence[ShownJob | AccountJob]
+) -> str | None:
+    async with context.database.unit_of_work() as session:
+        agent = await get_agent_state(session, user.account.id)
+    return unread_sentence(
+        unread=sum(job.fit.requirements is None for job in shown),
+        shown=len(shown),
+        paused=agent.paused,
+        reads=reads_postings(context.settings),
+    )
 
 
 @router.get(JOBS_PATH)
@@ -85,9 +125,9 @@ async def show_jobs(
     cursor: str | None = None,
     show: str | None = None,
 ) -> Response:
-    if show not in (None, ALL_JOBS):
+    view = _VIEW.get(show)
+    if view is None:
         return RedirectResponse(JOBS_PATH, status_code=303)
-    view: JobView = "matching" if show is None else "all"
     now = datetime.now(UTC)
     try:
         page = await read_open_jobs(
@@ -105,7 +145,7 @@ async def show_jobs(
         total=page.total,
         older_path=list_path(view, older) if older else None,
         newest_path=None if cursor is None else list_path(view),
-        best_first=page.view == "matching" and page.by_skills,
+        words=_words_of(page),
     )
     return templates.TemplateResponse(
         request,
@@ -115,23 +155,27 @@ async def show_jobs(
             "page": page,
             "preferences_path": Journey.PROFILE.path_of(JOB_PREFERENCES),
             "matching_path": list_path("matching"),
+            "unfit_path": list_path("unfit"),
             "all_jobs_path": list_path("all"),
+            "unread_words": await _unread_words(context, user, page.jobs),
         },
     )
-
-
-async def _card_of(context: Context, user: CurrentSession, job_id: UUID) -> JobCard:
-    now = datetime.now(UTC)
-    found = await read_job(user.account.id, job_id, today=now.date(), database=context.database)
-    return job_card(found, found.state, now)
 
 
 @router.get(JOBS_PATH + "/{job_id}")
 async def show_job(
     request: Request, context: Context, user: CurrentSession, job_id: RequestedJob
 ) -> Response:
-    card = await _card_of(context, user, job_id)
-    return templates.TemplateResponse(request, "job.html", {"card": card})
+    now = datetime.now(UTC)
+    found = await read_job(user.account.id, job_id, today=now.date(), database=context.database)
+    return templates.TemplateResponse(
+        request,
+        "job.html",
+        {
+            "card": job_card(found, found.state, now),
+            "unread_words": await _unread_words(context, user, (found,)),
+        },
+    )
 
 
 @router.post(JOBS_PATH + "/{job_id}/decision")
@@ -145,5 +189,7 @@ async def decide(
     await decide_on_job(user.account.id, job_id, form.decision, database=context.database)
     if "hx-request" not in request.headers:
         return RedirectResponse(job_path(job_id), status_code=303)
-    card = await _card_of(context, user, job_id)
+    now = datetime.now(UTC)
+    found = await read_job(user.account.id, job_id, today=now.date(), database=context.database)
+    card = job_card(found, found.state, now)
     return templates.TemplateResponse(request, "partials/job_card.html", {"card": card})

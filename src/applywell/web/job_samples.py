@@ -4,7 +4,7 @@ from typing import Final
 from uuid import NAMESPACE_URL, uuid5
 
 from applywell.web.job_cards import JobCard, JobList, PublishedDay
-from applywell.web.job_reasons import Reason
+from applywell.web.reason import Reason, ReasonLink
 
 NOW: Final = datetime(2026, 12, 25, 12, tzinfo=UTC)
 FITS: Final = (
@@ -113,6 +113,22 @@ def job_card_samples(theme: str) -> dict[str, JobCard]:
             reasons_for=(),
             reasons_against=said(
                 "In the office every day, and you prefer remote",
+            ),
+        ),
+        "requirements": job(
+            "requirements",
+            company="Sorrel Freight",
+            reasons_for=said("Your profile shows 6 of the 8 things it requires"),
+            reasons_against=(
+                Reason(
+                    words="Requires Kubernetes, which is not in your profile",
+                    quote="You have run services on Kubernetes",
+                    link=ReasonLink(words="Add Kubernetes if you have it", path="/gallery"),
+                ),
+                Reason(
+                    words="Requires “on-call rotation”. Check this one yourself",
+                    quote="You will join the on-call rotation",
+                ),
             ),
         ),
         "unmatched": job("unmatched", company="Quillon", reasons_for=(), reasons_against=()),
