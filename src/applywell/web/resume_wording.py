@@ -11,7 +11,7 @@ from applywell.schemas.stored_resumes import (
 )
 from applywell.web.file_rules import RESUME_FILE
 from applywell.web.middleware.body_limit import UploadRefusal, UploadRefusedError
-from applywell.web.waiting import in_minutes
+from applywell.web.waiting import wait_in_words
 
 NO_FILE = "Choose a file first."
 ONE_FILE = "Send one file at a time."
@@ -128,7 +128,7 @@ def state_sentence(resume: ResumeSummary) -> str:
 
 
 def too_many_sentence(wait_seconds: float) -> str:
-    wait = in_minutes(wait_seconds)
+    wait = wait_in_words(wait_seconds)
     return f"Too many files have been sent or read again. Try again in {wait}."
 
 
