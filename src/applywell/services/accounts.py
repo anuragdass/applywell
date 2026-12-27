@@ -24,7 +24,7 @@ from applywell.db.accounts import (
     stored_email,
 )
 from applywell.db.connection import DATABASE_UNAVAILABLE, Database
-from applywell.db.push_subscriptions import delete_subscription
+from applywell.db.push_subscriptions import delete_account_subscriptions, delete_subscription
 from applywell.schemas.accounts import (
     Account,
     AccountEmail,
@@ -136,25 +136,42 @@ class AccountService:
                 await delete_subscription(session, browser)
 
     async def change_password(
-        self, signed_in: LiveSession, current_password: SecretStr, new_password: SecretStr
+        self,
+        signed_in: LiveSession,
+        current_password: SecretStr,
+        new_password: SecretStr,
+        *,
+        browser: UUID | None,
     ) -> None:
+        """Also ends every other session, and the alerts of every other browser."""
         check_new_password(signed_in.account.email, new_password)
         for _ in range(VERIFICATION_ATTEMPTS):
-            verified_hash = await self._verify_current(signed_in, current_password)
+            verified_hash = await self._verify_current(signed_in, current_password, new_password)
             if normalised_password(new_password) == normalised_password(current_password):
                 raise UnchangedPasswordError
             new_hash = await hash_password(new_password)
-            if await self._change_if_unchanged(signed_in, verified_hash, new_hash):
+            if await self._change_if_unchanged(signed_in, verified_hash, new_hash, browser):
                 return
         raise WrongCurrentPasswordError
 
-    async def end_other_sessions(self, signed_in: LiveSession) -> None:
+    async def end_other_sessions(self, signed_in: LiveSession, *, browser: UUID | None) -> None:
+        """Ends them together with the alerts of every other browser."""
         async with self._database.unit_of_work() as session:
             await lock_out_sign_ins(session, signed_in.account.id)
             await self._require_live_session(session, signed_in)
-            await end_account_sessions(session, signed_in.account.id, keep=signed_in.session.id)
+            await self._end_others(session, signed_in, browser)
 
-    async def _verify_current(self, signed_in: LiveSession, password: SecretStr) -> SecretStr:
+    async def _end_others(
+        self, session: AsyncSession, signed_in: LiveSession, browser: UUID | None
+    ) -> None:
+        account_id = signed_in.account.id
+        # The sessions first: a browser turning alerts on holds its own until it has written.
+        await end_account_sessions(session, account_id, keep=signed_in.session.id)
+        await delete_account_subscriptions(session, account_id, keep=browser)
+
+    async def _verify_current(
+        self, signed_in: LiveSession, current_password: SecretStr, new_password: SecretStr
+    ) -> SecretStr:
         async with self._database.unit_of_work() as session:
             await self._require_live_session(session, signed_in)
             found = await find_password_account(
@@ -163,14 +180,21 @@ class AccountService:
         if found is None:
             raise SessionEndedError
         try:
-            if await verify_password(found.password_hash, password):
+            if await verify_password(found.password_hash, current_password):
                 return found.password_hash
         except PasswordTooLongError:
             raise WrongCurrentPasswordError from None
+        # A form sent twice arrives again after its first change.
+        if await verify_password(found.password_hash, new_password):
+            raise UnchangedPasswordError
         raise WrongCurrentPasswordError
 
     async def _change_if_unchanged(
-        self, signed_in: LiveSession, verified_hash: SecretStr, new_hash: SecretStr
+        self,
+        signed_in: LiveSession,
+        verified_hash: SecretStr,
+        new_hash: SecretStr,
+        browser: UUID | None,
     ) -> bool:
         account_id = signed_in.account.id
         async with self._database.unit_of_work() as session:
@@ -181,7 +205,7 @@ class AccountService:
             ):
                 return False
             await self._require_live_session(session, signed_in)
-            await end_account_sessions(session, account_id, keep=signed_in.session.id)
+            await self._end_others(session, signed_in, browser)
         return True
 
     async def _require_live_session(self, session: AsyncSession, signed_in: LiveSession) -> None:

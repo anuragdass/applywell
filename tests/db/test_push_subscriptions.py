@@ -18,7 +18,7 @@ from applywell.db.push_subscriptions import (
     renew_subscription,
     save_subscription,
 )
-from applywell.schemas.accounts import AccountSession
+from applywell.schemas.accounts import Account, AccountSession, LiveSession
 from applywell.services.accounts import AccountService
 from tests.conftest import (
     add_account,
@@ -36,6 +36,16 @@ async def signed_in(database: Database, account_id: UUID) -> AccountSession:
     async with database.unit_of_work() as session:
         token_hash = SecretBytes(uuid4().bytes * 2)
         return await create_session(session, account_id, token_hash, timedelta(hours=1))
+
+
+def live(account_session: AccountSession) -> LiveSession:
+    account = Account(
+        id=account_session.account_id,
+        email="person@example.com",
+        email_verified_at=None,
+        created_at=account_session.created_at,
+    )
+    return LiveSession(account=account, session=account_session)
 
 
 async def save(
@@ -175,6 +185,39 @@ async def test_signing_out_while_alerts_are_turned_on_leaves_nothing(
         signing_out = asyncio.create_task(accounts.end_session(account_session.id, this_browser))
         await eventually(lambda: is_blocked_on_a_lock(database))
     await signing_out
+
+    assert await stored(database) == []
+
+
+@pytest.mark.parametrize("known", [True, False], ids=["this browser", "a browser without a name"])
+async def test_signing_out_elsewhere_ends_the_alerts_of_other_browsers_only(
+    database: Database, account_id: UUID, known: bool
+) -> None:
+    accounts = AccountService(database, timedelta(hours=1), open_sign_up=True)
+    stranger = await add_account(database, "other@example.com")
+    here = await save(database, account_id, browser(1))
+    await save(database, account_id, browser(2))
+    await save(database, stranger, browser(3))
+    signed_in_here = live(await signed_in(database, account_id))
+
+    await accounts.end_other_sessions(signed_in_here, browser=here if known else None)
+
+    mine = [(account_id, browser(1).endpoint)] if known else []
+    assert await stored(database) == [*mine, (stranger, browser(3).endpoint)]
+
+
+async def test_signing_out_elsewhere_ends_alerts_that_are_just_being_turned_on(
+    database: Database, account_id: UUID
+) -> None:
+    accounts = AccountService(database, timedelta(hours=1), open_sign_up=True)
+    signed_in_here = live(await signed_in(database, account_id))
+    elsewhere = await signed_in(database, account_id)
+
+    async with database.unit_of_work() as session:
+        assert await save_subscription(session, elsewhere, uuid4(), kept(browser(1)), limit=LIMIT)
+        ending = asyncio.create_task(accounts.end_other_sessions(signed_in_here, browser=None))
+        await eventually(lambda: is_blocked_on_a_lock(database))
+    await ending
 
     assert await stored(database) == []
 
