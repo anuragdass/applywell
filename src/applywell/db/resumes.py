@@ -12,7 +12,7 @@ from applywell.db.events import publish_event
 from applywell.db.models import ResumeRecord
 from applywell.db.profile_facts import discard_unconfirmed_resume_facts, replace_resume_facts
 from applywell.schemas.events import ResumeChanged
-from applywell.schemas.profile import ConfirmedFact, ProposedFact
+from applywell.schemas.profile import ProposedFact, SettledFact
 from applywell.schemas.resume_facts import DroppedFact
 from applywell.schemas.stored_resumes import (
     DroppedFromReading,
@@ -243,7 +243,7 @@ async def finish_resume_reading(
     session: AsyncSession,
     claim: ResumeClaim,
     reading: ResumeReading,
-    new_facts: Callable[[Sequence[ConfirmedFact]], Sequence[ProposedFact]],
+    new_facts: Callable[[Sequence[SettledFact]], Sequence[ProposedFact]],
 ) -> bool:
     # So that nobody saves a fact between the reading of the confirmed ones and the offer.
     await lock_account(session, claim.account_id, one_at_a_time=True)

@@ -63,15 +63,13 @@ async def list_facts_including_unconfirmed(
 async def list_confirmed_facts(
     session: AsyncSession, account_id: UUID
 ) -> tuple[ConfirmedFact, ...]:
-    records = await session.scalars(
-        select(ProfileFactRecord)
-        .where(
-            ProfileFactRecord.account_id == account_id,
-            ProfileFactRecord.confirmed_at.is_not(None),
-        )
-        .order_by(ProfileFactRecord.kind, ProfileFactRecord.id)
-    )
+    records = await session.scalars(_confirmed_facts(account_id))
     return tuple(_read(ConfirmedFact, record) for record in records)
+
+
+async def list_settled_facts(session: AsyncSession, account_id: UUID) -> tuple[SettledFact, ...]:
+    records = await session.scalars(_confirmed_facts(account_id))
+    return tuple(_settled(record) for record in records)
 
 
 async def save_user_fact(
@@ -121,12 +119,12 @@ async def add_proposed_facts(
 async def replace_resume_facts(
     session: AsyncSession,
     account_id: UUID,
-    new_facts: Callable[[Sequence[ConfirmedFact]], Sequence[ProposedFact]],
+    new_facts: Callable[[Sequence[SettledFact]], Sequence[ProposedFact]],
 ) -> None:
-    """`new_facts` is given what is confirmed, so that it can leave out what that covers."""
+    """`new_facts` is given what the person settled, so that it can tell what repeats it."""
     await discard_unconfirmed_resume_facts(session, account_id)
-    confirmed = await list_confirmed_facts(session, account_id)
-    await add_proposed_facts(session, account_id, new_facts(confirmed))
+    settled = await list_settled_facts(session, account_id)
+    await add_proposed_facts(session, account_id, new_facts(settled))
 
 
 async def discard_unconfirmed_resume_facts(session: AsyncSession, account_id: UUID) -> None:
@@ -237,6 +235,17 @@ async def delete_fact(session: AsyncSession, account_id: UUID, fact_id: UUID) ->
     )
     if deleted is None:
         raise FactNotFoundError
+
+
+def _confirmed_facts(account_id: UUID) -> Select[ProfileFactRecord]:
+    return (
+        select(ProfileFactRecord)
+        .where(
+            ProfileFactRecord.account_id == account_id,
+            ProfileFactRecord.confirmed_at.is_not(None),
+        )
+        .order_by(ProfileFactRecord.kind, ProfileFactRecord.id)
+    )
 
 
 def _single_fact(account_id: UUID, kind: str) -> Select[ProfileFactRecord]:

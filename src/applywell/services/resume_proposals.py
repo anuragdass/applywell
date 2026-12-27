@@ -20,10 +20,10 @@ from applywell.schemas.career import (
 )
 from applywell.schemas.profile import (
     EVIDENCE_MAX_LENGTH,
-    ConfirmedFact,
     ProposableValue,
     ProposedFact,
     ResumeProposals,
+    SettledFact,
 )
 from applywell.schemas.resume_facts import (
     CheckedResume,
@@ -75,9 +75,10 @@ def resume_proposals(resume: CheckedResume) -> ResumeProposals:
 
 
 def not_yet_confirmed(
-    proposals: Sequence[ProposedFact], confirmed: Sequence[ConfirmedFact]
+    proposals: Sequence[ProposedFact], settled: Sequence[SettledFact]
 ) -> tuple[ProposedFact, ...]:
-    covered = {repeat_key(fact.value) for fact in confirmed}
+    known = [value for fact in settled for value in (fact.value, *fact.former_values)]
+    covered = {repeat_key(value) for value in known}
     return tuple(proposal for proposal in proposals if repeat_key(proposal.value) not in covered)
 
 

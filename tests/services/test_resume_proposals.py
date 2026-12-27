@@ -1,6 +1,3 @@
-from datetime import UTC, datetime
-from uuid import uuid4
-
 import pytest
 from pydantic import ValidationError
 
@@ -16,9 +13,9 @@ from applywell.schemas.career import (
 )
 from applywell.schemas.profile import (
     EVIDENCE_MAX_LENGTH,
-    ConfirmedFact,
     ProposableValue,
     ResumeProposals,
+    SettledFact,
 )
 from applywell.schemas.profile_text import NAME_MAX_LENGTH, SHORT_NAME_MAX_LENGTH
 from applywell.schemas.resume_facts import (
@@ -54,18 +51,8 @@ def refused(proposals: ResumeProposals) -> list[FactPart]:
     return [drop.part for drop in proposals.dropped]
 
 
-def confirmed(value: ProposableValue) -> ConfirmedFact:
-    now = datetime.now(UTC)
-    return ConfirmedFact(
-        id=uuid4(),
-        value=value,
-        source="user",
-        evidence=None,
-        doubts=(),
-        confirmed_at=now,
-        created_at=now,
-        updated_at=now,
-    )
+def confirmed(value: ProposableValue, *former_values: ProposableValue) -> SettledFact:
+    return SettledFact(value=value, former_values=former_values)
 
 
 def test_each_thing_in_a_resume_is_one_proposal_in_the_resumes_order() -> None:

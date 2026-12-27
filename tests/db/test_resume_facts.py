@@ -19,6 +19,7 @@ from applywell.schemas.resume_facts import CheckedResume, Doubt
 from applywell.schemas.stored_resumes import ResumeClaim, ResumeReading
 from applywell.services.fact_repeats import values_to_remember
 from applywell.services.profile import (
+    RepeatedFactError,
     confirm_fact,
     read_confirmed_facts,
     read_facts_including_unconfirmed,
@@ -464,8 +465,26 @@ async def test_a_confirmation_under_way_is_waited_for_and_kept(
 
     assert await read_confirmed_facts(account_id, database=database) == (kept,)
     offered = names(tuple(f for f in await facts(database, account_id) if f.confirmed_at is None))
-    proposed_again = ["Grafting"] if correction is None else ["Pruning", "Grafting"]
-    assert offered == (proposed_again if operation == "finish" else [])
+    assert offered == (["Grafting"] if operation == "finish" else [])
+
+
+async def test_a_fact_typed_while_a_reading_finishes_waits_and_is_not_kept_twice(
+    database: Database, account_id: UUID
+) -> None:
+    held = await claim(database, await upload(database, account_id))
+    reading = ResumeReading(text="text", facts=RESUME)
+    offer = partial(not_yet_confirmed, resume_proposals(RESUME).facts)
+
+    async with database.unit_of_work() as session:
+        assert await finish_resume_reading(session, held, reading, offer)
+        typing = asyncio.ensure_future(
+            save_user_fact(account_id, Skill(name="Grafting"), database=database)
+        )
+        await eventually(lambda: is_blocked_on_a_lock(database))
+
+    with pytest.raises(RepeatedFactError):
+        await typing
+    assert names(await facts(database, account_id)) == ["Pruning", "Grafting"]
 
 
 async def test_a_confirmation_of_a_fact_that_is_being_discarded_finds_nothing(
