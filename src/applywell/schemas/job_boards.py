@@ -77,3 +77,7 @@ class RefreshSummary(JobBoardModel):
     reopened: int = Field(default=0, ge=0)
     rejected: int = Field(ge=0)
     superseded: bool = False
+
+    @property
+    def changes_open_postings(self) -> bool:
+        return any((self.new, self.changed, self.closed, self.reopened))

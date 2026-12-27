@@ -1,6 +1,7 @@
 from uuid import UUID
 
 import httpx2
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.clients.ashby import AshbyClient
 from applywell.clients.greenhouse import GreenhouseClient
@@ -16,7 +17,14 @@ from applywell.db.job_postings import (
     start_board_read,
     store_starter_boards,
 )
-from applywell.schemas.job_boards import JobBoard, JobBoardAddress, RefreshSummary
+from applywell.db.skill_matches import mark_postings_changed
+from applywell.schemas.job_boards import (
+    BoardRead,
+    JobBoard,
+    JobBoardAddress,
+    ReadListing,
+    RefreshSummary,
+)
 from applywell.schemas.jobs import BoardListing
 from applywell.services.job_board_links import job_board_address
 from applywell.services.listing_reading import read_places_and_experience
@@ -34,9 +42,8 @@ async def add_job_board_from_link(
     )
     async with database.unit_of_work() as session:
         board = await add_job_board(session, address)
-        await save_listing(
-            session, await start_board_read(session, board.id), listing_with_readings
-        )
+        read = await start_board_read(session, board.id)
+        await _save(session, read, listing_with_readings, settings)
     return board
 
 
@@ -60,7 +67,16 @@ async def refresh_job_board(
         raise
     listing_with_readings = await read_places_and_experience(listing)
     async with database.unit_of_work() as session:
-        return await save_listing(session, read, listing_with_readings)
+        return await _save(session, read, listing_with_readings, settings)
+
+
+async def _save(
+    session: AsyncSession, read: BoardRead, listing: ReadListing, settings: Settings
+) -> RefreshSummary:
+    summary = await save_listing(session, read, listing)
+    if summary.changes_open_postings:
+        await mark_postings_changed(session, settings.skill_match_gather_seconds)
+    return summary
 
 
 async def _list_jobs(

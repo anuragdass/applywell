@@ -408,6 +408,7 @@ def test_missing_hosts_also_points_to_local_mode(monkeypatch: pytest.MonkeyPatch
         ("SLOW_TASK_TIME_LIMIT_SECONDS", "3600"),
         ("BOARD_REFRESH_LEASE_SECONDS", "270"),
         ("RESUME_READING_LEASE_SECONDS", "270"),
+        ("SKILL_MATCH_LEASE_SECONDS", "45"),
         ("RESUME_READING_RETRY_SECONDS", "3601"),
         ("BOARD_RETRY_INTERVAL_SECONDS", "14401"),
         ("FEED_TIMEOUT_SECONDS", "240"),
