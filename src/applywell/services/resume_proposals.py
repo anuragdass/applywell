@@ -6,6 +6,8 @@ from functools import partial
 from pydantic import TypeAdapter, ValidationError
 
 from applywell.schemas.career import (
+    HIGHLIGHTS_MAX_CHARACTERS,
+    HIGHLIGHTS_MAX_COUNT,
     CareerName,
     CareerShortName,
     Certification,
@@ -155,11 +157,7 @@ class _Offered:
     ) -> None:
         title = self._fitting(FactPart.TITLE, position.title, _NAME)
         location = self._fitting(FactPart.JOB_LOCATION, position.location, _SHORT_NAME)
-        highlights = tuple(
-            text
-            for highlight in position.highlights
-            if (text := self._fitting(FactPart.HIGHLIGHT, highlight.value, _HIGHLIGHT))
-        )
+        highlights = self._points([highlight.value for highlight in position.highlights])
         start, end, current = self._period(position.start, position.end, position.current)
         self.add(
             FactPart.POSITION,
@@ -175,6 +173,21 @@ class _Offered:
             evidence,
             doubts=(*position.doubts, *doubts),
         )
+
+    def _points(self, written: Sequence[str]) -> tuple[str, ...]:
+        """As many as one job holds. Each one left out is counted."""
+        kept: list[str] = []
+        room = HIGHLIGHTS_MAX_CHARACTERS
+        for value in written:
+            text = self._fitting(FactPart.HIGHLIGHT, value, _HIGHLIGHT)
+            if text is None:
+                continue
+            if len(kept) == HIGHLIGHTS_MAX_COUNT or len(text) > room:
+                self._drop(FactPart.HIGHLIGHT)
+                continue
+            kept.append(text)
+            room -= len(text)
+        return tuple(kept)
 
     def study(self, study: EducationFact) -> None:
         institution = self._fitting(FactPart.INSTITUTION, study.institution, _NAME)

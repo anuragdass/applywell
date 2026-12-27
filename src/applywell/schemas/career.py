@@ -4,7 +4,15 @@ import unicodedata
 from typing import Annotated, Final, Literal, Self
 from urllib.parse import urlsplit
 
-from pydantic import AfterValidator, Field, StrictBool, StringConstraints, model_validator
+from pydantic import (
+    AfterValidator,
+    BeforeValidator,
+    Field,
+    StrictBool,
+    StringConstraints,
+    model_validator,
+)
+from pydantic_core import PydanticCustomError
 
 from applywell.schemas.profile_text import (
     NAME_MAX_LENGTH,
@@ -14,9 +22,14 @@ from applywell.schemas.profile_text import (
     clean_line,
 )
 from applywell.schemas.resume_facts import LinkKind, PartialDate
+from applywell.schemas.resumes import LARGEST_TEXT_READ_BYTES
 
 HIGHLIGHT_MAX_LENGTH = 2000
 URL_MAX_LENGTH = 2000
+# Far more points than one job of a real resume has.
+HIGHLIGHTS_MAX_COUNT = 200
+# No reading can give one job more text than it was given to read.
+HIGHLIGHTS_MAX_CHARACTERS = LARGEST_TEXT_READ_BYTES
 
 
 def _without_icons(text: str) -> str:
@@ -51,6 +64,24 @@ def _require_dates_in_order(start: PartialDate | None, end: PartialDate | None) 
         raise ValueError("ends before it starts")
 
 
+def _require_few_enough_points(points: object) -> object:
+    """Before the points are cleaned, so that far too much of them costs no cleaning."""
+    if not isinstance(points, list | tuple):
+        return points
+    if len(points) > HIGHLIGHTS_MAX_COUNT:
+        raise PydanticCustomError("too_many_points", "has too many points")
+    typed = sum(len(point) for point in points if isinstance(point, str))
+    if typed > HIGHLIGHTS_MAX_CHARACTERS * UNCLEANED_FACTOR:
+        raise PydanticCustomError("points_too_long", "has too much text in its points")
+    return points
+
+
+def _require_short_enough_points(points: tuple[str, ...]) -> tuple[str, ...]:
+    if sum(map(len, points)) > HIGHLIGHTS_MAX_CHARACTERS:
+        raise PydanticCustomError("points_too_long", "has too much text in its points")
+    return points
+
+
 type CareerName = Annotated[
     str,
     StringConstraints(max_length=NAME_MAX_LENGTH * UNCLEANED_FACTOR),
@@ -75,6 +106,11 @@ type Highlight = Annotated[
     AfterValidator(_require_letter_or_digit),
     Field(max_length=HIGHLIGHT_MAX_LENGTH),
 ]
+type Highlights = Annotated[
+    tuple[Highlight, ...],
+    BeforeValidator(_require_few_enough_points),
+    AfterValidator(_require_short_enough_points),
+]
 type WebAddress = Annotated[
     str,
     StringConstraints(max_length=URL_MAX_LENGTH),
@@ -91,7 +127,7 @@ class Job(ProfileModel):
     start: PartialDate | None = Field(default=None, repr=False)
     end: PartialDate | None = Field(default=None, repr=False)
     current: StrictBool = False
-    highlights: tuple[Highlight, ...] = Field(default=(), repr=False)
+    highlights: Highlights = Field(default=(), repr=False)
 
     @model_validator(mode="after")
     def require_a_name(self) -> Self:
