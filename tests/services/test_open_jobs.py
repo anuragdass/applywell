@@ -18,6 +18,7 @@ from applywell.db.job_decisions import JobNotFoundError
 from applywell.db.models import JobBoardRecord, JobPostingRecord
 from applywell.schemas.job_decisions import Decision
 from applywell.schemas.open_jobs import (
+    AccountJob,
     JobFilter,
     JobSummary,
     OpenJobsPage,
@@ -64,6 +65,8 @@ class Job:
     company: str | None = None
     closed: bool = False
     job_id: UUID | None = None
+    same_job: UUID | None = None
+    places: tuple[str, ...] = ("Austin, TX", "Remote")
     description: str = "Grow things."
     experience: str = "unread"
     asks_years: float | None = None
@@ -73,11 +76,12 @@ async def add_job(database: Database, board_id: UUID, title: str, job: Job = Job
     async with database.unit_of_work() as session:
         record = JobPostingRecord(
             id=job.job_id or uuid4(),
+            same_job_id=job.same_job or uuid4(),
             board_id=board_id,
             external_id=str(uuid4()),
             company=job.company,
             title=title,
-            locations=["Austin, TX", "Remote"],
+            locations=list(job.places),
             markets=list(job.markets),
             has_unplaced_text=job.unplaced,
             workplace="hybrid",
@@ -558,3 +562,96 @@ async def test_one_job_is_refused_when_it_or_the_countries_are_missing(
         await read_job(account_id, uuid4(), database=database)
     with pytest.raises(AccountNotFoundError):
         await read_job(uuid4(), job_id, database=database)
+
+
+def copy(
+    same_job: UUID,
+    place: str,
+    age: int,
+    *,
+    markets: tuple[Market, ...] = ("us",),
+    closed: bool = False,
+) -> Job:
+    return Job(
+        same_job=same_job,
+        places=(place,),
+        published=days_before(age),
+        markets=markets,
+        closed=closed,
+    )
+
+
+def places(shown: ShownJob | AccountJob) -> list[tuple[tuple[str, ...], bool]]:
+    return [(other.places, other.chosen) for other in shown.other_places]
+
+
+async def test_a_job_posted_for_many_places_is_listed_once_with_the_others(
+    database: Database, american: UUID, board_id: UUID, pages_of_two: None
+) -> None:
+    job = uuid4()
+    boston = await add_job(database, board_id, "Gardener", copy(job, "Boston", 1))
+    austin = await add_job(database, board_id, "Gardener", copy(job, "Austin", 3))
+    await add_job(database, board_id, "Gardener", copy(job, "Austin", 4))
+    await add_job(database, board_id, "Gardener", copy(job, "Boston", 5))
+    await add_job(database, board_id, "Gardener", copy(job, "Pune", 2, markets=("india",)))
+    await add_job(database, board_id, "Gardener", copy(job, "Dallas", 2, closed=True))
+    await add_job(database, board_id, "Cook", Job(published=days_before(2)))
+    await add_job(database, board_id, "Driver", Job(published=days_before(6)))
+
+    first, second = await read_pages(database, american)
+
+    assert (titles(first), titles(second)) == (["Gardener", "Cook"], ["Driver"])
+    assert first.total == second.total == 3
+    assert first.jobs[0].job.id == boston
+    assert places(first.jobs[0]) == [(("Austin",), False)]
+    assert [other.posting_id for other in first.jobs[0].other_places] == [austin]
+    assert places(first.jobs[1]) == []
+
+
+@pytest.mark.parametrize("action", ["apply", "skip"])
+async def test_a_choice_for_one_place_takes_every_copy_off_the_list(
+    database: Database, american: UUID, board_id: UUID, action: Decision
+) -> None:
+    job = uuid4()
+    boston = await add_job(database, board_id, "Gardener", copy(job, "Boston", 1))
+    await add_job(database, board_id, "Gardener", copy(job, "Austin", 3))
+
+    await decide(database, american, boston, action)
+
+    page = await read(database, american)
+    assert (page.jobs, page.total) == ((), 0)
+
+
+async def test_the_page_of_a_copy_says_which_place_was_chosen(
+    database: Database, american: UUID, board_id: UUID
+) -> None:
+    job = uuid4()
+    boston = await add_job(database, board_id, "Gardener", copy(job, "Boston", 1))
+    austin = await add_job(database, board_id, "Gardener", copy(job, "Austin", 3))
+    # The same place twice: the one that was chosen is the one to show.
+    await add_job(database, board_id, "Gardener", copy(job, "Boston", 0))
+    await decide(database, american, boston, "apply")
+
+    chosen = await read_job(american, boston, database=database)
+    other = await read_job(american, austin, database=database)
+
+    assert (chosen.state, places(chosen)) == ("will_apply", [(("Austin",), False)])
+    assert (other.state, places(other)) == ("undecided", [(("Boston",), True)])
+    assert other.other_places[0].posting_id == boston
+
+
+async def test_a_yes_to_a_copy_that_closed_leaves_the_job_to_decide_on(
+    database: Database, american: UUID, board_id: UUID
+) -> None:
+    job = uuid4()
+    boston = await add_job(database, board_id, "Gardener", copy(job, "Boston", 1))
+    austin = await add_job(database, board_id, "Gardener", copy(job, "Austin", 3))
+    await decide(database, american, boston, "apply")
+    async with database.unit_of_work() as session:
+        await session.execute(
+            update(JobPostingRecord).where(JobPostingRecord.id == boston).values(closed_at=SEEN)
+        )
+
+    [shown] = (await read(database, american)).jobs
+
+    assert (shown.job.id, places(shown)) == (austin, [])

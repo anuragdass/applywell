@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import (
@@ -6,15 +7,17 @@ from sqlalchemy import (
     ColumnElement,
     Integer,
     Interval,
+    Select,
     Subquery,
     Text,
+    Uuid,
     all_,
     and_,
+    any_,
     case,
     cast,
     column,
     distinct,
-    exists,
     false,
     func,
     literal,
@@ -23,19 +26,21 @@ from sqlalchemy import (
     true,
     tuple_,
 )
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.roles import TypedColumnsClauseRole
 
-from applywell.db.job_decisions import counting_decision_of
+from applywell.db.job_decisions import decided_jobs, decision_counts
 from applywell.db.models import (
     JOB_PUBLISHED_AT,
     JobBoardRecord,
+    JobDecisionRecord,
     JobPostingRecord,
     SkillMatchRecord,
 )
 from applywell.schemas.open_jobs import (
     FitRule,
+    JobCopy,
     JobFilter,
     JobSummary,
     ListedJob,
@@ -70,28 +75,29 @@ async def read_listing(
     if rule is None:
         conditions = _open_and_undecided(account_id, job_filter)
         counts = (
-            select(func.count().label("total"), literal(0).label("left_out"))
+            select(
+                func.count(distinct(JobPostingRecord.same_job_id)).label("total"),
+                literal(0).label("left_out"),
+            )
             .select_from(JobPostingRecord)
             .join(JobBoardRecord, JobBoardRecord.id == JobPostingRecord.board_id)
             .where(*conditions)
             .subquery("counts")
         )
-        if after is not None:
-            position = tuple_(JobPostingRecord.listed_at, JobPostingRecord.id)
-            conditions += (position < (after.ranked_at, after.job_id),)
-        listed = _newest(conditions, limit=limit)
+        listed = _page_of(_newest(conditions), after=after, limit=limit)
         return await _read(session, account_id, job_filter, listed, counts)
     fitting = _fitting(account_id, job_filter, rule)
     within = _within_reach(fitting.c.minimum_years, rule)
+    jobs = func.count(distinct(fitting.c.same_job_id))
     counts = (
         select(
-            func.count().filter(within).label("total"),
-            func.count().filter(~within).label("left_out"),
+            jobs.filter(within).label("total"),
+            (jobs - jobs.filter(within)).label("left_out"),
         )
         .select_from(fitting)
         .subquery("counts")
     )
-    best = _best(fitting, rule, after=after, limit=limit)
+    best = _page_of(_best(fitting, rule), after=after, limit=limit)
     return await _read(session, account_id, job_filter, best, counts)
 
 
@@ -105,6 +111,42 @@ async def find_job(
     )
     row = (await session.execute(query)).one_or_none()
     return None if row is None else _summary(row)
+
+
+async def find_same_job_id(session: AsyncSession, posting_id: UUID) -> UUID | None:
+    return await session.scalar(
+        select(JobPostingRecord.same_job_id).where(JobPostingRecord.id == posting_id)
+    )
+
+
+async def read_copies(
+    session: AsyncSession,
+    account_id: UUID,
+    markets: Sequence[Market],
+    same_job_ids: Sequence[UUID],
+) -> tuple[JobCopy, ...]:
+    """The open postings of these jobs in the countries, the newest first."""
+    chosen = and_(
+        JobDecisionRecord.account_id == account_id,
+        JobDecisionRecord.posting_id == JobPostingRecord.id,
+        JobDecisionRecord.decision == "apply",
+        decision_counts(),
+    )
+    result = await session.execute(
+        select(
+            JobPostingRecord.id.label("posting_id"),
+            JobPostingRecord.same_job_id,
+            JobPostingRecord.locations.label("places"),
+            JobDecisionRecord.decision.is_not(None).label("chosen"),
+        )
+        .outerjoin(JobDecisionRecord, chosen)
+        .where(
+            JobPostingRecord.same_job_id == any_(literal(list(same_job_ids), ARRAY(Uuid))),
+            *_open_in(markets),
+        )
+        .order_by(JobPostingRecord.listed_at.desc(), JobPostingRecord.id.desc())
+    )
+    return tuple(JobCopy.model_validate(row, from_attributes=True) for row in result)
 
 
 def _summary_columns(markets: Sequence[Market]) -> tuple[TypedColumnsClauseRole[object], ...]:
@@ -125,43 +167,50 @@ def _summary(row: object) -> JobSummary:
     return JobSummary.model_validate(row, from_attributes=True)
 
 
-def _newest(conditions: Sequence[ColumnElement[bool]], *, limit: int) -> Subquery:
+type _Ranked = Select[UUID, UUID, datetime, bool, bool]
+
+
+def _page_of(ranked: _Ranked, *, after: OpenJobsPosition | None, limit: int) -> Subquery:
+    """Each job once, where its best copy stands."""
+    copies = ranked.subquery("copies")
+    best = (
+        select(copies)
+        .ext(distinct_on(copies.c.same_job_id))
+        .order_by(copies.c.same_job_id, copies.c.ranked_at.desc(), copies.c.id.desc())
+        .subquery("best")
+    )
+    page = select(best).order_by(best.c.ranked_at.desc(), best.c.id.desc()).limit(limit)
+    if after is not None:
+        page = page.where(tuple_(best.c.ranked_at, best.c.id) < (after.ranked_at, after.job_id))
+    return page.subquery("listed")
+
+
+def _newest(conditions: Sequence[ColumnElement[bool]]) -> _Ranked:
     return (
         select(
             JobPostingRecord.id,
+            JobPostingRecord.same_job_id,
             JobPostingRecord.listed_at.label("ranked_at"),
             false().label("title_fits"),
             false().label("asks_more_years"),
         )
         .join(JobBoardRecord, JobBoardRecord.id == JobPostingRecord.board_id)
         .where(*conditions)
-        .order_by(JobPostingRecord.listed_at.desc(), JobPostingRecord.id.desc())
-        .limit(limit)
-        .subquery("listed")
     )
 
 
-def _best(fitting: CTE, rule: FitRule, *, after: OpenJobsPosition | None, limit: int) -> Subquery:
+def _best(fitting: CTE, rule: FitRule) -> _Ranked:
     title_days = case((fitting.c.title_fits, rule.title_newer_by.days), else_=0)
     skills = func.least(fitting.c.rare_skills, rule.skills_counted)
     days = cast(title_days + rule.skill_newer_by.days * skills, Integer)
     newer_by = func.make_interval(0, 0, 0, days, type_=Interval())
-    ranked_at = fitting.c.listed_at + newer_by
-    conditions = [_within_reach(fitting.c.minimum_years, rule)]
-    if after is not None:
-        conditions.append(tuple_(ranked_at, fitting.c.id) < (after.ranked_at, after.job_id))
-    return (
-        select(
-            fitting.c.id,
-            ranked_at.label("ranked_at"),
-            fitting.c.title_fits,
-            _asks_more(fitting.c.minimum_years, rule).label("asks_more_years"),
-        )
-        .where(*conditions)
-        .order_by(ranked_at.desc(), fitting.c.id.desc())
-        .limit(limit)
-        .subquery("listed")
-    )
+    return select(
+        fitting.c.id,
+        fitting.c.same_job_id,
+        (fitting.c.listed_at + newer_by).label("ranked_at"),
+        fitting.c.title_fits,
+        _asks_more(fitting.c.minimum_years, rule).label("asks_more_years"),
+    ).where(_within_reach(fitting.c.minimum_years, rule))
 
 
 async def _read(
@@ -179,6 +228,7 @@ async def _read(
     result = await session.execute(
         select(
             *_summary_columns(job_filter.markets),
+            listed.c.same_job_id,
             listed.c.ranked_at,
             listed.c.title_fits,
             SkillMatchRecord.positions,
@@ -202,6 +252,7 @@ async def _read(
         jobs=tuple(
             ListedJob(
                 job=_summary(row),
+                same_job_id=row.same_job_id,
                 position=OpenJobsPosition(
                     list_name=list_name, ranked_at=row.ranked_at, job_id=row.id
                 ),
@@ -223,6 +274,7 @@ def _fitting(account_id: UUID, job_filter: JobFilter, rule: FitRule) -> CTE:
     read = (
         select(
             JobPostingRecord.id,
+            JobPostingRecord.same_job_id,
             JobPostingRecord.listed_at,
             JobPostingRecord.experience_minimum_years.label("minimum_years"),
             _fits_a_role(rule.roles).label("title_fits"),
@@ -281,13 +333,19 @@ def _asks_more(minimum_years: ColumnElement[float | None], rule: FitRule) -> Col
 
 def _open_and_undecided(account_id: UUID, job_filter: JobFilter) -> tuple[ColumnElement[bool], ...]:
     conditions = [
-        JobPostingRecord.closed_at.is_(None),
-        or_(_in_any_of(job_filter.markets), JobPostingRecord.has_unplaced_text),
-        ~exists().where(counting_decision_of(account_id)),
+        *_open_in(job_filter.markets),
+        JobPostingRecord.same_job_id.not_in(decided_jobs(account_id)),
     ]
     if job_filter.avoided_companies:
         conditions.append(_company_not_in(job_filter.avoided_companies))
     return tuple(conditions)
+
+
+def _open_in(markets: Sequence[Market]) -> tuple[ColumnElement[bool], ...]:
+    return (
+        JobPostingRecord.closed_at.is_(None),
+        or_(_in_any_of(markets), JobPostingRecord.has_unplaced_text),
+    )
 
 
 def _fits_a_role(roles: Sequence[RoleTerms]) -> ColumnElement[bool]:

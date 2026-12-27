@@ -73,6 +73,16 @@ class PublishedDay(BaseModel):
         )
 
 
+class OtherPlace(BaseModel):
+    """Another posting of the same job, on a page of its own."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    places: OutsideLines
+    path: AppPath
+    chosen: bool
+
+
 class JobCard(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -80,6 +90,7 @@ class JobCard(BaseModel):
     title: OutsideLabel
     company: OutsideLabel
     places: OutsideLines
+    other_places: tuple[OtherPlace, ...] = ()
     place_unclear: bool
     workplace: Workplace | None
     published: PublishedDay | None

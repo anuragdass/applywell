@@ -94,10 +94,22 @@ class JobSummary(BaseModel):
     url: HttpsUrl
 
 
+class JobCopy(BaseModel):
+    """An open posting of a job, for the places it names."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+    posting_id: UUID
+    same_job_id: UUID
+    places: tuple[str, ...]
+    chosen: bool
+
+
 class ListedJob(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
     job: JobSummary
+    same_job_id: UUID
     position: OpenJobsPosition
     title_fits: bool = False
     skill_positions: tuple[int, ...] = Field(default=(), repr=False)
@@ -120,6 +132,7 @@ class ShownJob(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
     job: JobSummary
+    other_places: tuple[JobCopy, ...] = ()
     title_fits: bool = False
     skill_fact_ids: frozenset[UUID] = Field(default=frozenset(), repr=False)
     asks_more_years: bool = False
@@ -130,6 +143,7 @@ class AccountJob(BaseModel):
 
     job: JobSummary
     state: JobState
+    other_places: tuple[JobCopy, ...] = ()
 
 
 class OpenJobsPage(BaseModel):

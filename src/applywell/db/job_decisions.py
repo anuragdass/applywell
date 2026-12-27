@@ -1,7 +1,7 @@
 from typing import Final
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, delete, exists, func, or_, select
+from sqlalchemy import ColumnElement, Select, and_, delete, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,22 +19,34 @@ class JobNotFoundError(Exception):
         super().__init__("there is no such job")
 
 
-def counting_decision_of(account_id: UUID) -> ColumnElement[bool]:
-    return and_(
-        JobDecisionRecord.account_id == account_id,
-        JobDecisionRecord.posting_id == JobPostingRecord.id,
-        or_(
-            JobDecisionRecord.decision == "skip",
-            JobPostingRecord.reopened_at.is_(None),
-            JobDecisionRecord.decided_at > JobPostingRecord.reopened_at,
+def decision_counts() -> ColumnElement[bool]:
+    """Whether a decision still counts, given the posting it was made on. A yes to a posting that
+    closed, or that closed and opened again, says nothing about the job as it is now."""
+    return or_(
+        JobDecisionRecord.decision == "skip",
+        and_(
+            JobPostingRecord.closed_at.is_(None),
+            or_(
+                JobPostingRecord.reopened_at.is_(None),
+                JobDecisionRecord.decided_at > JobPostingRecord.reopened_at,
+            ),
         ),
+    )
+
+
+def decided_jobs(account_id: UUID) -> Select[UUID]:
+    """The jobs, each with all its copies, that the account has decided on."""
+    return (
+        select(JobPostingRecord.same_job_id)
+        .join(JobDecisionRecord, JobDecisionRecord.posting_id == JobPostingRecord.id)
+        .where(JobDecisionRecord.account_id == account_id, decision_counts())
     )
 
 
 async def record_decision(
     session: AsyncSession, account_id: UUID, posting_id: UUID, decision: Decision
 ) -> JobState:
-    await _take_turn(session, account_id, posting_id)
+    job_id = await _take_turn(session, account_id, posting_id)
     state = await read_job_state(session, account_id, posting_id)
     if state == "closed" and decision == "apply":
         return state
@@ -46,10 +58,11 @@ async def record_decision(
     )
     stored_one_counts = (
         exists()
-        .where(JobPostingRecord.id == posting_id, counting_decision_of(account_id))
+        .where(JobPostingRecord.id == posting_id, decision_counts())
         .correlate(JobDecisionRecord)
     )
     async with session.begin_nested() as write:
+        await _forget_decisions(session, account_id, job_id, besides=posting_id)
         await session.execute(
             statement.on_conflict_do_update(
                 index_elements=[JobDecisionRecord.account_id, JobDecisionRecord.posting_id],
@@ -70,33 +83,66 @@ async def record_decision(
 
 
 async def undo_decision(session: AsyncSession, account_id: UUID, posting_id: UUID) -> JobState:
-    await _take_turn(session, account_id, posting_id)
-    await session.execute(
-        delete(JobDecisionRecord).where(
-            JobDecisionRecord.account_id == account_id,
-            JobDecisionRecord.posting_id == posting_id,
-        )
-    )
+    job_id = await _take_turn(session, account_id, posting_id)
+    await _forget_decisions(session, account_id, job_id)
     return await read_job_state(session, account_id, posting_id)
 
 
-async def _take_turn(session: AsyncSession, account_id: UUID, posting_id: UUID) -> None:
-    # Lock order: account, this pair's turn, decision row; the posting only gets a key share.
+async def _forget_decisions(
+    session: AsyncSession, account_id: UUID, job_id: UUID, *, besides: UUID | None = None
+) -> None:
+    """One decision stands for all copies of a job, so an earlier one on a copy goes."""
+    copies = select(JobPostingRecord.id).where(JobPostingRecord.same_job_id == job_id)
+    if besides is not None:
+        copies = copies.where(JobPostingRecord.id != besides)
+    await session.execute(
+        delete(JobDecisionRecord).where(
+            JobDecisionRecord.account_id == account_id,
+            JobDecisionRecord.posting_id.in_(copies),
+        )
+    )
+
+
+async def _take_turn(session: AsyncSession, account_id: UUID, posting_id: UUID) -> UUID:
+    """The job of the posting, held for this account until the transaction ends."""
+    # Lock order: account, this pair's turn, decision rows; the posting only gets a key share.
     await require_account(session, account_id)
-    pair = func.hashtext(f"{account_id}:{posting_id}")
+    job_id = await session.scalar(
+        select(JobPostingRecord.same_job_id).where(JobPostingRecord.id == posting_id)
+    )
+    if job_id is None:
+        raise JobNotFoundError
+    pair = func.hashtext(f"{account_id}:{job_id}")
     await session.execute(select(func.pg_advisory_xact_lock(JOB_DECISION_LOCKS, pair)))
+    return job_id
 
 
 async def read_job_state(session: AsyncSession, account_id: UUID, posting_id: UUID) -> JobState:
-    result = await session.execute(
-        select(JobPostingRecord.closed_at, JobDecisionRecord.decision)
-        .outerjoin(JobDecisionRecord, counting_decision_of(account_id))
-        .where(JobPostingRecord.id == posting_id)
-    )
-    row = result.one_or_none()
-    if row is None:
+    """A skip of any copy counts here too; a yes counts only for the copy that was chosen."""
+    posting = (
+        await session.execute(
+            select(JobPostingRecord.closed_at, JobPostingRecord.same_job_id).where(
+                JobPostingRecord.id == posting_id
+            )
+        )
+    ).one_or_none()
+    if posting is None:
         raise JobNotFoundError
-    closed_at, decision = row
-    if closed_at is not None:
+    if posting.closed_at is not None:
         return "closed"
-    return "undecided" if decision is None else _DECIDED[decision]
+    latest = (
+        await session.execute(
+            select(JobDecisionRecord.decision, JobDecisionRecord.posting_id)
+            .join(JobPostingRecord, JobPostingRecord.id == JobDecisionRecord.posting_id)
+            .where(
+                JobDecisionRecord.account_id == account_id,
+                JobPostingRecord.same_job_id == posting.same_job_id,
+                decision_counts(),
+            )
+            .order_by(JobDecisionRecord.decided_at.desc())
+            .limit(1)
+        )
+    ).one_or_none()
+    if latest is None or (latest.decision == "apply" and latest.posting_id != posting_id):
+        return "undecided"
+    return _DECIDED[latest.decision]

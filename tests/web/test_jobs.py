@@ -521,3 +521,33 @@ async def test_what_an_employer_writes_is_shown_as_text(
     for page in (listed, own):
         assert "<script>alert" not in page
         assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page
+
+
+async def test_a_job_in_two_places_is_one_card_that_leads_to_the_other(
+    app: RunningApp, database: Database
+) -> None:
+    await app.complete_setup()
+    board_id = await add_board(database, "example-orchard", "Example Orchard")
+    same_job = uuid4()
+    pune, delhi = [
+        await add_job(
+            database,
+            board_id,
+            "Gardener",
+            Job(markets=("india",), same_job=same_job, places=(place,), published=days_before(age)),
+        )
+        for age, place in enumerate(("<b>Pune</b>", "Delhi"))
+    ]
+    async with app.signed_in_client() as (client, token):
+        listed = (await client.get("/jobs")).text
+        moved = await decide(client, token, delhi, "apply", HTMX)
+        other = (await client.get(f"/jobs/{pune}")).text
+        skipped = await decide(client, token, pune, "skip", HTMX)
+
+    assert titles(listed) == ["Gardener"]
+    assert "Same job in 1 other place" in listed
+    assert f"/jobs/{delhi}" in paths(listed)
+    assert "You chose this one" not in listed
+    assert f'href="/jobs/{pune}"><bdi>&lt;b&gt;Pune&lt;/b&gt;</bdi></a>' in moved.text
+    assert "You chose this one" in other
+    assert "Skipped in every place" in skipped.text

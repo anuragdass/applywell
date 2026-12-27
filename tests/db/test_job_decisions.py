@@ -607,3 +607,84 @@ async def test_a_refresh_does_not_wait_for_a_choice_that_is_being_made(
     assert await state_of(database, account_id, posting_id) == (
         "will_apply" if found.postings else "closed"
     )
+
+
+@pytest.fixture
+async def copies(database: Database, board_id: UUID) -> list[UUID]:
+    await refresh(database, board_id, listing("1", "2", "3"))
+    async with database.unit_of_work() as session:
+        ids = list(
+            await session.scalars(
+                select(JobPostingRecord.id).order_by(JobPostingRecord.external_id)
+            )
+        )
+        await session.execute(
+            update(JobPostingRecord)
+            .where(JobPostingRecord.id.in_(ids[:2]))
+            .values(same_job_id=ids[0])
+        )
+    return ids
+
+
+async def test_a_skip_counts_for_every_copy_and_no_other_job(
+    database: Database, account_id: UUID, copies: list[UUID]
+) -> None:
+    await decide(database, account_id, copies[0], "skip")
+
+    states = [await state_of(database, account_id, posting_id) for posting_id in copies]
+    assert states == ["skipped", "skipped", "undecided"]
+
+    assert await decide(database, account_id, copies[1], "undo") == "undecided"
+    assert await state_of(database, account_id, copies[0]) == "undecided"
+
+
+async def test_a_yes_moves_from_one_copy_to_another_and_is_never_kept_twice(
+    database: Database, account_id: UUID, copies: list[UUID]
+) -> None:
+    await decide(database, account_id, copies[2], "apply")
+    await decide(database, account_id, copies[0], "apply")
+    assert await state_of(database, account_id, copies[1]) == "undecided"
+
+    assert await decide(database, account_id, copies[1], "apply") == "will_apply"
+
+    states = [await state_of(database, account_id, posting_id) for posting_id in copies]
+    assert states == ["undecided", "will_apply", "will_apply"]
+
+
+async def test_a_yes_to_a_closed_copy_leaves_the_earlier_choice(
+    database: Database, account_id: UUID, board_id: UUID, copies: list[UUID]
+) -> None:
+    await decide(database, account_id, copies[0], "apply")
+    async with database.unit_of_work() as session:
+        await session.execute(
+            update(JobPostingRecord)
+            .where(JobPostingRecord.id == copies[1])
+            .values(closed_at=func.now())
+        )
+
+    assert await decide(database, account_id, copies[1], "apply") == "closed"
+    assert await state_of(database, account_id, copies[0]) == "will_apply"
+
+
+async def test_the_later_of_two_choices_counts_when_postings_turn_out_to_be_one_job(
+    database: Database, account_id: UUID, copies: list[UUID]
+) -> None:
+    await decide(database, account_id, copies[2], "skip")
+    await decide(database, account_id, copies[0], "apply")
+    async with database.unit_of_work() as session:
+        await session.execute(update(JobPostingRecord).values(same_job_id=copies[0]))
+
+    assert await state_of(database, account_id, copies[0]) == "will_apply"
+    assert await state_of(database, account_id, copies[1]) == "undecided"
+
+
+async def test_two_copies_chosen_at_once_leave_one_choice(
+    database: Database, account_id: UUID, copies: list[UUID]
+) -> None:
+    async with database.unit_of_work() as session:
+        await record_decision(session, account_id, copies[0], "apply")
+        second = asyncio.create_task(decide(database, account_id, copies[1], "apply"))
+        await eventually(lambda: is_blocked_on_a_lock(database))
+    assert await second == "will_apply"
+
+    assert await state_of(database, account_id, copies[0]) == "undecided"

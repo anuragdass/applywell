@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Annotated, Final
 from urllib.parse import urlencode
@@ -7,12 +8,12 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from starlette.responses import RedirectResponse, Response
 
 from applywell.schemas.job_decisions import DecisionForm, JobState
-from applywell.schemas.open_jobs import JobSummary, JobView
+from applywell.schemas.open_jobs import JobCopy, JobSummary, JobView
 from applywell.services.job_decisions import decide_on_job
 from applywell.services.open_jobs import InvalidCursorError, read_job, read_open_jobs
 from applywell.web.dependencies import Context, CurrentSession
 from applywell.web.errors import error_response
-from applywell.web.job_cards import JobCard, JobList, PublishedDay
+from applywell.web.job_cards import JobCard, JobList, OtherPlace, PublishedDay
 from applywell.web.setup_steps import JOB_PREFERENCES, SETUP_PATH
 from applywell.web.templating import templates
 
@@ -26,13 +27,19 @@ def job_path(job_id: UUID) -> str:
     return f"{JOBS_PATH}/{job_id}"
 
 
-def job_card(job: JobSummary, state: JobState, now: datetime) -> JobCard:
+def job_card(
+    job: JobSummary, state: JobState, other_places: Sequence[JobCopy], now: datetime
+) -> JobCard:
     published = job.published_at
     return JobCard(
         id=job.id,
         title=job.title,
         company=job.company,
         places=job.places,
+        other_places=tuple(
+            OtherPlace(places=copy.places, path=job_path(copy.posting_id), chosen=copy.chosen)
+            for copy in other_places
+        ),
         place_unclear=job.place_unclear,
         workplace=job.workplace,
         published=PublishedDay.seen_from(now, published) if published else None,
@@ -96,7 +103,9 @@ async def show_jobs(
         return RedirectResponse(list_path(view), status_code=303)
     older = page.next_cursor
     jobs = JobList(
-        jobs=tuple(job_card(shown.job, "undecided", now) for shown in page.jobs),
+        jobs=tuple(
+            job_card(shown.job, "undecided", shown.other_places, now) for shown in page.jobs
+        ),
         total=page.total,
         older_path=list_path(view, older) if older else None,
         newest_path=None if cursor is None else list_path(view),
@@ -117,7 +126,7 @@ async def show_jobs(
 
 async def _card_of(context: Context, user: CurrentSession, job_id: UUID) -> JobCard:
     found = await read_job(user.account.id, job_id, database=context.database)
-    return job_card(found.job, found.state, datetime.now(UTC))
+    return job_card(found.job, found.state, found.other_places, datetime.now(UTC))
 
 
 @router.get(JOBS_PATH + "/{job_id}")
