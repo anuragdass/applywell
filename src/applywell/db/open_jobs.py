@@ -37,6 +37,7 @@ from applywell.db.models import (
     JobBoardRecord,
     JobDecisionRecord,
     JobPostingRecord,
+    PostingVerdictRecord,
     SkillMatchRecord,
 )
 from applywell.schemas.job_fit import PostingSignals
@@ -89,17 +90,24 @@ async def read_listing(
         listed = _page_of(_newest(conditions), after=after, limit=limit)
         return await _read(session, job_filter, listed, counts)
     fitting = _fitting(account_id, job_filter, rule)
-    within = _within_reach(fitting.c.minimum_years, rule)
+    kept = and_(_within_reach(fitting.c.minimum_years, rule), ~fitting.c.ruled_out)
     jobs = func.count(distinct(fitting.c.same_job_id))
+    left_out = jobs - jobs.filter(kept)
     counts = (
         select(
-            jobs.filter(within).label("total"),
-            (jobs - jobs.filter(within)).label("left_out"),
+            (left_out if job_filter.left_out else jobs.filter(kept)).label("total"),
+            left_out.label("left_out"),
         )
         .select_from(fitting)
         .subquery("counts")
     )
-    best = _page_of(_best(fitting, rule), after=after, limit=limit)
+    # A job is kept when one of its copies is.
+    shown = (
+        fitting.c.same_job_id.not_in(select(fitting.c.same_job_id).where(kept))
+        if job_filter.left_out
+        else kept
+    )
+    best = _page_of(_best(fitting, rule).where(shown), after=after, limit=limit)
     return await _read(session, job_filter, best, counts)
 
 
@@ -239,7 +247,7 @@ def _best(fitting: CTE, rule: FitRule) -> _Ranked:
         fitting.c.id,
         fitting.c.same_job_id,
         (fitting.c.listed_at + newer_by).label("ranked_at"),
-    ).where(_within_reach(fitting.c.minimum_years, rule))
+    )
 
 
 async def _read(
@@ -248,7 +256,7 @@ async def _read(
     listed: Subquery,
     counts: Subquery,
 ) -> OpenListing:
-    list_name: ListName = "all_jobs" if job_filter.fit is None else "fitting_jobs"
+    list_name = _name_of_list(job_filter)
     result = await session.execute(
         select(
             *_summary_columns(job_filter.markets),
@@ -278,12 +286,18 @@ async def _read(
             if row.id is not None
         ),
         total=rows[0].total,
-        left_out_for_years=rows[0].left_out,
+        left_out=rows[0].left_out,
     )
 
 
+def _name_of_list(job_filter: JobFilter) -> ListName:
+    if job_filter.fit is None:
+        return "all_jobs"
+    return "unfit_jobs" if job_filter.left_out else "fitting_jobs"
+
+
 def _fitting(account_id: UUID, job_filter: JobFilter, rule: FitRule) -> CTE:
-    """The postings that fit by title or by skills, whatever years they ask for."""
+    """The postings that fit by title or by skills, whatever else they ask for."""
     named = _rare_skills_named(account_id, rule)
     read = (
         select(
@@ -293,9 +307,17 @@ def _fitting(account_id: UUID, job_filter: JobFilter, rule: FitRule) -> CTE:
             JobPostingRecord.experience_minimum_years.label("minimum_years"),
             _fits_a_role(rule.roles).label("title_fits"),
             func.coalesce(named.c.skills, 0).label("rare_skills"),
+            func.coalesce(PostingVerdictRecord.ruled_out, false()).label("ruled_out"),
         )
         .join(JobBoardRecord, JobBoardRecord.id == JobPostingRecord.board_id)
         .outerjoin(named, named.c.posting_id == JobPostingRecord.id)
+        .outerjoin(
+            PostingVerdictRecord,
+            and_(
+                PostingVerdictRecord.account_id == account_id,
+                PostingVerdictRecord.text_key == JobPostingRecord.text_key,
+            ),
+        )
         .where(*_open_and_undecided(account_id, job_filter))
         # Without this the filter below would read every title a second time.
         .offset(0)

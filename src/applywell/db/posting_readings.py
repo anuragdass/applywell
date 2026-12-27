@@ -55,6 +55,21 @@ async def unread_postings(
     return tuple(first_with.values())[:limit]
 
 
+async def read_requirements(
+    session: AsyncSession, posting_ids: Sequence[UUID]
+) -> dict[UUID, PostingRequirements]:
+    """Only for the postings whose text has been read."""
+    result = await session.execute(
+        select(JobPostingRecord.id, _READING.requirements)
+        .join(_READING, _READING.text_key == JobPostingRecord.text_key)
+        .where(
+            JobPostingRecord.id == any_(literal(list(posting_ids), ARRAY(Uuid))),
+            _READING.read_at.is_not(None),
+        )
+    )
+    return {row.id: PostingRequirements.model_validate(row.requirements) for row in result}
+
+
 async def claim_posting_reading(
     session: AsyncSession, posting_id: UUID, lease_seconds: float
 ) -> PostingClaim | None:

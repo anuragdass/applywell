@@ -32,12 +32,17 @@ from applywell.schemas.skills import AccountSkills
 from applywell.schemas.time_worked import TimeWorked
 from applywell.services.job_filter import job_filter_for, wanted_roles
 from applywell.services.job_fit import fit_of, fit_rule
+from applywell.services.job_requirements import read_compared_requirements
 from applywell.services.profile import chosen_markets, saved_job_preferences
 from applywell.services.time_worked import time_worked
 
 OPEN_JOBS_PAGE_SIZE: Final = 25
 CURSOR_MAX_LENGTH: Final = 200
-_LIST_OF_VIEW: Final[dict[JobView, ListName]] = {"matching": "fitting_jobs", "all": "all_jobs"}
+_LIST_OF_VIEW: Final[dict[JobView, ListName]] = {
+    "matching": "fitting_jobs",
+    "unfit": "unfit_jobs",
+    "all": "all_jobs",
+}
 _CURSOR_TEXT: Final[TypeAdapter[str]] = TypeAdapter(
     Annotated[
         str,
@@ -67,6 +72,7 @@ class _Person:
     skill_names: Mapping[UUID, str]
     matches: AccountSkills
     worked: TimeWorked
+    today: date
 
     @property
     def can_be_matched(self) -> bool:
@@ -90,6 +96,7 @@ async def _read_person(session: AsyncSession, account_id: UUID, today: date) -> 
         },
         matches=await skill_matches.read_account_skills(session, account_id),
         worked=time_worked(confirmed, today),
+        today=today,
     )
 
 
@@ -101,19 +108,19 @@ async def read_open_jobs(
     today: date,
     database: Database,
 ) -> OpenJobsPage:
-    """The view "matching" holds the jobs that fit the person, the best first."""
+    """The views "matching" and "unfit" start with the best jobs."""
     after = None if cursor is None else _position_in(cursor)
     async with database.consistent_reads() as session:
         person = await _read_person(session, account_id, today)
         shown_view: JobView = view if person.can_be_matched else "all"
         if after is not None and after.list_name != _LIST_OF_VIEW[shown_view]:
             raise InvalidCursorError
-        rule = await _fit_rule_of(session, person) if shown_view == "matching" else None
+        rule = await _fit_rule_of(session, person) if shown_view != "all" else None
         job_filter = await job_filter_for(session, person.markets, person.preferences, fit=rule)
         listing = await open_jobs.read_listing(
             session,
             account_id,
-            job_filter,
+            job_filter.model_copy(update={"left_out": shown_view == "unfit"}),
             after=after,
             limit=OPEN_JOBS_PAGE_SIZE + 1,
         )
@@ -133,7 +140,7 @@ async def read_open_jobs(
             for item in shown
         ),
         total=listing.total,
-        left_out_for_years=listing.left_out_for_years,
+        left_out=listing.left_out,
         next_cursor=_cursor_at(shown[-1].position) if more else None,
         view=shown_view,
         preferences_saved=person.preferences is not None,
@@ -173,10 +180,13 @@ async def _read_fits(
     session: AsyncSession, account_id: UUID, person: _Person, job_ids: Sequence[UUID]
 ) -> dict[UUID, JobFit]:
     signals = await open_jobs.read_signals(session, account_id, job_ids, person.roles)
+    requirements = await read_compared_requirements(
+        session, job_ids, person.confirmed, person.today
+    )
     return {
         job_id: fit_of(
             found, person.roles, person.matches.skills, person.skill_names, person.worked
-        )
+        ).model_copy(update={"requirements": requirements.get(job_id)})
         for job_id, found in signals.items()
     }
 

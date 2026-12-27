@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import Field
 
 from applywell.schemas.experience import NOT_READ, ExperienceModel, ExperienceState
+from applywell.schemas.requirement_fit import AnsweredRequirement
 
 type YearsComparison = Literal["met", "short", "unknown"]
 
@@ -31,9 +32,24 @@ class YearsAsked(ExperienceModel):
     worked_exactly: bool = Field(repr=False)
 
 
+class ComparedRequirement(ExperienceModel):
+    answered: AnsweredRequirement
+    near: tuple[str, ...] = Field(default=(), repr=False)
+    """What the facts that show it, or come near it, are called."""
+
+
+class ReadRequirements(ExperienceModel):
+    """What the AI read in the posting. Names that only its duties use are left out."""
+
+    compared: tuple[ComparedRequirement, ...]
+    partly_read: bool
+
+
 class JobFit(ExperienceModel):
     role: str | None = Field(default=None, repr=False)
     skills: tuple[str, ...] = Field(default=(), repr=False)
     """The confirmed skills the posting names, those that few postings name first."""
     years: YearsAsked | None = None
     years_unclear: bool = False
+    requirements: ReadRequirements | None = None
+    """None while the posting has not been read in full."""
