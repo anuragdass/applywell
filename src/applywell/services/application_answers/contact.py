@@ -1,0 +1,138 @@
+"""Answers that are copied from the account and the profile as they are."""
+
+from collections.abc import Mapping
+from typing import Final
+from uuid import UUID
+
+from applywell.schemas.application_answers import (
+    Answered,
+    AnswerOrigin,
+    AnswerValue,
+    HistoryAnswer,
+    ResumeAnswer,
+    TextAnswer,
+)
+from applywell.schemas.application_forms import Question
+from applywell.schemas.career import Education, Job, Link
+from applywell.schemas.profile import ConfirmedFact, FullName, Phone, Residence
+from applywell.schemas.resume_facts import LinkKind
+from applywell.services.application_answers.applicant import Applicant
+from applywell.services.application_answers.wording import plain_words
+from applywell.services.countries import country_names
+
+_NAMES_OF_LINKS: Final[Mapping[LinkKind, tuple[str, ...]]] = {
+    "linkedin": ("linkedin",),
+    "github": ("github",),
+    "portfolio": ("portfolio", "website", "personal website", "portfolio website"),
+}
+_LINK_LABELS: Final[Mapping[str, LinkKind]] = {
+    f"{name}{ending}": kind
+    for kind, names in _NAMES_OF_LINKS.items()
+    for name in names
+    for ending in ("", " profile", " url", " link", " profile url", " profile link")
+}
+_STANDARD_FIELDS: Final = frozenset(
+    ("first_name", "last_name", "preferred_name", "email", "phone", "location")
+)
+_FIRST_AND_LAST: Final = 2
+
+
+def copy_answer(question: Question, applicant: Applicant) -> Answered | None:
+    match question.kind:
+        case "file":
+            return _resume(question, applicant)
+        case "education_history":
+            return _history(question, applicant, Education)
+        case "employment_history":
+            return _history(question, applicant, Job)
+        case "short_text":
+            return _short_text(question, applicant)
+        case _:
+            return None
+
+
+def is_only_copied(question: Question) -> bool:
+    """Whether the question asks for something the profile either states or does not."""
+    return question.id in _STANDARD_FIELDS or plain_words(question.label) in _LINK_LABELS
+
+
+def _short_text(question: Question, applicant: Applicant) -> Answered | None:
+    match question.id:
+        case "email":
+            return _answered(question, TextAnswer(text=applicant.email), "account")
+        case "first_name":
+            return _part_of_name(question, applicant, 0)
+        case "last_name":
+            return _part_of_name(question, applicant, 1)
+        case "phone":
+            return _phone(question, applicant)
+        case "location":
+            return _residence(question, applicant)
+        case _:
+            return _link(question, applicant)
+
+
+def _part_of_name(question: Question, applicant: Applicant, part: int) -> Answered | None:
+    fact = applicant.single("full_name")
+    if fact is None or not isinstance(fact.value, FullName):
+        return None
+    # Which words of a longer name are the last name is for the person to say.
+    words = fact.value.name.split()
+    if len(words) != _FIRST_AND_LAST:
+        return None
+    return _from_fact(question, fact, words[part])
+
+
+def _phone(question: Question, applicant: Applicant) -> Answered | None:
+    fact = applicant.single("phone")
+    if fact is None or not isinstance(fact.value, Phone):
+        return None
+    return _from_fact(question, fact, fact.value.number)
+
+
+def _residence(question: Question, applicant: Applicant) -> Answered | None:
+    fact = applicant.single("residence")
+    if fact is None or not isinstance(fact.value, Residence):
+        return None
+    return _from_fact(question, fact, f"{fact.value.city}, {country_names()[fact.value.country]}")
+
+
+def _link(question: Question, applicant: Applicant) -> Answered | None:
+    kind = _LINK_LABELS.get(plain_words(question.label))
+    links = [
+        (fact, fact.value)
+        for fact in applicant.facts
+        if isinstance(fact.value, Link) and fact.value.link_kind == kind
+    ]
+    if len(links) != 1:
+        return None
+    [(fact, link)] = links
+    return _from_fact(question, fact, link.url)
+
+
+def _resume(question: Question, applicant: Applicant) -> Answered | None:
+    if question.id != "resume" or applicant.resume_format is None:
+        return None
+    accepted = {name.casefold().lstrip(".") for name in question.accepted_file_types}
+    if accepted and applicant.resume_format not in accepted:
+        return None
+    return _answered(question, ResumeAnswer(), "resume")
+
+
+def _history(
+    question: Question, applicant: Applicant, entry: type[Education | Job]
+) -> Answered | None:
+    fact_ids = tuple(fact.id for fact in applicant.facts if isinstance(fact.value, entry))
+    if not fact_ids:
+        return None
+    return _answered(question, HistoryAnswer(fact_ids=fact_ids), "profile", fact_ids)
+
+
+def _from_fact(question: Question, fact: ConfirmedFact, text: str) -> Answered:
+    return _answered(question, TextAnswer(text=text), "profile", (fact.id,))
+
+
+def _answered(
+    question: Question, value: AnswerValue, origin: AnswerOrigin, fact_ids: tuple[UUID, ...] = ()
+) -> Answered:
+    return Answered(question_id=question.id, value=value, origin=origin, fact_ids=fact_ids)

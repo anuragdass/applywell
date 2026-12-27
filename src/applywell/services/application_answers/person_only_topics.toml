@@ -1,0 +1,51 @@
+# A question that holds one of these phrases is never sent to the model: the person answers it.
+# One phrase too many costs the person an answer, one too few could cost them the truth.
+
+work_permission = [
+    "authori* to work", "citizen*", "cpt", "ead", "eligib* to work", "employment authori*",
+    "entitled to work", "export control*", "green card*", "h 1b", "h1b", "immigration",
+    "legally work", "nationalit*", "opt", "permanent residen*", "permission to work",
+    "permitted to work", "right to work", "security clearance*", "sponsor*", "visa*",
+    "work authori*", "work lawfully", "work legally", "work permission*", "work permit*",
+]
+
+pay = [
+    "bonus*", "compensation", "ctc", "current pay", "day rate", "desired pay", "expected pay",
+    "fixed pay", "hourly rate", "lpa", "ote", "pay expectation*", "pay range", "pay rate",
+    "pay requirement*", "remuneration", "salar*", "wage*",
+]
+
+identity = [
+    "accommodation*", "age", "birthday", "caste", "date of birth", "disab*", "ethnic*",
+    "gender*", "hispanic", "how old", "latin*", "lgbt*", "marital status", "military",
+    "pregnan*", "pronoun*", "race", "racial*", "religio*", "sex", "sexual*", "trans",
+    "transgender", "veteran*", "years of age", "years old",
+]
+
+record = [
+    "arrest*", "background check*", "convict*", "crime*", "criminal*", "debarred",
+    "disciplin* action*", "dismissed", "drug screen*", "drug test*", "felon*", "misdemeanor*",
+    "sanction*", "terminated",
+]
+
+agreement = [
+    "acknowledg*", "agree and", "agree that", "agree to", "agreement*", "arbitrat*", "attest*",
+    "by applying", "by checking", "by clicking", "by continuing", "by selecting", "by signing",
+    "by submitting", "certify", "confidentiality", "consent*", "do you agree", "i accept",
+    "i agree", "i am aware", "i confirm", "i declare", "i have read", "i understand",
+    "if you agree", "non compet*", "non disclosure", "non solicit*", "noncompete*", "opt in",
+    "personal data", "please confirm", "privacy notice*", "privacy polic*",
+    "privacy statement*", "signature*", "sms", "terms and conditions", "terms of",
+    "text messages", "whatsapp",
+]
+
+relationship = [
+    "blood relative*", "conflict* of interest", "familial", "family member*",
+    "government employee*", "government entit*", "government official*", "outside business",
+    "personal relationship*", "related to anyone", "relative", "relatives", "spouse",
+]
+
+document = [
+    "aadhaar", "aadhar", "driver* licen*", "emergency contact*", "home address", "national id*",
+    "pan number", "passport*", "social security", "ssn", "street address",
+]
