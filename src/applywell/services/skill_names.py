@@ -122,7 +122,7 @@ def _readable_items(name: str) -> tuple[str, ...]:
     return items if pieces <= _MOST_PARTS else ()
 
 
-def _holds(words: WordSet, phrase: WordSet) -> bool:
+def holds(words: WordSet, phrase: WordSet) -> bool:
     return any(words[start : start + len(phrase)] == phrase for start in range(len(words)))
 
 
@@ -207,10 +207,10 @@ class Vocabulary:
         others = tuple(
             other
             for other in named
-            if other.skill != main.skill and not _holds(other.said[0], main.said[0])
+            if other.skill != main.skill and not holds(other.said[0], main.said[0])
         )
         # A posting that holds the phrase holds the name inside it: both would count it twice.
-        inside = [other for other in others if _holds(main.said[0], other.said[0])]
+        inside = [other for other in others if holds(main.said[0], other.said[0])]
         if not inside:
             return (main, *others)
         if any(self.is_unmistakable(other.said[0]) for other in inside):
@@ -348,7 +348,7 @@ class Vocabulary:
         names = [
             self.words[rest]
             for rest, _ in _peeled(text, self.around)
-            if _holds(said_in_full, self.words[rest])
+            if holds(said_in_full, self.words[rest])
             and self._is_a_name(rest)
             and not self._is_a_row(self.words[rest])
         ]
