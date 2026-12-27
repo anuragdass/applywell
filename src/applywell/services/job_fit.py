@@ -11,7 +11,7 @@ from applywell.schemas.job_fit import JobFit, PostingSignals, YearsAsked, YearsC
 from applywell.schemas.open_jobs import FitRule, WantedRole
 from applywell.schemas.skills import CountedSkill
 from applywell.schemas.time_worked import TimeWorked
-from applywell.services.time_worked import MONTHS_IN_YEAR
+from applywell.services.time_worked import MONTHS_IN_YEAR, most_years_if_certain
 
 # A skill that more open postings name than this says little about any one of them.
 RARE_SKILL_SHARE: Final = 0.1
@@ -30,7 +30,7 @@ def fit_rule(
     open_postings: int,
     worked: TimeWorked,
 ) -> FitRule:
-    own_years = _most_years_if_certain(worked)
+    own_years = most_years_if_certain(worked)
     return FitRule(
         roles=roles,
         written_skill_of_position=_written_skill_of_position(skills, confirmed, open_postings),
@@ -86,7 +86,7 @@ def _years_asked(signals: PostingSignals, worked: TimeWorked) -> YearsAsked | No
 def _compared(minimum_years: float, worked: TimeWorked) -> YearsComparison:
     if worked.fewest_months >= minimum_years * MONTHS_IN_YEAR:
         return "met"
-    own_years = _most_years_if_certain(worked)
+    own_years = most_years_if_certain(worked)
     return "short" if own_years is not None and own_years < minimum_years else "unknown"
 
 
@@ -120,10 +120,3 @@ def _owner_of_position(
 
 def _is_rare(skill: CountedSkill, open_postings: int) -> bool:
     return skill.open_count is not None and skill.open_count < open_postings * RARE_SKILL_SHARE
-
-
-def _most_years_if_certain(worked: TimeWorked) -> float | None:
-    """None where the person may have worked any time: no job to count, or one without dates."""
-    if worked.uncounted or not worked.counted:
-        return None
-    return worked.most_months / MONTHS_IN_YEAR
