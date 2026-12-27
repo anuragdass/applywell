@@ -1,19 +1,27 @@
 import calendar
 from collections import Counter
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Final, assert_never
 
+from applywell.schemas.career import CareerKind
 from applywell.schemas.check_page import Said
 from applywell.schemas.resume_facts import Doubt, FactPart, LinkKind, PartialDate
 
 CONFIRMED = "Confirmed"
 REMOVED = "Removed"
 CORRECTED = "Saved and confirmed"
+ADDED = "Added and confirmed"
+ALREADY_ON_THE_LIST = "Already on the list:"
+WAITS_ON_THE_LIST = "This is already on the list, waiting for you to confirm it."
+ALL_ON_THE_LIST = "All of these are already on the list."
 SEE_THE_ONE = "See the one you already have"
+SEE_ONE_OF_THEM = "See one of them on the list"
 CORRECT_REASON = (
     "What you save is confirmed. "
     "If your resume is read the same way again, the old wording is not listed again."
 )
+ADD_REASON = "What you add here is confirmed, and used to find jobs and apply for them."
 ALREADY_HAS = "Your profile already has this."
 GONE_WHILE_CORRECTING = (
     "This was removed or changed after you opened this page, so nothing was saved. "
@@ -53,9 +61,27 @@ def said_sentence(said: Said, *, confirmed: int = 0, doubtful: int = 0) -> str:
             sentence = REPEATED
         case Said.CORRECTED:
             sentence = f"{CORRECTED}."
+        case Said.ADDED:
+            sentence = f"{ADDED}."
         case _:
             assert_never(said)
     return sentence
+
+
+def added_sentence(kind: CareerKind, count: int) -> str:
+    return f"{ADDED} {count} {KIND_NOUNS[kind][1]}."
+
+
+def full_sentence(kind: CareerKind, at_most: int, held: int) -> str:
+    many = KIND_NOUNS[kind][1]
+    holds = f"Your profile holds {at_most} {many} at most"
+    room = at_most - held
+    if room > 0:
+        return f"{holds}, so there is room for only {room} more."
+    if room < 0:
+        # A reading is not limited, so more than one may have to go before there is room.
+        return f"{holds} and now has {held}. Remove {1 - room} before you add another."
+    return f"{holds}, and it is full. Remove one you no longer need before you add another."
 
 
 def waiting_sentence(waiting: int) -> str:
@@ -135,8 +161,35 @@ CORRECT_HEADINGS: Final[Mapping[str, str]] = {
     "language": "Correct this language",
     "link": "Correct this link",
 }
+
+
+@dataclass(frozen=True)
+class AddWords:
+    """On the page that adds and on the button that leads to it, and to add one more."""
+
+    heading: str
+    again: str
+
+
+ADD_WORDS: Final[Mapping[CareerKind, AddWords]] = {
+    "job": AddWords("Add a job", "Add another job"),
+    "education": AddWords("Add education", "Add more education"),
+    "skill": AddWords("Add skills", "Add more skills"),
+    "certification": AddWords("Add courses or certificates", "Add more courses or certificates"),
+    "language": AddWords("Add languages", "Add more languages"),
+    "link": AddWords("Add a link", "Add another link"),
+}
 MONTH_NAMES: Final[Mapping[str, str]] = {
     str(month): calendar.month_name[month] for month in range(1, 13)
+}
+
+KIND_NOUNS: Final[Mapping[CareerKind, tuple[str, str]]] = {
+    "job": ("job", "jobs"),
+    "education": ("course of study", "courses of study"),
+    "skill": ("skill", "skills"),
+    "certification": ("course or certificate", "courses or certificates"),
+    "language": ("language", "languages"),
+    "link": ("link", "links"),
 }
 
 # None for what this page does not list.
@@ -147,20 +200,20 @@ UNKEPT_NOUNS: Final[Mapping[FactPart, tuple[str, str] | None]] = {
     FactPart.CITY: None,
     FactPart.COUNTRY: None,
     FactPart.EMPLOYER: ("employer name", "employer names"),
-    FactPart.POSITION: ("job", "jobs"),
+    FactPart.POSITION: KIND_NOUNS["job"],
     FactPart.TITLE: ("job title", "job titles"),
     FactPart.JOB_LOCATION: ("job place", "job places"),
     FactPart.DATES: ("date", "dates"),
     FactPart.HIGHLIGHT: ("point about a job", "points about jobs"),
-    FactPart.EDUCATION: ("course of study", "courses of study"),
+    FactPart.EDUCATION: KIND_NOUNS["education"],
     FactPart.INSTITUTION: ("school or college name", "school or college names"),
     FactPart.DEGREE: ("degree", "degrees"),
     FactPart.FIELD: ("subject", "subjects"),
     FactPart.RESULT: ("grade", "grades"),
-    FactPart.LINK: ("link", "links"),
-    FactPart.SKILL: ("skill", "skills"),
-    FactPart.CERTIFICATION: ("course or certificate", "courses or certificates"),
-    FactPart.LANGUAGE: ("language", "languages"),
+    FactPart.LINK: KIND_NOUNS["link"],
+    FactPart.SKILL: KIND_NOUNS["skill"],
+    FactPart.CERTIFICATION: KIND_NOUNS["certification"],
+    FactPart.LANGUAGE: KIND_NOUNS["language"],
 }
 
 LINK_KIND_WORDS: Final[Mapping[LinkKind, str | None]] = {

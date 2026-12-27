@@ -1,7 +1,10 @@
 """Between a form for work or study as it is typed and the value the profile keeps."""
 
+import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from itertools import islice
 from typing import Final, Literal, assert_never
 
 from pydantic import TypeAdapter, ValidationError
@@ -35,6 +38,7 @@ from applywell.schemas.profile_text import (
     UNSTORABLE_TEXT,
 )
 from applywell.schemas.resume_facts import FIRST_YEAR, LAST_YEAR, PartialDate
+from applywell.services.listed_names import list_places
 from applywell.web.refused_form import TOO_LONG_TYPES, RefusedForm
 from applywell.web.typed_lines import (
     NO_LETTERS,
@@ -48,6 +52,42 @@ from applywell.web.typed_lines import (
 
 type Side = Literal["start", "end"]
 type Errors = dict[str, tuple[str, ...]]
+type NameForm = SkillForm | CertificationForm | LanguageForm
+
+
+@dataclass(frozen=True)
+class NameBox:
+    """The box in which several of a kind are added, one on each line."""
+
+    label: str
+    hint: str
+    subject: str
+    plural: str
+    separators: str = ""
+
+
+_ONE_ON_EACH_LINE: Final = "One on each line."
+_COMMAS_TOO: Final = f"{_ONE_ON_EACH_LINE} Commas separate them too."
+_COMMAS: Final = ",;\u060c"
+# Pasted lists are also parted by a bar, a bullet, a middle dot or a tab.
+_SEPARATORS: Final = _COMMAS + "|\u2022\u00b7\t"
+NAMES_PER_FORM_MAX: Final = 100
+_NAMES_READ_MAX_LENGTH: Final = 2 * NAMES_PER_FORM_MAX * NAME_MAX_LENGTH
+NAME_BOXES: Final[Mapping[str, NameBox]] = {
+    "skill": NameBox("Skills", _COMMAS_TOO, "your skills", "skills", _SEPARATORS),
+    # The name of a course or certificate often has a comma of its own.
+    "certification": NameBox(
+        "Courses and certificates", _ONE_ON_EACH_LINE, "your courses", "courses or certificates"
+    ),
+    "language": NameBox("Languages", _COMMAS_TOO, "your languages", "languages", _SEPARATORS),
+}
+# A dash only marks an item when a space follows, and a number when a space or a letter follows
+# its dot or bracket: "-ism", "3D" and "2.5D" are names.
+_LIST_SIGN: Final = re.compile(
+    r"^(?:[\u00b7\u2022\u2023\u2043\u2219\u25aa\u25cf\u25e6]\s*"
+    r"|(?:[*\-\u2013\u2014]|\d{1,3}[.)])(?:\s+|$)"
+    r"|\d{1,3}[.)](?=[^\W\d_]))"
+)
 
 STILL_THERE: Final = "yes"
 
@@ -105,6 +145,16 @@ def check_career_form(form: CareerForm) -> CareerValue | RefusedForm:
     return RefusedForm({name: errors[name] for name in type(form).model_fields if name in errors})
 
 
+def check_new_entries(form: CareerForm) -> tuple[CareerValue, ...] | RefusedForm:
+    """What a form to add by hand holds: several where its box takes one on each line."""
+    match form:
+        case SkillForm() | CertificationForm() | LanguageForm():
+            return _check_names(form)
+        case _:
+            value = check_career_form(form)
+            return value if isinstance(value, RefusedForm) else (value,)
+
+
 def filled_career_form(value: CareerValue) -> CareerForm:
     match value:
         case Job():
@@ -144,6 +194,52 @@ def filled_career_form(value: CareerValue) -> CareerForm:
             return LinkForm(link_kind=value.link_kind, url=value.url)
         case _:
             assert_never(value)
+
+
+def _check_names(form: NameForm) -> tuple[CareerValue, ...] | RefusedForm:
+    box = NAME_BOXES[form.kind]
+    too_many = f"Enter no more than {NAMES_PER_FORM_MAX} {box.plural} at a time."
+    # Far more than so many names take, so that no more than this is ever split.
+    if len(form.name) > _NAMES_READ_MAX_LENGTH:
+        return _refused_name(too_many)
+    lines = filled_lines(form.name, NAMES_PER_FORM_MAX + 1)
+    names = tuple(islice(_names_on(lines, box.separators), NAMES_PER_FORM_MAX + 1))
+    if len(lines) > NAMES_PER_FORM_MAX or len(names) > NAMES_PER_FORM_MAX:
+        return _refused_name(too_many)
+    if not names:
+        return _refused_name(NO_NAME_GIVEN)
+    values: list[CareerValue] = []
+    refused: list[tuple[Line, str]] = []
+    for name in names:
+        try:
+            values.append(_value(type(form)(name=name.text), {}))
+        except ValidationError as error:
+            refused.append((name, error.errors()[0]["type"]))
+    if refused:
+        longest = _LONGEST_NAME[form.kind]
+        return _refused_name(*_line_messages(box.subject, longest, refused))
+    return tuple(values)
+
+
+def _names_on(lines: Sequence[Line], separators: str) -> Iterator[Line]:
+    """Each name with the number of its line, without the sign that made it an item of a list."""
+    for line in lines:
+        for start, end in list_places(line.text, separators):
+            if name := _without_list_sign(line.text[start:end].strip()):
+                yield Line(line.number, name)
+
+
+def _without_list_sign(name: str) -> str:
+    sign = _LIST_SIGN.match(name)
+    if sign is None:
+        return name
+    rest = name[sign.end() :]
+    # A small letter right after the dot is part of a name, as in "3.js".
+    return name if sign[0].endswith(".") and rest[:1].islower() else rest
+
+
+def _refused_name(*messages: str) -> RefusedForm:
+    return RefusedForm({"name": messages})
 
 
 def _value(form: CareerForm, errors: Errors) -> CareerValue:
@@ -198,25 +294,32 @@ def _points(typed: str, errors: Errors) -> tuple[str, ...]:
 
 
 def _point_messages(lines: Sequence[Line], found: Sequence[ErrorDetails]) -> tuple[str, ...]:
-    """One message for each kind of problem, however many lines have it."""
-    lines_by_problem: dict[Problem, list[Line]] = {}
+    refused: list[tuple[Line, str]] = []
     for error in found:
         match error["type"]:
             case "too_many_points":
                 return (TOO_MANY_POINTS,)
             case "points_too_long":
                 return (POINTS_TOO_LONG,)
-        line = lines[int(error["loc"][0])]
-        lines_by_problem.setdefault(_point_problem(error["type"]), []).append(line)
+        refused.append((lines[int(error["loc"][0])], error["type"]))
+    return _line_messages(_POINTS_SUBJECT, HIGHLIGHT_MAX_LENGTH, refused)
+
+
+def _line_messages(
+    subject: str, longest: int, refused: Sequence[tuple[Line, str]]
+) -> tuple[str, ...]:
+    """One message for each kind of problem, however many lines have it."""
+    lines_by_problem: dict[Problem, list[Line]] = {}
+    for line, error_type in refused:
+        lines_by_problem.setdefault(_line_problem(error_type, longest), []).append(line)
     return tuple(
-        lines_message(_POINTS_SUBJECT, problem, affected)
-        for problem, affected in lines_by_problem.items()
+        lines_message(subject, problem, affected) for problem, affected in lines_by_problem.items()
     )
 
 
-def _point_problem(error_type: str) -> Problem:
+def _line_problem(error_type: str, longest: int) -> Problem:
     if error_type in TOO_LONG_TYPES:
-        return too_long(HIGHLIGHT_MAX_LENGTH)
+        return too_long(longest)
     return UNSAVEABLE if error_type == UNSTORABLE_TEXT else NO_LETTERS
 
 

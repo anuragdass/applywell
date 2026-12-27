@@ -215,7 +215,16 @@ class Link(ProfileModel):
 
 type CareerValue = Job | Education | Skill | Certification | Language | Link
 
-CAREER_KINDS: Final = ("job", "education", "skill", "certification", "language", "link")
+type CareerKind = Literal["job", "education", "skill", "certification", "language", "link"]
+
+CAREER_KINDS: Final[tuple[CareerKind, ...]] = (
+    "job",
+    "education",
+    "skill",
+    "certification",
+    "language",
+    "link",
+)
 
 
 class _TypedForm(BaseModel):

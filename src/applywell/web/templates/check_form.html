@@ -25,7 +25,8 @@
 {% endif %}
 {% call forms.form("career-form", page.action, session_csrf_token, class="panel form", attributes={"novalidate": ""}) %}
   {{ forms.hidden_field("kind", form.kind) }}
-  {{ career.fields(form, errors, months, link_kinds, still_there) }}
+  {% if page.since %}{{ forms.hidden_field("since", page.since) }}{% endif %}
+  {{ career.fields(form, errors, months, link_kinds, still_there, box=page.box) }}
   {% call ui.button_row() %}
   {% if gone_words %}
   {{ ui.button("Back to the list", href=page.back_path, id="form-back") }}

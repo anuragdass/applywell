@@ -3,12 +3,12 @@ from uuid import UUID
 
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import Select, and_, delete, func, literal, or_, select, update
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.db.accounts import require_account
 from applywell.db.models import ProfileFactRecord
-from applywell.schemas.career import CAREER_KINDS
+from applywell.schemas.career import CAREER_KINDS, Education, Job
 from applywell.schemas.profile import (
     SINGLE_VALUE_KINDS,
     ConfirmedFact,
@@ -50,14 +50,57 @@ class UnreadableFactError(Exception):
 
 
 async def list_facts_including_unconfirmed(
-    session: AsyncSession, account_id: UUID
+    session: AsyncSession, account_id: UUID, *, kind: str | None = None
 ) -> tuple[Fact, ...]:
-    records = await session.scalars(
+    facts = (
         select(ProfileFactRecord)
         .where(ProfileFactRecord.account_id == account_id)
         .order_by(ProfileFactRecord.kind, ProfileFactRecord.id)
     )
-    return tuple(_read(Fact, record) for record in records)
+    if kind is not None:
+        facts = facts.where(ProfileFactRecord.kind == kind)
+    return tuple(_read(Fact, record) for record in await session.scalars(facts))
+
+
+async def find_newest_fact_id(session: AsyncSession, account_id: UUID, kind: str) -> UUID | None:
+    return await session.scalar(
+        select(ProfileFactRecord.id)
+        .where(ProfileFactRecord.account_id == account_id, ProfileFactRecord.kind == kind)
+        .order_by(ProfileFactRecord.id.desc())
+        .limit(1)
+    )
+
+
+async def count_facts_of_kind(session: AsyncSession, account_id: UUID, kind: str) -> int:
+    counted = await session.execute(
+        select(func.count())
+        .select_from(ProfileFactRecord)
+        .where(ProfileFactRecord.account_id == account_id, ProfileFactRecord.kind == kind)
+    )
+    return counted.scalar_one()
+
+
+async def find_equal_fact(
+    session: AsyncSession, account_id: UUID, value: Job | Education
+) -> Fact | None:
+    """The newest fact whose value the model reads as equal to this one.
+
+    A stored value may leave out what its model fills in by default.
+    """
+    defaults = _stored_value(type(value).model_construct())
+    stored = literal(defaults, JSONB).concat(ProfileFactRecord.value)
+    record = await session.scalar(
+        select(ProfileFactRecord)
+        .where(
+            ProfileFactRecord.account_id == account_id,
+            ProfileFactRecord.kind == value.kind,
+            func.jsonb_strip_nulls(stored, type_=JSONB)
+            == func.jsonb_strip_nulls(literal(_stored_value(value), JSONB), type_=JSONB),
+        )
+        .order_by(ProfileFactRecord.id.desc())
+        .limit(1)
+    )
+    return None if record is None else _read(Fact, record)
 
 
 async def list_confirmed_facts(
@@ -89,6 +132,18 @@ async def save_user_facts(
     # The order proposals are written in, so that a save and a proposal cannot deadlock.
     for value in sorted(values, key=lambda value: value.kind):
         await save_user_fact(session, account_id, value)
+
+
+async def add_user_facts(
+    session: AsyncSession, account_id: UUID, values: Sequence[FactValue]
+) -> tuple[ConfirmedFact, ...]:
+    """Each is stored as a fact of its own, so none may be of a kind that is kept once."""
+    await require_account(session, account_id)
+    records = await session.scalars(
+        insert(ProfileFactRecord).values(confirmed_at=func.now()).returning(ProfileFactRecord),
+        [_columns(account_id, value, None) for value in values],
+    )
+    return tuple(_read(ConfirmedFact, record) for record in records)
 
 
 async def add_proposed_facts(

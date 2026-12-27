@@ -125,7 +125,11 @@ def test_what_needs_a_look_comes_first_and_only_while_it_waits() -> None:
     assert [item.id for item in page.look_first] == [doubted.id]
     assert [(group.key, [item.id for item in group.items]) for group in page.groups] == [
         ("jobs", [settled.id]),
+        ("education", []),
         ("skills", [certain.id]),
+        ("courses", []),
+        ("languages", []),
+        ("links", []),
     ]
     assert page.groups[0].items[0].doubts == ()
     assert (page.waiting, page.certain, page.doubtful) == (2, 1, 1)
@@ -141,7 +145,7 @@ def test_a_card_names_the_job_and_a_link_shows_its_address() -> None:
         )
     )
 
-    [card], [link] = (group.items for group in page.groups)
+    [card], [link] = (group.items for group in page.groups if group.items)
     assert (card.title, card.spoken_name) == ("Gardener", "Gardener at Orchard Works")
     assert card.lines == ("Orchard Works", "Pune", "No dates")
     assert (link.lines, link.title, link.address) == (

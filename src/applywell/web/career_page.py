@@ -1,8 +1,9 @@
-"""The page with one form for work or study, to correct a fact."""
+"""The page with one form for work or study, to correct a fact or to add one."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final
+from uuid import UUID
 
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError
@@ -10,7 +11,7 @@ from pydantic import TypeAdapter, ValidationError
 from starlette.responses import Response
 
 from applywell.schemas.career import CareerForm
-from applywell.web.career_form import STILL_THERE
+from applywell.web.career_form import STILL_THERE, NameBox
 from applywell.web.check_wording import LINK_KIND_CHOICES, MONTH_NAMES
 from applywell.web.templating import templates
 
@@ -32,6 +33,8 @@ class CareerPage:
     reason: str
     action: str
     back_path: str
+    box: NameBox | None = None
+    since: UUID | None = None
 
 
 @dataclass(frozen=True)

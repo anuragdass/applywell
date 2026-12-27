@@ -3,10 +3,12 @@
 import hashlib
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 from typing import assert_never
 from uuid import UUID
 
 from applywell.schemas.career import (
+    CareerKind,
     CareerValue,
     Certification,
     Education,
@@ -20,6 +22,7 @@ from applywell.schemas.check_page import NO_RESUME, ShownState
 from applywell.schemas.profile import Fact
 from applywell.schemas.resume_facts import PartialDate
 from applywell.web.check_wording import (
+    ADD_WORDS,
     DOUBT_SENTENCES,
     LINK_KIND_WORDS,
     period_words,
@@ -40,6 +43,8 @@ class Item:
     address: str | None = field(default=None, repr=False)
     evidence: str | None = field(default=None, repr=False)
     doubts: tuple[str, ...] = ()
+    # When the person stated it: what one form added was stated at the same moment.
+    stated_at: datetime | None = None
 
     @property
     def element_id(self) -> str:
@@ -52,9 +57,16 @@ class Item:
 
 @dataclass(frozen=True)
 class Group:
+    """One kind of fact. It is listed also when empty, for it can be added to."""
+
     key: str
     heading: str
+    kind: CareerKind
     items: tuple[Item, ...]
+
+    @property
+    def add_words(self) -> str:
+        return ADD_WORDS[self.kind].heading
 
 
 @dataclass(frozen=True)
@@ -78,6 +90,12 @@ class CheckPage:
 
     def find(self, fact_id: UUID) -> Item | None:
         return next((item for item in self.items if item.id == fact_id), None)
+
+    def group_of(self, fact_id: UUID) -> Group | None:
+        return next(
+            (group for group in self.groups if any(item.id == fact_id for item in group.items)),
+            None,
+        )
 
     def neighbour_of(self, fact_id: UUID) -> UUID | None:
         """The one after it, else the one before it."""
@@ -116,25 +134,24 @@ def _ordinal(date: PartialDate | None) -> int:
 
 
 def check_page(view: CareerFacts) -> CheckPage:
-    grouped = (
-        ("jobs", "Jobs", latest_first(view.jobs)),
-        ("education", "Education", latest_first(view.education)),
-        ("skills", "Skills", view.skills),
-        ("courses", "Courses and certificates", view.certifications),
-        ("languages", "Languages", view.languages),
-        ("links", "Links", view.links),
+    grouped: tuple[tuple[str, str, CareerKind, Sequence[Fact]], ...] = (
+        ("jobs", "Jobs", "job", latest_first(view.jobs)),
+        ("education", "Education", "education", latest_first(view.education)),
+        ("skills", "Skills", "skill", view.skills),
+        ("courses", "Courses and certificates", "certification", view.certifications),
+        ("languages", "Languages", "language", view.languages),
+        ("links", "Links", "link", view.links),
     )
     look_first: list[Item] = []
     groups: list[Group] = []
     every: list[UUID] = []
-    for key, heading, facts in grouped:
+    for key, heading, kind, facts in grouped:
         items: list[Item] = []
         for fact in facts:
             every.append(fact.id)
             doubtful = fact.confirmed_at is None and bool(fact.doubts)
             (look_first if doubtful else items).append(item_of(fact))
-        if items:
-            groups.append(Group(key, heading, tuple(items)))
+        groups.append(Group(key, heading, kind, tuple(items)))
     return CheckPage(
         look_first=tuple(look_first),
         groups=tuple(groups),
@@ -158,7 +175,12 @@ def item_of(fact: Fact) -> Item:
         raise NotACareerFactError
     confirmed = fact.confirmed_at is not None
     doubts = () if confirmed else tuple(DOUBT_SENTENCES[doubt] for doubt in fact.doubts)
-    return replace(_shown(fact.id, value, confirmed), evidence=fact.evidence, doubts=doubts)
+    return replace(
+        _shown(fact.id, value, confirmed),
+        evidence=fact.evidence,
+        doubts=doubts,
+        stated_at=fact.created_at if fact.source == "user" else None,
+    )
 
 
 def _shown(fact_id: UUID, value: CareerValue, confirmed: bool) -> Item:

@@ -1,7 +1,9 @@
 {% import "macros/forms.html" as forms %}
 
-{% macro fields(form, errors, months, link_kinds, still_there) %}
-{% if form.kind == "job" %}
+{% macro fields(form, errors, months, link_kinds, still_there, box=none) %}
+{% if box %}
+  {{ forms.long_text("name", box.label, value=form.name, rows=8, errors=errors.get("name", ()), hint=box.hint) }}
+{% elif form.kind == "job" %}
   {{ _line(form, errors, "title", "Job title", optional=true, hint="A job needs a title or an employer.") }}
   {{ _line(form, errors, "employer", "Employer", optional=true) }}
   {{ _line(form, errors, "location", "Place", optional=true) }}

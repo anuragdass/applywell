@@ -1625,6 +1625,10 @@ html:not(.can-upload) .file[data-view="empty"]:not([data-state]) .file__body {
   border-bottom: var(--border);
 }
 
+.facts + .button-row {
+  margin-top: var(--space-3);
+}
+
 .fact {
   display: flex;
   flex-direction: column;

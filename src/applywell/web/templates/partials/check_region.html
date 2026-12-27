@@ -12,19 +12,11 @@
     </ul>
   </section>
   {% endif %}
-  {% for group in page.groups %}
-  <section aria-labelledby="{{ group.key }}-heading">
-    <h2 class="section-title" id="{{ group.key }}-heading">{{ group.heading }}</h2>
-    <ul class="facts" role="list">
-      {% for item in group.items %}{{ facts.fact(item, session_csrf_token, check_path, said=said) }}{% endfor %}
-    </ul>
-  </section>
-  {% endfor %}
   {% else %}
   {% if said %}{{ facts.message(said) }}{% endif %}
   <div class="panel" id="check-empty" tabindex="-1">
     {% if page.state == "none" %}
-    {% call ui.empty_state("inbox", "There is nothing to check yet", "Add your resume, and what is read from it will be listed here.") %}
+    {% call ui.empty_state("inbox", "There is nothing to check yet", "Add your resume, and what is read from it will be listed here. You can also add things yourself, below.") %}
       {{ ui.button("Add your resume", href=resume_path, id="check-resume") }}
     {% endcall %}
     {% elif page.state in ("waiting", "being_read") %}
@@ -38,10 +30,21 @@
       {{ ui.button("Go to your resume", href=resume_path, id="check-resume") }}
     {% endcall %}
     {% else %}
-    {% call ui.empty_state("inbox", "No jobs, education or skills are listed here", "To list them, your resume has to be read again.") %}
+    {% call ui.empty_state("inbox", "No jobs, education or skills are listed here", "To list them, your resume has to be read again. You can also add them yourself, below.") %}
       {{ ui.button("Go to your resume", href=resume_path, id="check-resume") }}
     {% endcall %}
     {% endif %}
   </div>
   {% endif %}
+  {% for group in page.groups %}
+  <section aria-labelledby="{{ group.key }}-heading">
+    <h2 class="section-title" id="{{ group.key }}-heading">{{ group.heading }}</h2>
+    {% if group.items %}
+    <ul class="facts" role="list">
+      {% for item in group.items %}{{ facts.fact(item, session_csrf_token, check_path, said=said, already_words=already_words) }}{% endfor %}
+    </ul>
+    {% endif %}
+    {% call ui.button_row() %}{{ ui.button(group.add_words, variant="secondary", href=check_path ~ "/add/" ~ group.kind, id="add-" ~ group.kind) }}{% endcall %}
+  </section>
+  {% endfor %}
 </div>

@@ -12,10 +12,12 @@
 <h2 class="section-title" id="look-first-heading"{% if out_of_band %} hx-swap-oob="true"{% endif %}>{{ "Look at these first" if doubtful else "You have looked at these" }}</h2>
 {% endmacro %}
 
-{% macro message(said, id="said") %}
+{% macro message(said, already_words="", id="said") %}
 <div class="fact-said" id="{{ id }}" tabindex="-1" data-focus>
-  {% set words %}{% if said.name %}{{ said.lead }} <bdi>{{ said.name }}</bdi>. {% endif %}{{ said.words }}{% endset %}
-  {{ ui.notice(words|trim, tone="info" if said.said in ("confirmed", "confirmed_at_once", "removed", "corrected") else "warning") }}
+  {% set words %}{% if said.name %}{{ said.lead }} <bdi>{{ said.name }}</bdi>. {% endif %}{{ said.words }}
+    {%- if said.already %} {{ already_words }} {% for item in said.already %}<a class="link" href="#{{ item.element_id }}"><bdi>{{ item.spoken_name }}</bdi></a>{{ ", " if not loop.last }}{% endfor %}{{ " and others" if said.more_already }}.{% endif %}
+    {%- if said.again %} {{ ui.link(said.again[0], said.again[1], attributes={"id": "add-again"}) }}{% endif %}{% endset %}
+  {{ ui.notice(words|trim, tone="info" if said.said in ("confirmed", "confirmed_at_once", "removed", "corrected", "added") else "warning") }}
 </div>
 {% endmacro %}
 
@@ -41,8 +43,8 @@
 </section>
 {% endmacro %}
 
-{% macro fact(item, csrf_token, check_path, said=none, problem=none, landing=false, show_kind=false) %}
-{% if said and said.at == item.id %}<li>{{ message(said) }}</li>{% endif %}
+{% macro fact(item, csrf_token, check_path, said=none, problem=none, landing=false, show_kind=false, already_words="") %}
+{% if said and said.at == item.id %}<li>{{ message(said, already_words) }}</li>{% endif %}
 <li class="fact{% if item.card %} fact--card{% endif %}" id="{{ item.element_id }}">
   {% if show_kind and item.kind %}<p class="fact__kind">{{ item.kind }}</p>{% endif %}
   <div class="fact__head">

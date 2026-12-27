@@ -9,6 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from applywell.schemas.stored_resumes import ResumeState
 
 DIGEST_LENGTH: Final = 64
+# What was already there is named up to here, and the rest only said to exist.
+ALREADY_NAMED_MAX: Final = 3
 NO_RESUME: Final = "none"
 
 type ShownState = ResumeState | Literal["none"]
@@ -23,6 +25,7 @@ class Said(StrEnum):
     REMOVED = "removed"
     REPEATED = "repeated"
     CORRECTED = "corrected"
+    ADDED = "added"
 
 
 class _Query(BaseModel):
@@ -35,6 +38,8 @@ class CheckQuery(_Query):
     said: Said | None = None
     of: UUID | None = None
     at: UUID | None = None
+    had: tuple[UUID, ...] = Field(default=(), max_length=ALREADY_NAMED_MAX)
+    more: bool = False
 
 
 class NewsQuery(_Query):
