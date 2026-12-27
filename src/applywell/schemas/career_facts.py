@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, PositiveInt
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 
 from applywell.schemas.profile import Fact
 from applywell.schemas.resume_facts import FactPart
@@ -41,11 +41,3 @@ class CareerFacts(BaseModel):
             *self.languages,
             *self.links,
         )
-
-
-class CertainConfirmation(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    confirmed: NonNegativeInt
-    doubted: NonNegativeInt
-    gone: NonNegativeInt
