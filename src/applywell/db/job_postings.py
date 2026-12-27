@@ -6,6 +6,7 @@ from uuid import UUID
 
 from sqlalchemy import (
     Float,
+    RowMapping,
     String,
     Uuid,
     all_,
@@ -49,6 +50,11 @@ _CONTENT = (
     JobPostingRecord.url,
     JobPostingRecord.source_published_at,
     JobPostingRecord.source_updated_at,
+)
+_TRAITS = (
+    JobPostingRecord.stated_levels,
+    JobPostingRecord.stated_workplaces,
+    JobPostingRecord.stated_cities,
 )
 _ALREADY_STORED = "this job board is already stored"
 
@@ -295,7 +301,13 @@ async def _save_postings(
         JobPostingRecord.external_id == any_(external_ids),
     )
     result = await session.execute(
-        select(JobPostingRecord.external_id, JobPostingRecord.closed_at, *_CONTENT).where(*these)
+        select(
+            JobPostingRecord.id,
+            JobPostingRecord.external_id,
+            JobPostingRecord.closed_at,
+            *_CONTENT,
+            *_TRAITS,
+        ).where(*these)
     )
     stored = {row.external_id: row._mapping for row in result}
     reopened = sum(row["closed_at"] is not None for row in stored.values())
@@ -321,6 +333,7 @@ async def _save_postings(
         )
     await _correct_places(session, read, postings)
     await _correct_experience(session, read, postings)
+    await _correct_traits(session, rows, stored)
     await session.execute(
         update(JobPostingRecord)
         .where(*these, JobPostingRecord.last_seen_at < read.started_at)
@@ -401,6 +414,21 @@ async def _correct_experience(
     )
 
 
+async def _correct_traits(
+    session: AsyncSession,
+    rows: Sequence[Mapping[str, object]],
+    stored: Mapping[str, RowMapping],
+) -> None:
+    corrected = [
+        {"id": old["id"], **{column.key: row[column.key] for column in _TRAITS}}
+        for row in rows
+        if (old := stored.get(str(row["external_id"]))) is not None
+        and any(row[column.key] != old[column.key] for column in _TRAITS)
+    ]
+    if corrected:
+        await session.execute(update(JobPostingRecord), corrected)
+
+
 async def _store_same_jobs(
     session: AsyncSession, read: BoardRead, same_jobs: Mapping[str, UUID]
 ) -> None:
@@ -426,7 +454,7 @@ async def _store_same_jobs(
 
 
 def _row(read: BoardRead, read_posting: ReadPosting) -> dict[str, object]:
-    posting = read_posting.posting
+    posting, traits = read_posting.posting, read_posting.traits
     return {
         "board_id": read.board.id,
         "external_id": posting.external_id,
@@ -440,6 +468,9 @@ def _row(read: BoardRead, read_posting: ReadPosting) -> dict[str, object]:
         "experience_state": read_posting.experience.state,
         "experience_minimum_years": read_posting.experience.minimum_years,
         "experience_evidence": read_posting.experience.evidence,
+        "stated_levels": list(traits.levels),
+        "stated_workplaces": list(traits.workplaces),
+        "stated_cities": None if traits.cities is None else list(traits.cities),
         "url": str(posting.url),
         "source_published_at": posting.published_at,
         "source_updated_at": posting.updated_at,

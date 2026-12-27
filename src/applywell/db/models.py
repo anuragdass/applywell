@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from datetime import datetime
 from uuid import UUID
 from zlib import crc32
@@ -37,7 +38,9 @@ from applywell.schemas.experience import (
     MOST_YEARS,
     NOT_READ,
 )
+from applywell.schemas.jobs import WORKPLACES
 from applywell.schemas.profile import (
+    LEVELS,
     MARKETS,
     SINGLE_VALUE_KINDS,
     SKIPPABLE_KINDS,
@@ -261,15 +264,21 @@ _PUBLICATION_BELIEVED = column("source_published_at") <= column("last_seen_at")
 _STORED_EXPERIENCE_STATES = (NOT_READ, *EXPERIENCE_STATES)
 
 
+def _only_known(name: str, known: Sequence[str]) -> CheckConstraint:
+    # Autogenerate compares names only, so the name has to change when the known values do.
+    return CheckConstraint(
+        column(name, ARRAY(Text)).contained_by(list(known)),
+        name=f"known_{name}_{crc32(' '.join(sorted(known)).encode()):08x}",
+    )
+
+
 class JobPostingRecord(Base):
     __tablename__ = "job_postings"
     __table_args__ = (
         UniqueConstraint("board_id", "external_id"),
-        # Autogenerate compares names only, so the name has to change when the markets do.
-        CheckConstraint(
-            column("markets", ARRAY(Text)).contained_by(list(MARKETS)),
-            name=f"known_markets_{crc32(' '.join(sorted(MARKETS)).encode()):08x}",
-        ),
+        _only_known("markets", MARKETS),
+        _only_known("stated_levels", LEVELS),
+        _only_known("stated_workplaces", WORKPLACES),
         CheckConstraint(
             column("experience_state").in_(_STORED_EXPERIENCE_STATES),
             name="known_experience_state_"
@@ -344,6 +353,9 @@ class JobPostingRecord(Base):
     experience_state: Mapped[str] = mapped_column(String(11), server_default=NOT_READ)
     experience_minimum_years: Mapped[float | None]
     experience_evidence: Mapped[str | None] = mapped_column(String(EVIDENCE_LENGTH))
+    stated_levels: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
+    stated_workplaces: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
+    stated_cities: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
     url: Mapped[str] = mapped_column(Text)
     same_job_id: Mapped[UUID] = mapped_column(server_default=func.uuidv7(), index=True)
     source_published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -14,6 +14,7 @@ from pydantic import (
 
 from applywell.schemas.experience import PostingExperience
 from applywell.schemas.job_places import JobPlaces
+from applywell.schemas.job_traits import JobTraits
 from applywell.schemas.jobs import BoardName, JobPosting, Platform, RejectedPosting
 from applywell.schemas.lever import LeverRegion
 
@@ -63,6 +64,7 @@ class ReadPosting(JobBoardModel):
     posting: JobPosting
     places: JobPlaces
     experience: PostingExperience
+    traits: JobTraits
 
 
 class ReadListing(JobBoardModel):

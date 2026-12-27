@@ -4,21 +4,26 @@ from itertools import batched
 
 from applywell.schemas.experience import PostingExperience
 from applywell.schemas.job_boards import ReadListing, ReadPosting
-from applywell.schemas.jobs import BoardListing
+from applywell.schemas.job_traits import JobTraits
+from applywell.schemas.jobs import BoardListing, JobPosting, Workplace
 from applywell.services.experience_asked import read_experience_asked
 from applywell.services.job_places import read_job_places
+from applywell.services.job_traits import read_job_traits
 
 # A thread cannot be stopped, so a cancelled reading ends only between two of these.
-_PLACES_PER_THREAD_CALL = 100
+_TITLES_AND_PLACES_PER_THREAD_CALL = 100
 # Fewer than of places: one hostile description takes about half a second to read.
 _DESCRIPTIONS_PER_THREAD_CALL = 10
 
 
-async def read_places_and_experience(listing: BoardListing) -> ReadListing:
+async def read_listing_details(listing: BoardListing) -> ReadListing:
     places = await read_once_each(
         (posting.locations for posting in listing.postings),
         read_job_places,
-        _PLACES_PER_THREAD_CALL,
+        _TITLES_AND_PLACES_PER_THREAD_CALL,
+    )
+    traits = await read_once_each(
+        map(_traits_key, listing.postings), _read_traits, _TITLES_AND_PLACES_PER_THREAD_CALL
     )
     asked = await read_once_each(
         ((posting.title, posting.description) for posting in listing.postings),
@@ -31,11 +36,23 @@ async def read_places_and_experience(listing: BoardListing) -> ReadListing:
                 posting=posting,
                 places=places[posting.locations],
                 experience=asked[posting.title, posting.description],
+                traits=traits[_traits_key(posting)],
             )
             for posting in listing.postings
         ),
         rejected=listing.rejected,
     )
+
+
+type _TraitsKey = tuple[str, tuple[str, ...], Workplace | None]
+
+
+def _traits_key(posting: JobPosting) -> _TraitsKey:
+    return posting.title, posting.locations, posting.workplace
+
+
+def _read_traits(key: _TraitsKey) -> JobTraits:
+    return read_job_traits(*key)
 
 
 def _read_experience(title_and_description: tuple[str, str]) -> PostingExperience:

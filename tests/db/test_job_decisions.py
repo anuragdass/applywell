@@ -27,7 +27,7 @@ from applywell.schemas.job_boards import JobBoardAddress
 from applywell.schemas.job_decisions import DecisionAction, JobState
 from applywell.schemas.jobs import BoardListing, JobPosting
 from applywell.services.job_decisions import decide_on_job
-from applywell.services.listing_reading import read_places_and_experience
+from applywell.services.listing_reading import read_listing_details
 from tests.conftest import add_account, delete_account, eventually, is_blocked_on_a_lock
 
 
@@ -54,7 +54,7 @@ def listing(*external_ids: str, title: str = "Gardener") -> BoardListing:
 
 
 async def refresh(database: Database, board_id: UUID, found: BoardListing) -> None:
-    listing_with_readings = await read_places_and_experience(found)
+    listing_with_readings = await read_listing_details(found)
     async with database.unit_of_work() as session:
         read = await start_board_read(session, board_id)
     async with database.unit_of_work() as session:
@@ -304,8 +304,8 @@ async def test_a_yes_given_before_the_closing_is_saved_does_not_outlive_the_reop
     database: Database, account_id: UUID, board_id: UUID, posting_id: UUID
 ) -> None:
     closing, reopening = (
-        await read_places_and_experience(listing()),
-        await read_places_and_experience(listing("1")),
+        await read_listing_details(listing()),
+        await read_listing_details(listing("1")),
     )
     async with database.unit_of_work() as session:
         closing_read = await start_board_read(session, board_id)
@@ -324,8 +324,8 @@ async def test_a_yes_given_while_the_reopening_waits_for_the_closing_is_asked_ag
     database: Database, account_id: UUID, board_id: UUID, posting_id: UUID
 ) -> None:
     closing, reopening = (
-        await read_places_and_experience(listing()),
-        await read_places_and_experience(listing("1")),
+        await read_listing_details(listing()),
+        await read_listing_details(listing("1")),
     )
     async with database.unit_of_work() as session:
         closing_read = await start_board_read(session, board_id)
@@ -363,7 +363,7 @@ async def test_a_job_is_closed_to_a_choice_until_its_reopening_is_saved(
     await decide(database, account_id, posting_id, "apply")
     chosen = await stored(database)
     await refresh(database, board_id, listing())
-    listing_with_readings = await read_places_and_experience(listing("1"))
+    listing_with_readings = await read_listing_details(listing("1"))
 
     async with database.unit_of_work() as session:
         await save_listing(
@@ -600,7 +600,7 @@ async def test_a_choice_does_not_wait_for_a_refresh_that_is_saving(
     action: DecisionAction,
 ) -> None:
     posting_id = await only_posting(database)
-    listing_with_readings = await read_places_and_experience(found)
+    listing_with_readings = await read_listing_details(found)
     async with database.unit_of_work() as session:
         await save_listing(
             session, await start_board_read(session, board_id), listing_with_readings
