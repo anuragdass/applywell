@@ -550,6 +550,6 @@ async def test_a_job_in_two_places_is_one_card_that_leads_to_the_other(
     assert "Same job in 1 other place" in listed
     assert f"/jobs/{delhi}" in paths(listed)
     assert "You chose this one" not in listed
-    assert f'href="/jobs/{pune}"><bdi>&lt;b&gt;Pune&lt;/b&gt;</bdi></a>' in moved.text
+    assert f'href="/jobs/{pune}"><span><bdi>&lt;b&gt;Pune&lt;/b&gt;</bdi></span></a>' in moved.text
     assert "You chose this one" in other
     assert "Skipped in every place" in skipped.text

@@ -1,7 +1,7 @@
 from collections.abc import Awaitable, Callable
 from itertools import product
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from playwright.async_api import Browser, Locator, Page, Route, expect
@@ -15,6 +15,7 @@ from applywell.services.job_decisions import decide_on_job
 from applywell.services.profile import save_job_preferences
 from applywell.web.routes import jobs
 from tests.conftest import eventually
+from tests.services.test_open_jobs import Job, add_board, add_job, days_before
 from tests.web.conftest import (
     EMAIL,
     RECORD_PRESSES_SENT,
@@ -24,6 +25,7 @@ from tests.web.conftest import (
     the_answer_has_arrived,
 )
 from tests.web.test_browser import fill_access_form
+from tests.web.test_check_browser import SMALL_TARGETS
 from tests.web.test_jobs import PREFERENCES, add_jobs
 
 SIDEWAYS_OVERFLOW = "document.documentElement.scrollWidth - document.documentElement.clientWidth"
@@ -163,6 +165,67 @@ async def test_the_pages_never_scroll_sideways(
     assert await page.evaluate(SIDEWAYS_OVERFLOW) == 0
     await page.goto(f"{quiet_app.url}/jobs/{job_ids[0]}")
     assert await page.evaluate(SIDEWAYS_OVERFLOW) == 0
+
+
+async def one_job_in(database: Database, *places: tuple[str, ...]) -> list[UUID]:
+    board_id = await add_board(database, "board", "Example Orchard")
+    same_job = uuid4()
+    return [
+        await add_job(
+            database,
+            board_id,
+            "Gardener",
+            Job(markets=("india",), published=days_before(age), same_job=same_job, places=place),
+        )
+        for age, place in enumerate(places)
+    ]
+
+
+async def test_another_place_of_a_job_is_opened_and_chosen_with_the_keyboard(
+    chromium: Browser, quiet_app: RunningApp, database: Database
+) -> None:
+    await quiet_app.complete_setup(EMAIL)
+    first, second, _ = await one_job_in(database, ("Pune",), ("Nashik", "Remote"), ())
+    page = await open_jobs_page(chromium, quiet_app)
+    await expect(page.get_by_role("heading", level=3)).to_have_count(1)
+    other = page.get_by_role("link", name="Nashik or Remote")
+    await expect(other).to_be_hidden()
+
+    await page.locator("summary", has_text="Same job in 2 other places").press("Enter")
+    await expect(page.get_by_role("link", name="Place not given")).to_be_visible()
+    assert await other.inner_text() == "Nashik or Remote"
+    await other.press("Enter")
+    await expect(page).to_have_url(f"{quiet_app.url}/jobs/{second}")
+    await page.get_by_role("button", name=f"Apply for me as {name('Gardener')}").press("Enter")
+    await expect(page.locator(".job")).to_contain_text("Saved: you want to apply")
+
+    await page.goto(f"{quiet_app.url}/jobs/{first}")
+    await page.get_by_text("Same job in 2 other places").click()
+    chosen = page.locator(".job__copies li").filter(has=other)
+    await expect(chosen).to_contain_text("You chose this one")
+    await page.goto(f"{quiet_app.url}/jobs")
+    await expect(page.get_by_role("heading", level=3)).to_have_count(0)
+
+
+@pytest.mark.parametrize(
+    ("width", "text_size"), [(320, "100%"), (768, "100%"), (1440, "100%"), (320, "200%")]
+)
+async def test_the_other_places_fit_every_width(
+    chromium: Browser, quiet_app: RunningApp, database: Database, width: int, text_size: str
+) -> None:
+    await quiet_app.complete_setup(EMAIL)
+    await one_job_in(database, ("Pune",), ("Thiruvananthapuram" * 5, "Remote"), ("مدينة",))
+    page = await open_jobs_page(chromium, quiet_app)
+    await page.get_by_text("Same job in 2 other places").click()
+    await page.set_viewport_size({"width": width, "height": 800})
+    await page.evaluate("size => document.documentElement.style.fontSize = size", text_size)
+
+    assert await page.evaluate(SIDEWAYS_OVERFLOW) == 0
+    assert await page.evaluate(SMALL_TARGETS) == []
+    for link in await page.locator(".job__copies .link").all():
+        box = await link.bounding_box()
+        assert box
+        assert box["height"] >= 44
 
 
 def stored(database: Database) -> Callable[[], Awaitable[str | None]]:

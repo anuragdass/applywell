@@ -127,7 +127,7 @@
 {% call ui.disclosure("Same job in " ~ job.other_places|length ~ " other place" ~ ("s" if job.other_places|length != 1)) %}
   <ul class="job__copies" role="list">
     {% for other in job.other_places %}
-    <li><a class="link" href="{{ other.path }}">{% if other.places %}{% for place in other.places %}<bdi>{{ place }}</bdi>{{ " or " if not loop.last }}{% endfor %}{% else %}Place not given{% endif %}</a>{% if other.chosen %} <span>You chose this one</span>{% endif %}</li>
+    <li><a class="link" href="{{ other.path }}"><span>{% if other.places %}{% for place in other.places %}<bdi>{{ place }}</bdi>{{ " or " if not loop.last }}{% endfor %}{% else %}Place not given{% endif %}</span></a>{% if other.chosen %} <span>You chose this one</span>{% endif %}</li>
     {% endfor %}
   </ul>
 {% endcall %}
