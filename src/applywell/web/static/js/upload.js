@@ -153,6 +153,9 @@ async function isReadable(file) {
 }
 
 async function reportFailure(box, file, arrived) {
+  if (!box.isConnected) {
+    return;
+  }
   if (file && !(await isReadable(file))) {
     refuse(box, file, "The file was changed or moved after you chose it.");
     return;
