@@ -14,18 +14,31 @@ _MARKET_COUNTRIES: dict[str, Market] = {
 
 
 def read_job_places(locations: tuple[str, ...]) -> JobPlaces:
-    countries: set[str] = set()
-    unplaced = not locations
-    for text in dict.fromkeys(locations):
-        found = tuple(_countries_or_unplaced(text))
-        countries.update(country for country in found if country is not None)
-        unplaced = unplaced or not found or None in found
+    countries, unplaced = _read_countries(locations)
     return JobPlaces(
         markets=frozenset(
             market for country, market in _MARKET_COUNTRIES.items() if country in countries
         ),
         has_unplaced_text=unplaced,
     )
+
+
+def read_only_market(locations: tuple[str, ...]) -> Market | None:
+    """The market of a job that is certain to be in that one country and in no other."""
+    countries, unplaced = _read_countries(locations)
+    if unplaced or len(countries) != 1:
+        return None
+    return _MARKET_COUNTRIES.get(next(iter(countries)))
+
+
+def _read_countries(locations: tuple[str, ...]) -> tuple[frozenset[str], bool]:
+    countries: set[str] = set()
+    unplaced = not locations
+    for text in dict.fromkeys(locations):
+        found = tuple(_countries_or_unplaced(text))
+        countries.update(country for country in found if country is not None)
+        unplaced = unplaced or not found or None in found
+    return frozenset(countries), unplaced
 
 
 def _countries_or_unplaced(text: str) -> Iterator[str | None]:
