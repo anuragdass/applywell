@@ -1960,6 +1960,12 @@ html:not(.can-upload) .file[data-view="empty"]:not([data-state]) .file__body {
   overflow-wrap: anywhere;
 }
 
+.reason__quote {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-muted);
+  font: var(--type-small);
+}
+
 .job__decision .notice {
   margin-bottom: var(--space-3);
 }

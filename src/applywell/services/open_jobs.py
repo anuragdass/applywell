@@ -1,5 +1,6 @@
 from base64 import urlsafe_b64decode, urlsafe_b64encode
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date
 from typing import Annotated, Final
 from uuid import UUID
@@ -12,22 +13,24 @@ from applywell.db.accounts import require_existing_account
 from applywell.db.connection import Database
 from applywell.db.job_decisions import JobNotFoundError
 from applywell.schemas.career import Skill
+from applywell.schemas.job_fit import JobFit
 from applywell.schemas.open_jobs import (
     AccountJob,
     JobCopy,
     JobSummary,
     JobView,
-    ListedJob,
     ListName,
     OpenJobsPage,
     OpenJobsPosition,
     ShownJob,
     SkillSearchState,
+    WantedRole,
 )
-from applywell.schemas.profile import ConfirmedFact, Market
+from applywell.schemas.profile import ConfirmedFact, JobPreferences, Market
 from applywell.schemas.skills import AccountSkills
-from applywell.services.job_filter import job_filter_for, role_terms
-from applywell.services.job_fit import fit_rule
+from applywell.schemas.time_worked import TimeWorked
+from applywell.services.job_filter import job_filter_for, wanted_roles
+from applywell.services.job_fit import fit_of, fit_rule
 from applywell.services.profile import chosen_markets, saved_job_preferences
 from applywell.services.time_worked import time_worked
 
@@ -52,6 +55,39 @@ class NoMarketsChosenError(Exception):
         super().__init__("the account has not chosen its countries")
 
 
+@dataclass(frozen=True)
+class _Person:
+    """What the jobs are set against."""
+
+    confirmed: tuple[ConfirmedFact, ...]
+    markets: tuple[Market, ...]
+    preferences: JobPreferences | None
+    roles: tuple[WantedRole, ...]
+    skill_names: Mapping[UUID, str]
+    matches: AccountSkills
+    worked: TimeWorked
+
+
+async def _read_person(session: AsyncSession, account_id: UUID, today: date) -> _Person:
+    await require_existing_account(session, account_id)
+    confirmed = await profile_facts.list_confirmed_facts(session, account_id)
+    markets = chosen_markets(confirmed)
+    if not markets:
+        raise NoMarketsChosenError
+    preferences = saved_job_preferences(confirmed)
+    return _Person(
+        confirmed=confirmed,
+        markets=markets,
+        preferences=preferences,
+        roles=() if preferences is None else await wanted_roles(session, preferences.roles),
+        skill_names={
+            fact.id: fact.value.name for fact in confirmed if isinstance(fact.value, Skill)
+        },
+        matches=await skill_matches.read_account_skills(session, account_id),
+        worked=time_worked(confirmed, today),
+    )
+
+
 async def read_open_jobs(
     account_id: UUID,
     *,
@@ -63,25 +99,21 @@ async def read_open_jobs(
     """The view "matching" holds the jobs that fit the person, the best first."""
     after = None if cursor is None else _position_in(cursor)
     async with database.consistent_reads() as session:
-        confirmed = await _facts_of(session, account_id)
-        markets = _markets_in(confirmed)
-        preferences = saved_job_preferences(confirmed)
-        skill_ids = frozenset(fact.id for fact in confirmed if isinstance(fact.value, Skill))
-        shown_view: JobView = view if preferences is not None or skill_ids else "all"
+        person = await _read_person(session, account_id, today)
+        can_match = person.preferences is not None or bool(person.skill_names)
+        shown_view: JobView = view if can_match else "all"
         if after is not None and after.list_name != _LIST_OF_VIEW[shown_view]:
             raise InvalidCursorError
-        matches = AccountSkills()
         rule = None
         if shown_view == "matching":
-            matches = await skill_matches.read_account_skills(session, account_id)
             rule = fit_rule(
-                () if preferences is None else await role_terms(session, preferences.roles),
-                matches.skills,
-                skill_ids,
+                person.roles,
+                person.matches.skills,
+                person.skill_names,
                 open_postings=await open_jobs.count_open_postings(session),
-                worked=time_worked(confirmed, today),
+                worked=person.worked,
             )
-        job_filter = await job_filter_for(session, markets, preferences, fit=rule)
+        job_filter = await job_filter_for(session, person.markets, person.preferences, fit=rule)
         listing = await open_jobs.read_listing(
             session,
             account_id,
@@ -91,20 +123,40 @@ async def read_open_jobs(
         )
         shown = listing.jobs[:OPEN_JOBS_PAGE_SIZE]
         copies = await open_jobs.read_copies(
-            session, account_id, markets, [item.same_job_id for item in shown]
+            session, account_id, person.markets, [item.same_job_id for item in shown]
         )
+        fits = await _read_fits(session, account_id, person, [item.job.id for item in shown])
     more = len(listing.jobs) > OPEN_JOBS_PAGE_SIZE
     return OpenJobsPage(
-        jobs=tuple(_shown(item, copies, matches, skill_ids) for item in shown),
+        jobs=tuple(
+            ShownJob(
+                job=item.job,
+                other_places=_other_places(item.job, item.same_job_id, copies),
+                fit=fits[item.job.id],
+            )
+            for item in shown
+        ),
         total=listing.total,
         left_out_for_years=listing.left_out_for_years,
         next_cursor=_cursor_at(shown[-1].position) if more else None,
         view=shown_view,
-        preferences_saved=preferences is not None,
-        by_skills=bool(skill_ids),
-        skill_search=_skill_search(confirmed, matches) if rule else "up_to_date",
+        preferences_saved=person.preferences is not None,
+        by_skills=bool(person.skill_names),
+        skill_search=_skill_search(person.confirmed, person.matches) if rule else "up_to_date",
         companies_avoided=bool(job_filter.avoided_companies),
     )
+
+
+async def _read_fits(
+    session: AsyncSession, account_id: UUID, person: _Person, job_ids: Sequence[UUID]
+) -> dict[UUID, JobFit]:
+    signals = await open_jobs.read_signals(session, account_id, job_ids, person.roles)
+    return {
+        job_id: fit_of(
+            found, person.roles, person.matches.skills, person.skill_names, person.worked
+        )
+        for job_id, found in signals.items()
+    }
 
 
 def _skill_search(confirmed: Sequence[ConfirmedFact], matches: AccountSkills) -> SkillSearchState:
@@ -126,25 +178,6 @@ def _not_looked_for(skills: Sequence[ConfirmedFact], matches: AccountSkills) -> 
     )
 
 
-def _shown(
-    item: ListedJob,
-    copies: Sequence[JobCopy],
-    matches: AccountSkills,
-    confirmed: frozenset[UUID],
-) -> ShownJob:
-    named = (matches.skills[position] for position in item.skill_positions)
-    return ShownJob(
-        job=item.job,
-        other_places=_other_places(item.job, item.same_job_id, copies),
-        title_fits=item.title_fits,
-        # A skill removed since the last matching is still in it.
-        skill_fact_ids=confirmed.intersection(
-            fact_id for skill in named for fact_id in skill.fact_ids
-        ),
-        asks_more_years=item.asks_more_years,
-    )
-
-
 def _other_places(
     job: JobSummary, same_job_id: UUID, copies: Sequence[JobCopy]
 ) -> tuple[JobCopy, ...]:
@@ -158,28 +191,24 @@ def _other_places(
     return tuple(others.values())
 
 
-async def read_job(account_id: UUID, job_id: UUID, *, database: Database) -> AccountJob:
+async def read_job(
+    account_id: UUID, job_id: UUID, *, today: date, database: Database
+) -> AccountJob:
     async with database.consistent_reads() as session:
-        markets = _markets_in(await _facts_of(session, account_id))
+        person = await _read_person(session, account_id, today)
         state = await job_decisions.read_job_state(session, account_id, job_id)
-        job = await open_jobs.find_job(session, job_id, markets)
+        job = await open_jobs.find_job(session, job_id, person.markets)
         same_job_id = await open_jobs.find_same_job_id(session, job_id)
         if job is None or same_job_id is None:
             raise JobNotFoundError
-        copies = await open_jobs.read_copies(session, account_id, markets, [same_job_id])
-    return AccountJob(job=job, state=state, other_places=_other_places(job, same_job_id, copies))
-
-
-async def _facts_of(session: AsyncSession, account_id: UUID) -> tuple[ConfirmedFact, ...]:
-    await require_existing_account(session, account_id)
-    return await profile_facts.list_confirmed_facts(session, account_id)
-
-
-def _markets_in(confirmed: Sequence[ConfirmedFact]) -> tuple[Market, ...]:
-    markets = chosen_markets(confirmed)
-    if not markets:
-        raise NoMarketsChosenError
-    return markets
+        copies = await open_jobs.read_copies(session, account_id, person.markets, [same_job_id])
+        fits = await _read_fits(session, account_id, person, [job_id])
+    return AccountJob(
+        job=job,
+        state=state,
+        other_places=_other_places(job, same_job_id, copies),
+        fit=fits[job_id],
+    )
 
 
 def _cursor_at(position: OpenJobsPosition) -> str:

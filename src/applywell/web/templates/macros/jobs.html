@@ -62,13 +62,10 @@
       {% endif %}
     </div>
   </div>
-  {% if job.compared and job.state != "closed" %}
+  {% if (job.reasons_for or job.reasons_against) and job.state != "closed" %}
   <div class="job__reasons">
     {{ _reasons(job.element_id ~ "-for", "Why it fits", "it fits", "check", job.reasons_for) }}
     {{ _reasons(job.element_id ~ "-against", "Why it may not fit", "it may not fit", "minus", job.reasons_against) }}
-    {% if not (job.reasons_for or job.reasons_against) %}
-    <p class="muted">{{ product_name }} found no reasons for or against. Read the job to decide.</p>
-    {% endif %}
   </div>
   {% endif %}
   <div class="job__decision">
@@ -154,7 +151,7 @@
 {% endmacro %}
 
 {% macro _reason(icon_name, reason) %}
-<li class="reason reason--{{ icon_name }}">{{ ui.icon(icon_name, size="sm") }}<bdi class="reason__text">{{ reason }}</bdi></li>
+<li class="reason reason--{{ icon_name }}">{{ ui.icon(icon_name, size="sm") }}<div class="reason__text"><bdi>{{ reason.words }}</bdi>{% if reason.quote %}<blockquote class="reason__quote">“<bdi>{{ reason.quote }}</bdi>”</blockquote>{% endif %}</div></li>
 {% endmacro %}
 
 {% macro _choice(job, choice, label, busy_label, about, variant, saving) %}

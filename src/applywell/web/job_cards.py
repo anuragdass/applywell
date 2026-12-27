@@ -1,12 +1,9 @@
-import re
-import unicodedata
 from datetime import date, datetime
 from typing import Annotated, Final, Literal, Self
 from uuid import UUID
 from zlib import crc32
 
 from pydantic import (
-    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -16,7 +13,8 @@ from pydantic import (
 
 from applywell.schemas.job_decisions import JobState
 from applywell.schemas.jobs import HttpsUrl, Workplace
-from applywell.web.hidden_characters import CONTROLS, TURNS_THE_DIRECTION
+from applywell.web.hidden_characters import OutsideLabel, OutsideLines
+from applywell.web.job_reasons import Reason
 
 type CompanyColour = Literal["clay", "moss", "plum", "lagoon", "sand"]
 
@@ -26,33 +24,12 @@ WORKPLACE_WORDS: Final[dict[Workplace, str]] = {
     "hybrid": "Some days in the office",
     "onsite": "In the office",
 }
-SHOWN_AS_A_SPACE = re.compile(r"[\u115f\u1160\u2800\u3164\uffa0]")
-WITHOUT_WIDTH = r"\u00ad\u180e\u200b\u2060-\u2064\u206a-\u206f\ufeff\ufff9-\ufffb"
-REMOVED = re.compile(f"[{CONTROLS}{TURNS_THE_DIRECTION}{WITHOUT_WIDTH}]")
-SEEN_CATEGORIES = frozenset("LNPS")
 DAYS_IN_A_WEEK = 7
 DAYS_IN_A_MONTH = 30
 DAYS_IN_A_YEAR = 365
 
 
-def clean_text(text: str) -> str:
-    spaced = SHOWN_AS_A_SPACE.sub(" ", text)
-    cleaned = " ".join(REMOVED.sub("", " ".join(spaced.split())).split())
-    seen = any(unicodedata.category(character)[0] in SEEN_CATEGORIES for character in cleaned)
-    return cleaned if seen else ""
-
-
-def clean_label(text: str | None) -> str | None:
-    return clean_text(text) or None if text else None
-
-
-def clean_lines(lines: tuple[str, ...]) -> tuple[str, ...]:
-    return tuple(dict.fromkeys(line for line in map(clean_text, lines) if line))
-
-
-OutsideLabel = Annotated[str | None, AfterValidator(clean_label)]
 AppPath = Annotated[str, StringConstraints(pattern=r"^/([^/\\]|$)")]
-OutsideLines = Annotated[tuple[str, ...], AfterValidator(clean_lines)]
 
 
 class PublishedDay(BaseModel):
@@ -95,17 +72,10 @@ class JobCard(BaseModel):
     workplace: Workplace | None
     published: PublishedDay | None
     url: HttpsUrl
-    compared: bool
-    reasons_for: OutsideLines
-    reasons_against: OutsideLines
+    reasons_for: tuple[Reason, ...]
+    reasons_against: tuple[Reason, ...]
     state: JobState
     decision_path: AppPath
-
-    @model_validator(mode="after")
-    def reasons_come_from_a_comparison(self) -> Self:
-        if not self.compared and (self.reasons_for or self.reasons_against):
-            raise ValueError("A job that was never compared has no reasons")
-        return self
 
     @property
     def element_id(self) -> str:

@@ -21,6 +21,7 @@ from sqlalchemy import (
     false,
     func,
     literal,
+    null,
     or_,
     select,
     true,
@@ -38,6 +39,7 @@ from applywell.db.models import (
     JobPostingRecord,
     SkillMatchRecord,
 )
+from applywell.schemas.job_fit import PostingSignals
 from applywell.schemas.open_jobs import (
     FitRule,
     JobCopy,
@@ -47,8 +49,8 @@ from applywell.schemas.open_jobs import (
     ListName,
     OpenJobsPosition,
     OpenListing,
-    RoleTerms,
     Spelling,
+    WantedRole,
 )
 from applywell.schemas.profile import Market
 
@@ -85,7 +87,7 @@ async def read_listing(
             .subquery("counts")
         )
         listed = _page_of(_newest(conditions), after=after, limit=limit)
-        return await _read(session, account_id, job_filter, listed, counts)
+        return await _read(session, job_filter, listed, counts)
     fitting = _fitting(account_id, job_filter, rule)
     within = _within_reach(fitting.c.minimum_years, rule)
     jobs = func.count(distinct(fitting.c.same_job_id))
@@ -98,7 +100,7 @@ async def read_listing(
         .subquery("counts")
     )
     best = _page_of(_best(fitting, rule), after=after, limit=limit)
-    return await _read(session, account_id, job_filter, best, counts)
+    return await _read(session, job_filter, best, counts)
 
 
 async def find_job(
@@ -167,7 +169,38 @@ def _summary(row: object) -> JobSummary:
     return JobSummary.model_validate(row, from_attributes=True)
 
 
-type _Ranked = Select[UUID, UUID, datetime, bool, bool]
+async def read_signals(
+    session: AsyncSession,
+    account_id: UUID,
+    posting_ids: Sequence[UUID],
+    roles: Sequence[WantedRole],
+) -> dict[UUID, PostingSignals]:
+    fitting_roles = [(_fits(role), position) for position, role in enumerate(roles)]
+    result = await session.execute(
+        select(
+            JobPostingRecord.id.label("posting_id"),
+            (case(*fitting_roles) if fitting_roles else null()).label("role_position"),
+            func.coalesce(SkillMatchRecord.positions, literal([], ARRAY(Integer))).label(
+                "skill_positions"
+            ),
+            JobPostingRecord.experience_state,
+            JobPostingRecord.experience_minimum_years.label("minimum_years"),
+            JobPostingRecord.experience_evidence.label("evidence"),
+        )
+        .outerjoin(
+            SkillMatchRecord,
+            and_(
+                SkillMatchRecord.account_id == account_id,
+                SkillMatchRecord.posting_id == JobPostingRecord.id,
+            ),
+        )
+        .where(JobPostingRecord.id == any_(literal(list(posting_ids), ARRAY(Uuid))))
+    )
+    found = [PostingSignals.model_validate(row, from_attributes=True) for row in result]
+    return {signals.posting_id: signals for signals in found}
+
+
+type _Ranked = Select[UUID, UUID, datetime]
 
 
 def _page_of(ranked: _Ranked, *, after: OpenJobsPosition | None, limit: int) -> Subquery:
@@ -191,8 +224,6 @@ def _newest(conditions: Sequence[ColumnElement[bool]]) -> _Ranked:
             JobPostingRecord.id,
             JobPostingRecord.same_job_id,
             JobPostingRecord.listed_at.label("ranked_at"),
-            false().label("title_fits"),
-            false().label("asks_more_years"),
         )
         .join(JobBoardRecord, JobBoardRecord.id == JobPostingRecord.board_id)
         .where(*conditions)
@@ -208,31 +239,21 @@ def _best(fitting: CTE, rule: FitRule) -> _Ranked:
         fitting.c.id,
         fitting.c.same_job_id,
         (fitting.c.listed_at + newer_by).label("ranked_at"),
-        fitting.c.title_fits,
-        _asks_more(fitting.c.minimum_years, rule).label("asks_more_years"),
     ).where(_within_reach(fitting.c.minimum_years, rule))
 
 
 async def _read(
     session: AsyncSession,
-    account_id: UUID,
     job_filter: JobFilter,
     listed: Subquery,
     counts: Subquery,
 ) -> OpenListing:
-    list_name: ListName = "all_jobs"
-    own_matches: ColumnElement[bool] = false()
-    if job_filter.fit is not None:
-        list_name = "fitting_jobs"
-        own_matches = SkillMatchRecord.account_id == account_id
+    list_name: ListName = "all_jobs" if job_filter.fit is None else "fitting_jobs"
     result = await session.execute(
         select(
             *_summary_columns(job_filter.markets),
             listed.c.same_job_id,
             listed.c.ranked_at,
-            listed.c.title_fits,
-            SkillMatchRecord.positions,
-            listed.c.asks_more_years,
             counts.c.total,
             counts.c.left_out,
         )
@@ -241,10 +262,6 @@ async def _read(
         .outerjoin(listed, true())
         .outerjoin(JobPostingRecord, JobPostingRecord.id == listed.c.id)
         .outerjoin(JobBoardRecord, JobBoardRecord.id == JobPostingRecord.board_id)
-        .outerjoin(
-            SkillMatchRecord,
-            and_(own_matches, SkillMatchRecord.posting_id == listed.c.id),
-        )
         .order_by(listed.c.ranked_at.desc(), listed.c.id.desc())
     )
     rows = result.all()
@@ -256,9 +273,6 @@ async def _read(
                 position=OpenJobsPosition(
                     list_name=list_name, ranked_at=row.ranked_at, job_id=row.id
                 ),
-                title_fits=row.title_fits,
-                skill_positions=tuple(row.positions or ()),
-                asks_more_years=row.asks_more_years,
             )
             for row in rows
             if row.id is not None
@@ -325,12 +339,6 @@ def _within_reach(minimum_years: ColumnElement[float | None], rule: FitRule) -> 
     return or_(minimum_years.is_(None), minimum_years <= rule.asked_years_at_most)
 
 
-def _asks_more(minimum_years: ColumnElement[float | None], rule: FitRule) -> ColumnElement[bool]:
-    if rule.own_years is None:
-        return false()
-    return func.coalesce(minimum_years > rule.own_years, false())
-
-
 def _open_and_undecided(account_id: UUID, job_filter: JobFilter) -> tuple[ColumnElement[bool], ...]:
     conditions = [
         *_open_in(job_filter.markets),
@@ -348,8 +356,12 @@ def _open_in(markets: Sequence[Market]) -> tuple[ColumnElement[bool], ...]:
     )
 
 
-def _fits_a_role(roles: Sequence[RoleTerms]) -> ColumnElement[bool]:
-    return or_(false(), *(and_(*(or_(*map(_title_has, term)) for term in role)) for role in roles))
+def _fits_a_role(roles: Sequence[WantedRole]) -> ColumnElement[bool]:
+    return or_(false(), *map(_fits, roles))
+
+
+def _fits(role: WantedRole) -> ColumnElement[bool]:
+    return and_(*(or_(*map(_title_has, term)) for term in role.terms))
 
 
 def _title_has(spelling: Spelling) -> ColumnElement[bool]:

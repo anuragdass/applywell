@@ -537,7 +537,7 @@ async def test_one_job_is_read_with_its_state_whatever_it_is(
     await decide(database, american, skipped, "skip")
 
     found = [
-        await read_job(american, job_id, database=database)
+        await read_job(american, job_id, today=TODAY, database=database)
         for job_id in (open_one, skipped, closed, elsewhere, unsure)
     ]
 
@@ -556,12 +556,12 @@ async def test_one_job_is_refused_when_it_or_the_countries_are_missing(
     job_id = await add_job(database, board_id, "Gardener")
 
     with pytest.raises(NoMarketsChosenError):
-        await read_job(account_id, job_id, database=database)
+        await read_job(account_id, job_id, today=TODAY, database=database)
     await choose(database, account_id, "us")
     with pytest.raises(JobNotFoundError):
-        await read_job(account_id, uuid4(), database=database)
+        await read_job(account_id, uuid4(), today=TODAY, database=database)
     with pytest.raises(AccountNotFoundError):
-        await read_job(uuid4(), job_id, database=database)
+        await read_job(uuid4(), job_id, today=TODAY, database=database)
 
 
 def copy(
@@ -632,8 +632,8 @@ async def test_the_page_of_a_copy_says_which_place_was_chosen(
     await add_job(database, board_id, "Gardener", copy(job, "Boston", 0))
     await decide(database, american, boston, "apply")
 
-    chosen = await read_job(american, boston, database=database)
-    other = await read_job(american, austin, database=database)
+    chosen = await read_job(american, boston, today=TODAY, database=database)
+    other = await read_job(american, austin, today=TODAY, database=database)
 
     assert (chosen.state, places(chosen)) == ("will_apply", [(("Austin",), False)])
     assert (other.state, places(other)) == ("undecided", [(("Boston",), True)])

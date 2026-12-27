@@ -4,10 +4,19 @@ from typing import Final
 from uuid import NAMESPACE_URL, uuid5
 
 from applywell.web.job_cards import JobCard, JobList, PublishedDay
+from applywell.web.job_reasons import Reason
 
 NOW: Final = datetime(2026, 12, 25, 12, tzinfo=UTC)
-FITS: Final = ("Python and Postgres, 5 years on your resume", "Remote, which you prefer")
+FITS: Final = (
+    "The title fits a role you prefer: Backend Engineer",
+    "Names 3 of your skills: Kafka, Postgres and Python",
+)
 MISFITS: Final = ("Asks for Kafka, which is not on your resume",)
+YEARS_SHORT: Final = Reason(
+    words="Asks for 5 years of experience, and the jobs in your profile add up to "
+    "4 years and 2 months",
+    quote="You bring 5+ years of building and running services",
+)
 MANY_PLACES: Final = (
     "Berlin",
     "Hamburg",
@@ -25,6 +34,10 @@ MANY_PLACES: Final = (
 )
 
 
+def said(*words: str) -> tuple[Reason, ...]:
+    return tuple(Reason(words=reason) for reason in words)
+
+
 def _job(theme: str, name: str, **changes: object) -> JobCard:
     return JobCard.model_validate(
         {
@@ -36,9 +49,8 @@ def _job(theme: str, name: str, **changes: object) -> JobCard:
             "workplace": "remote",
             "published": PublishedDay.seen_from(NOW, NOW - timedelta(days=3)),
             "url": "https://jobs.example.com/backend-engineer",
-            "compared": True,
-            "reasons_for": FITS,
-            "reasons_against": MISFITS,
+            "reasons_for": said(*FITS),
+            "reasons_against": (YEARS_SHORT,),
             "state": "undecided",
             "decision_path": "/gallery",
         }
@@ -57,8 +69,12 @@ def job_list_samples(theme: str) -> dict[str, JobList]:
             places=("New York",),
             workplace="hybrid",
             published=PublishedDay.seen_from(NOW, NOW - timedelta(days=1)),
-            reasons_for=("Designing interfaces at scale matches your last role",),
-            reasons_against=("In the office 3 days a week",),
+            reasons_for=said(
+                "Designing interfaces at scale matches your last role",
+            ),
+            reasons_against=said(
+                "In the office 3 days a week",
+            ),
         ),
         job(
             "list-3",
@@ -67,7 +83,7 @@ def job_list_samples(theme: str) -> dict[str, JobList]:
             places=("Hyderabad", "Pune"),
             workplace=None,
             published=PublishedDay.seen_from(NOW, NOW - timedelta(days=20)),
-            reasons_for=("Airflow and Python match", "Accepts a 60-day notice period"),
+            reasons_for=said("Airflow and Python match", "Accepts a 60-day notice period"),
             reasons_against=(),
         ),
     )
@@ -95,21 +111,15 @@ def job_card_samples(theme: str) -> dict[str, JobCard]:
             company="Larkfield",
             workplace="onsite",
             reasons_for=(),
-            reasons_against=("In the office every day, and you prefer remote",),
+            reasons_against=said(
+                "In the office every day, and you prefer remote",
+            ),
         ),
         "unmatched": job("unmatched", company="Quillon", reasons_for=(), reasons_against=()),
-        "not_compared": job(
-            "not_compared",
-            company="Quillon",
-            compared=False,
-            reasons_for=(),
-            reasons_against=(),
-        ),
         "place_unclear": job(
             "place_unclear",
             places=("Home office, flexible",),
             place_unclear=True,
-            compared=False,
             reasons_for=(),
             reasons_against=(),
         ),
@@ -130,25 +140,25 @@ def job_card_samples(theme: str) -> dict[str, JobCard]:
             places=("Frankfurt am Main, Hesse, Germany, or anywhere in the European Union",),
             workplace="hybrid",
             published=PublishedDay.seen_from(NOW, NOW - timedelta(days=400)),
-            reasons_for=(
+            reasons_for=said(
                 "You led the move of a payments system from one database to several without "
                 "stopping it, which is the first thing this employer asks for",
             ),
-            reasons_against=(
+            reasons_against=said(
                 "Asks for a Rechtsschutzversicherungsgesellschaftenzertifikat, "
                 "which is not on your resume",
             ),
         ),
         "many_reasons": job(
             "many_reasons",
-            reasons_for=(
+            reasons_for=said(
                 *FITS,
                 "Pays more than your minimum",
                 "Accepts a 60-day notice period",
                 "A team of eight, close to the size of your last one",
                 "Reading and writing English every day",
             ),
-            reasons_against=(
+            reasons_against=said(
                 *MISFITS,
                 "On call one week in six",
                 "Asks for 8 years, and you have 5",
@@ -161,7 +171,11 @@ def job_card_samples(theme: str) -> dict[str, JobCard]:
             title="<b>Engineer</b> \u202egnireenignE\u2066 <script>alert(1)</script>",
             company="مهندسون معًا",
             places=("تل أبيب", "Berlin\n\n\tMitte"),
-            reasons_for=("&lt;Python&gt; & <i>Postgres</i>",),
-            reasons_against=("\u202ddeificeps toN",),
+            reasons_for=said(
+                "&lt;Python&gt; & <i>Postgres</i>",
+            ),
+            reasons_against=said(
+                "\u202ddeificeps toN",
+            ),
         ),
     }

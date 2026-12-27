@@ -12,11 +12,12 @@ from applywell.db.connection import Database
 from applywell.db.models import AccountRecord
 from applywell.schemas.career import Job as WorkedJob
 from applywell.schemas.career import Skill
+from applywell.schemas.job_fit import JobFit, YearsAsked
 from applywell.schemas.open_jobs import JobView, OpenJobsPage, ShownJob, SkillSearchState
 from applywell.schemas.profile import JobPreferences
 from applywell.schemas.resume_facts import PartialDate
 from applywell.services import job_fit, open_jobs
-from applywell.services.open_jobs import InvalidCursorError, read_open_jobs
+from applywell.services.open_jobs import InvalidCursorError, read_job, read_open_jobs
 from applywell.services.profile import (
     add_facts,
     confirm_fact,
@@ -95,6 +96,10 @@ async def listed(
     )
 
 
+def short_of_years(shown: ShownJob) -> bool:
+    return shown.fit.years is not None and shown.fit.years.comparison == "short"
+
+
 async def every_page(database: Database, account_id: UUID) -> list[ShownJob]:
     page = await listed(database, account_id)
     jobs = list(page.jobs)
@@ -121,7 +126,7 @@ async def test_a_job_of_another_title_is_listed_when_it_names_two_rare_skills(
 ) -> None:
     role, first, second, other_title = trade
     await wants(database, person, role)
-    ids = await has_skills(database, person, first, second)
+    await has_skills(database, person, first, second)
     await add_job(database, board_id, role, naming("Nothing more.", age=1))
     await add_job(database, board_id, other_title, naming(f"You know {first} and {second}.", age=2))
     await add_job(database, board_id, "One skill", naming(f"You know {first}.", age=3))
@@ -129,9 +134,9 @@ async def test_a_job_of_another_title_is_listed_when_it_names_two_rare_skills(
 
     page = await listed(database, person)
 
-    assert [(shown.job.title, shown.title_fits, shown.skill_fact_ids) for shown in page.jobs] == [
-        (role, True, frozenset()),
-        (other_title, False, frozenset(ids)),
+    assert [(shown.job.title, shown.fit.role, set(shown.fit.skills)) for shown in page.jobs] == [
+        (role, role, set()),
+        (other_title, None, {first, second}),
     ]
     assert (page.total, page.by_skills, page.skill_search) == (2, True, "up_to_date")
 
@@ -139,7 +144,7 @@ async def test_a_job_of_another_title_is_listed_when_it_names_two_rare_skills(
 async def test_a_skill_that_many_postings_name_proves_nothing(
     database: Database, settings: Settings, person: UUID, board_id: UUID
 ) -> None:
-    ids = await has_skills(database, person, "food safety", "wound care", "motor controls")
+    await has_skills(database, person, "food safety", "wound care", "motor controls")
     for _ in range(20):
         await add_job(database, board_id, "Sweeper", replace(ELSEWHERE, description="food safety"))
     await add_job(database, board_id, "Common and rare", naming("food safety and wound care"))
@@ -148,9 +153,10 @@ async def test_a_skill_that_many_postings_name_proves_nothing(
 
     page = await listed(database, person)
 
-    assert [(shown.job.title, shown.skill_fact_ids) for shown in page.jobs] == [
-        ("Two rare", frozenset(ids))
-    ]
+    [shown] = page.jobs
+    assert shown.job.title == "Two rare"
+    assert set(shown.fit.skills[:2]) == {"wound care", "motor controls"}
+    assert shown.fit.skills[2:] == ("food safety",)
 
 
 async def test_the_best_fits_come_first_and_age_counts_against_an_equal_fit(
@@ -231,7 +237,7 @@ async def test_a_job_asking_more_than_a_year_above_is_left_out_and_counted(
     page = await listed(database, person)
     every = await listed(database, person, "all")
 
-    assert [shown.asks_more_years for shown in page.jobs] == (
+    assert [short_of_years(shown) for shown in page.jobs] == (
         [] if listed_as is None else [listed_as]
     )
     assert (page.total, page.left_out_for_years) == ((0, 1) if listed_as is None else (1, 0))
@@ -264,7 +270,7 @@ async def test_an_uncertain_time_leaves_nothing_out(
     page = await listed(database, person)
 
     assert (page.total, page.left_out_for_years) == (1, 0)
-    assert [shown.asks_more_years for shown in page.jobs] == [False]
+    assert [short_of_years(shown) for shown in page.jobs] == [False]
 
 
 async def test_only_open_undecided_jobs_here_of_wanted_companies_are_listed_and_counted(
@@ -530,8 +536,8 @@ async def test_another_accounts_match_of_the_same_posting_stays_its_own(
     other = await add_account(database, "other@example.com")
     await choose(database, other, "us")
     await wants(database, person, "Gardener")
-    mine = await has_skills(database, person, "conduit bending", "general ledger")
-    theirs = await has_skills(database, other, "wound care", "motor controls")
+    await has_skills(database, person, "conduit bending", "general ledger")
+    await has_skills(database, other, "wound care", "motor controls")
     every = "conduit bending, general ledger, wound care, motor controls"
     await add_job(database, board_id, "Gardener", naming(every))
     await run_due(database, settings)
@@ -539,8 +545,8 @@ async def test_another_accounts_match_of_the_same_posting_stays_its_own(
     own = await listed(database, person)
     others = await listed(database, other)
 
-    assert [shown.skill_fact_ids for shown in own.jobs] == [frozenset(mine)]
-    assert [shown.skill_fact_ids for shown in others.jobs] == [frozenset(theirs)]
+    assert [set(shown.fit.skills) for shown in own.jobs] == [{"conduit bending", "general ledger"}]
+    assert [set(shown.fit.skills) for shown in others.jobs] == [{"wound care", "motor controls"}]
 
 
 async def test_one_written_skill_named_in_two_ways_by_a_posting_counts_once(
@@ -560,7 +566,7 @@ async def test_one_written_skill_named_in_two_ways_by_a_posting_counts_once(
 async def test_a_removed_skill_is_no_longer_among_those_a_job_names(
     database: Database, settings: Settings, person: UUID, board_id: UUID
 ) -> None:
-    removed, *kept = await has_skills(
+    removed, *_ = await has_skills(
         database, person, "wound care", "motor controls", "conduit bending"
     )
     await add_job(
@@ -571,7 +577,7 @@ async def test_a_removed_skill_is_no_longer_among_those_a_job_names(
     await remove_fact(person, removed, database=database)
 
     page = await listed(database, person)
-    assert [shown.skill_fact_ids for shown in page.jobs] == [frozenset(kept)]
+    assert [set(shown.fit.skills) for shown in page.jobs] == [{"motor controls", "conduit bending"}]
 
 
 async def test_the_skills_of_another_account_list_nothing(
@@ -657,3 +663,61 @@ async def test_of_the_copies_of_a_job_the_best_fit_within_reach_is_listed(
 
     assert [shown.job.id for shown in page.jobs] == [best]
     assert (page.total, page.left_out_for_years) == (1, 1)
+
+
+async def test_the_reasons_are_the_same_on_every_view_and_after_a_choice(
+    database: Database, settings: Settings, person: UUID, board_id: UUID
+) -> None:
+    await wants(database, person, "Gardener")
+    await has_skills(database, person, "wound care")
+    await worked_since(database, person, 2024, 4)
+    job = replace(naming("You know wound care."), asks_years=2.5)
+    job_id = await add_job(database, board_id, "Head Gardener", job)
+    await run_due(database, settings)
+
+    [matching] = (await listed(database, person)).jobs
+    every = {shown.job.id: shown.fit for shown in (await listed(database, person, "all")).jobs}
+    await decide(database, person, job_id, "apply")
+    chosen = await read_job(person, job_id, today=TODAY, database=database)
+
+    assert matching.fit == JobFit(
+        role="Gardener",
+        skills=("wound care",),
+        years=YearsAsked(
+            minimum_years=2.5,
+            evidence="Years asked.",
+            comparison="short",
+            months_worked=24,
+            worked_exactly=True,
+        ),
+    )
+    assert every[job_id] == chosen.fit == matching.fit
+
+
+async def test_the_first_role_that_the_title_fits_is_named(
+    database: Database, person: UUID, board_id: UUID
+) -> None:
+    preferences = JobPreferences(
+        roles=("Cook", "Gardener", "Head Gardener"),
+        workplaces=frozenset({"onsite"}),
+        open_to_relocation=False,
+    )
+    await save_job_preferences(person, preferences, database=database)
+    await add_job(database, board_id, "Head Gardener", naming("Plain."))
+
+    [shown] = (await listed(database, person)).jobs
+
+    assert shown.fit == JobFit(role="Gardener")
+
+
+async def test_years_that_are_not_clear_are_said_to_be(
+    database: Database, person: UUID, board_id: UUID
+) -> None:
+    await wants(database, person, "Gardener")
+    for age, state in enumerate(("unclear", "none_stated", "unread")):
+        job = replace(naming("Plain.", age=age), experience=state)
+        await add_job(database, board_id, "Gardener", job)
+
+    page = await listed(database, person)
+
+    assert [shown.fit.years_unclear for shown in page.jobs] == [True, False, False]
