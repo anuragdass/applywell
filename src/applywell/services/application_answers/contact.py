@@ -51,6 +51,10 @@ def copy_answer(question: Question, applicant: Applicant) -> Answered | None:
             return None
 
 
+def asks_for_the_resume(question: Question) -> bool:
+    return question.kind == "file" and question.id == "resume"
+
+
 def is_only_copied(question: Question) -> bool:
     """Whether the question asks for something the profile either states or does not."""
     return question.id in _STANDARD_FIELDS or plain_words(question.label) in _LINK_LABELS
@@ -111,7 +115,7 @@ def _link(question: Question, applicant: Applicant) -> Answered | None:
 
 
 def _resume(question: Question, applicant: Applicant) -> Answered | None:
-    if question.id != "resume" or applicant.resume_format is None:
+    if not asks_for_the_resume(question) or applicant.resume_format is None:
         return None
     accepted = {name.casefold().lstrip(".") for name in question.accepted_file_types}
     if accepted and applicant.resume_format not in accepted:

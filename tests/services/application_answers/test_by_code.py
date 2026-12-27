@@ -202,3 +202,9 @@ def test_choices_that_claim_more_than_yes_or_no_are_for_the_person() -> None:
     assert settle(question, applicant(stated)) == ForThePerson(
         question_id="question_1", topic="work_permission"
     )
+
+
+def test_a_missing_resume_is_asked_for_even_where_it_is_optional() -> None:
+    question = asked("Resume", "file", field="resume", required=False)
+
+    assert settle(question, applicant(resume=None)) == ForThePerson(question_id="resume")
