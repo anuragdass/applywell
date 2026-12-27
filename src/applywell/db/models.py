@@ -18,15 +18,16 @@ from sqlalchemy import (
     column,
     false,
     func,
+    literal_column,
     or_,
     text,
     true,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
 
 from applywell.db.base import Base
-from applywell.db.search_words import company_key, title_words
+from applywell.db.search_words import company_key, search_words, title_words
 from applywell.schemas.accounts import EMAIL_MAX_LENGTH
 from applywell.schemas.experience import (
     EVIDENCE_LENGTH,
@@ -295,6 +296,12 @@ class JobPostingRecord(Base):
             postgresql_using="gin",
             postgresql_where=column("closed_at").is_(None),
         ),
+        Index(
+            None,
+            "search_vector",
+            postgresql_using="gin",
+            postgresql_where=column("closed_at").is_(None),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, server_default=func.uuidv7())
@@ -313,6 +320,17 @@ class JobPostingRecord(Base):
     has_unplaced_text: Mapped[bool] = mapped_column(server_default=true())
     workplace: Mapped[str | None] = mapped_column(String(8))
     description: Mapped[str] = mapped_column(Text)
+    search_vector: Mapped[str] = mapped_column(
+        TSVECTOR,
+        Computed(
+            func.to_tsvector(
+                literal_column("'simple'::regconfig"),
+                search_words(column("title", Text) + "\n\n" + column("description", Text)),
+            ),
+            persisted=True,
+        ),
+        deferred=True,
+    )
     experience_state: Mapped[str] = mapped_column(String(11), server_default=NOT_READ)
     experience_minimum_years: Mapped[float | None]
     experience_evidence: Mapped[str | None] = mapped_column(String(EVIDENCE_LENGTH))

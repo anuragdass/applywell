@@ -1,6 +1,7 @@
 import asyncio
 import tracemalloc
 from collections.abc import Sequence
+from datetime import UTC, datetime
 
 import pytest
 from pydantic import ValidationError
@@ -208,6 +209,116 @@ async def test_a_very_large_board_is_saved_in_bounded_memory(database: Database)
     assert peak < 20_000_000
     async with database.unit_of_work() as session:
         assert await session.scalar(select(func.count(JobPostingRecord.id))) == 20_000
+
+
+async def statements_offering_postings(
+    database: Database, read: BoardRead, listed: ReadListing
+) -> list[str]:
+    offered: list[str] = []
+
+    def keep(_connection: object, _cursor: object, statement: str, *_: object) -> None:
+        if statement.startswith("INSERT INTO job_postings"):
+            offered.append(statement)
+
+    event.listen(database.engine.sync_engine, "before_cursor_execute", keep)
+    try:
+        await save(database, read, listed)
+    finally:
+        event.remove(database.engine.sync_engine, "before_cursor_execute", keep)
+    return offered
+
+
+async def test_an_unchanged_posting_is_not_offered_to_the_database_again(
+    database: Database,
+) -> None:
+    board = await add(database, ORCHARD)
+    await save(database, await start(database, board), listing("1", "2"))
+
+    offered = await statements_offering_postings(
+        database, await start(database, board), listing("1", "2")
+    )
+
+    assert offered == []
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("company", "Example Orchard"),
+        ("title", "Head Gardener"),
+        ("locations", ("Pune",)),
+        ("workplace", "remote"),
+        ("description", "Prune things."),
+        ("url", "https://jobs.example.com/other"),
+        ("published_at", datetime(2026, 1, 2, tzinfo=UTC)),
+        ("updated_at", datetime(2026, 1, 3, tzinfo=UTC)),
+    ],
+)
+async def test_a_change_to_any_part_of_a_posting_is_saved_and_counted(
+    database: Database, field: str, value: object
+) -> None:
+    board = await add(database, ORCHARD)
+    await save(database, await start(database, board), listing("1", "2"))
+    first, second = listing("1", "2").postings
+    edited = JobPosting.model_validate(first.posting.model_dump() | {field: value})
+    changed = ReadListing(
+        postings=(first.model_copy(update={"posting": edited}), second), rejected=()
+    )
+
+    summary = await save(database, await start(database, board), changed)
+    again = await save(database, await start(database, board), changed)
+
+    assert summary == RefreshSummary(changed=1, rejected=0)
+    assert again == RefreshSummary(rejected=0)
+
+
+@pytest.mark.parametrize(
+    "newer_text",
+    ["Grow things.", "Prune things.", "Sell things."],
+    ids=["back to what was stored", "what the older save wrote", "other again"],
+)
+async def test_a_save_that_waited_stores_its_text_over_what_was_written_meanwhile(
+    database: Database, newer_text: str
+) -> None:
+    board = await add(database, ORCHARD)
+    await save(database, await start(database, board), listing("1", description="Grow things."))
+    older = await start(database, board)
+    newer = await start(database, board)
+
+    async with database.unit_of_work() as session:
+        await save_listing(session, older, listing("1", description="Prune things."))
+        second = asyncio.create_task(save(database, newer, listing("1", description=newer_text)))
+        done, _ = await asyncio.wait({second}, timeout=0.5)
+        assert not done
+
+    summary = await second
+
+    assert summary == RefreshSummary(changed=int(newer_text != "Prune things."), rejected=0)
+    async with database.unit_of_work() as session:
+        stored = await session.scalar(select(JobPostingRecord.description))
+    assert stored == f"1 {newer_text}"
+
+
+async def test_a_text_that_would_take_hours_to_normalize_does_not_hold_up_its_board(
+    database: Database,
+) -> None:
+    read = await start(database, await add(database, ORCHARD))
+    marks = "\u0591\u05b0" * 250_000
+    ordinary = listing("1", "2")
+    hostile, plain = ordinary.postings
+    hostile = hostile.model_copy(
+        update={"posting": hostile.posting.model_copy(update={"description": marks})}
+    )
+
+    async with asyncio.timeout(20):
+        saved = await save(database, read, ReadListing(postings=(hostile, plain), rejected=()))
+
+    assert saved.new == 2
+    async with database.unit_of_work() as session:
+        searched = select(JobPostingRecord.external_id).where(
+            JobPostingRecord.search_vector.match("grow", postgresql_regconfig="simple")
+        )
+        assert list(await session.scalars(searched)) == ["2"]
 
 
 def starter(company: str, address: JobBoardAddress) -> StarterCompany:
