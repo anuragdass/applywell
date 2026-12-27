@@ -1,0 +1,29 @@
+{% import "macros/forms.html" as forms %}
+
+{% macro fields(form, errors, months, link_kinds, still_there) %}
+{% if form.kind == "job" %}
+  {{ _line(form, errors, "title", "Job title", optional=true, hint="A job needs a title or an employer.") }}
+  {{ _line(form, errors, "employer", "Employer", optional=true) }}
+  {{ _line(form, errors, "location", "Place", optional=true) }}
+  {{ forms.month_and_year("start", "Started", months, form.start_month, form.start_year, errors) }}
+  {{ forms.month_and_year("end", "Ended", months, form.end_month, form.end_year, errors) }}
+  {{ forms.checkbox("current", "I still work here", value=still_there, checked=form.current == still_there, errors=errors.get("current", ())) }}
+  {{ forms.long_text("highlights", "What you did", value=form.highlights, rows=10, errors=errors.get("highlights", ()), hint="One point on each line.", optional=true) }}
+{% elif form.kind == "education" %}
+  {{ _line(form, errors, "institution", "School or college", optional=true, hint="Give a school or college, a degree or a subject.") }}
+  {{ _line(form, errors, "degree", "Degree", optional=true) }}
+  {{ _line(form, errors, "field", "Subject", optional=true) }}
+  {{ forms.month_and_year("start", "Started", months, form.start_month, form.start_year, errors) }}
+  {{ forms.month_and_year("end", "Ended", months, form.end_month, form.end_year, errors) }}
+  {{ _line(form, errors, "result", "Grade or result", optional=true) }}
+{% elif form.kind == "link" %}
+  {{ forms.select("link_kind", "Kind of link", link_kinds, "Choose a kind", value=form.link_kind, errors=errors.get("link_kind", ()), autocomplete="off") }}
+  {{ forms.text_field("url", "Web address", value=form.url, errors=errors.get("url", ()), autocomplete="off") }}
+{% else %}
+  {{ _line(form, errors, "name", "Name") }}
+{% endif %}
+{% endmacro %}
+
+{% macro _line(form, errors, name, label, optional=false, hint=none) %}
+{{ forms.text_field(name, label, value=form|attr(name), errors=errors.get(name, ()), optional=optional, hint=hint, autocomplete="off") }}
+{% endmacro %}

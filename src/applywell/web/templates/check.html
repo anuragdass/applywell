@@ -1,0 +1,19 @@
+{% extends "app.html" %}
+{% block title %}Check what was read{% endblock %}
+{% block head %}
+{{ super() }}
+<script src="/static/js/check.js" defer></script>
+{% endblock %}
+{% block heading %}
+<div class="page-heading">
+  <h1>Check what was read</h1>
+  <p class="page-heading__reason">Only what you confirm is used to find jobs and apply for them.</p>
+</div>
+{% endblock %}
+{% block content %}
+<div class="stack" id="check-area" data-one-at-a-time hx-ext="sse" sse-connect="/events" sse-close="session-expired">
+  {% include "partials/connection_notice.html" %}
+  <div class="check-news" id="check-news" role="status" hx-get="{{ news_path }}" hx-include="#check-shown, #check-news" hx-trigger="sse:resume, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body">{% include "partials/check_news.html" %}</div>
+  {% include "partials/check_region.html" %}
+</div>
+{% endblock %}

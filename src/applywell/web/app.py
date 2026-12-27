@@ -10,6 +10,7 @@ from starlette.staticfiles import StaticFiles
 from applywell import PRODUCT_NAME
 from applywell.db.accounts import AccountNotFoundError
 from applywell.db.job_decisions import JobNotFoundError
+from applywell.schemas.career import HIGHLIGHTS_MAX_CHARACTERS
 from applywell.services.open_jobs import NoMarketsChosenError
 from applywell.web.context import AppContext
 from applywell.web.dependencies import verify_csrf_token
@@ -18,7 +19,18 @@ from applywell.web.file_rules import RESUME_FILE
 from applywell.web.middleware.access import AccessMiddleware, handle_missing_account
 from applywell.web.middleware.body_limit import BodyLimitMiddleware, PathLimit
 from applywell.web.middleware.headers import SecurityHeadersMiddleware
-from applywell.web.routes import auth, events, gallery, health, jobs, overview, resume, setup
+from applywell.web.routes import (
+    auth,
+    check,
+    correct,
+    events,
+    gallery,
+    health,
+    jobs,
+    overview,
+    resume,
+    setup,
+)
 from applywell.web.setup_steps import JOB_PREFERENCES, RESUME
 from applywell.web.templating import STATIC_DIRECTORY
 
@@ -26,6 +38,8 @@ MAX_BODY_BYTES = 16 * 1024
 MAX_UPLOAD_BYTES = RESUME_FILE.max_bytes + MAX_BODY_BYTES
 # Room for the longest job preferences in a script that is sent as nine bytes a letter.
 MAX_JOB_PREFERENCES_BYTES = 128 * 1024
+# The longest points of a job, at twelve bytes a letter; the rest of the form is small.
+MAX_CORRECTION_BYTES = HIGHLIGHTS_MAX_CHARACTERS * 12 + MAX_BODY_BYTES
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +81,10 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
         BodyLimitMiddleware,
         max_body_bytes=MAX_BODY_BYTES,
         upload=PathLimit(RESUME.path, MAX_UPLOAD_BYTES),
-        long_form=PathLimit(JOB_PREFERENCES.path, MAX_JOB_PREFERENCES_BYTES),
+        long_forms=(
+            PathLimit(JOB_PREFERENCES.path, MAX_JOB_PREFERENCES_BYTES),
+            PathLimit(correct.CORRECT_PATH, MAX_CORRECTION_BYTES),
+        ),
     )
     app.add_middleware(AccessMiddleware)
     app.add_middleware(
@@ -81,7 +98,7 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
     app.add_exception_handler(JobNotFoundError, jobs.handle_missing_job)
     app.add_exception_handler(NoMarketsChosenError, jobs.handle_no_markets)
     app.mount("/static", StaticFiles(directory=STATIC_DIRECTORY), name="static")
-    for module in (auth, overview, jobs, setup, resume, events, health):
+    for module in (auth, overview, jobs, check, correct, setup, resume, events, health):
         app.include_router(module.router)
     app.include_router(resume.uploads)
     if context.settings.debug:

@@ -84,6 +84,7 @@ function suspendAll() {
   }
 }
 
+document.documentElement.classList.add("can-follow");
 htmx.createEventSource = (url) => new PausableSource(url);
 document.addEventListener("visibilitychange", followVisibility);
 window.addEventListener("pageshow", followVisibility);

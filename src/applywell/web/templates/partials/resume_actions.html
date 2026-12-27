@@ -1,0 +1,5 @@
+{% import "macros/ui.html" as ui %}
+<div class="button-row" id="stored-resume-actions"{% if out_of_band|default(false) %} hx-swap-oob="true"{% endif %}>
+  {{ ui.button("Continue", variant="secondary" if check_path else "primary", href=continue_path, id="resume-continue") }}
+  {% if check_path %}{{ ui.button("Check what was read", href=check_path, id="resume-check") }}{% endif %}
+</div>

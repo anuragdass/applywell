@@ -19,6 +19,10 @@ class ResumeProblem(StrEnum):
     TOOK_TOO_LONG = "took_too_long"
 
 
+# The most text of one resume that a model can be set to read.
+LARGEST_TEXT_READ_BYTES = 40_000
+
+
 class ResumeLimits(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 

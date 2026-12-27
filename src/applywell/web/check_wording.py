@@ -1,0 +1,189 @@
+import calendar
+from collections import Counter
+from collections.abc import Mapping
+from typing import Final, assert_never
+
+from applywell.schemas.check_page import Said
+from applywell.schemas.resume_facts import Doubt, FactPart, LinkKind, PartialDate
+
+CONFIRMED = "Confirmed"
+REMOVED = "Removed"
+CORRECTED = "Saved and confirmed"
+ALREADY_HAS = "Your profile already has this."
+GONE_WHILE_CORRECTING = (
+    "This was removed or changed after you opened this page, so nothing was saved. "
+    "What you typed is still below, for you to copy."
+)
+NOTHING_TO_CONFIRM_AT_ONCE = "There was nothing left to confirm at once."
+CHANGED_SO_NOTHING = "What was read has changed, so nothing was confirmed."
+CHANGED = "What was read from your resume has changed."
+GONE = "That is no longer there."
+MAY_BE_OFFERED_AGAIN = "A later reading of your resume can offer it again."
+NO_LONGER_THERE = "The one you removed is no longer in your profile."
+REPEATED = (
+    "Your profile already has this, so it was not confirmed. If it is there twice, remove one."
+)
+ALSO_CHANGED = "The list has also changed since it was shown to you. This is how it is now."
+HOW_IT_IS_NOW = "This is how the list is now."
+BEING_READ = "Your resume is being read. This list may change when that is done."
+
+
+def said_sentence(said: Said, *, confirmed: int = 0, doubtful: int = 0) -> str:
+    """What stands alone. A fact that can be named is said with its name instead."""
+    match said:
+        case Said.CONFIRMED:
+            sentence = f"{CONFIRMED}."
+        case Said.CONFIRMED_AT_ONCE:
+            done = f"{confirmed} confirmed." if confirmed else "The clear ones are confirmed."
+            sentence = f"{done} {_need_a_look(doubtful)}" if doubtful else done
+        case Said.NOTHING_AT_ONCE:
+            sentence = NOTHING_TO_CONFIRM_AT_ONCE
+        case Said.CHANGED_SO_NOTHING:
+            sentence = CHANGED_SO_NOTHING
+        case Said.GONE:
+            sentence = GONE
+        case Said.REMOVED:
+            sentence = f"{NO_LONGER_THERE} {MAY_BE_OFFERED_AGAIN}"
+        case Said.REPEATED:
+            sentence = REPEATED
+        case Said.CORRECTED:
+            sentence = f"{CORRECTED}."
+        case _:
+            assert_never(said)
+    return sentence
+
+
+def waiting_sentence(waiting: int) -> str:
+    return "1 thing waits for you" if waiting == 1 else f"{waiting} things wait for you"
+
+
+def summary_heading(waiting: int) -> str:
+    return waiting_sentence(waiting) if waiting else "Everything here is confirmed"
+
+
+def confirm_all_words(certain: int, doubtful: int) -> str:
+    if doubtful:
+        return "Confirm the clear one" if certain == 1 else f"Confirm the {certain} clear ones"
+    return "Confirm it" if certain == 1 else f"Confirm all {certain}"
+
+
+def doubtful_sentence(doubtful: int, waiting: int) -> str:
+    if doubtful == waiting:
+        return "Look at each one below, and confirm it or remove it."
+    return f"{_need_a_look(doubtful)} {'It comes' if doubtful == 1 else 'They come'} first below."
+
+
+def _need_a_look(doubtful: int) -> str:
+    return f"{doubtful} still {'needs' if doubtful == 1 else 'need'} a closer look."
+
+
+DOUBT_SENTENCES: Final[Mapping[Doubt, str]] = {
+    Doubt.SEVERAL_DATES: (
+        "Your resume has several dates here. Check that these are the right ones."
+    ),
+    Doubt.DATE_NOT_READ: "A date here could not be read. Check the dates against your resume.",
+    Doubt.DATES_FROM_EMPLOYER_LINE: (
+        "The dates come from the line that names the employer, "
+        "so they may belong to another job there."
+    ),
+    Doubt.DATES_NOT_AS_COPIED: (
+        "The dates were set apart from this job. Check that they are its dates."
+    ),
+    Doubt.BULLETS_BELOW_ENTRY: (
+        "Some points stood further down. Check that they belong to this job."
+    ),
+    Doubt.BULLETS_UNDER_A_HEADING: (
+        "Some points were under another heading. Check that they are of this job."
+    ),
+    Doubt.UNSURE_BULLET_END: (
+        "It is not clear where each point ends. Check that none is cut short or joined to another."
+    ),
+    Doubt.LINES_SHARED: (
+        "The same lines of your resume were used for another entry too. "
+        "Check that these details belong here."
+    ),
+    Doubt.ANOTHER_EMPLOYER_BETWEEN: (
+        "Another employer is named in between. Check that this employer is right."
+    ),
+    Doubt.VALUE_ACROSS_LINES: (
+        "A name here runs over more than one line. Check that it reads correctly."
+    ),
+    Doubt.MAY_BE_A_LABEL: "This may be a heading in your resume and not a skill.",
+    Doubt.EMPLOYER_MAY_INCLUDE_PLACE: (
+        "The name of the employer may have a place in it. Check the name."
+    ),
+}
+
+CORRECT_HEADINGS: Final[Mapping[str, str]] = {
+    "job": "Correct this job",
+    "education": "Correct this education",
+    "skill": "Correct this skill",
+    "certification": "Correct this course or certificate",
+    "language": "Correct this language",
+    "link": "Correct this link",
+}
+MONTH_NAMES: Final[Mapping[str, str]] = {
+    str(month): calendar.month_name[month] for month in range(1, 13)
+}
+
+# None for what this page does not list.
+UNKEPT_NOUNS: Final[Mapping[FactPart, tuple[str, str] | None]] = {
+    FactPart.FULL_NAME: None,
+    FactPart.EMAIL: None,
+    FactPart.PHONE: None,
+    FactPart.CITY: None,
+    FactPart.COUNTRY: None,
+    FactPart.EMPLOYER: ("employer name", "employer names"),
+    FactPart.POSITION: ("job", "jobs"),
+    FactPart.TITLE: ("job title", "job titles"),
+    FactPart.JOB_LOCATION: ("job place", "job places"),
+    FactPart.DATES: ("date", "dates"),
+    FactPart.HIGHLIGHT: ("point about a job", "points about jobs"),
+    FactPart.EDUCATION: ("course of study", "courses of study"),
+    FactPart.INSTITUTION: ("school or college name", "school or college names"),
+    FactPart.DEGREE: ("degree", "degrees"),
+    FactPart.FIELD: ("subject", "subjects"),
+    FactPart.RESULT: ("grade", "grades"),
+    FactPart.LINK: ("link", "links"),
+    FactPart.SKILL: ("skill", "skills"),
+    FactPart.CERTIFICATION: ("course or certificate", "courses or certificates"),
+    FactPart.LANGUAGE: ("language", "languages"),
+}
+
+LINK_KIND_WORDS: Final[Mapping[LinkKind, str | None]] = {
+    "linkedin": "LinkedIn",
+    "github": "GitHub",
+    "portfolio": "Portfolio",
+    "other": None,
+}
+LINK_KIND_CHOICES: Final[Mapping[str, str]] = {
+    kind: words or "Other" for kind, words in LINK_KIND_WORDS.items()
+}
+
+
+def unkept_sentence(unkept: Mapping[FactPart, int]) -> str | None:
+    counted: Counter[tuple[str, str]] = Counter()
+    for part, count in unkept.items():
+        noun = UNKEPT_NOUNS[part]
+        if noun:
+            counted[noun] += count
+    said = [f"{count} {one if count == 1 else many}" for (one, many), count in counted.items()]
+    if not said:
+        return None
+    listed = said[0] if len(said) == 1 else f"{', '.join(said[:-1])} and {said[-1]}"
+    return f"{listed} could not be read. Compare with your resume."
+
+
+def _date_words(date: PartialDate) -> str:
+    return f"{calendar.month_abbr[date.month]} {date.year}" if date.month else str(date.year)
+
+
+def period_words(start: PartialDate | None, end: PartialDate | None, current: bool) -> str:
+    until = "now" if current else end and _date_words(end)
+    if start and until:
+        return f"{_date_words(start)} to {until}"
+    if start:
+        return f"From {_date_words(start)}"
+    if current:
+        return "Until now"
+    return f"Until {until}" if until else "No dates"

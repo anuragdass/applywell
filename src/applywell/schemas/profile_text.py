@@ -1,7 +1,9 @@
 import unicodedata
 
 from pydantic import BaseModel, ConfigDict
+from pydantic_core import PydanticCustomError
 
+UNSTORABLE_TEXT = "unstorable_text"
 NAME_MAX_LENGTH = 200
 SHORT_NAME_MAX_LENGTH = 100
 # Cleaning costs time, so what is far too long is refused before it, with room for what it removes.
@@ -26,7 +28,7 @@ def clean_line(text: str) -> str:
 
 def _refuse_unstorable(text: str) -> None:
     if any(unicodedata.category(character) in _UNSTORABLE_CATEGORIES for character in text):
-        raise ValueError("has characters that cannot be stored")
+        raise PydanticCustomError(UNSTORABLE_TEXT, "has characters that cannot be stored")
 
 
 def _is_invisible(character: str) -> bool:

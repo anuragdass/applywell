@@ -21,6 +21,7 @@ BEFORE_RESUMES_REVISION = "5cd4e6fae7a0"
 BEFORE_WORDS_REVISION = "75eca0c76254"
 # The last revision without the places of job postings.
 BEFORE_PLACES_REVISION = "d99cd0bca2cf"
+BEFORE_EXPERIENCE_REVISION = "965050480faa"
 
 
 async def test_models_and_migrations_agree(migrated: None) -> None:
@@ -124,6 +125,37 @@ async def test_postings_stored_before_places_were_read_are_unclear(database: Dat
         async with database.unit_of_work() as session:
             row = await session.execute(text("SELECT markets, has_unplaced_text FROM job_postings"))
             assert row.one() == ([], True)
+    finally:
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+
+async def test_postings_stored_before_years_were_read_claim_nothing(database: Database) -> None:
+    config = Config(ROOT / "alembic.ini")
+    await asyncio.to_thread(command.downgrade, config, BEFORE_EXPERIENCE_REVISION)
+    try:
+        async with database.unit_of_work() as session:
+            await session.execute(
+                text(
+                    "WITH board AS (INSERT INTO job_boards (platform, name) "
+                    "VALUES ('ashby', 'example-orchard') RETURNING id) "
+                    "INSERT INTO job_postings (board_id, external_id, title, locations, "
+                    "description, url, first_seen_at, last_seen_at) SELECT id, '1', 'Gardener', "
+                    "'{}', '5 years of experience.', 'https://jobs.example.com/1', now(), now() "
+                    "FROM board"
+                )
+            )
+
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+        await asyncio.to_thread(command.check, config)
+        async with database.unit_of_work() as session:
+            row = await session.execute(
+                text(
+                    "SELECT experience_state, experience_minimum_years, experience_evidence "
+                    "FROM job_postings"
+                )
+            )
+            assert row.one() == ("unread", None, None)
     finally:
         await asyncio.to_thread(command.upgrade, config, "head")
 

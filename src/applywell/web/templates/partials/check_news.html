@@ -1,0 +1,13 @@
+{% import "macros/ui.html" as ui %}
+{% import "macros/forms.html" as forms %}
+{{ forms.hidden_field("told", told) }}
+{% if being_read or failed_words or changed_words %}
+<div class="notice notice--{{ "warning" if failed_words else "info" }}">
+  {{ ui.icon("circle-alert" if failed_words else "info") }}
+  <div class="notice__body">
+    {% if being_read %}<p>{{ being_read }}</p>{% endif %}
+    {% if failed_words %}<p>{{ failed_words }} {{ ui.link("Go to your resume", resume_path, attributes={"id": "check-to-resume"}) }}</p>{% endif %}
+    {% if changed_words %}<p>{{ changed_words }} {{ ui.link("Show it now", check_path, attributes={"id": "check-show"}) }}</p>{% endif %}
+  </div>
+</div>
+{% endif %}

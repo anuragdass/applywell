@@ -12,7 +12,11 @@ from applywell.db import profile_facts, resumes
 from applywell.db.accounts import AccountNotFoundError
 from applywell.db.connection import Database
 from applywell.db.models import AccountRecord, ProfileFactRecord, ResumeRecord
-from applywell.db.profile_facts import FactNotFoundError, UnreadableFactError
+from applywell.db.profile_facts import (
+    FactNotFoundError,
+    ShownFactsChangedError,
+    UnreadableFactError,
+)
 from applywell.schemas.career import (
     CAREER_KINDS,
     CareerValue,
@@ -23,7 +27,7 @@ from applywell.schemas.career import (
     Link,
     Skill,
 )
-from applywell.schemas.career_facts import CareerFacts, CertainConfirmation
+from applywell.schemas.career_facts import CareerFacts
 from applywell.schemas.profile import Fact, Phone, ProposedFact
 from applywell.schemas.resume_facts import Doubt, DroppedFact, DropReason, FactPart
 from applywell.schemas.stored_resumes import ReadingFailure, ResumeState
@@ -31,6 +35,7 @@ from applywell.services.career_facts import (
     CONFIRMED_AT_ONCE_MAX,
     TooManyFactsError,
     confirm_certain_facts,
+    count_waiting_facts,
     read_career_facts,
 )
 from applywell.services.profile import (
@@ -122,14 +127,8 @@ async def found(database: Database, account_id: UUID, value: CareerValue) -> Fac
     return next(fact for fact in every_fact(view) if fact.value == value)
 
 
-async def confirm_at_once(
-    database: Database, account_id: UUID, fact_ids: Iterable[UUID]
-) -> CertainConfirmation:
+async def confirm_at_once(database: Database, account_id: UUID, fact_ids: Iterable[UUID]) -> int:
     return await confirm_certain_facts(account_id, tuple(fact_ids), database=database)
-
-
-def counts(confirmed: int = 0, doubted: int = 0, gone: int = 0) -> CertainConfirmation:
-    return CertainConfirmation(confirmed=confirmed, doubted=doubted, gone=gone)
 
 
 def test_the_career_kinds_are_those_of_the_career_values() -> None:
@@ -166,7 +165,7 @@ async def test_a_person_checks_what_was_read(database: Database, account_id: UUI
     assert (view.waiting_count, len(view.certain_ids)) == (9, 7)
     assert await read_confirmed_facts(account_id, database=database) == ()
 
-    assert await confirm_at_once(database, account_id, view.certain_ids) == counts(confirmed=7)
+    assert await confirm_at_once(database, account_id, view.certain_ids) == 7
     doubted_job = view.jobs[1]
     await confirm_fact(
         account_id,
@@ -196,7 +195,7 @@ async def test_a_person_checks_what_was_read(database: Database, account_id: UUI
     assert Skill(name="Skills") not in values(confirmed)
 
 
-async def test_bulk_confirmation_counts_what_it_did_not_confirm(
+async def test_bulk_confirmation_is_all_of_what_was_named_or_none_of_it(
     database: Database, account_id: UUID
 ) -> None:
     other_id = await add_account(database, "other@example.com")
@@ -207,17 +206,18 @@ async def test_bulk_confirmation_counts_what_it_did_not_confirm(
     view = await view_of(database, account_id)
     theirs = await view_of(database, other_id)
     pruning, grafting, label = view.skills
-    named_ids = (pruning.id, pruning.id, label.id, offered_phone.id, theirs.skills[0].id, uuid4())
 
-    assert await confirm_at_once(database, account_id, named_ids) == counts(
-        confirmed=1, doubted=1, gone=3
-    )
-    assert await confirm_at_once(database, account_id, named_ids) == counts(
-        confirmed=1, doubted=1, gone=3
-    )
+    for stranger in (label.id, offered_phone.id, theirs.skills[0].id, uuid4()):
+        with pytest.raises(ShownFactsChangedError):
+            await confirm_at_once(database, account_id, (pruning.id, stranger))
+    assert await read_confirmed_facts(account_id, database=database) == ()
 
-    assert ids(await read_confirmed_facts(account_id, database=database)) == [pruning.id]
-    assert (await view_of(database, account_id)).skills[1:] == (grafting, label)
+    assert await confirm_at_once(database, account_id, (pruning.id, pruning.id)) == 1
+    assert await confirm_at_once(database, account_id, (pruning.id, grafting.id)) == 1
+
+    confirmed = ids(await read_confirmed_facts(account_id, database=database))
+    assert sorted(confirmed) == sorted((pruning.id, grafting.id))
+    assert (await view_of(database, account_id)).skills[2] == label
     assert await view_of(database, other_id) == theirs
 
 
@@ -228,16 +228,16 @@ async def test_ids_that_a_newer_reading_replaced_are_gone(
     seen = await view_of(database, account_id)
     await read(database, account_id, RESUME, version=2)
 
-    outcome = await confirm_at_once(database, account_id, seen.certain_ids)
+    with pytest.raises(ShownFactsChangedError):
+        await confirm_at_once(database, account_id, seen.certain_ids)
 
-    assert outcome == counts(gone=7)
     assert await read_confirmed_facts(account_id, database=database) == ()
 
 
 async def test_nothing_named_confirms_nothing(database: Database, account_id: UUID) -> None:
     await read(database, account_id, RESUME)
 
-    assert await confirm_at_once(database, account_id, ()) == counts()
+    assert await confirm_at_once(database, account_id, ()) == 0
     assert await read_confirmed_facts(account_id, database=database) == ()
 
 
@@ -246,7 +246,8 @@ async def test_more_ids_than_a_resume_can_give_are_refused(
 ) -> None:
     most = tuple(uuid4() for _ in range(CONFIRMED_AT_ONCE_MAX))
 
-    assert await confirm_at_once(database, account_id, most) == counts(gone=len(most))
+    with pytest.raises(ShownFactsChangedError):
+        await confirm_at_once(database, account_id, most)
     with pytest.raises(TooManyFactsError):
         await confirm_at_once(database, account_id, (*most, uuid4()))
 
@@ -507,6 +508,13 @@ async def test_bulk_confirmation_amid_other_writes_neither_deadlocks_nor_confirm
         with suppress(FactNotFoundError):
             await confirm_fact(account_id, fact_id, database=database)
 
+    async def confirm_if_unchanged(fact_ids: Iterable[UUID]) -> bool:
+        try:
+            await confirm_at_once(database, account_id, fact_ids)
+        except ShownFactsChangedError:
+            return False
+        return True
+
     for round_number in range(20):
         first, second = round_number * 2 + 10, round_number * 2 + 11
         resume_id = await read(database, account_id, RESUME, version=first)
@@ -514,8 +522,8 @@ async def test_bulk_confirmation_amid_other_writes_neither_deadlocks_nor_confirm
         held = await claim(database, await upload(database, account_id, version=second))
 
         async with asyncio.timeout(30):
-            outcome, *_ = await asyncio.gather(
-                confirm_at_once(database, account_id, seen.certain_ids),
+            all_of_them, *_ = await asyncio.gather(
+                confirm_if_unchanged(seen.certain_ids),
                 finish(database, held, RESUME),
                 upload(database, account_id, version=first),
                 remove(database, account_id, resume_id),
@@ -524,10 +532,10 @@ async def test_bulk_confirmation_amid_other_writes_neither_deadlocks_nor_confirm
             )
 
         confirmed = ids(await read_confirmed_facts(account_id, database=database))
-        assert set(confirmed) <= set(seen.certain_ids)
-        assert outcome == counts(
-            confirmed=len(confirmed), gone=len(seen.certain_ids) - len(confirmed)
-        )
+        if all_of_them:
+            assert set(confirmed) == set(seen.certain_ids)
+        else:
+            assert set(confirmed) <= {seen.certain_ids[0], seen.certain_ids[-1]}
         for fact in every_fact(await view_of(database, account_id)):
             await remove_fact(account_id, fact.id, database=database)
 
@@ -552,11 +560,11 @@ async def test_bulk_confirmation_locks_facts_in_the_order_they_are_written(
             .where(ProfileFactRecord.kind == "skill")
             .with_for_update(nowait=True)
         )
-    assert await confirming == counts(confirmed=2)
+    assert await confirming == 2
 
 
 @pytest.mark.parametrize("removed", [0, 1])
-async def test_bulk_confirmation_counts_a_fact_removed_while_it_waits_as_gone(
+async def test_bulk_confirmation_confirms_nothing_if_one_is_removed_while_it_waits(
     database: Database, account_id: UUID, removed: int
 ) -> None:
     await read(database, account_id, RESUME)
@@ -566,11 +574,10 @@ async def test_bulk_confirmation_counts_a_fact_removed_while_it_waits_as_gone(
         await profile_facts.delete_fact(session, account_id, seen.certain_ids[removed])
         confirming = asyncio.create_task(confirm_at_once(database, account_id, seen.certain_ids))
         await eventually(lambda: is_blocked_on_a_lock(database))
-    outcome = await confirming
 
-    confirmed = await read_confirmed_facts(account_id, database=database)
-    assert outcome == counts(confirmed=len(confirmed), gone=1)
-    assert len(confirmed) == len(seen.certain_ids) - 1
+    with pytest.raises(ShownFactsChangedError):
+        await confirming
+    assert await read_confirmed_facts(account_id, database=database) == ()
 
 
 async def test_bulk_confirmation_of_an_account_that_is_being_deleted_finds_no_account(
@@ -633,3 +640,19 @@ async def test_the_view_is_of_one_state_of_the_database(
         after = await view_of(database, account_id)
         assert (after.resume, after.unkept) != (before.resume, before.unkept)
         assert values(after.skills) == [Skill(name="Budding")]
+
+
+async def test_the_count_of_what_waits_is_that_of_the_view(
+    database: Database, account_id: UUID
+) -> None:
+    other_id = await add_account(database, "other@example.com")
+    await read(database, account_id, RESUME)
+    await read(database, other_id, RESUME)
+    phone = ProposedFact(value=Phone(number="+919812345678"), evidence="+91 98123 45678")
+    await propose_facts(account_id, [phone], database=database)
+    view = await view_of(database, account_id)
+    await confirm_fact(account_id, view.skills[0].id, database=database)
+
+    counted = await count_waiting_facts(account_id, database=database)
+
+    assert counted == (await view_of(database, account_id)).waiting_count == view.waiting_count - 1

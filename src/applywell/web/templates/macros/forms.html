@@ -17,7 +17,7 @@
 {%- endmacro %}
 
 {% macro text_field(name, label) %}
-{{ _line(name, label, {"type": "text"}, **kwargs) }}
+{{ _line(name, label, {"type": "text", "dir": "auto"}, **kwargs) }}
 {% endmacro %}
 
 {% macro name_field(name, label) %}
@@ -42,7 +42,7 @@
 {% call _field(id, label, errors, hint, optional, disabled_reason, readonly) %}
 <div class="control"{{ {"data-state": state}|xmlattr }}>
   {# The parser drops the first line break of a textarea, so one is always added. #}
-  <textarea class="control__input" rows="{{ rows }}"{{ _shared(id, name, errors, hint, optional, autofocus, readonly, disabled_reason) }}>{{ "\n" ~ value }}</textarea>
+  <textarea class="control__input" dir="auto" rows="{{ rows }}"{{ _shared(id, name, errors, hint, optional, autofocus, readonly, disabled_reason) }}>{{ "\n" ~ value }}</textarea>
 </div>
 {% endcall %}
 {% endmacro %}
@@ -89,6 +89,13 @@
 
 {% macro yes_no(name, legend, value=none) %}
 {{ _choices("radio", name, legend, {"yes": "Yes", "no": "No"}, (value,), side_by_side=true, **kwargs) }}
+{% endmacro %}
+
+{% macro month_and_year(name, legend, months, month, year, errors) %}
+{% call field_group(name, legend, side_by_side=true) %}
+  {{ select(name ~ "_month", "Month", months, "Not known", value=month, errors=errors.get(name ~ "_month", ()), optional=true, autocomplete="off") }}
+  {{ _line(name ~ "_year", "Year", {"type": "text", "inputmode": "numeric"}, value=year, errors=errors.get(name ~ "_year", ()), optional=true, autocomplete="off") }}
+{% endcall %}
 {% endmacro %}
 
 {% macro file_field(name, label, rules, errors=(), hint=none, optional=false, autofocus=false, not_kept=none, saved=none, disabled_reason=none, id=none, state=none, sample=none) %}

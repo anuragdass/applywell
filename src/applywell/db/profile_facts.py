@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from applywell.db.accounts import require_account
 from applywell.db.models import ProfileFactRecord
 from applywell.schemas.career import CAREER_KINDS
-from applywell.schemas.career_facts import CertainConfirmation
 from applywell.schemas.profile import (
     SINGLE_VALUE_KINDS,
     ConfirmedFact,
@@ -27,6 +26,11 @@ _REPLACED = (
     ProfileFactRecord.confirmed_at,
     ProfileFactRecord.updated_at,
 )
+
+
+class ShownFactsChangedError(Exception):
+    def __init__(self) -> None:
+        super().__init__("what was to be confirmed at once is no longer as it was shown")
 
 
 class FactNotFoundError(Exception):
@@ -171,7 +175,7 @@ async def confirm_fact(
 
 async def confirm_certain_facts(
     session: AsyncSession, account_id: UUID, fact_ids: Collection[UUID]
-) -> CertainConfirmation:
+) -> int:
     await require_account(session, account_id)
     # Locked in the order facts are written in, so that a new reading and this cannot deadlock.
     result = await session.execute(
@@ -189,19 +193,29 @@ async def confirm_certain_facts(
         .with_for_update()
     )
     found = result.all()
-    certain = [fact_id for fact_id, confirmed, doubted in found if not confirmed and not doubted]
-    doubted_count = sum(1 for _, _, doubted in found if doubted)
+    if len(found) < len(set(fact_ids)) or any(doubted for _, _, doubted in found):
+        raise ShownFactsChangedError
+    waiting = [fact_id for fact_id, confirmed, _ in found if not confirmed]
     await session.execute(
         update(ProfileFactRecord)
-        .where(ProfileFactRecord.id.in_(certain))
+        .where(ProfileFactRecord.id.in_(waiting))
         .values(confirmed_at=func.now(), updated_at=func.now()),
         execution_options={"synchronize_session": False},
     )
-    return CertainConfirmation(
-        confirmed=len(found) - doubted_count,
-        doubted=doubted_count,
-        gone=len(set(fact_ids)) - len(found),
+    return len(waiting)
+
+
+async def count_waiting_career_facts(session: AsyncSession, account_id: UUID) -> int:
+    count = await session.scalar(
+        select(func.count())
+        .select_from(ProfileFactRecord)
+        .where(
+            ProfileFactRecord.account_id == account_id,
+            ProfileFactRecord.kind.in_(CAREER_KINDS),
+            ProfileFactRecord.confirmed_at.is_(None),
+        )
     )
+    return count or 0
 
 
 async def delete_fact(session: AsyncSession, account_id: UUID, fact_id: UUID) -> None:

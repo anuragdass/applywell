@@ -68,10 +68,14 @@ class Model(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
 
+FIRST_YEAR = 1950
+LAST_YEAR = 2099
+
+
 class PartialDate(Model):
     """A date as far as the resume writes it."""
 
-    year: int = Field(ge=1950, le=2099)
+    year: int = Field(ge=FIRST_YEAR, le=LAST_YEAR)
     month: int | None = Field(ge=1, le=12)
 
     def is_later_than(self, other: PartialDate) -> bool:
