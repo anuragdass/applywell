@@ -19,7 +19,8 @@ from applywell.schemas.llm import (
     ReasoningEffort,
     StructuredOutputMethod,
 )
-from applywell.schemas.mail import Mailbox, SmtpSecurity, parse_mailbox
+from applywell.schemas.mail import EmailAddress, Mailbox, SmtpSecurity, parse_mailbox
+from applywell.schemas.push import vapid_keys
 from applywell.schemas.resumes import LARGEST_TEXT_READ_BYTES, ResumeLimits
 
 PLACEHOLDER_PREFIX = "change-me"
@@ -100,6 +101,12 @@ class Settings(BaseSettings):
     smtp_from: Annotated[Mailbox | None, NoDecode] = None
     smtp_security: SmtpSecurity = "starttls"
     smtp_timeout_seconds: float = Field(default=15, ge=0.1, le=120)
+
+    vapid_private_key: SecretStr | None = None
+    vapid_contact_email: EmailAddress | None = None
+    push_timeout_seconds: float = Field(default=10, ge=0.1, le=60)
+    push_test_max_attempts: int = Field(default=5, ge=1, le=100)
+    push_test_window_seconds: int = Field(default=300, ge=1, le=86_400)
 
     db_pool_size: int = Field(default=5, ge=1, le=100)
     db_max_overflow: int = Field(default=5, ge=0, le=100)
@@ -298,6 +305,18 @@ class Settings(BaseSettings):
             raise ValueError("use starttls or tls; only DEBUG=true allows none")
         return security
 
+    @field_validator("vapid_private_key")
+    @classmethod
+    def require_usable_push_key(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None:
+            try:
+                vapid_keys(value.get_secret_value())
+            except ValueError:
+                raise ValueError(
+                    "is not a usable key; make one with python -m applywell.new_push_keys"
+                ) from None
+        return value
+
     @field_validator("redis_password")
     @classmethod
     def require_config_safe_characters(cls, value: SecretStr) -> SecretStr:
@@ -414,6 +433,16 @@ class Settings(BaseSettings):
             raise ValueError(
                 f"email is partly set up: also set {', '.join(missing)}, "
                 "or remove every SMTP_ variable"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def require_complete_push_settings(self) -> Self:
+        if (self.vapid_private_key is None) != (self.vapid_contact_email is None):
+            absent = "PRIVATE_KEY" if self.vapid_private_key is None else "CONTACT_EMAIL"
+            raise ValueError(
+                f"alerts are partly set up: also set VAPID_{absent}, "
+                "or remove VAPID_PRIVATE_KEY and VAPID_CONTACT_EMAIL"
             )
         return self
 

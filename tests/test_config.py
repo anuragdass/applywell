@@ -2,8 +2,10 @@ import re
 
 import pytest
 
+from applywell import new_push_keys
 from applywell.clients.chat_model import longest_wait_seconds
 from applywell.config import ConfigurationError, Settings, load_settings
+from applywell.schemas.push import base64url_text
 from applywell.schemas.resumes import ResumeLimits
 from tests.conftest import ROOT
 
@@ -636,3 +638,69 @@ def test_a_looser_sign_in_limit_cannot_be_below_the_strict_one(
 
     monkeypatch.setenv(name, "8")
     assert load_settings().login_max_attempts == 8
+
+
+PUSH_KEY = base64url_text(b"\x01" * 32)
+
+
+def test_local_mode_needs_nothing_for_alerts() -> None:
+    settings = load_settings()
+
+    assert settings.vapid_private_key is None
+
+
+@pytest.mark.usefixtures("production")
+def test_production_starts_without_alert_keys() -> None:
+    assert load_settings().vapid_private_key is None
+
+
+def test_a_complete_alert_setup_loads(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VAPID_PRIVATE_KEY", PUSH_KEY)
+    monkeypatch.setenv("VAPID_CONTACT_EMAIL", "owner@example.com")
+
+    settings = load_settings()
+
+    assert settings.vapid_contact_email == "owner@example.com"
+    assert PUSH_KEY not in repr(settings)
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "missing"),
+    [
+        ("VAPID_PRIVATE_KEY", PUSH_KEY, "VAPID_CONTACT_EMAIL"),
+        ("VAPID_CONTACT_EMAIL", "owner@example.com", "VAPID_PRIVATE_KEY"),
+    ],
+)
+def test_half_an_alert_setup_is_refused(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str, missing: str
+) -> None:
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ConfigurationError, match=f"partly set up: also set {missing}"):
+        load_settings()
+
+
+@pytest.mark.parametrize("value", ["change-me", "A" * 43, PUSH_KEY + "x", f" {PUSH_KEY}"])
+def test_an_unusable_alert_key_is_refused_without_being_echoed(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("VAPID_PRIVATE_KEY", value)
+    monkeypatch.setenv("VAPID_CONTACT_EMAIL", "owner@example.com")
+
+    with pytest.raises(
+        ConfigurationError, match="VAPID_PRIVATE_KEY: is not a usable key"
+    ) as raised:
+        load_settings()
+
+    assert value.strip() not in str(raised.value)
+
+
+def test_the_printed_key_is_one_the_app_takes(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    new_push_keys.main()
+
+    name, value = capsys.readouterr().out.strip().split("=", 1)
+    monkeypatch.setenv(name, value.strip("'"))
+    monkeypatch.setenv("VAPID_CONTACT_EMAIL", "owner@example.com")
+    assert load_settings().vapid_private_key is not None
