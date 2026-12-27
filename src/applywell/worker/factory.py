@@ -5,11 +5,13 @@ from pathlib import Path
 from celery import Celery
 
 from applywell.config import Settings
+from applywell.worker.application_tasks import PREPARE_APPLICATION_TASK, SWEEP_APPLICATIONS_TASK
 from applywell.worker.broker import broker_transport_options, broker_url
 from applywell.worker.comparison_tasks import SWEEP_COMPARISONS_TASK
 from applywell.worker.form_tasks import SWEEP_FORMS_TASK
 from applywell.worker.posting_tasks import READ_POSTING_TASK, SWEEP_POSTINGS_TASK
 from applywell.worker.queues import (
+    APPLICATION_QUEUE,
     BROWSER_QUEUE,
     CHECK_BROWSER_TASK,
     POSTING_QUEUE,
@@ -43,6 +45,7 @@ def create_celery(settings: Settings) -> Celery:
             "applywell.worker.posting_tasks",
             "applywell.worker.comparison_tasks",
             "applywell.worker.form_tasks",
+            "applywell.worker.application_tasks",
         ],
         set_as_current=True,
     )
@@ -69,11 +72,13 @@ def create_celery(settings: Settings) -> Celery:
             REFRESH_BOARD_TASK: slow_limits,
             READ_RESUME_TASK: slow_limits,
             READ_POSTING_TASK: slow_limits,
+            PREPARE_APPLICATION_TASK: slow_limits,
         },
         task_routes={
             REFRESH_BOARD_TASK: {"queue": SLOW_QUEUE},
             READ_RESUME_TASK: {"queue": RESUME_QUEUE},
             READ_POSTING_TASK: {"queue": POSTING_QUEUE},
+            PREPARE_APPLICATION_TASK: {"queue": APPLICATION_QUEUE},
             CHECK_BROWSER_TASK: {"queue": BROWSER_QUEUE},
         },
         task_serializer="json",
@@ -108,6 +113,9 @@ def create_celery(settings: Settings) -> Celery:
             ),
             "sweep-forms": periodic(
                 SWEEP_FORMS_TASK, settings.application_form_sweep_interval_seconds
+            ),
+            "sweep-applications": periodic(
+                SWEEP_APPLICATIONS_TASK, settings.application_sweep_interval_seconds
             ),
             "prune-events": periodic(PRUNE_EVENTS_TASK, settings.events_prune_interval_seconds),
             "prune-sessions": periodic(

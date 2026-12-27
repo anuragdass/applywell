@@ -143,6 +143,12 @@ x-app: &app
     - APPLICATION_FORM_SWEEP_INTERVAL_SECONDS
     - APPLICATION_FORM_SWEEP_LIMIT
     - APPLICATION_FORM_TIMEOUT_SECONDS
+    - APPLICATION_LEASE_SECONDS
+    - APPLICATION_MAX_ATTEMPTS
+    - APPLICATION_RETRY_SECONDS
+    - APPLICATION_SWEEP_INTERVAL_SECONDS
+    - APPLICATION_SWEEP_LIMIT
+    - APPLICATION_WAIT_SECONDS
     - POSTING_COMPARISON_BATCH
     - POSTING_COMPARISON_SWEEP_INTERVAL_SECONDS
     - POSTING_COMPARISON_SWEEP_LIMIT
@@ -282,7 +288,7 @@ services:
       - applywell.worker.app
       - worker
       - --queues
-      - slow,resumes,postings
+      - slow,resumes,postings,applications
       - --hostname
       - slow@%h
       - --concurrency

@@ -86,7 +86,7 @@ async def slow_worker(
         "--hostname",
         SLOW_NODE,
         "--queues",
-        "slow,resumes,postings",
+        "slow,resumes,postings,applications",
         "--concurrency",
         "1",
         **LIMITS | ai_at(server) | environment,
