@@ -265,6 +265,29 @@ async def test_a_reopening_asks_only_those_who_said_yes_before_it(
     assert await state_of(database, later_id, posting_id) == "will_apply"
 
 
+@pytest.mark.parametrize("other", ["another job", "another account"])
+async def test_a_new_yes_after_a_reopening_is_kept_whatever_else_was_decided(
+    database: Database, account_id: UUID, board_id: UUID, posting_id: UUID, other: str
+) -> None:
+    await decide(database, account_id, posting_id, "apply")
+    await close_and_reopen(database, board_id)
+    if other == "another account":
+        somebody = await add_account(database, "later@example.com")
+        await decide(database, somebody, posting_id, "apply")
+    else:
+        await refresh(database, board_id, listing("1", "2"))
+        async with database.unit_of_work() as session:
+            second_id = (
+                await session.scalars(
+                    select(JobPostingRecord.id).where(JobPostingRecord.id != posting_id)
+                )
+            ).one()
+        await decide(database, account_id, second_id, "skip")
+
+    assert await decide(database, account_id, posting_id, "apply") == "will_apply"
+    assert await state_of(database, account_id, posting_id) == "will_apply"
+
+
 async def test_a_yes_at_the_very_moment_of_the_reopening_is_asked_again(
     database: Database, account_id: UUID, board_id: UUID, posting_id: UUID
 ) -> None:

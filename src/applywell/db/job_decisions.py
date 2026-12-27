@@ -56,10 +56,12 @@ async def record_decision(
         decision=decision,
         decided_at=func.clock_timestamp(),
     )
-    stored_one_counts = (
-        exists()
-        .where(JobPostingRecord.id == posting_id, decision_counts())
-        .correlate(JobDecisionRecord)
+    # An upsert's condition does not correlate, so this reads the stored decision by its key.
+    stored_one_counts = exists().where(
+        JobDecisionRecord.account_id == account_id,
+        JobDecisionRecord.posting_id == posting_id,
+        JobPostingRecord.id == posting_id,
+        decision_counts(),
     )
     async with session.begin_nested() as write:
         await _forget_decisions(session, account_id, job_id, besides=posting_id)
