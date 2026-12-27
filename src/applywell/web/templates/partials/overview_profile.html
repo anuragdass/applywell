@@ -1,0 +1,4 @@
+{%- import "macros/ui.html" as ui -%}
+{%- if profile_link -%}
+<p class="muted">{% if waiting_words %}{{ waiting_words }} to check, read from your resume. {% endif %}{{ ui.link(profile_link.words, profile_link.path, icon_name="arrow-right", attributes={"id": "overview-profile-link"}) }}</p>
+{%- endif -%}

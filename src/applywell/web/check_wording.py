@@ -22,6 +22,9 @@ CORRECT_REASON = (
     "If your resume is read the same way again, the old wording is not listed again."
 )
 ADD_REASON = "What you add here is confirmed, and used to find jobs and apply for them."
+CHECK_WHAT_WAS_READ = "Check what was read"
+YOUR_FACTS = "Your jobs, education and skills"
+ADD_YOUR_FACTS = "Add your jobs, education and skills by hand"
 ALREADY_HAS = "Your profile already has this."
 GONE_WHILE_CORRECTING = (
     "This was removed or changed after you opened this page, so nothing was saved. "
@@ -82,6 +85,21 @@ def full_sentence(kind: CareerKind, at_most: int, held: int) -> str:
         # A reading is not limited, so more than one may have to go before there is room.
         return f"{holds} and now has {held}. Remove {1 - room} before you add another."
     return f"{holds}, and it is full. Remove one you no longer need before you add another."
+
+
+@dataclass(frozen=True)
+class PageWords:
+    title: str
+    reason: str
+
+
+def check_page_words(waiting: int) -> PageWords:
+    """The page is for checking only while something waits for it."""
+    if waiting:
+        return PageWords(
+            CHECK_WHAT_WAS_READ, "Only what you confirm is used to find jobs and apply for them."
+        )
+    return PageWords(YOUR_FACTS, "What is confirmed here is used to find jobs and apply for them.")
 
 
 def waiting_sentence(waiting: int) -> str:

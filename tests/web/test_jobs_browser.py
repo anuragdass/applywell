@@ -47,7 +47,7 @@ async def open_jobs_page(chromium: Browser, app: RunningApp, *, javascript: bool
     await fill_access_form(page)
     await page.get_by_role("button", name="Sign in").click()
     await expect(page).to_have_url(f"{app.url}/")
-    await page.get_by_role("link", name="Jobs").click()
+    await page.get_by_role("link", name="Jobs", exact=True).click()
     await expect(page).to_have_url(f"{app.url}/jobs")
     return page
 

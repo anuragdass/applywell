@@ -9,8 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from applywell.db.accounts import require_account
 from applywell.db.models import ProfileFactRecord
 from applywell.schemas.career import CAREER_KINDS, Education, Job
+from applywell.schemas.career_facts import CareerCounts
 from applywell.schemas.profile import (
     SINGLE_VALUE_KINDS,
+    BasicFact,
     ConfirmedFact,
     Fact,
     FactValue,
@@ -268,17 +270,19 @@ async def confirm_certain_facts(
     return len(waiting)
 
 
-async def count_waiting_career_facts(session: AsyncSession, account_id: UUID) -> int:
-    count = await session.scalar(
-        select(func.count())
-        .select_from(ProfileFactRecord)
-        .where(
-            ProfileFactRecord.account_id == account_id,
-            ProfileFactRecord.kind.in_(CAREER_KINDS),
-            ProfileFactRecord.confirmed_at.is_(None),
-        )
+async def count_career_facts(session: AsyncSession, account_id: UUID) -> CareerCounts:
+    career = ProfileFactRecord.kind.in_(CAREER_KINDS)
+    basic = ProfileFactRecord.kind.in_(tuple(BasicFact))
+    result = await session.execute(
+        select(
+            func.count().filter(career),
+            func.count().filter(career, ProfileFactRecord.confirmed_at.is_(None)),
+            # One row holds each basic fact, so as many rows as there are kinds are all of them.
+            func.count().filter(basic, ProfileFactRecord.confirmed_at.is_not(None)),
+        ).where(ProfileFactRecord.account_id == account_id)
     )
-    return count or 0
+    listed, waiting, basics = result.one()
+    return CareerCounts(listed=listed, waiting=waiting, has_basics=basics == len(BasicFact))
 
 
 async def delete_fact(session: AsyncSession, account_id: UUID, fact_id: UUID) -> None:

@@ -35,7 +35,7 @@ from applywell.services.career_facts import (
     CONFIRMED_AT_ONCE_MAX,
     TooManyFactsError,
     confirm_certain_facts,
-    count_waiting_facts,
+    count_facts,
     read_career_facts,
 )
 from applywell.services.profile import (
@@ -653,6 +653,17 @@ async def test_the_count_of_what_waits_is_that_of_the_view(
     view = await view_of(database, account_id)
     await confirm_fact(account_id, view.skills[0].id, database=database)
 
-    counted = await count_waiting_facts(account_id, database=database)
+    counted = await count_facts(account_id, database=database)
 
-    assert counted == (await view_of(database, account_id)).waiting_count == view.waiting_count - 1
+    assert counted.waiting == (await view_of(database, account_id)).waiting_count
+    assert counted.waiting == view.waiting_count - 1
+    listed = (
+        view.jobs,
+        view.education,
+        view.skills,
+        view.certifications,
+        view.languages,
+        view.links,
+    )
+    assert counted.listed == sum(map(len, listed))
+    assert not counted.has_basics

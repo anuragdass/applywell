@@ -5,9 +5,11 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 
 from applywell.schemas.accounts import AccountSession
-from applywell.schemas.events import AgentStateEvent, Event, ResumeEvent
+from applywell.schemas.events import AgentStateEvent, Event, ProfileEvent, ResumeEvent
 
-type LiveEventName = Literal["ready", "state", "resume", "worker", "refresh", "session-expired"]
+type LiveEventName = Literal[
+    "ready", "state", "resume", "profile", "worker", "refresh", "session-expired"
+]
 
 
 class LiveMessage(BaseModel):
@@ -24,6 +26,8 @@ def message_for(event: Event) -> LiveMessage:
             name = "state"
         case ResumeEvent():
             name = "resume"
+        case ProfileEvent():
+            name = "profile"
         case _:
             assert_never(event)
     return LiveMessage(event=name, id=event.id)

@@ -9,7 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from applywell.db import profile_facts, skipped_questions
 from applywell.db.accounts import require_account
 from applywell.db.connection import Database
+from applywell.db.events import publish_event
 from applywell.schemas.career import CareerKind, CareerValue, Education, Job
+from applywell.schemas.events import ProfileChanged
 from applywell.schemas.profile import (
     JOB_PREFERENCES_KIND,
     BasicFact,
@@ -141,6 +143,7 @@ async def add_facts(
         if new:
             _require_room(kind, count, len(new))
             stored = await profile_facts.add_user_facts(session, account_id, new)
+            await publish_event(session, account_id, ProfileChanged())
             held |= {repeat_key(fact.value): fact for fact in stored}
     stored_now = {fact.id for fact in stored}
     added: list[Fact] = []
@@ -208,12 +211,14 @@ async def confirm_fact(
             session, account_id, fact_id, correction, kept_of=values_to_remember
         )
         await _refuse_repeat(session, account_id, confirmed)
+        await publish_event(session, account_id, ProfileChanged())
     return confirmed
 
 
 async def remove_fact(account_id: UUID, fact_id: UUID, *, database: Database) -> None:
     async with database.unit_of_work() as session:
         await profile_facts.delete_fact(session, account_id, fact_id)
+        await publish_event(session, account_id, ProfileChanged())
 
 
 async def find_missing_basics(account_id: UUID, *, database: Database) -> MissingBasics:

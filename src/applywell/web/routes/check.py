@@ -9,6 +9,7 @@ from starlette.responses import RedirectResponse, Response
 
 from applywell.db.connection import Database
 from applywell.db.profile_facts import FactNotFoundError, ShownFactsChangedError
+from applywell.schemas.career_facts import CareerCounts
 from applywell.schemas.check_page import (
     ALREADY_NAMED_MAX,
     DIGEST_LENGTH,
@@ -19,25 +20,29 @@ from applywell.schemas.check_page import (
 from applywell.schemas.stored_resumes import ResumeState, ResumeSummary
 from applywell.services.career_facts import (
     confirm_certain_facts,
-    count_waiting_facts,
+    count_facts,
     read_career_facts,
 )
 from applywell.services.profile import RepeatedFactError, confirm_fact, remove_fact
 from applywell.web.check_view import CheckPage, Item, check_page, digest_of
 from applywell.web.check_wording import (
     ADD_WORDS,
+    ADD_YOUR_FACTS,
     ADDED,
     ALREADY_ON_THE_LIST,
     ALSO_CHANGED,
     BEING_READ,
     CHANGED,
+    CHECK_WHAT_WAS_READ,
     CONFIRMED,
     CORRECTED,
     HOW_IT_IS_NOW,
     MAY_BE_OFFERED_AGAIN,
     REMOVED,
     REPEATED,
+    YOUR_FACTS,
     added_sentence,
+    check_page_words,
     confirm_all_words,
     doubtful_sentence,
     said_sentence,
@@ -88,12 +93,32 @@ async def read_page(account_id: UUID, database: Database) -> Read:
     return Read(check_page(view), view.resume)
 
 
-async def path_to_check(
-    account_id: UUID, stored: ResumeSummary | None, database: Database
-) -> str | None:
-    if stored is None or stored.state is not ResumeState.READ:
+@dataclass(frozen=True)
+class ProfileLink:
+    """The way from another screen to the page: the screen's next step while `to_check` is set."""
+
+    words: str
+    to_check: int = 0
+    path: str = CHECK_PATH
+
+
+def profile_link(counts: CareerCounts, *, ready: bool) -> ProfileLink | None:
+    """Before the basics are given there is only the way to what waits.
+
+    `ready`: what waits can be checked from this screen.
+    """
+    if counts.waiting and ready:
+        return ProfileLink(CHECK_WHAT_WAS_READ, counts.waiting)
+    if not counts.has_basics:
         return None
-    return CHECK_PATH if await count_waiting_facts(account_id, database=database) else None
+    return ProfileLink(YOUR_FACTS if counts.listed else ADD_YOUR_FACTS)
+
+
+async def resume_profile_link(
+    account_id: UUID, stored: ResumeSummary | None, database: Database
+) -> ProfileLink | None:
+    counts = await count_facts(account_id, database=database)
+    return profile_link(counts, ready=stored is not None and stored.state is ResumeState.READ)
 
 
 def message(
@@ -185,6 +210,7 @@ def page_fields(read: Read, said: Message | None = None) -> dict[str, object]:
     return {
         **news_fields(read, page.seen),
         "page": page,
+        "page_words": check_page_words(page.waiting),
         "said": said,
         "summary_heading": summary_heading(page.waiting),
         "doubtful_words": doubtful_sentence(page.doubtful, page.waiting),

@@ -8,6 +8,7 @@ from uuid import UUID
 from applywell.db import profile_facts, resumes
 from applywell.db.accounts import require_existing_account
 from applywell.db.connection import Database
+from applywell.db.events import publish_event
 from applywell.schemas.career import (
     CareerValue,
     Certification,
@@ -17,7 +18,8 @@ from applywell.schemas.career import (
     Link,
     Skill,
 )
-from applywell.schemas.career_facts import CareerFacts
+from applywell.schemas.career_facts import CareerCounts, CareerFacts
+from applywell.schemas.events import ProfileChanged
 from applywell.schemas.profile import Fact
 from applywell.schemas.resume_facts import FactPart
 
@@ -49,11 +51,11 @@ async def read_career_facts(account_id: UUID, *, database: Database) -> CareerFa
     )
 
 
-async def count_waiting_facts(account_id: UUID, *, database: Database) -> int:
-    """How many facts of work and study wait to be confirmed."""
+async def count_facts(account_id: UUID, *, database: Database) -> CareerCounts:
+    """What a link to the facts of work and study needs, without reading any of them."""
     async with database.unit_of_work() as session:
         await require_existing_account(session, account_id)
-        return await profile_facts.count_waiting_career_facts(session, account_id)
+        return await profile_facts.count_career_facts(session, account_id)
 
 
 async def confirm_certain_facts(
@@ -66,7 +68,10 @@ async def confirm_certain_facts(
     if len(fact_ids) > CONFIRMED_AT_ONCE_MAX:
         raise TooManyFactsError
     async with database.unit_of_work() as session:
-        return await profile_facts.confirm_certain_facts(session, account_id, fact_ids)
+        confirmed = await profile_facts.confirm_certain_facts(session, account_id, fact_ids)
+        if confirmed:
+            await publish_event(session, account_id, ProfileChanged())
+    return confirmed
 
 
 def _of(facts: Sequence[Fact], kind: type[CareerValue]) -> tuple[Fact, ...]:

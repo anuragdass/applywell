@@ -340,7 +340,8 @@ ul {
   gap: var(--space-6);
 }
 
-#notices:empty {
+#notices:empty,
+#overview-profile:empty {
   display: none;
 }
 

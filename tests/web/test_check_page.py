@@ -428,7 +428,7 @@ async def test_when_all_is_confirmed_the_page_leads_to_the_jobs(
     assert "/jobs" in links(page)
 
 
-async def test_the_resume_step_and_the_overview_lead_here_only_while_something_waits(
+async def test_the_resume_step_and_the_overview_ask_for_a_check_only_while_something_waits(
     app: RunningApp, database: Database
 ) -> None:
     await a_read_resume(app, database, checked(skills=(skill("Pruning"),)))
@@ -443,9 +443,11 @@ async def test_the_resume_step_and_the_overview_lead_here_only_while_something_w
     assert element(resume, "resume-continue").attributes["class"] == "button button--secondary"
     assert PATH in links(overview)
     assert "1 thing waits for you to check" in overview
-    assert PATH not in links(resume_after)
     assert element(resume_after, "resume-continue").attributes["class"] == "button button--primary"
-    assert PATH not in links(overview_after)
+    assert element(resume_after, "resume-profile").attributes["class"] == "button button--quiet"
+    assert "Check what was read" not in resume_after
+    assert PATH in links(overview_after)
+    assert "for you to check" not in overview_after
 
 
 async def news(client: httpx2.AsyncClient, page: str, told: str = "") -> httpx2.Response:

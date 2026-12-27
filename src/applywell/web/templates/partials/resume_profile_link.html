@@ -1,0 +1,5 @@
+{% import "macros/ui.html" as ui %}
+{% set shown = profile_link and not stored %}
+<p id="resume-profile-link"{% if not shown %} hidden{% endif %}{% if out_of_band|default(false) %} hx-swap-oob="true"{% endif %}>
+  {% if shown %}{{ ui.link(profile_link.words, profile_link.path, icon_name="arrow-right", attributes={"id": "resume-profile"}) }}{% endif %}
+</p>

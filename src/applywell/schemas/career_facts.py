@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, PositiveInt
+from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, PositiveInt
 
 from applywell.schemas.career import (
     CareerValue,
@@ -14,6 +14,14 @@ from applywell.schemas.career import (
 from applywell.schemas.profile import Fact
 from applywell.schemas.resume_facts import FactPart
 from applywell.schemas.stored_resumes import ResumeSummary
+
+
+class CareerCounts(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    listed: NonNegativeInt
+    waiting: NonNegativeInt
+    has_basics: bool
 
 
 class CareerFacts(BaseModel):

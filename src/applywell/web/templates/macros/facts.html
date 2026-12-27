@@ -12,6 +12,14 @@
 <h2 class="section-title" id="look-first-heading"{% if out_of_band %} hx-swap-oob="true"{% endif %}>{{ "Look at these first" if doubtful else "You have looked at these" }}</h2>
 {% endmacro %}
 
+{% macro heading(words, out_of_band=false) %}
+<div class="page-heading" id="check-heading"{% if out_of_band %} hx-swap-oob="true"{% endif %}>
+  <h1>{{ words.title }}</h1>
+  <p class="page-heading__reason">{{ words.reason }}</p>
+</div>
+{% if out_of_band %}<title>{{ words.title }} · {{ product_name }}</title>{% endif %}
+{% endmacro %}
+
 {% macro message(said, already_words="", id="said") %}
 <div class="fact-said" id="{{ id }}" tabindex="-1" data-focus>
   {% set words %}{% if said.name %}{{ said.lead }} <bdi>{{ said.name }}</bdi>. {% endif %}{{ said.words }}
