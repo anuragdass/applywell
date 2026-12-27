@@ -1,3 +1,6 @@
+import asyncio
+import os
+import sys
 import time
 from datetime import timedelta
 
@@ -8,6 +11,7 @@ from pydantic import SecretStr
 from applywell.config import Settings
 from applywell.worker.broker import broker_url
 from applywell.worker.factory import create_celery
+from applywell.worker.queues import CHECK_BROWSER_TASK
 from applywell.worker.resume_tasks import READ_RESUME_TASK, SWEEP_RESUMES_TASK
 from applywell.worker.runtime import WorkerRuntime
 from applywell.worker.skill_tasks import MATCH_SKILLS_TASK, SWEEP_SKILL_MATCHES_TASK
@@ -111,6 +115,62 @@ def test_slow_work_has_its_own_queues_and_limits(
         slow = app.tasks[name]
         assert (slow.soft_time_limit, slow.time_limit, slow.max_retries) == (200, 250, 0)
     assert app.tasks[HEARTBEAT_TASK].time_limit == settings.task_time_limit_seconds
+
+
+def test_browser_work_has_its_own_queue(settings: Settings) -> None:
+    app = create_celery(settings)
+
+    assert app.amqp.router.route({}, CHECK_BROWSER_TASK)["queue"].name == "browser"
+
+
+async def imported(script: str, **environment: str) -> str:
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-c",
+        script,
+        env=os.environ | environment,
+        stdout=asyncio.subprocess.PIPE,
+    )
+    async with asyncio.timeout(60):
+        output, _ = await process.communicate()
+    assert process.returncode == 0
+    return output.decode().strip()
+
+
+@pytest.mark.usefixtures("required_environment")
+async def test_the_other_workers_start_where_playwright_is_not_installed() -> None:
+    script = """
+import sys
+
+sys.modules["playwright"] = None
+from applywell.worker.app import app
+
+app.loader.import_default_modules()
+print("imported")
+"""
+
+    assert await imported(script) == "imported"
+
+
+@pytest.mark.usefixtures("required_environment")
+async def test_the_browser_worker_has_a_process_per_session_and_browser_limits() -> None:
+    script = """
+from applywell.worker.browser_app import app
+
+app.loader.import_default_modules()
+conf = app.conf
+print(conf.worker_concurrency, conf.task_soft_time_limit, conf.task_time_limit,
+      "applywell.check_browser" in app.tasks)
+"""
+
+    printed = await imported(
+        script,
+        BROWSER_SESSIONS_AT_ONCE="3",
+        BROWSER_TASK_SOFT_TIME_LIMIT_SECONDS="800",
+        BROWSER_TASK_TIME_LIMIT_SECONDS="900",
+    )
+
+    assert printed == "3 800 900 True"
 
 
 def test_a_worker_process_keeps_one_http_client_until_it_closes(settings: Settings) -> None:

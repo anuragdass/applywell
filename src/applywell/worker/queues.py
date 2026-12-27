@@ -4,6 +4,10 @@ from pydantic import NonNegativeInt, TypeAdapter
 SLOW_QUEUE = "slow"
 # Its own, so that a resume someone waits for does not stand behind every job board that is due.
 RESUME_QUEUE = "resumes"
+# Served by a worker of its own, the only one that can open the browser.
+BROWSER_QUEUE = "browser"
+# Named here, because its module needs the browser client, which only that worker has.
+CHECK_BROWSER_TASK = "applywell.check_browser"
 _MESSAGE_COUNT: TypeAdapter[int] = TypeAdapter(NonNegativeInt)
 
 

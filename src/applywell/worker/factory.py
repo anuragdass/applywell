@@ -6,7 +6,12 @@ from celery import Celery
 
 from applywell.config import Settings
 from applywell.worker.broker import broker_transport_options, broker_url
-from applywell.worker.queues import RESUME_QUEUE, SLOW_QUEUE
+from applywell.worker.queues import (
+    BROWSER_QUEUE,
+    CHECK_BROWSER_TASK,
+    RESUME_QUEUE,
+    SLOW_QUEUE,
+)
 from applywell.worker.resume_tasks import READ_RESUME_TASK, SWEEP_RESUMES_TASK
 from applywell.worker.skill_tasks import SWEEP_SKILL_MATCHES_TASK
 from applywell.worker.tasks import (
@@ -60,6 +65,7 @@ def create_celery(settings: Settings) -> Celery:
         task_routes={
             REFRESH_BOARD_TASK: {"queue": SLOW_QUEUE},
             READ_RESUME_TASK: {"queue": RESUME_QUEUE},
+            CHECK_BROWSER_TASK: {"queue": BROWSER_QUEUE},
         },
         task_serializer="json",
         accept_content=["json"],
