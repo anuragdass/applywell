@@ -1,0 +1,71 @@
+# Words of requirements that say what kind of thing is asked. Each is normalised like a posting
+# before use.
+
+# Words that stand around the field of study in "Bachelor's degree in Computer Science".
+around_a_field = [
+    "a", "an", "and", "any", "area", "college", "completed", "course", "degree",
+    "discipline", "education", "equivalent", "field", "four year", "from",
+    "full time", "graduate", "graduation", "honours", "in", "level", "minimum", "of", "of arts",
+    "of science", "or", "qualification", "related", "relevant", "similar", "stream", "technical", "the",
+    "university", "with",
+]
+
+around_a_certificate = [
+    "a", "active", "an", "card", "certificate", "certification", "certified", "current",
+    "licence", "license", "licensed", "licensure", "registration", "ticket", "valid",
+]
+
+around_a_language = [
+    "a", "and", "bilingual", "communication", "conversational", "excellent", "fluency", "fluent",
+    "good", "in", "language", "native", "of", "professional", "proficiency", "proficient",
+    "skill", "speaker", "speaking", "spoken", "strong", "the", "verbal", "working", "written",
+]
+
+little_of_a_language = ["a1", "a2", "basic", "beginner", "elementary", "limited"]
+
+# A length of experience named by these words only is experience in general.
+general_experience = [
+    "a", "background", "career", "combined", "demonstrated", "equivalent", "experience",
+    "field", "hands", "in", "industry", "of", "on", "overall", "post qualification",
+    "practical", "previous", "prior", "professional", "proven", "relevant", "related",
+    "similar", "the", "total", "work", "working", "year",
+]
+
+# Fields that a job title holds without showing them: a product manager may manage nobody.
+broad_fields = ["engineering", "lead", "leadership", "management", "people management", "team"]
+
+[degrees]
+# Without a word for its level, "a degree in accounting" is at least a bachelor's.
+unnamed = ["degree", "graduate"]
+school = [
+    "10th", "12th", "a level", "ged", "hsc", "high school", "higher secondary", "intermediate",
+    "matriculation", "secondary school", "ssc",
+]
+diploma = ["associate", "associates", "diploma", "foundation degree", "hnc", "hnd"]
+bachelor = [
+    "ba", "bachelor", "b arch", "bba", "bca", "b ed", "b pharm", "bcom", "b com", "b.e.", "beng", "b eng", "bs", "bsc", "b sc",
+    "btech", "b tech", "bsn", "college degree", "graduation", "llb", "ll.b.", "mbbs", "undergraduate",
+    "undergraduate degree", "university degree",
+]
+master = [
+    "advanced degree", "graduate degree", "m com", "m ed", "m phil", "m sc", "m tech", "m.a.", "master", "mba", "mca",
+    "mcom", "meng", "m eng", "m.s.", "msc", "msn", "mtech", "pgdm", "post graduate", "postgraduate",
+]
+doctorate = ["doctor", "doctoral", "doctorate", "dphil", "jd", "m.d.", "phd", "ph.d."]
+
+[work_permission]
+asks = [
+    "authorised to work", "authorization to work", "authorized to work", "authorisation to work",
+    "eligibility to work", "eligible to work", "employment authorization", "legally work",
+    "permission to work", "permitted to work", "right to work", "work authorisation",
+    "work authorization", "work permit",
+]
+# Not "us" alone, which is also a pronoun.
+us = ["in us", "the us", "us employment", "us work", "united states", "usa"]
+india = ["india", "indian"]
+# Permission to work does not show these.
+more_than_permission = [
+    "citizen", "citizenship", "clearance", "green card", "national", "permanent resident",
+]
+sponsor = ["sponsor", "sponsored", "sponsoring", "sponsorship"]
+refusing = ["cannot", "cant", "does not", "do not", "dont", "no", "not", "unable", "without", "wont"]

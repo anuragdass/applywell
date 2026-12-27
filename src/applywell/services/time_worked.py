@@ -53,6 +53,13 @@ def time_worked(facts: Iterable[ConfirmedFact], today: date) -> TimeWorked:
     )
 
 
+def most_years_if_certain(worked: TimeWorked) -> float | None:
+    """None where the person may have worked any time: no job to count, or one without dates."""
+    if worked.uncounted or not worked.counted:
+        return None
+    return worked.most_months / MONTHS_IN_YEAR
+
+
 def _period(job: Job, this_month: int) -> _Period | UncountedReason:
     if job.start is None:
         return UncountedReason.NO_START_DATE

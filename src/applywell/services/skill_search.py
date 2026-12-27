@@ -54,6 +54,13 @@ async def read_skill_searches(
     return tuple(_search(skill, vocabulary, rules) for skill in wanted.values())
 
 
+async def read_vocabulary(session: AsyncSession, names: Sequence[str]) -> Vocabulary:
+    """What says which skills the names mean, for these names only."""
+    return await _read_vocabulary(
+        session, names, await read_proof_rules(session, skill_spellings())
+    )
+
+
 def _search(skill: _Wanted, vocabulary: Vocabulary, rules: ProofRules) -> SkillSearch:
     names = tuple(skill.names)
     said = tuple(vocabulary.words[name] for name in names)
