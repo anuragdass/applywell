@@ -27,7 +27,7 @@ ERROR_PAGES = {
     422: ErrorPage("That did not go through", "Something in the request was not valid. Try again."),
     503: ErrorPage(
         "Temporarily unavailable",
-        f"{PRODUCT_NAME} cannot reach its database right now. Try again in a moment.",
+        f"{PRODUCT_NAME} could not reach its database. Try again in a moment.",
     ),
 }
 GENERIC_ERROR_PAGE = ErrorPage(
