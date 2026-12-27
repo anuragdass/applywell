@@ -232,24 +232,31 @@ async def _save_postings(
         JobPostingRecord.board_id == read.board.id,
         JobPostingRecord.external_id == any_(external_ids),
     )
-    stored = await session.execute(
-        select(func.count(), func.count(JobPostingRecord.closed_at)).where(*these)
+    result = await session.execute(
+        select(JobPostingRecord.external_id, JobPostingRecord.closed_at, *_CONTENT).where(*these)
     )
-    known, reopened = stored.one()
-    upsert = insert(JobPostingRecord)
-    written = await session.scalars(
-        upsert.on_conflict_do_update(
-            index_elements=[JobPostingRecord.board_id, JobPostingRecord.external_id],
-            set_={column.key: upsert.excluded[column.key] for column in _CONTENT},
-            where=or_(
-                *(column.is_distinct_from(upsert.excluded[column.key]) for column in _CONTENT)
+    stored = {row.external_id: row._mapping for row in result}
+    reopened = sum(row["closed_at"] is not None for row in stored.values())
+    # Postgres computes the slow generated columns of every offered row: unchanged ones stay back.
+    rows = [_row(read, it) for it in postings]
+    differing = [
+        row
+        for row in rows
+        if (old := stored.get(str(row["external_id"]))) is None
+        or any(row[column.key] != old[column.key] for column in _CONTENT)
+    ]
+    new = len(postings) - len(stored)
+    changed = len(differing) - new
+    if differing:
+        upsert = insert(JobPostingRecord)
+        await session.execute(
+            upsert.on_conflict_do_update(
+                index_elements=[JobPostingRecord.board_id, JobPostingRecord.external_id],
+                set_={column.key: upsert.excluded[column.key] for column in _CONTENT},
             ),
-        ).returning(JobPostingRecord.id),
-        [_row(read, it) for it in postings],
-        execution_options={"render_nulls": True},
-    )
-    new = len(postings) - known
-    changed = len(written.all()) - new
+            differing,
+            execution_options={"render_nulls": True},
+        )
     await _correct_places(session, read, postings)
     await _correct_experience(session, read, postings)
     await session.execute(
