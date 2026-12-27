@@ -43,6 +43,7 @@ from applywell.schemas.profile import (
     SKIPPABLE_KINDS,
     USER_ONLY_KINDS,
 )
+from applywell.schemas.requirements import POSTING_READING_FAILURES
 from applywell.schemas.stored_resumes import FILE_NAME_MAX_LENGTH, RESUME_FAILURES
 
 
@@ -322,6 +323,13 @@ class JobPostingRecord(Base):
     has_unplaced_text: Mapped[bool] = mapped_column(server_default=true())
     workplace: Mapped[str | None] = mapped_column(String(8))
     description: Mapped[str] = mapped_column(Text)
+    text_key: Mapped[str] = mapped_column(
+        String(32),
+        Computed(
+            func.md5(column("title", Text) + "\n" + column("description", Text)), persisted=True
+        ),
+        index=True,
+    )
     search_vector: Mapped[str] = mapped_column(
         TSVECTOR,
         Computed(
@@ -357,6 +365,47 @@ class JobPostingRecord(Base):
 
 
 JOB_PUBLISHED_AT = case((_PUBLICATION_BELIEVED, JobPostingRecord.source_published_at))
+
+
+class PostingReadingRecord(Base):
+    """What the AI read in one text of a posting, for every posting that has this text."""
+
+    __tablename__ = "posting_readings"
+    __table_args__ = (
+        CheckConstraint("unfinished_claims >= 0", name="claims_counted"),
+        CheckConstraint("read_at IS NULL OR failure IS NULL", name="one_outcome"),
+        CheckConstraint(
+            "(next_reading_at IS NULL) = (read_at IS NOT NULL OR failure IS NOT NULL)",
+            name="due_until_final",
+        ),
+        CheckConstraint(
+            "leased_until IS NULL OR "
+            "(leased_until IS NOT DISTINCT FROM next_reading_at AND unfinished_claims > 0)",
+            name="lease_of_a_claim",
+        ),
+        CheckConstraint(
+            "NOT waits_for_ai OR (next_reading_at IS NOT NULL AND leased_until IS NULL)",
+            name="waits_unclaimed",
+        ),
+        CheckConstraint("(read_at IS NULL) = (requirements IS NULL)", name="whole_result"),
+        CheckConstraint("jsonb_typeof(requirements) = 'object'", name="requirements_object"),
+        # Autogenerate compares names only, so the name has to change when the reasons do.
+        CheckConstraint(
+            column("failure").in_([failure.value for failure in POSTING_READING_FAILURES]),
+            name=f"known_failure_{crc32(' '.join(sorted(POSTING_READING_FAILURES)).encode()):08x}",
+        ),
+        Index(None, "started_at"),
+    )
+
+    text_key: Mapped[str] = mapped_column(String(32), primary_key=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    next_reading_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    leased_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    unfinished_claims: Mapped[int] = mapped_column(server_default=text("0"))
+    waits_for_ai: Mapped[bool] = mapped_column(server_default=false())
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failure: Mapped[str | None] = mapped_column(String(32))
+    requirements: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
 
 
 class JobDecisionRecord(Base):

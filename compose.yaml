@@ -126,6 +126,15 @@ x-app: &app
     - RESUME_READING_WAIT_SECONDS
     - RESUME_SWEEP_INTERVAL_SECONDS
     - RESUME_SWEEP_LIMIT
+    - POSTING_READING_PER_DAY
+    - POSTING_READING_JOBS_PER_ACCOUNT
+    - POSTING_READING_ACCOUNTS_AT_ONCE
+    - POSTING_READING_LEASE_SECONDS
+    - POSTING_READING_MAX_ATTEMPTS
+    - POSTING_READING_RETRY_SECONDS
+    - POSTING_READING_WAIT_SECONDS
+    - POSTING_SWEEP_INTERVAL_SECONDS
+    - POSTING_SWEEP_LIMIT
     - SKILL_MATCH_GATHER_SECONDS
     - SKILL_MATCH_LEASE_SECONDS
     - SKILL_MATCH_MAX_ATTEMPTS
@@ -262,7 +271,7 @@ services:
       - applywell.worker.app
       - worker
       - --queues
-      - slow,resumes
+      - slow,resumes,postings
       - --hostname
       - slow@%h
       - --concurrency
