@@ -1,14 +1,13 @@
 from collections.abc import Sequence
 from uuid import UUID
 
-from sqlalchemy import exists, func, or_, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.db.clock import from_now
-from applywell.db.job_decisions import decision_counts
+from applywell.db.job_decisions import wants_to_apply
 from applywell.db.models import (
-    AgentStateRecord,
     ApplicationFormRecord,
     JobBoardRecord,
     JobDecisionRecord,
@@ -22,9 +21,6 @@ _FORM = ApplicationFormRecord
 
 async def postings_with_a_form_to_read(session: AsyncSession, limit: int) -> Sequence[UUID]:
     """Those someone wants to apply to, whose platform publishes its questions."""
-    paused = exists().where(
-        AgentStateRecord.account_id == JobDecisionRecord.account_id, AgentStateRecord.paused
-    )
     due = await session.scalars(
         select(JobPostingRecord.id)
         .join(JobBoardRecord, JobBoardRecord.id == JobPostingRecord.board_id)
@@ -32,9 +28,7 @@ async def postings_with_a_form_to_read(session: AsyncSession, limit: int) -> Seq
         .outerjoin(_FORM, _FORM.posting_id == JobPostingRecord.id)
         .where(
             JobBoardRecord.platform == "greenhouse",
-            JobDecisionRecord.decision == "apply",
-            decision_counts(),
-            ~paused,
+            wants_to_apply(),
             or_(_FORM.posting_id.is_(None), _FORM.next_reading_at <= func.now()),
         )
         .group_by(JobPostingRecord.id)

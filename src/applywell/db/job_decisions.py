@@ -6,7 +6,12 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.db.accounts import require_account
-from applywell.db.models import JobDecisionRecord, JobPostingRecord
+from applywell.db.models import (
+    AgentStateRecord,
+    ApplicationRecord,
+    JobDecisionRecord,
+    JobPostingRecord,
+)
 from applywell.schemas.job_decisions import Decision, JobState
 
 # Any number will do, as long as nothing else takes the same advisory lock namespace.
@@ -32,6 +37,14 @@ def decision_counts() -> ColumnElement[bool]:
             ),
         ),
     )
+
+
+def wants_to_apply() -> ColumnElement[bool]:
+    """Whether a decision is a yes that counts, of a person who has not paused the agent."""
+    paused = exists().where(
+        AgentStateRecord.account_id == JobDecisionRecord.account_id, AgentStateRecord.paused
+    )
+    return and_(JobDecisionRecord.decision == "apply", decision_counts(), ~paused)
 
 
 def decided_jobs(account_id: UUID) -> Select[UUID]:
@@ -65,7 +78,7 @@ async def record_decision(
     )
     async with session.begin_nested() as write:
         await _forget_decisions(session, account_id, job_id, besides=posting_id)
-        await session.execute(
+        decided_anew = await session.scalar(
             statement.on_conflict_do_update(
                 index_elements=[JobDecisionRecord.account_id, JobDecisionRecord.posting_id],
                 set_={
@@ -76,12 +89,23 @@ async def record_decision(
                     JobDecisionRecord.decision != statement.excluded.decision,
                     ~stored_one_counts,
                 ),
-            )
+            ).returning(JobDecisionRecord.decided_at)
         )
+        if decided_anew is not None:
+            await _forget_application(session, account_id, posting_id)
         state = await read_job_state(session, account_id, posting_id)
         if state == "closed" and decision == "apply":
             await write.rollback()
     return state
+
+
+async def _forget_application(session: AsyncSession, account_id: UUID, posting_id: UUID) -> None:
+    """What was prepared under an earlier yes says nothing about the job as it is now."""
+    await session.execute(
+        delete(ApplicationRecord).where(
+            ApplicationRecord.account_id == account_id, ApplicationRecord.posting_id == posting_id
+        )
+    )
 
 
 async def undo_decision(session: AsyncSession, account_id: UUID, posting_id: UUID) -> JobState:

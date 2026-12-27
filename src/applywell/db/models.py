@@ -9,6 +9,7 @@ from sqlalchemy import (
     Computed,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Identity,
     Index,
     Integer,
@@ -32,6 +33,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from applywell.db.base import Base
 from applywell.db.search_words import company_key, search_words, title_words
 from applywell.schemas.accounts import EMAIL_MAX_LENGTH
+from applywell.schemas.applications import APPLICATION_STATES
 from applywell.schemas.experience import (
     EVIDENCE_LENGTH,
     EXPERIENCE_STATES,
@@ -466,6 +468,62 @@ class ApplicationFormRecord(Base):
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     failure: Mapped[str | None] = mapped_column(String(32))
     form: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
+
+
+class ApplicationRecord(Base):
+    """From "Apply for me" to a form that can be sent. It goes when the yes is taken back."""
+
+    __tablename__ = "applications"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["account_id", "posting_id"],
+            [JobDecisionRecord.account_id, JobDecisionRecord.posting_id],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("account_id", "posting_id"),
+        # Autogenerate compares names only, so the name has to change when the states do.
+        CheckConstraint(
+            column("state").in_(APPLICATION_STATES),
+            name=f"known_state_{crc32(' '.join(sorted(APPLICATION_STATES)).encode()):08x}",
+        ),
+        CheckConstraint(
+            "(next_step_at IS NOT NULL) = (state = 'preparing')", name="due_while_preparing"
+        ),
+        CheckConstraint(
+            "leased_until IS NULL OR "
+            "(leased_until IS NOT DISTINCT FROM next_step_at AND unfinished_claims > 0)",
+            name="lease_of_a_claim",
+        ),
+        CheckConstraint("unfinished_claims >= 0", name="claims_counted"),
+        Index(None, "next_step_at", postgresql_where=text("next_step_at IS NOT NULL")),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, server_default=func.uuidv7())
+    account_id: Mapped[UUID]
+    posting_id: Mapped[UUID] = mapped_column(index=True)
+    state: Mapped[str] = mapped_column(String(16))
+    next_step_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    leased_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    unfinished_claims: Mapped[int] = mapped_column(server_default=text("0"))
+    basis_key: Mapped[str | None] = mapped_column(String(32))
+    """Another one than that of the present profile means that the answers are out of date."""
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ApplicationAnswerRecord(Base):
+    """What became of one question of an application."""
+
+    __tablename__ = "application_answers"
+    __table_args__ = (CheckConstraint("jsonb_typeof(outcome) = 'object'", name="outcome_object"),)
+
+    application_id: Mapped[UUID] = mapped_column(
+        ForeignKey(ApplicationRecord.id, ondelete="CASCADE"), primary_key=True
+    )
+    question_id: Mapped[str] = mapped_column(String(200), primary_key=True)
+    outcome: Mapped[dict[str, object]] = mapped_column(JSONB)
+    facts_key: Mapped[str] = mapped_column(String(64))
+    """Another one than that of the same facts today means that they were corrected since."""
 
 
 class SkillMatchStateRecord(Base):
