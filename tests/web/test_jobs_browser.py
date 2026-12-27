@@ -105,7 +105,7 @@ async def test_without_javascript_a_person_goes_to_all_jobs_and_back(
     await expect(page).to_have_url(f"{quiet_app.url}/jobs?show=all")
     await expect(headings).to_have_count(3)
 
-    await page.get_by_role("link", name="Show only jobs for my roles").press("Enter")
+    await page.get_by_role("link", name="Show only jobs that fit me").press("Enter")
     await expect(page).to_have_url(f"{quiet_app.url}/jobs")
     await expect(headings).to_have_count(1)
 

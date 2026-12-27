@@ -6,9 +6,12 @@ from sqlalchemy import func, update
 
 from applywell.db.connection import Database
 from applywell.db.models import JobPostingRecord
+from applywell.schemas.career import Job as WorkedJob
+from applywell.schemas.career import Skill
 from applywell.schemas.profile import JobPreferences
+from applywell.schemas.resume_facts import PartialDate
 from applywell.services import open_jobs
-from applywell.services.profile import save_job_preferences
+from applywell.services.profile import add_facts, save_job_preferences, save_user_fact
 from applywell.web.setup_steps import JOB_PREFERENCES
 from tests.services.test_open_jobs import Job, add_board, add_job, days_before
 from tests.web.conftest import RunningApp
@@ -141,7 +144,7 @@ async def test_the_page_says_it_shows_the_preferred_roles_and_leads_to_all_jobs_
     assert "/jobs?show=all" in links(matching)
     assert titles(every) == ["Gardener", "Baker"]
     assert "whatever the role" in every
-    assert "Show only jobs for my roles" in every
+    assert "Show only jobs that fit me" in every
     assert links(every).count("/jobs") >= 2
     for page in (matching, every):
         assert "Change which jobs you want" in page
@@ -162,7 +165,7 @@ async def test_when_no_job_fits_the_page_offers_all_jobs_and_the_preferences(
         page = (await client.get("/jobs")).text
 
     assert titles(page) == []
-    assert "No jobs for your preferred roles are waiting" in page
+    assert "No jobs that fit you are waiting" in page
     assert "Companies you asked to avoid are left out." in page
     assert links(page).count("/jobs?show=all") == 1
     assert links(page).count(JOB_PREFERENCES.path) == 1
@@ -189,6 +192,62 @@ async def test_the_view_stays_in_the_address_from_page_to_page(
     assert "/jobs?show=all" in links(second)
     assert (damaged.status_code, damaged.headers["location"]) == (303, "/jobs?show=all")
     assert (unknown.status_code, unknown.headers["location"]) == (303, "/jobs")
+
+
+@pytest.mark.usefixtures("pages_of_two")
+async def test_a_person_with_skills_is_told_what_decides_and_what_is_left_out(
+    app: RunningApp, database: Database
+) -> None:
+    await app.complete_setup()
+    account_id = await app.create_account()
+    await save_job_preferences(account_id, preferring("Gardener"), database=database)
+    skills = [Skill(name="wound care"), Skill(name="motor controls")]
+    await add_facts(account_id, skills, since=None, database=database)
+    await save_user_fact(
+        account_id,
+        WorkedJob(title="Gardener", start=PartialDate(year=2025, month=1), current=True),
+        database=database,
+    )
+    await add_jobs(database, "Gardener", "Gardener", "Gardener")
+    board_id = await add_board(database, "far", "Example Forge")
+    await add_job(database, board_id, "Gardener", Job(markets=("india",), asks_years=30))
+    async with app.signed_in_client() as (client, _):
+        first = (await client.get("/jobs")).text
+        [more] = [path for path in links(first) if "cursor=" in path]
+        second = (await client.get(more)).text
+
+    assert "or that name two or more of your less common skills" in first
+    assert "The best fits come first." in first
+    assert "1 job is left out because it asks for over a year more experience" in first
+    assert "Show more jobs" in first
+    assert "the best 2 of 3" in first
+    assert "Back to the best fits" in second
+    assert "older" not in first + second
+
+
+@pytest.mark.usefixtures("pages_of_two")
+async def test_without_skills_the_jobs_are_newest_first_and_those_left_out_are_counted(
+    app: RunningApp, database: Database
+) -> None:
+    await app.complete_setup()
+    account_id = await app.create_account()
+    await save_job_preferences(account_id, preferring("Gardener"), database=database)
+    await save_user_fact(
+        account_id,
+        WorkedJob(title="Gardener", start=PartialDate(year=2025, month=1), current=True),
+        database=database,
+    )
+    await add_jobs(database, "Gardener", "Gardener", "Gardener")
+    board_id = await add_board(database, "far", "Example Forge")
+    for _ in range(2):
+        await add_job(database, board_id, "Gardener", Job(markets=("india",), asks_years=30))
+    async with app.signed_in_client() as (client, _):
+        first = (await client.get("/jobs")).text
+
+    assert "2 jobs are left out because they ask for over a year more experience" in first
+    assert "the newest 2 of 3" in first
+    assert "Show older jobs" in first
+    assert "best" not in first
 
 
 async def test_an_empty_list_says_to_look_again_later(app: RunningApp, database: Database) -> None:

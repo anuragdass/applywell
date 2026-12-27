@@ -10,8 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from applywell.db.search_words import read_company_keys, read_title_words
 from applywell.schemas.open_jobs import (
     EqualSpellings,
+    FitRule,
     JobFilter,
-    JobView,
     RoleTerms,
     Spelling,
     Term,
@@ -41,22 +41,14 @@ async def job_filter_for(
     markets: tuple[Market, ...],
     preferences: JobPreferences | None,
     *,
-    view: JobView,
+    fit: FitRule | None = None,
 ) -> JobFilter:
-    if preferences is None:
-        return JobFilter(markets=markets)
-    avoided = preferences.companies_to_avoid
+    avoided = () if preferences is None else preferences.companies_to_avoid
     keys = await read_company_keys(session, avoided) if avoided else ()
-    if view == "all":
-        return JobFilter(markets=markets, avoided_companies=keys)
-    return JobFilter(
-        markets=markets,
-        roles=await _role_terms(session, preferences.roles),
-        avoided_companies=keys,
-    )
+    return JobFilter(markets=markets, avoided_companies=keys, fit=fit)
 
 
-async def _role_terms(session: AsyncSession, roles: Sequence[str]) -> tuple[RoleTerms, ...]:
+async def role_terms(session: AsyncSession, roles: Sequence[str]) -> tuple[RoleTerms, ...]:
     table = equal_spellings()
     either = table.usually_equal
     texts = tuple(

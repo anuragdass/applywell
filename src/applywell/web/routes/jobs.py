@@ -83,19 +83,24 @@ async def show_jobs(
     if show not in (None, ALL_JOBS):
         return RedirectResponse(JOBS_PATH, status_code=303)
     view: JobView = "matching" if show is None else "all"
+    now = datetime.now(UTC)
     try:
         page = await read_open_jobs(
-            user.account.id, view=view, cursor=cursor, database=context.database
+            user.account.id,
+            view=view,
+            cursor=cursor,
+            today=now.date(),
+            database=context.database,
         )
     except InvalidCursorError:
         return RedirectResponse(list_path(view), status_code=303)
-    now = datetime.now(UTC)
     older = page.next_cursor
     jobs = JobList(
-        jobs=tuple(job_card(job, "undecided", now) for job in page.jobs),
+        jobs=tuple(job_card(shown.job, "undecided", now) for shown in page.jobs),
         total=page.total,
         older_path=list_path(view, older) if older else None,
         newest_path=None if cursor is None else list_path(view),
+        best_first=page.view == "matching" and page.by_skills,
     )
     return templates.TemplateResponse(
         request,

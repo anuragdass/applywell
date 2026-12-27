@@ -17,7 +17,14 @@ from applywell.db.connection import Database
 from applywell.db.job_decisions import JobNotFoundError
 from applywell.db.models import JobBoardRecord, JobPostingRecord
 from applywell.schemas.job_decisions import Decision
-from applywell.schemas.open_jobs import JobFilter, JobSummary, OpenJobsPage
+from applywell.schemas.open_jobs import (
+    JobFilter,
+    JobSummary,
+    OpenJobsPage,
+    OpenJobsPosition,
+    OpenListing,
+    ShownJob,
+)
 from applywell.schemas.profile import Market, Markets, ProposedFact
 from applywell.services import open_jobs
 from applywell.services.job_decisions import decide_on_job
@@ -32,6 +39,7 @@ from tests.conftest import add_account
 from tests.proposed_facts import propose_facts
 
 SEEN = datetime(2026, 3, 1, 12, tzinfo=UTC)
+TODAY = SEEN.date()
 
 
 def days_before(days: int) -> datetime:
@@ -56,6 +64,9 @@ class Job:
     company: str | None = None
     closed: bool = False
     job_id: UUID | None = None
+    description: str = "Grow things."
+    experience: str = "unread"
+    asks_years: float | None = None
 
 
 async def add_job(database: Database, board_id: UUID, title: str, job: Job = Job()) -> UUID:
@@ -70,7 +81,10 @@ async def add_job(database: Database, board_id: UUID, title: str, job: Job = Job
             markets=list(job.markets),
             has_unplaced_text=job.unplaced,
             workplace="hybrid",
-            description="Grow things.",
+            description=job.description,
+            experience_state="decided" if job.asks_years is not None else job.experience,
+            experience_minimum_years=job.asks_years,
+            experience_evidence=None if job.asks_years is None else "Years asked.",
             url="https://jobs.example.com/1",
             source_published_at=job.published,
             first_seen_at=job.seen,
@@ -90,11 +104,11 @@ async def decide(database: Database, account_id: UUID, job_id: UUID, action: Dec
 
 
 async def read(database: Database, account_id: UUID, cursor: str | None = None) -> OpenJobsPage:
-    return await read_open_jobs(account_id, cursor=cursor, database=database)
+    return await read_open_jobs(account_id, cursor=cursor, today=TODAY, database=database)
 
 
 def titles(page: OpenJobsPage) -> list[str]:
-    return [job.title for job in page.jobs]
+    return [shown.job.title for shown in page.jobs]
 
 
 async def read_pages(database: Database, account_id: UUID) -> list[OpenJobsPage]:
@@ -129,21 +143,25 @@ async def test_a_listed_job_carries_what_a_card_shows(
 
     assert page == OpenJobsPage(
         jobs=(
-            JobSummary(
-                id=job_id,
-                title="Gardener",
-                company="Example Orchard",
-                places=("Austin, TX", "Remote"),
-                place_unclear=False,
-                workplace="hybrid",
-                published_at=days_before(1),
-                url="https://jobs.example.com/1",
+            ShownJob(
+                job=JobSummary(
+                    id=job_id,
+                    title="Gardener",
+                    company="Example Orchard",
+                    places=("Austin, TX", "Remote"),
+                    place_unclear=False,
+                    workplace="hybrid",
+                    published_at=days_before(1),
+                    url="https://jobs.example.com/1",
+                )
             ),
         ),
         total=1,
+        left_out_for_years=0,
         next_cursor=None,
         view="all",
         preferences_saved=False,
+        by_skills=False,
         companies_avoided=False,
     )
 
@@ -158,16 +176,18 @@ async def test_the_company_is_the_boards_then_the_postings_then_unknown(
 
     page = await read(database, american)
 
-    assert [job.company for job in page.jobs] == ["Example Orchard", "Said", None]
+    assert [shown.job.company for shown in page.jobs] == ["Example Orchard", "Said", None]
 
 
 def nothing_to_show() -> OpenJobsPage:
     return OpenJobsPage(
         jobs=(),
         total=0,
+        left_out_for_years=0,
         next_cursor=None,
         view="all",
         preferences_saved=False,
+        by_skills=False,
         companies_avoided=False,
     )
 
@@ -231,7 +251,7 @@ async def test_jobs_of_the_chosen_countries_and_unclear_places_are_listed(
 
     page = await read(database, account_id)
 
-    assert {job.title: job.place_unclear for job in page.jobs} == expected
+    assert {shown.job.title: shown.job.place_unclear for shown in page.jobs} == expected
     assert page.total == len(expected)
 
 
@@ -280,7 +300,7 @@ async def test_newest_first_by_publication_or_else_first_sight(
 
     page = await read(database, american)
 
-    assert [(job.title, job.published_at) for job in page.jobs] == [
+    assert [(shown.job.title, shown.job.published_at) for shown in page.jobs] == [
         ("published lately", days_before(1)),
         ("published again since first sight", days_before(2)),
         ("no moment", None),
@@ -309,7 +329,7 @@ async def test_paging_gives_every_job_once_in_order_even_with_equal_moments(
 
     assert [len(page.jobs) for page in pages] == [2] * (count // 2) + [1] * (count % 2)
     assert {page.total for page in pages} == {count}
-    assert [job.id for page in pages for job in page.jobs] == ids[::-1]
+    assert [shown.job.id for page in pages for shown in page.jobs] == ids[::-1]
 
 
 @pytest.mark.usefixtures("pages_of_two")
@@ -356,8 +376,8 @@ def encoded(**content: object) -> str:
 
 
 POSITION: dict[str, object] = {
-    "list_name": "open_jobs",
-    "listed_at": "2026-03-01T12:00:00Z",
+    "list_name": "all_jobs",
+    "ranked_at": "2026-03-01T12:00:00Z",
     "job_id": "00000000-0000-0000-0000-000000000001",
 }
 
@@ -374,11 +394,13 @@ POSITION: dict[str, object] = {
         "gICA",
         "A" * 100_000,
         encoded(**POSITION | {"list_name": "decided_jobs"}),
+        encoded(**POSITION | {"list_name": "fitting_jobs"}),
+        encoded(list_name="open_jobs", listed_at=POSITION["ranked_at"], job_id=POSITION["job_id"]),
         encoded(**{name: value for name, value in POSITION.items() if name != "list_name"}),
         encoded(**POSITION | {"account_id": str(uuid4())}),
-        encoded(**POSITION | {"listed_at": "2026-03-01T12:00:00"}),
-        encoded(**POSITION | {"listed_at": "0001-01-01T00:00:00Z"}),
-        encoded(**POSITION | {"listed_at": "9999-12-31T23:59:59-23:59"}),
+        encoded(**POSITION | {"ranked_at": "2026-03-01T12:00:00"}),
+        encoded(**POSITION | {"ranked_at": "0001-01-01T00:00:00Z"}),
+        encoded(**POSITION | {"ranked_at": "9999-12-31T23:59:59-23:59"}),
         encoded(**POSITION | {"job_id": "1; DROP TABLE job_postings"}),
     ],
 )
@@ -398,7 +420,7 @@ async def test_a_position_in_an_unusual_zone_is_read_without_a_database_error(
 ) -> None:
     await add_job(database, board_id, "Gardener")
 
-    page = await read(database, american, encoded(**POSITION | {"listed_at": listed_at}))
+    page = await read(database, american, encoded(**POSITION | {"ranked_at": listed_at}))
 
     assert page.total == 1
 
@@ -423,13 +445,20 @@ async def test_page_and_total_come_from_one_consistent_read(
     database: Database, american: UUID, board_id: UUID, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     job_id = await add_job(database, board_id, "Gardener")
-    count = db_open_jobs.count_open_jobs
+    listing = db_open_jobs.read_listing
 
-    async def decide_first(session: AsyncSession, account_id: UUID, job_filter: JobFilter) -> int:
+    async def decide_first(
+        session: AsyncSession,
+        account_id: UUID,
+        job_filter: JobFilter,
+        *,
+        after: OpenJobsPosition | None,
+        limit: int,
+    ) -> OpenListing:
         await decide(database, account_id, job_id, "skip")
-        return await count(session, account_id, job_filter)
+        return await listing(session, account_id, job_filter, after=after, limit=limit)
 
-    monkeypatch.setattr(db_open_jobs, "count_open_jobs", decide_first)
+    monkeypatch.setattr(db_open_jobs, "read_listing", decide_first)
 
     page = await read(database, american)
 
