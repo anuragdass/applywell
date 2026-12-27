@@ -17,6 +17,7 @@ from applywell.schemas.career import Job, Language, Skill
 from applywell.schemas.profile import ConfirmedFact, Fact, FullName, ProposedFact
 from applywell.schemas.resume_facts import CheckedResume, Doubt
 from applywell.schemas.stored_resumes import ResumeClaim, ResumeReading
+from applywell.services.fact_repeats import values_to_remember
 from applywell.services.profile import (
     confirm_fact,
     read_confirmed_facts,
@@ -394,7 +395,9 @@ async def test_publishing_for_another_account_is_not_held_up_by_a_finish_that_wa
     held = await claim(database, await reset_to_unread(database))
 
     async with database.unit_of_work() as session:
-        await profile_facts.confirm_fact(session, account_id, pruning.id, None)
+        await profile_facts.confirm_fact(
+            session, account_id, pruning.id, None, kept_of=values_to_remember
+        )
         finishing = asyncio.create_task(finish(database, held))
         await eventually(lambda: is_blocked_on_a_lock(database))
         async with asyncio.timeout(5):
@@ -452,7 +455,9 @@ async def test_a_confirmation_under_way_is_waited_for_and_kept(
         change["finish"] = lambda: finish(database, held)
 
     async with database.unit_of_work() as session:
-        kept = await profile_facts.confirm_fact(session, account_id, pruning.id, correction)
+        kept = await profile_facts.confirm_fact(
+            session, account_id, pruning.id, correction, kept_of=values_to_remember
+        )
         waiting = asyncio.ensure_future(change[operation]())
         await eventually(lambda: is_blocked_on_a_lock(database))
     await waiting

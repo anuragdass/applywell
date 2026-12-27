@@ -30,6 +30,7 @@ from applywell.schemas.resume_facts import (
     FactPart,
     PartialDate,
 )
+from applywell.services.fact_repeats import FORMER_VALUES_MAX, values_to_remember
 from applywell.services.resume_proposals import not_yet_confirmed, resume_proposals
 from tests.services.checked_resumes import (
     checked,
@@ -491,3 +492,12 @@ def test_a_job_keeps_the_points_that_fit_and_counts_the_rest() -> None:
     assert first.highlights == many[:HIGHLIGHTS_MAX_COUNT]
     assert second.highlights == (*long[:21], "Short")
     assert [drop.part for drop in proposals.dropped] == [FactPart.HIGHLIGHT] * 4
+
+
+def test_of_the_values_a_fact_had_the_first_and_the_newest_are_remembered() -> None:
+    had = [Skill(name=f"Skill {number}") for number in range(FORMER_VALUES_MAX + 3)]
+
+    kept = values_to_remember([*had, had[-1]])
+
+    assert kept == (had[0], *had[4:])
+    assert len(kept) == FORMER_VALUES_MAX

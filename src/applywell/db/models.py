@@ -109,6 +109,10 @@ class ProfileFactRecord(Base):
         CheckConstraint("source = 'resume' OR confirmed_at IS NOT NULL", name="user_confirmed"),
         CheckConstraint("jsonb_typeof(value) = 'object'", name="value_object"),
         CheckConstraint(
+            "source = 'user' OR former_values = '[]'", name="former_values_only_from_user"
+        ),
+        CheckConstraint("jsonb_typeof(former_values) = 'array'", name="former_values_array"),
+        CheckConstraint(
             "confirmed_at IS NULL OR cardinality(doubts) = 0", name="confirmed_without_doubts"
         ),
         # One constraint and one index per kind: autogenerate compares their names only.
@@ -135,6 +139,9 @@ class ProfileFactRecord(Base):
     )
     kind: Mapped[str] = mapped_column(String(32))
     value: Mapped[dict[str, object]] = mapped_column(JSONB)
+    former_values: Mapped[list[dict[str, object]]] = mapped_column(
+        JSONB, server_default=text("'[]'")
+    )
     source: Mapped[str] = mapped_column(String(8))
     evidence: Mapped[str | None] = mapped_column(Text)
     doubts: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))

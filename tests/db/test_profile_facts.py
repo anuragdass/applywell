@@ -19,6 +19,7 @@ from applywell.db.profile_facts import (
     save_user_fact,
 )
 from applywell.schemas.profile import USER_ONLY_KINDS, FullName, ProposedFact
+from applywell.services.fact_repeats import values_to_remember
 from tests.conftest import add_account, delete_account, eventually, is_blocked_on_a_lock
 
 NAME = FullName(name="Jane Doe")
@@ -32,6 +33,7 @@ class Row:
     source: str = "user"
     evidence: str | None = None
     confirmed: bool = True
+    former_values: object = field(default_factory=list)
 
 
 async def insert_row(database: Database, account_id: UUID, row: Row) -> UUID:
@@ -39,11 +41,17 @@ async def insert_row(database: Database, account_id: UUID, row: Row) -> UUID:
         inserted = await session.scalar(
             text(
                 "INSERT INTO profile_facts "
-                "(account_id, kind, value, source, evidence, confirmed_at) "
-                "VALUES (:account_id, :kind, CAST(:value AS jsonb), :source, :evidence, "
+                "(account_id, kind, value, former_values, source, evidence, confirmed_at) "
+                "VALUES (:account_id, :kind, CAST(:value AS jsonb), "
+                "CAST(:former_values AS jsonb), :source, :evidence, "
                 "CASE WHEN :confirmed THEN now() END) RETURNING id"
             ),
-            asdict(row) | {"account_id": account_id, "value": json.dumps(row.value)},
+            asdict(row)
+            | {
+                "account_id": account_id,
+                "value": json.dumps(row.value),
+                "former_values": json.dumps(row.former_values),
+            },
         )
     assert isinstance(inserted, UUID)
     return inserted
@@ -73,6 +81,11 @@ async def owners(database: Database) -> list[UUID]:
         (Row(evidence="quote"), "evidence_only_resume"),
         (Row(confirmed=False), "user_confirmed"),
         (Row(value=["Jane"]), "value_object"),
+        (Row(former_values={"name": "Jane"}), "former_values_array"),
+        (
+            Row(source="resume", evidence="quote", former_values=[{"name": "Jane"}]),
+            "former_values_only_from_user",
+        ),
         *(
             (
                 Row(
@@ -139,7 +152,7 @@ async def test_an_unreadable_proposal_is_not_confirmed(
 
     with pytest.raises(UnreadableFactError):
         async with database.unit_of_work() as session:
-            await confirm_fact(session, account_id, fact_id, None)
+            await confirm_fact(session, account_id, fact_id, None, kept_of=values_to_remember)
 
     async with database.unit_of_work() as session:
         assert await list_confirmed_facts(session, account_id) == ()
@@ -252,7 +265,7 @@ async def test_an_entry_and_a_proposal_that_overlap_end_with_the_entry(
 
 async def confirm(database: Database, account_id: UUID, fact_id: UUID) -> None:
     async with database.unit_of_work() as session:
-        await confirm_fact(session, account_id, fact_id, None)
+        await confirm_fact(session, account_id, fact_id, None, kept_of=values_to_remember)
 
 
 async def propose_name(database: Database, account_id: UUID, name: str) -> list[UUID]:
@@ -268,7 +281,7 @@ async def test_confirming_a_fact_that_is_being_corrected_finds_nothing(
     [fact_id] = await propose_name(database, account_id, "From Resume")
 
     async with database.unit_of_work() as session:
-        await confirm_fact(session, account_id, fact_id, NAME)
+        await confirm_fact(session, account_id, fact_id, NAME, kept_of=values_to_remember)
         confirming = asyncio.create_task(confirm(database, account_id, fact_id))
         await eventually(lambda: is_blocked_on_a_lock(database))
 
@@ -299,7 +312,9 @@ async def test_a_proposal_waits_for_a_confirmation_and_then_changes_nothing(
     [fact_id] = await propose_name(database, account_id, "From Resume")
 
     async with database.unit_of_work() as session:
-        confirmed = await confirm_fact(session, account_id, fact_id, None)
+        confirmed = await confirm_fact(
+            session, account_id, fact_id, None, kept_of=values_to_remember
+        )
         proposing = asyncio.create_task(propose_name(database, account_id, "Jane Doe"))
         await eventually(lambda: is_blocked_on_a_lock(database))
 

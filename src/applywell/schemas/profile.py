@@ -321,6 +321,13 @@ class ConfirmedFact(Fact):
     confirmed_at: AwareDatetime
 
 
+class SettledFact(ProfileModel):
+    """A confirmed value, and the values it had before the person corrected it."""
+
+    value: FactValue = Field(repr=False)
+    former_values: tuple[FactValue, ...] = Field(default=(), repr=False)
+
+
 class ProposedFact(ProfileModel):
     value: ProposableValue
     evidence: Evidence = Field(repr=False)
