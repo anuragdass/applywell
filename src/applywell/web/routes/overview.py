@@ -4,13 +4,16 @@ from starlette.responses import RedirectResponse, Response
 from applywell.db.agent_state import get_agent_state, set_paused
 from applywell.schemas.accounts import LiveSession
 from applywell.schemas.agent import AgentState
+from applywell.services.career_facts import count_waiting_facts
 from applywell.services.profile import (
     read_job_preferences,
     read_work_eligibility_questions,
 )
 from applywell.services.resumes import find_resume
+from applywell.web.check_wording import waiting_sentence
 from applywell.web.context import AppContext
 from applywell.web.dependencies import Context, CurrentSession, DatabaseSession
+from applywell.web.routes.check import CHECK_PATH
 from applywell.web.setup_steps import (
     BASICS,
     JOB_PREFERENCES,
@@ -37,6 +40,7 @@ async def show_overview(request: Request, context: Context, user: CurrentSession
     questions = await read_work_eligibility_questions(user.account.id, database=context.database)
     resume = await find_resume(user.account.id, database=context.database)
     preferences = await read_job_preferences(user.account.id, database=context.database)
+    waiting = await count_waiting_facts(user.account.id, database=context.database)
     async with context.database.unit_of_work() as session:
         agent = await get_agent_state(session, user.account.id)
     return templates.TemplateResponse(
@@ -50,6 +54,8 @@ async def show_overview(request: Request, context: Context, user: CurrentSession
             "missing_preferences_step": (
                 JOB_PREFERENCES if basics_done and preferences is None else None
             ),
+            "waiting_words": waiting_sentence(waiting) if waiting else None,
+            "check_path": CHECK_PATH,
             "skipped_step": WORK_ELIGIBILITY,
             "skipped_places": [
                 MARKET_NAMES_IN_A_SENTENCE[market]

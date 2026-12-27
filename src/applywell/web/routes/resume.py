@@ -36,6 +36,7 @@ from applywell.web.resume_wording import (
     refusal_sentence,
     state_sentence,
 )
+from applywell.web.routes.check import path_to_check
 from applywell.web.routes.setup import step_context
 from applywell.web.setup_steps import RESUME, SETUP_PATH
 from applywell.web.templating import templates
@@ -81,6 +82,7 @@ async def resume_page(
     replaces_only_the_form = refused is not None and "hx-request" in request.headers
     fields: dict[str, object] = {
         **panel_fields(stored),
+        "check_path": await path_to_check(account_id, stored, context.database),
         "notice": notice,
         "rules": RESUME_FILE,
         "not_kept": safe_file_name(refused.file_name) if refused else "",
@@ -146,7 +148,12 @@ async def show_stored_resume(
         headers = {"HX-Retarget": "#stored-resume-details", "HX-Reswap": "innerHTML"}
     else:
         headers = {"HX-Reswap": "none"}
-    fields = {**panel_fields(stored), "changed": changed, "skip_path": skip_path_for(stored)}
+    fields = {
+        **panel_fields(stored),
+        "check_path": await path_to_check(user.account.id, stored, context.database),
+        "changed": changed,
+        "skip_path": skip_path_for(stored),
+    }
     return templates.TemplateResponse(
         request, UPDATE_TEMPLATE, {**fields, "step": RESUME}, headers=headers
     )

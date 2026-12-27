@@ -18,7 +18,17 @@ from applywell.web.file_rules import RESUME_FILE
 from applywell.web.middleware.access import AccessMiddleware, handle_missing_account
 from applywell.web.middleware.body_limit import BodyLimitMiddleware, PathLimit
 from applywell.web.middleware.headers import SecurityHeadersMiddleware
-from applywell.web.routes import auth, events, gallery, health, jobs, overview, resume, setup
+from applywell.web.routes import (
+    auth,
+    check,
+    events,
+    gallery,
+    health,
+    jobs,
+    overview,
+    resume,
+    setup,
+)
 from applywell.web.setup_steps import JOB_PREFERENCES, RESUME
 from applywell.web.templating import STATIC_DIRECTORY
 
@@ -81,7 +91,7 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
     app.add_exception_handler(JobNotFoundError, jobs.handle_missing_job)
     app.add_exception_handler(NoMarketsChosenError, jobs.handle_no_markets)
     app.mount("/static", StaticFiles(directory=STATIC_DIRECTORY), name="static")
-    for module in (auth, overview, jobs, setup, resume, events, health):
+    for module in (auth, overview, jobs, check, setup, resume, events, health):
         app.include_router(module.router)
     app.include_router(resume.uploads)
     if context.settings.debug:

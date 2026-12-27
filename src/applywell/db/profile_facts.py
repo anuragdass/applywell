@@ -205,6 +205,19 @@ async def confirm_certain_facts(
     return len(waiting)
 
 
+async def count_waiting_career_facts(session: AsyncSession, account_id: UUID) -> int:
+    count = await session.scalar(
+        select(func.count())
+        .select_from(ProfileFactRecord)
+        .where(
+            ProfileFactRecord.account_id == account_id,
+            ProfileFactRecord.kind.in_(CAREER_KINDS),
+            ProfileFactRecord.confirmed_at.is_(None),
+        )
+    )
+    return count or 0
+
+
 async def delete_fact(session: AsyncSession, account_id: UUID, fact_id: UUID) -> None:
     await require_account(session, account_id)
     deleted = await session.scalar(

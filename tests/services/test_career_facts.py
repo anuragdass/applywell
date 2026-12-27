@@ -35,6 +35,7 @@ from applywell.services.career_facts import (
     CONFIRMED_AT_ONCE_MAX,
     TooManyFactsError,
     confirm_certain_facts,
+    count_waiting_facts,
     read_career_facts,
 )
 from applywell.services.profile import (
@@ -639,3 +640,19 @@ async def test_the_view_is_of_one_state_of_the_database(
         after = await view_of(database, account_id)
         assert (after.resume, after.unkept) != (before.resume, before.unkept)
         assert values(after.skills) == [Skill(name="Budding")]
+
+
+async def test_the_count_of_what_waits_is_that_of_the_view(
+    database: Database, account_id: UUID
+) -> None:
+    other_id = await add_account(database, "other@example.com")
+    await read(database, account_id, RESUME)
+    await read(database, other_id, RESUME)
+    phone = ProposedFact(value=Phone(number="+919812345678"), evidence="+91 98123 45678")
+    await propose_facts(account_id, [phone], database=database)
+    view = await view_of(database, account_id)
+    await confirm_fact(account_id, view.skills[0].id, database=database)
+
+    counted = await count_waiting_facts(account_id, database=database)
+
+    assert counted == (await view_of(database, account_id)).waiting_count == view.waiting_count - 1

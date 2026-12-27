@@ -49,6 +49,13 @@ async def read_career_facts(account_id: UUID, *, database: Database) -> CareerFa
     )
 
 
+async def count_waiting_facts(account_id: UUID, *, database: Database) -> int:
+    """How many facts of work and study wait to be confirmed."""
+    async with database.unit_of_work() as session:
+        await require_existing_account(session, account_id)
+        return await profile_facts.count_waiting_career_facts(session, account_id)
+
+
 async def confirm_certain_facts(
     account_id: UUID, fact_ids: Collection[UUID], *, database: Database
 ) -> int:
