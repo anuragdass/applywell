@@ -7,72 +7,29 @@ answer. A list far longer than any resume needs is the exception: it is not a co
 
 from typing import Annotated, Literal, Self
 
-from pydantic import (
-    AfterValidator,
-    BaseModel,
-    BeforeValidator,
-    ConfigDict,
-    Field,
-    JsonValue,
-    model_validator,
+from pydantic import BeforeValidator, Field, model_validator
+
+from applywell.schemas.copied_answer import (
+    Answer,
+    Line,
+    LineNumbers,
+    Text,
+    as_list,
+    as_object,
+    at_most,
 )
 
 
-def _as_text(value: object) -> str:
-    if isinstance(value, int | float) and not isinstance(value, bool):
-        return str(value)
-    return value.strip() if isinstance(value, str) else ""
-
-
-def _as_line(value: object) -> int:
-    if isinstance(value, str) and value.strip().isdecimal():
-        return int(value.strip())
-    return value if isinstance(value, int) and not isinstance(value, bool) else 0
-
-
-def _as_list(value: object) -> object:
-    if value is None:
-        return []
-    return value if isinstance(value, list) else [value]
-
-
-def _as_object(value: object) -> object:
-    return value if isinstance(value, dict | BaseModel) else {}
-
-
 def _as_objects(value: object) -> object:
-    return [_as_object(item) for item in value] if isinstance(value, list) else []
+    return [as_object(item) for item in value] if isinstance(value, list) else []
 
 
 def _as_optional_object(value: object) -> object:
-    return None if value is None else _as_object(value)
+    return None if value is None else as_object(value)
 
 
-def _without_noise(schema: dict[str, JsonValue]) -> None:
-    match schema.get("properties"):
-        case dict() as properties:
-            for field in properties.values():
-                if isinstance(field, dict):
-                    # Both repeat what the schema says, and every call pays for them.
-                    field.pop("default", None)
-                    field.pop("title", None)
-
-
-def _at_most[ItemT](limit: int) -> AfterValidator:
-    # Checked here and not sent as `maxItems`, which not every provider's strict mode takes.
-    def check(items: list[ItemT]) -> list[ItemT]:
-        if len(items) > limit:
-            raise ValueError(f"has more than {limit} items")
-        return items
-
-    return AfterValidator(check)
-
-
-Text = Annotated[str, BeforeValidator(_as_text)]
-Line = Annotated[int, BeforeValidator(_as_line)]
-LineNumbers = Annotated[list[Line], BeforeValidator(_as_list), _at_most(20)]
-Highlights = Annotated[list[LineNumbers], BeforeValidator(_as_list), _at_most(80)]
-Names = Annotated[list[Text], BeforeValidator(_as_list), _at_most(200)]
+Highlights = Annotated[list[LineNumbers], BeforeValidator(as_list), at_most(80)]
+Names = Annotated[list[Text], BeforeValidator(as_list), at_most(200)]
 MAX_NAMES_IN_ALL = 600
 Objects = BeforeValidator(_as_objects)
 OptionalObject = BeforeValidator(_as_optional_object)
@@ -80,10 +37,6 @@ OptionalObject = BeforeValidator(_as_optional_object)
 DATES = 'Date text exactly as written, such as "Mar 2022 - Present"'
 FIRST_LINE = "Line where this entry starts"
 LAST_LINE = "Its last line, before any other entry"
-
-
-class Answer(BaseModel):
-    model_config = ConfigDict(hide_input_in_errors=True, json_schema_extra=_without_noise)
 
 
 class StatedValue(Answer):
@@ -180,23 +133,23 @@ class ResumeAnswer(Answer):
     residence: Annotated[Place | None, OptionalObject] = Field(
         default=None, description="The person's own city, often beside their email or phone"
     )
-    links: Annotated[list[Link], Objects, _at_most(20)] = Field(
+    links: Annotated[list[Link], Objects, at_most(20)] = Field(
         default_factory=list, description="Own links"
     )
-    experience: Annotated[list[Position], Objects, _at_most(50)] = Field(
+    experience: Annotated[list[Position], Objects, at_most(50)] = Field(
         default_factory=list,
         description="Work experience and internships, one item per title, in resume order",
     )
-    education: Annotated[list[Education], Objects, _at_most(20)] = Field(
+    education: Annotated[list[Education], Objects, at_most(20)] = Field(
         default_factory=list, description="Education"
     )
-    skills: Annotated[list[SkillList], Objects, _at_most(50)] = Field(
+    skills: Annotated[list[SkillList], Objects, at_most(50)] = Field(
         default_factory=list, description="Where skills are listed or named"
     )
-    certifications: Annotated[list[NamedList], Objects, _at_most(50)] = Field(
+    certifications: Annotated[list[NamedList], Objects, at_most(50)] = Field(
         default_factory=list, description="Certifications"
     )
-    languages: Annotated[list[NamedList], Objects, _at_most(30)] = Field(
+    languages: Annotated[list[NamedList], Objects, at_most(30)] = Field(
         default_factory=list, description="Spoken languages"
     )
 
@@ -228,7 +181,7 @@ class ResumeItem(Answer):
 class ResumeItems(Answer):
     """Every item in these resume lines."""
 
-    items: Annotated[list[ResumeItem], _at_most(MAX_NAMES_IN_ALL)] = Field(
+    items: Annotated[list[ResumeItem], at_most(MAX_NAMES_IN_ALL)] = Field(
         description="All items in order. Group labels such as 'Databases:' or 'Tools & Equipment' "
         "and section headings are not items, unless the label itself is a skill, such as "
         "'Python: Django, Flask'"

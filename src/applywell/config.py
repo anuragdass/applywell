@@ -156,6 +156,7 @@ class Settings(BaseSettings):
     resume_uploads_at_once: int = Field(default=3, ge=1, le=20)
     resume_upload_receive_seconds: float = Field(default=180, ge=0.1, le=3600)
     resume_facts_max_bytes: int = Field(default=10_000, ge=1_000, le=LARGEST_TEXT_READ_BYTES)
+    posting_requirements_max_bytes: int = Field(default=12_000, ge=1_000, le=200_000)
     resume_reading_lease_seconds: int = Field(default=300, ge=2, le=86_400)
     resume_reading_max_attempts: int = Field(default=3, ge=1, le=20)
     resume_reading_retry_seconds: int = Field(default=60, ge=1, le=86_400)

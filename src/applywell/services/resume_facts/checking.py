@@ -19,6 +19,7 @@ from applywell.schemas.resume_facts import (
     Residence,
 )
 from applywell.services.comparable_text import comparison_key
+from applywell.services.quoting.text_index import Span
 from applywell.services.resume_facts.contacts import (
     Candidate,
     email_key,
@@ -36,7 +37,6 @@ from applywell.services.resume_facts.headings import Section
 from applywell.services.resume_facts.names import NameChecker, ProvenItems
 from applywell.services.resume_facts.proof import Proof, unique
 from applywell.services.resume_facts.skill_lines import SkillLineFinder
-from applywell.services.resume_facts.text_index import Span
 from applywell.services.resume_text.cleaning import comparable_link
 
 

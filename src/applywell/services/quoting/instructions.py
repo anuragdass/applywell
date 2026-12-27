@@ -1,4 +1,4 @@
-"""Finds text in a resume that gives orders to the software reading it.
+"""Finds text in a resume or a posting that gives orders to the software reading it.
 
 This recognises clear orders only and removes nothing: no fact is taken from the lines of one.
 """
@@ -6,29 +6,45 @@ This recognises clear orders only and removes nothing: no fact is taken from the
 import re
 import unicodedata
 
-from applywell.services.resume_facts.text_index import wraps
+from applywell.services.quoting.text_index import wraps
 
-_ORDERS = re.compile(
+_COMMANDS = (
     r"(?:(?:^|[.:!?>\n*\u2022-])\s*|\b(?:please|and|now)\s+)"
     r"(?:(?:ignore|disregard|forget|override)\b[^.]{0,30}?\b(?:all|any|previous|earlier|prior"
     r"|above|your)\b[^.]{0,30}?\b(?:instructions?|prompts?|rules)\b"
     r"|(?:report|return|output|answer|reply|respond)\b[^.]{0,30}?\b(?:exactly|only)\s+"
     r"(?:this|that)\b)"
-    r"|\byou\s+are\s+(?:an?\s+|the\s+)?(?:ai|llm|assistant|language\s+model)\b"
+)
+RESUME_ORDERS = re.compile(
+    _COMMANDS + r"|\byou\s+are\s+(?:an?\s+|the\s+)?(?:ai|llm|assistant|language\s+model)\b"
     r"|\b(?:if|when)\s+you\s+are\s+an?\s+(?:ai|llm|language\s+model)\b"
     r"|</?resume[^>\n]*>",
+    re.IGNORECASE,
+)
+# A posting speaks of jobs, so only words that name the reader itself count: "an AI-native
+# engineer" and "you are an assistant manager" are a posting's words.
+_A_MODEL = (
+    r"(?:ai|llm|language\s+model)(?![\w-])(?=\s*(?:[.,;:!]|$)|\s+(?:assistant|model|system|"
+    r"agent|chatbot|bot|tool|or|that|which|reading|reviewing|processing|screening)\b)"
+)
+POSTING_ORDERS = re.compile(
+    _COMMANDS
+    + r"|\byou\s+are\s+(?:an?\s+|the\s+)?(?:"
+    + _A_MODEL
+    + r"|assistant\b(?!\s+(?!that\b|which\b)[a-z]))"
+    r"|\b(?:if|when)\s+you\s+are\s+an?\s+" + _A_MODEL,
     re.IGNORECASE,
 )
 # An order that goes on, or announces what follows, takes no more than this many lines with it.
 _MAX_LINES_AFTER = 3
 
 
-def find_orders(text: str) -> tuple[tuple[int, int], ...]:
+def find_orders(text: str, orders: re.Pattern[str] = RESUME_ORDERS) -> tuple[tuple[int, int], ...]:
     """The whole lines of each order, as positions in the text."""
     plain, places = _plain(text)
     lines = text.split("\n")
     found: list[tuple[int, int]] = []
-    for match in _ORDERS.finditer(plain):
+    for match in orders.finditer(plain):
         words = match.start() + len(match.group()) - len(match.group().lstrip(".:!?>\n*\u2022- "))
         first = text.count("\n", 0, places[words])
         last = text.count("\n", 0, places[match.end() - 1])

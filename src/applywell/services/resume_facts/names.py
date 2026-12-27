@@ -9,19 +9,19 @@ from applywell.schemas.resume_answer import ItemKind, NamedList, ResumeItem
 from applywell.schemas.resume_facts import Doubt, DropReason, Fact, FactPart, SkillFact
 from applywell.services.comparable_text import comparison_key
 from applywell.services.listed_names import split_list
-from applywell.services.resume_facts.dates import is_only_dates
-from applywell.services.resume_facts.proof import Proof, unique
-from applywell.services.resume_facts.skill_lines import SEPARATORS, RowLabels
-from applywell.services.resume_facts.text_index import (
+from applywell.services.quoting.text_index import (
     Areas,
     Span,
     TextIndex,
     ends_unfinished,
-)
-from applywell.services.resume_facts.wording import (
-    names_a_school,
     no_room_for_the_next_word,
     opens_a_remark,
+)
+from applywell.services.resume_facts.dates import is_only_dates
+from applywell.services.resume_facts.proof import Proof, unique
+from applywell.services.resume_facts.skill_lines import SEPARATORS, RowLabels
+from applywell.services.resume_facts.wording import (
+    names_a_school,
     without_enclosing_brackets,
 )
 from applywell.services.resume_text.cleaning import GAP

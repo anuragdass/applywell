@@ -7,9 +7,9 @@ from applywell.schemas.experience import MOST_YEARS
 from applywell.services.experience_text import Sentence
 from applywell.services.experience_vocabulary import NUMBER_WORDS
 
-_NUMBER = rf"(?:\d{{1,2}}(?:\.\d)?|{'|'.join(NUMBER_WORDS)})"
+NUMBER = rf"(?:\d{{1,2}}(?:\.\d)?|{'|'.join(NUMBER_WORDS)})"
 
-_AGAIN = rf"(?:\s*\(\s*{_NUMBER}\s*\))?"
+_AGAIN = rf"(?:\s*\(\s*{NUMBER}\s*\))?"
 
 MENTION = re.compile(
     r"(?<![a-z])(?P<unit>(?:years|yrs|months|decades|year|yr|month|decade|yoe|(?<=\d)y(?=\+))"
@@ -36,9 +36,9 @@ _A_RATE = re.compile(
 
 _FIGURE = re.compile(
     r"(?<![\d_.,$\u00a3\u20b9/])(?!(?:(?<=level )|(?<=band )|(?<=grade ))\d\s*-)"
-    rf"(?:(?<![a-z])|(?<=[a-z]{{3}})(?=\d))(?P<low>{_NUMBER}){_AGAIN}(?:\s*\+)?"
+    rf"(?:(?<![a-z])|(?<=[a-z]{{3}})(?=\d))(?P<low>{NUMBER}){_AGAIN}(?:\s*\+)?"
     r"(?:(?:\s*(?P<low_unit>years?|yrs?|months?)'?)?\s*(?P<join>-|~|to|and|or)\s*"
-    rf"(?P<high>{_NUMBER}){_AGAIN})?"
+    rf"(?P<high>{NUMBER}){_AGAIN})?"
     r"(?:\s*\+|[\s-]*plus|\s+or\s+more)?(?:[\s-]*(?:total|overall|combined|relevant)\b)?[\s)\]-]*$"
 )
 
@@ -48,7 +48,7 @@ _ONE_YEAR = re.compile(
 
 _FIGURE_AFTER = re.compile(
     rf"\s*(?:of\s+)?(?:\w+\s+)?(?:experience|exp)\b(?:\s+(?:required|needed))?\s*[:-]\s*"
-    rf"(?P<low>{_NUMBER})(?:\s*(?:-|to)\s*(?P<high>{_NUMBER}))?(?:\s*\+)?"
+    rf"(?P<low>{NUMBER})(?:\s*(?:-|to)\s*(?P<high>{NUMBER}))?(?:\s*\+)?"
 )
 
 _AT_MOST = re.compile(
