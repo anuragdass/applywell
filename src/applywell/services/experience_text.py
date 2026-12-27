@@ -14,7 +14,7 @@ from applywell.schemas.experience import EVIDENCE_LENGTH
 
 type Section = Literal["required", "preferred", "doubtful"] | None
 
-_SAME_LENGTH = str.maketrans(
+SAME_LENGTH = str.maketrans(
     {
         **dict.fromkeys("\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe58\ufe63\uff0d", "-"),
         **dict.fromkeys("\u00a0\u2007\u2009\u200a\u200b\u202f\t\r", " "),
@@ -89,7 +89,7 @@ _CALLS_FOR = re.compile(
     r"after)\b"
 )
 
-_KEEPS_THE_SECTION = re.compile(
+KEEPS_THE_SECTION = re.compile(
     r"(?:(?:work|professional|relevant|technical|key|core)\s+)?"
     r"(?:experience|education|skills?|certifications?|licen[cs]es?)(?:\s+required)?\s*:?"
 )
@@ -101,7 +101,7 @@ class Sentence:
     end: int
 
 
-def _section_of(heading: str) -> Section:
+def section_of(heading: str) -> Section:
     if _PREFERRED_HEADING.search(heading):
         if not _PREFERRED_HEADING_FORM.fullmatch(heading):
             return None
@@ -127,7 +127,7 @@ def _states_a_preference(line: str) -> bool:
 class PostText:
     def __init__(self, written: str) -> None:
         self.written = written
-        self.low = written.translate(_SAME_LENGTH).lower()
+        self.low = written.translate(SAME_LENGTH).lower()
         self._bullets = tuple(
             line.start() for line in _LINE.finditer(self.low) if BULLET.match(line[0])
         )
@@ -148,7 +148,7 @@ class PostText:
         colon = self.low.find(
             ":", sentence.start, min(sentence.start + _HEADING_LENGTH, sentence.end)
         )
-        named = _section_of(self.low[sentence.start : colon]) if colon >= 0 else None
+        named = section_of(self.low[sentence.start : colon]) if colon >= 0 else None
         if named is None:
             above = bisect_left(self._heading_ends, position)
             named = self._sections[above - 1] if above else None
@@ -181,10 +181,10 @@ class PostText:
                 continue
             if any(map(str.isdigit, text)):
                 continue
-            section = _section_of(text)
+            section = section_of(text)
             if text == "bonus" and self._opens_a_bulleted_list(line.end()):
                 section = "preferred"
-            if _KEEPS_THE_SECTION.fullmatch(text):
+            if KEEPS_THE_SECTION.fullmatch(text):
                 if (
                     section_above in ("preferred", "doubtful")
                     and self.low[above_end : line.start()].strip()
