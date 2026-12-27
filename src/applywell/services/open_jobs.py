@@ -16,6 +16,7 @@ from applywell.schemas.career import Skill
 from applywell.schemas.job_fit import JobFit
 from applywell.schemas.open_jobs import (
     AccountJob,
+    FitRule,
     JobCopy,
     JobSummary,
     JobView,
@@ -67,6 +68,10 @@ class _Person:
     matches: AccountSkills
     worked: TimeWorked
 
+    @property
+    def can_be_matched(self) -> bool:
+        return self.preferences is not None or bool(self.skill_names)
+
 
 async def _read_person(session: AsyncSession, account_id: UUID, today: date) -> _Person:
     await require_existing_account(session, account_id)
@@ -100,19 +105,10 @@ async def read_open_jobs(
     after = None if cursor is None else _position_in(cursor)
     async with database.consistent_reads() as session:
         person = await _read_person(session, account_id, today)
-        can_match = person.preferences is not None or bool(person.skill_names)
-        shown_view: JobView = view if can_match else "all"
+        shown_view: JobView = view if person.can_be_matched else "all"
         if after is not None and after.list_name != _LIST_OF_VIEW[shown_view]:
             raise InvalidCursorError
-        rule = None
-        if shown_view == "matching":
-            rule = fit_rule(
-                person.roles,
-                person.matches.skills,
-                person.skill_names,
-                open_postings=await open_jobs.count_open_postings(session),
-                worked=person.worked,
-            )
+        rule = await _fit_rule_of(session, person) if shown_view == "matching" else None
         job_filter = await job_filter_for(session, person.markets, person.preferences, fit=rule)
         listing = await open_jobs.read_listing(
             session,
@@ -144,6 +140,32 @@ async def read_open_jobs(
         by_skills=bool(person.skill_names),
         skill_search=_skill_search(person.confirmed, person.matches) if rule else "up_to_date",
         companies_avoided=bool(job_filter.avoided_companies),
+    )
+
+
+async def read_best_jobs(
+    account_id: UUID, *, today: date, limit: int, database: Database
+) -> tuple[UUID, ...]:
+    """The first postings of the view "matching"; none for a person nothing is known of."""
+    async with database.consistent_reads() as session:
+        person = await _read_person(session, account_id, today)
+        if not person.can_be_matched:
+            return ()
+        rule = await _fit_rule_of(session, person)
+        job_filter = await job_filter_for(session, person.markets, person.preferences, fit=rule)
+        listing = await open_jobs.read_listing(
+            session, account_id, job_filter, after=None, limit=limit
+        )
+    return tuple(item.job.id for item in listing.jobs)
+
+
+async def _fit_rule_of(session: AsyncSession, person: _Person) -> FitRule:
+    return fit_rule(
+        person.roles,
+        person.matches.skills,
+        person.skill_names,
+        open_postings=await open_jobs.count_open_postings(session),
+        worked=person.worked,
     )
 
 

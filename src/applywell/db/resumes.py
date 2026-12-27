@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 from uuid import UUID
 
 from pydantic import BaseModel, ValidationError
-from sqlalchemy import ColumnElement, DateTime, Interval, case, delete, func, select, update
+from sqlalchemy import ColumnElement, DateTime, Interval, case, delete, exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -188,6 +188,11 @@ async def read_resume_again(
     )
     await publish_event(session, account_id, ResumeChanged())
     return ReadAgainOutcome.QUEUED
+
+
+async def is_a_resume_unread(session: AsyncSession) -> bool:
+    unread = exists().where(ResumeRecord.next_reading_at.is_not(None))
+    return (await session.execute(select(unread))).scalar_one()
 
 
 async def due_resume_ids(session: AsyncSession, limit: int) -> Sequence[UUID]:
