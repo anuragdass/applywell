@@ -15,7 +15,8 @@ from applywell.web.job_cards import (
     company_colour,
     company_initial,
 )
-from applywell.web.job_samples import MANY_PLACES, job_card_samples, job_list_samples
+from applywell.web.job_reasons import Reason
+from applywell.web.job_samples import MANY_PLACES, job_card_samples, job_list_samples, said
 from applywell.web.templating import environment
 from tests.web.markup import assert_ids_are_distinct, element, elements
 
@@ -101,11 +102,11 @@ def test_text_from_outside_loses_what_turns_or_hides_it() -> None:
         title="\u202eEngineer\u2066\n II ",
         company="\u200b\u202e ",
         places=(" Berlin", "Berlin\u200f", "\u2069", "Pune"),
-        reasons_for=("\x07 ", "Python"),
+        reasons_for=said("\u202ePython\n "),
     )
 
     assert (job.title, job.company) == ("Engineer II", None)
-    assert (job.places, job.reasons_for) == (("Berlin", "Pune"), ("Python",))
+    assert (job.places, job.reasons_for) == (("Berlin", "Pune"), said("Python"))
 
 
 @pytest.mark.parametrize("unseen", ["\u200b", "\ufeff", "\u00ad", "\u2060"])
@@ -181,7 +182,7 @@ def test_every_place_of_many_can_be_reached() -> None:
 @pytest.mark.parametrize(("count", "more"), [(4, None), (5, 2), (30, 27)])
 def test_no_reason_is_lost_when_there_are_many(count: int, more: int | None) -> None:
     reasons = tuple(f"Reason {number}." for number in range(count))
-    page = card(changed(reasons_for=(), reasons_against=reasons))
+    page = card(changed(reasons_for=(), reasons_against=said(*reasons)))
 
     assert [reason for reason in reasons if reason not in page] == []
     assert ("more reasons" in page) is (more is not None)
@@ -189,21 +190,29 @@ def test_no_reason_is_lost_when_there_are_many(count: int, more: int | None) -> 
         assert f"{more} more reasons it may not fit" in page
 
 
-def test_a_job_without_reasons_says_what_to_do() -> None:
-    page = words(card(changed(reasons_for=(), reasons_against=())))
+def test_a_job_without_reasons_has_no_empty_place_for_them() -> None:
+    page = card(changed(reasons_for=(), reasons_against=()))
 
-    assert "found no reasons for or against. Read the job to decide." in page
     assert "Why it" not in page
+    assert "job__reasons" not in page
+
+
+def test_a_reason_shows_the_words_of_the_post_it_rests_on() -> None:
+    quoted = Reason(words="Asks for 5 years", quote="5+ years\u202e of <b>care</b>")
+    page = card(changed(reasons_for=(), reasons_against=(quoted,)))
+
+    assert "“<bdi>5+ years of &lt;b&gt;care&lt;/b&gt;</bdi>”" in page
+    assert "blockquote" not in card(changed(reasons_for=(), reasons_against=said("One")))
 
 
 def test_each_kind_of_reason_has_its_own_sign_and_keeps_its_direction_to_itself() -> None:
-    fits = card(changed(reasons_for=("One", "Two"), reasons_against=()))
-    misfits = card(changed(reasons_for=(), reasons_against=("One", "Two")))
+    fits = card(changed(reasons_for=said("One", "Two"), reasons_against=()))
+    misfits = card(changed(reasons_for=(), reasons_against=said("One", "Two")))
 
     assert (fits.count("lucide-check"), fits.count("lucide-minus")) == (2, 0)
     assert (misfits.count("lucide-check"), misfits.count("lucide-minus")) == (0, 2)
     for page in (fits, misfits):
-        assert page.count('<bdi class="reason__text">') == 2
+        assert page.count('class="reason__text"><bdi>') == 2
 
 
 @pytest.mark.parametrize("state", ["undecided", "will_apply", "skipped"])
@@ -314,18 +323,6 @@ def test_an_empty_list_says_what_happens_next() -> None:
     assert "No jobs are waiting for your choice" in page
     assert "Look again later." in page
     assert "by themselves yet" in page
-
-
-def test_a_job_that_was_never_compared_says_nothing_about_reasons() -> None:
-    page = words(card(SAMPLES["not_compared"]))
-
-    assert "reasons" not in page
-    assert "Why it" not in page
-
-
-def test_only_a_compared_job_has_reasons() -> None:
-    with pytest.raises(ValidationError):
-        changed(compared=False)
 
 
 def test_an_unclear_place_is_said_while_the_job_is_open() -> None:

@@ -226,6 +226,7 @@ async def test_a_person_with_skills_is_told_what_decides_and_what_is_left_out(
     assert "Show more jobs" in first
     assert "the best 2 of 3" in first
     assert "Back to the best fits" in second
+    assert first.count("The title fits a role you prefer: Gardener") == 2
     assert "older" not in first + second
 
 
@@ -553,3 +554,21 @@ async def test_a_job_in_two_places_is_one_card_that_leads_to_the_other(
     assert f'href="/jobs/{pune}"><span><bdi>&lt;b&gt;Pune&lt;/b&gt;</bdi></span></a>' in moved.text
     assert "You chose this one" in other
     assert "Skipped in every place" in skipped.text
+
+
+async def test_the_reasons_stay_on_the_card_after_a_choice(
+    app: RunningApp, database: Database
+) -> None:
+    await app.complete_setup()
+    account_id = await app.create_account()
+    await save_job_preferences(account_id, preferring("Gardener"), database=database)
+    board_id = await add_board(database, "near", "Example Orchard")
+    job_id = await add_job(database, board_id, "Gardener", Job(markets=("india",), asks_years=30))
+    async with app.signed_in_client() as (client, token):
+        listed = (await client.get("/jobs")).text
+        decided = (await decide(client, token, job_id, "apply", HTMX)).text
+
+    for page in (listed, decided):
+        assert "The title fits a role you prefer: Gardener" in page
+        assert "your profile does not show whether you have that" in page
+        assert "“<bdi>Years asked.</bdi>”" in page

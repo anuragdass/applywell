@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from applywell.schemas.job_decisions import JobState
+from applywell.schemas.job_fit import JobFit
 from applywell.schemas.jobs import FeedMoment, HttpsUrl, Workplace
 from applywell.schemas.profile import Market
 
@@ -23,6 +24,13 @@ class Spelling(BaseModel):
 
 type Term = tuple[Spelling, ...]
 type RoleTerms = tuple[Term, ...]
+
+
+class WantedRole(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+    name: str = Field(repr=False)
+    terms: RoleTerms = Field(repr=False)
 
 
 class SpellingGroup(BaseModel):
@@ -52,13 +60,12 @@ class FitRule(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
-    roles: tuple[RoleTerms, ...] = Field(repr=False)
+    roles: tuple[WantedRole, ...] = Field(repr=False)
     written_skill_of_position: dict[int, int] = Field(repr=False)
     enough: int = Field(ge=1)
     title_newer_by: timedelta
     skill_newer_by: timedelta
     skills_counted: int = Field(ge=0)
-    own_years: float | None = Field(ge=0, repr=False)
     asked_years_at_most: float | None = Field(ge=0, repr=False)
 
 
@@ -111,9 +118,6 @@ class ListedJob(BaseModel):
     job: JobSummary
     same_job_id: UUID
     position: OpenJobsPosition
-    title_fits: bool = False
-    skill_positions: tuple[int, ...] = Field(default=(), repr=False)
-    asks_more_years: bool = False
 
 
 class OpenListing(BaseModel):
@@ -127,15 +131,10 @@ class OpenListing(BaseModel):
 
 
 class ShownJob(BaseModel):
-    """A job of a page, with the confirmed skills it names."""
-
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
-
     job: JobSummary
     other_places: tuple[JobCopy, ...] = ()
-    title_fits: bool = False
-    skill_fact_ids: frozenset[UUID] = Field(default=frozenset(), repr=False)
-    asks_more_years: bool = False
+    fit: JobFit = JobFit()
 
 
 class AccountJob(BaseModel):
@@ -144,6 +143,7 @@ class AccountJob(BaseModel):
     job: JobSummary
     state: JobState
     other_places: tuple[JobCopy, ...] = ()
+    fit: JobFit = JobFit()
 
 
 class OpenJobsPage(BaseModel):

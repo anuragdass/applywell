@@ -15,6 +15,7 @@ from applywell.schemas.open_jobs import (
     RoleTerms,
     Spelling,
     Term,
+    WantedRole,
     WordSet,
 )
 from applywell.schemas.profile import JobPreferences, Market
@@ -48,7 +49,7 @@ async def job_filter_for(
     return JobFilter(markets=markets, avoided_companies=keys, fit=fit)
 
 
-async def role_terms(session: AsyncSession, roles: Sequence[str]) -> tuple[RoleTerms, ...]:
+async def wanted_roles(session: AsyncSession, roles: Sequence[str]) -> tuple[WantedRole, ...]:
     table = equal_spellings()
     either = table.usually_equal
     texts = tuple(
@@ -71,7 +72,11 @@ async def role_terms(session: AsyncSession, roles: Sequence[str]) -> tuple[RoleT
         serves=either.says_who_it_serves_before,
     )
     groups = [tuple(next(words) for _ in group.spellings) for group in table.group]
-    return tuple(_terms(role, groups, swap) for role in role_words if role)
+    return tuple(
+        WantedRole(name=name, terms=_terms(role, groups, swap))
+        for name, role in zip(roles, role_words, strict=True)
+        if role
+    )
 
 
 def _terms(role: WordSet, groups: Sequence[_Group], swap: _Swap) -> RoleTerms:

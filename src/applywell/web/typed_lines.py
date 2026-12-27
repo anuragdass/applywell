@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from itertools import islice
 from typing import Final
 
-from applywell.web.job_cards import clean_text
+from applywell.web.hidden_characters import clean_text
 
 LINES_NAMED = 3
 QUOTE_MAX_LENGTH = 40
