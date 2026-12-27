@@ -54,9 +54,9 @@ def test_many_skills_are_counted_and_the_first_are_named(count: int, words: str)
     ("fit", "words"),
     [
         (
-            asking(3, "met", 40, exactly=False),
-            "Asks for 3 years of experience, and the jobs in your profile add up to at least "
-            "3 years and 4 months",
+            asking(6, "met", 76, exactly=False),
+            "Asks for 6 years of experience, and the jobs in your profile add up to at least "
+            "6 years and 4 months",
         ),
         (asking(0, "met", 0), "Takes people without experience"),
     ],
