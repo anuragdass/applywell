@@ -12,7 +12,9 @@ from pydantic import (
     model_validator,
 )
 
-from applywell.schemas.jobs import BoardName, Platform
+from applywell.schemas.experience import PostingExperience
+from applywell.schemas.job_places import JobPlaces
+from applywell.schemas.jobs import BoardName, JobPosting, Platform, RejectedPosting
 from applywell.schemas.lever import LeverRegion
 
 CompanyName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
@@ -53,6 +55,19 @@ class BoardClaim(JobBoardModel):
     board_id: UUID
     leased_until: AwareDatetime
     attempt: int = Field(ge=1)
+
+
+class ReadPosting(JobBoardModel):
+    model_config = ConfigDict(hide_input_in_errors=True)
+
+    posting: JobPosting
+    places: JobPlaces
+    experience: PostingExperience
+
+
+class ReadListing(JobBoardModel):
+    postings: tuple[ReadPosting, ...]
+    rejected: tuple[RejectedPosting, ...]
 
 
 class RefreshSummary(JobBoardModel):

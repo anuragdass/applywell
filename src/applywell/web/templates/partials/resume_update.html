@@ -4,5 +4,6 @@
 {% elif stored %}
 {% include "partials/resume_details.html" %}
 {% with out_of_band = true %}{% include "partials/resume_actions.html" %}{% endwith %}
+{% with out_of_band = true %}{% include "partials/resume_read_again.html" %}{% endwith %}
 {% endif %}
 <div id="notices" hx-swap-oob="innerHTML"></div>

@@ -9,6 +9,7 @@
     {% include "partials/resume_details.html" %}
   </div>
   {% include "partials/resume_actions.html" %}
+  {% include "partials/resume_read_again.html" %}
   {% call ui.disclosure("Remove this resume") %}
   {% call forms.form("resume-remove-form", remove_path, session_csrf_token, class="stack") %}
     {{ forms.hidden_field("resume_id", stored.id) }}
@@ -18,7 +19,8 @@
   {% endcall %}
 </section>
 {% else %}
-<div id="stored-resume" data-announce="Your resume was removed." hidden>
+<div id="stored-resume" data-announce="Your resume was removed."{% if not notice|default(none) %} hidden{% endif %}>
   {% include "partials/resume_shown.html" %}
+  {% if notice|default(none) %}{{ ui.notice(notice, tone="warning", announce=true) }}{% endif %}
 </div>
 {% endif %}

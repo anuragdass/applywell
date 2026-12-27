@@ -43,7 +43,7 @@ class StoredReading(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     failure: str | None
-    uploaded_at: datetime
+    asked_at: datetime
     unfinished_claims: int
     next_reading_at: datetime | None
     leased_until: datetime | None
@@ -60,17 +60,16 @@ async def upload(database: Database, account_id: UUID, kind: str = "pdf") -> UUI
 
 async def stored_reading(database: Database, resume_id: UUID) -> StoredReading:
     until_due = func.extract("epoch", ResumeRecord.next_reading_at - func.clock_timestamp())
+    computed = {
+        "asked_at": func.uuid_extract_timestamp(ResumeRecord.id),
+        "seconds_until_due": until_due,
+    }
     columns = [
-        getattr(ResumeRecord, name)
+        computed[name].label(name) if name in computed else getattr(ResumeRecord, name)
         for name in StoredReading.model_fields
-        if name != "seconds_until_due"
     ]
     async with database.unit_of_work() as session:
-        result = await session.execute(
-            select(*columns, until_due.label("seconds_until_due")).where(
-                ResumeRecord.id == resume_id
-            )
-        )
+        result = await session.execute(select(*columns).where(ResumeRecord.id == resume_id))
         return StoredReading.model_validate(result.one())
 
 
@@ -85,8 +84,8 @@ async def assert_due_in(
     assert stored.next_reading_at is not None
     longest = seconds
     if attempts_spent == 0:
-        # A wait without a spent attempt is as long as the upload is old, and that grows meanwhile.
-        age = (now - stored.uploaded_at).total_seconds()
+        # A wait without a spent attempt is as long as the reading has been pending, which grows.
+        age = (now - stored.asked_at).total_seconds()
         longest = max(seconds, min(age, LONGEST_WAIT_SECONDS))
     assert stored.next_reading_at - since >= timedelta(seconds=seconds)
     assert stored.next_reading_at - now <= timedelta(seconds=longest * LONGEST_STRETCH)

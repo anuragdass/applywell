@@ -46,6 +46,14 @@ class ReadingFailure(StrEnum):
     INTERNAL_ERROR = "internal_error"
 
 
+class ReadAgainOutcome(StrEnum):
+    QUEUED = "queued"
+    UNCHANGED = "unchanged"
+    OUTDATED = "outdated"
+    REPLACED = "replaced"
+    REMOVED = "removed"
+
+
 type ResumeFailure = ResumeProblem | ReadingFailure
 
 RESUME_FAILURES: tuple[ResumeFailure, ...] = (*ResumeProblem, *ReadingFailure)
@@ -85,6 +93,15 @@ class ResumeSummary(StoredResumeModel):
             raise ValueError("a failed reading has a reason and no other state has one")
         return self
 
+    @property
+    def is_unfinished(self) -> bool:
+        return self.state in (ResumeState.WAITING, ResumeState.BEING_READ)
+
+    @property
+    def can_be_read_again(self) -> bool:
+        """Not when the file itself cannot be read: another file is needed then."""
+        return self.state is ResumeState.READ or isinstance(self.failure, ReadingFailure)
+
 
 class ResumeFile(StoredResumeModel):
     file_name: str = Field(repr=False)
@@ -109,7 +126,7 @@ class DroppedFromReading(StoredResumeModel):
 
 
 class ReadingWait(StoredResumeModel):
-    """How long a resume waits without an attempt spent: longer the older its upload."""
+    """How long a resume waits without an attempt spent: longer the longer it has been asked for."""
 
     shortest_seconds: float = Field(default=0, ge=0)
     longest_seconds: float = Field(default=0, ge=0)
