@@ -1,4 +1,4 @@
-from typing import Annotated, Literal, Self
+from typing import Annotated, Final, Literal, Self, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -9,6 +9,8 @@ MOST_YEARS = 50
 EVIDENCE_LENGTH = 200
 SUBJECT_LENGTH = 80
 MOST_UNREAD = 10
+EXPERIENCE_STATES: Final[tuple[ExperienceState, ...]] = get_args(ExperienceState.__value__)
+NOT_READ: Final = "unread"
 
 
 class ExperienceModel(BaseModel):

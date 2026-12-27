@@ -28,6 +28,12 @@ from sqlalchemy.orm import Mapped, mapped_column
 from applywell.db.base import Base
 from applywell.db.search_words import company_key, title_words
 from applywell.schemas.accounts import EMAIL_MAX_LENGTH
+from applywell.schemas.experience import (
+    EVIDENCE_LENGTH,
+    EXPERIENCE_STATES,
+    MOST_YEARS,
+    NOT_READ,
+)
 from applywell.schemas.profile import (
     MARKETS,
     SINGLE_VALUE_KINDS,
@@ -241,6 +247,7 @@ class JobBoardRecord(Base):
 
 # A moment later than the last sight of the job is not believed. No clock: the order is stored.
 _PUBLICATION_BELIEVED = column("source_published_at") <= column("last_seen_at")
+_STORED_EXPERIENCE_STATES = (NOT_READ, *EXPERIENCE_STATES)
 
 
 class JobPostingRecord(Base):
@@ -251,6 +258,23 @@ class JobPostingRecord(Base):
         CheckConstraint(
             column("markets", ARRAY(Text)).contained_by(list(MARKETS)),
             name=f"known_markets_{crc32(' '.join(sorted(MARKETS)).encode()):08x}",
+        ),
+        CheckConstraint(
+            column("experience_state").in_(_STORED_EXPERIENCE_STATES),
+            name="known_experience_state_"
+            f"{crc32(' '.join(sorted(_STORED_EXPERIENCE_STATES)).encode()):08x}",
+        ),
+        CheckConstraint(
+            "(experience_state = 'decided') = (experience_minimum_years IS NOT NULL)",
+            name="experience_years_when_decided",
+        ),
+        CheckConstraint(
+            "(experience_state = 'decided') = (experience_evidence IS NOT NULL)",
+            name="experience_evidence_when_decided",
+        ),
+        CheckConstraint(
+            column("experience_minimum_years").between(0, MOST_YEARS),
+            name=f"experience_years_from_0_to_{MOST_YEARS}",
         ),
         Index(
             "ix_job_postings_open_listed_at_id",
@@ -282,6 +306,9 @@ class JobPostingRecord(Base):
     has_unplaced_text: Mapped[bool] = mapped_column(server_default=true())
     workplace: Mapped[str | None] = mapped_column(String(8))
     description: Mapped[str] = mapped_column(Text)
+    experience_state: Mapped[str] = mapped_column(String(11), server_default=NOT_READ)
+    experience_minimum_years: Mapped[float | None]
+    experience_evidence: Mapped[str | None] = mapped_column(String(EVIDENCE_LENGTH))
     url: Mapped[str] = mapped_column(Text)
     source_published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     source_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
