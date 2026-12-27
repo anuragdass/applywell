@@ -11,10 +11,9 @@ from dataclasses import dataclass
 
 from applywell.schemas.resume_answer import Position
 from applywell.schemas.resume_facts import Doubt
+from applywell.services.quoting.text_index import BULLETS, no_room_for_the_next_word, wraps
 from applywell.services.resume_facts.entries import Claim
 from applywell.services.resume_facts.proof import Proof
-from applywell.services.resume_facts.text_index import BULLETS, wraps
-from applywell.services.resume_facts.wording import no_room_for_the_next_word
 from applywell.services.resume_text.cleaning import GAP
 
 # A dash or an asterisk marks a bullet only when it stands apart: "-18 degrees" does not.

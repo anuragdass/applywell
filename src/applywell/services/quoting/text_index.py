@@ -1,4 +1,4 @@
-"""Finds quoted text in a resume, forgiving only what cannot change its meaning."""
+"""Finds quoted text in a source text, forgiving only what cannot change its meaning."""
 
 import re
 import unicodedata
@@ -9,11 +9,12 @@ from functools import cached_property
 from itertools import groupby, pairwise
 
 from applywell.services.comparable_text import ComparableText, comparison_key
-from applywell.services.resume_facts.wording import opens_a_remark
 
 BULLETS = tuple("\u2022\u2023\u2043\u2219\u25aa\u25cf\u25e6*-\u2013")
 # A short quote can be anywhere; no more places than this are looked at.
 _MOST_PLACES = 50
+# A line shorter than this share of the widest one had room for the next word: it did not wrap.
+_FULL_LINE = 0.85
 # A short value can stand inside very many words.
 _MOST_HITS = 1000
 _PARTS_OF_A_WORD = "+#%"
@@ -60,6 +61,7 @@ _WORD_BREAK = re.compile(r"(?<=[^\W\d_])[-\u2010]\n(?=[^\W\d_])")
 # A slash at a line's end goes on against the next word, unless it ends a path or a web address,
 # which holds another slash or a dot.
 _SLASH_BREAK = re.compile(r"(?<!\S)([^\s/.]+/)[^\S\n]*\n\s*")
+_BRACKETED_REMARK = re.compile(r"\((?!(?:\d{1,2}|[a-z]|[ivx]{1,4})\))")
 
 
 def ends_unfinished(text: str) -> bool:
@@ -71,6 +73,16 @@ def ends_unfinished(text: str) -> bool:
     hyphenated = len(last) > 1 and last[-1] in "-\u2010" and last[-2].isalpha()
     ends_open = last.endswith("/") or text.rfind("(") > text.rfind(")")
     return hyphenated or ends_open or last.casefold() in CONNECTIVES
+
+
+def opens_a_remark(line: str) -> bool:
+    """ "(SSE)" goes with what stands before it; "(a)" and "(2)" open a list item."""
+    return _BRACKETED_REMARK.match(line) is not None
+
+
+def no_room_for_the_next_word(before: str, following: str, width: int) -> bool:
+    """Whether a line that stops here may only have wrapped, in text this wide."""
+    return len(f"{before} {following.split(maxsplit=1)[0]}") > _FULL_LINE * width
 
 
 def wraps(line: str, following: str) -> bool:
@@ -188,7 +200,7 @@ class TextIndex:
         return Span(start, len(self.text) if end < 0 else end, span.line_hyphens_kept)
 
     def written(self, span: Span) -> str:
-        """The words of a span as the resume writes them, on one line."""
+        """The words of a span as the text writes them, on one line."""
         piece = self.text[span.start : span.end]
         hyphen = "-" if span.line_hyphens_kept else ""
         return " ".join(_SLASH_BREAK.sub(r"\1", _WORD_BREAK.sub(hyphen, piece)).split())

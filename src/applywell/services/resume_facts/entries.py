@@ -7,9 +7,9 @@ from collections.abc import Collection, Hashable
 
 from applywell.schemas.resume_answer import Education, Position
 from applywell.schemas.resume_facts import Doubt, DropReason, FactPart
+from applywell.services.quoting.text_index import Span
 from applywell.services.resume_facts.dates import Periods, ReadDates, read_dates, written_periods
 from applywell.services.resume_facts.proof import Proof
-from applywell.services.resume_facts.text_index import Span
 
 _AROUND_A_DATE = 1000
 

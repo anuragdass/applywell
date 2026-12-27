@@ -9,6 +9,7 @@ from typing import NamedTuple
 
 from applywell.schemas.resume_answer import SkillList
 from applywell.services.listed_names import list_places, split_list
+from applywell.services.quoting.text_index import BULLETS, Areas, Span, TextIndex
 from applywell.services.resume_facts.dates import is_only_dates
 from applywell.services.resume_facts.headings import (
     Section,
@@ -18,7 +19,6 @@ from applywell.services.resume_facts.headings import (
 )
 from applywell.services.resume_facts.private import is_split_private_detail, private_parts
 from applywell.services.resume_facts.proof import Proof
-from applywell.services.resume_facts.text_index import BULLETS, Areas, Span, TextIndex
 from applywell.services.resume_text.cleaning import GAP
 
 SEPARATORS = ",;|\u2022\u00b7\u060c\u3001"

@@ -8,9 +8,9 @@ from applywell.config import Settings
 from applywell.schemas.resume_answer import ResumeItems
 from applywell.schemas.resume_facts import CheckedResume
 from applywell.schemas.resumes import ResumeLimits, ResumeText
+from applywell.services.quoting.numbering import numbered
 from applywell.services.resume_facts.checking import ResumeCheck
 from applywell.services.resume_facts.errors import NoFactsFoundError, ResumeTooLongError
-from applywell.services.resume_facts.numbering import numbered
 from applywell.services.resume_facts.private import without_personal_details, without_statements
 
 # A limit that asks for longer is left to the next reading.

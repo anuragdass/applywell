@@ -13,12 +13,12 @@ from applywell.config import Settings
 from applywell.schemas.llm import Provider
 from applywell.schemas.resume_answer import ResumeAnswer
 from applywell.schemas.resumes import ResumeText
+from applywell.services.quoting.numbering import numbered
 from applywell.services.resume_facts import (
     NoFactsFoundError,
     ResumeTooLongError,
     extract_resume_facts,
 )
-from applywell.services.resume_facts.numbering import numbered
 from applywell.services.resume_text import read_resume
 from tests.clients.model_server import model_server
 from tests.services.resume_facts.fake_model import UseModel, items_reply, reply

@@ -5,11 +5,11 @@ from functools import cached_property
 
 from applywell.schemas.profile import EVIDENCE_MAX_LENGTH
 from applywell.schemas.resume_facts import DroppedFact, DropReason, Evidence, FactPart
+from applywell.services.quoting.instructions import find_orders
+from applywell.services.quoting.numbering import Lines
+from applywell.services.quoting.text_index import Span, TextIndex
 from applywell.services.resume_facts.headings import Section, heading_of
-from applywell.services.resume_facts.instructions import find_orders
-from applywell.services.resume_facts.numbering import Lines
 from applywell.services.resume_facts.private import is_statement, without_statements
-from applywell.services.resume_facts.text_index import Span, TextIndex
 from applywell.services.resume_facts.wording import (
     holds_several_fields,
     without_enclosing_brackets,

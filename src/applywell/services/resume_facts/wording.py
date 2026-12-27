@@ -10,9 +10,6 @@ _PARTS_OF_A_COMPANY_NAME = re.compile(
     r",(?!\s*(?:inc|llc|llp|ltd|limited|corp|co|plc|gmbh|pvt|private|s\.?a)\b)", re.I
 )
 _FIELD_SEPARATOR = "|"
-# A line shorter than this share of the widest one had room for the next word: it did not wrap.
-_FULL_LINE = 0.85
-_BRACKETED_REMARK = re.compile(r"\((?!(?:\d{1,2}|[a-z]|[ivx]{1,4})\))")
 _CREDENTIAL = re.compile(r"\b(?:licen[sc]ed?|certificat(?:e|ion)|certified)\b")
 # National boards and their examinations, then the ways a state board is named.
 _SCHOOL_BOARD = re.compile(
@@ -51,16 +48,6 @@ def names_a_school(value: str) -> bool:
     """A school issues certificates; a name with a word for one, such as "license", is one."""
     words = _plain_words(value)
     return _SCHOOL_NAME.fullmatch(words) is not None and not _CREDENTIAL.search(words)
-
-
-def no_room_for_the_next_word(before: str, following: str, width: int) -> bool:
-    """Whether a line that stops here may only have wrapped, in text this wide."""
-    return len(f"{before} {following.split(maxsplit=1)[0]}") > _FULL_LINE * width
-
-
-def opens_a_remark(line: str) -> bool:
-    """ "(SSE)" goes with what stands before it; "(a)" and "(2)" open a list item."""
-    return _BRACKETED_REMARK.match(line) is not None
 
 
 def without_enclosing_brackets(value: str) -> str:

@@ -9,8 +9,8 @@ from email_validator import EmailNotValidError, validate_email
 from phonenumbers import Leniency, PhoneNumberMatcher
 
 from applywell.schemas.resume_facts import LinkKind
+from applywell.services.quoting.text_index import Span
 from applywell.services.resume_facts.dates import is_only_dates
-from applywell.services.resume_facts.text_index import Span
 from applywell.services.resume_text.cleaning import comparable_link
 
 # Numbers written without a country code are read as one of these countries writes them.

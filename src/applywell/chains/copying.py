@@ -14,7 +14,7 @@ from applywell.clients.chat_model import (
 )
 from applywell.config import Settings
 
-# Copying, not writing: the same resume should give the same facts.
+# Copying, not writing: the same text should give the same answer.
 COPYING_TEMPERATURE = 0.0
 
 
