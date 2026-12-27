@@ -8,6 +8,7 @@ from applywell.config import Settings
 from applywell.worker.broker import broker_transport_options, broker_url
 from applywell.worker.queues import RESUME_QUEUE, SLOW_QUEUE
 from applywell.worker.resume_tasks import READ_RESUME_TASK, SWEEP_RESUMES_TASK
+from applywell.worker.skill_tasks import SWEEP_SKILL_MATCHES_TASK
 from applywell.worker.tasks import (
     HEARTBEAT_TASK,
     PRUNE_EVENTS_TASK,
@@ -26,7 +27,11 @@ def periodic(task: str, seconds: float) -> dict[str, object]:
 def create_celery(settings: Settings) -> Celery:
     app = Celery(
         "applywell",
-        include=["applywell.worker.tasks", "applywell.worker.resume_tasks"],
+        include=[
+            "applywell.worker.tasks",
+            "applywell.worker.resume_tasks",
+            "applywell.worker.skill_tasks",
+        ],
         set_as_current=True,
     )
     slow_limits = {
@@ -77,6 +82,9 @@ def create_celery(settings: Settings) -> Celery:
             "heartbeat": periodic(HEARTBEAT_TASK, settings.heartbeat_interval_seconds),
             "sweep-boards": periodic(SWEEP_BOARDS_TASK, settings.board_sweep_interval_seconds),
             "sweep-resumes": periodic(SWEEP_RESUMES_TASK, settings.resume_sweep_interval_seconds),
+            "sweep-skill-matches": periodic(
+                SWEEP_SKILL_MATCHES_TASK, settings.skill_match_sweep_interval_seconds
+            ),
             "prune-events": periodic(PRUNE_EVENTS_TASK, settings.events_prune_interval_seconds),
             "prune-sessions": periodic(
                 PRUNE_SESSIONS_TASK, settings.sessions_prune_interval_seconds
