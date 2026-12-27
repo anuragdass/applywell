@@ -400,6 +400,28 @@ async def test_a_page_reaches_nothing_private(
     assert neighbour.connections == 0
 
 
+async def test_nothing_on_the_application_network_is_in_reach(
+    settings: Settings, neighbour: Neighbour
+) -> None:
+    async def outcome(host: str, port: int) -> str:
+        return (await from_the_browser(settings, Question(ask="tcp", host=host, port=port))).outcome
+
+    # This container stands where the browser's worker does: on both networks.
+    services = [("db", 5432), ("redis", 6379), (socket.gethostname(), NEIGHBOUR_PORT)]
+    browser_network = os.environ["BROWSER_TEST_NETWORK"]
+    addresses = [
+        (address, port)
+        for name, port in services
+        for address in await addresses_of(name)
+        if not address.startswith(f"{browser_network}.")
+    ]
+
+    assert len(addresses) == len(services)
+    assert [await outcome(*each) for each in addresses] == ["EHOSTUNREACH"] * len(addresses)
+    assert [await outcome(name, port) for name, port in services[:2]] == ["gaierror"] * 2
+    assert neighbour.connections == 0
+
+
 async def test_a_page_cannot_open_the_control_channel(
     sessions: BrowserSessions, settings: Settings
 ) -> None:

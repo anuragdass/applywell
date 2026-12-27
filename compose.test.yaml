@@ -75,7 +75,6 @@ services:
       file: compose.yaml
       service: browser
     image: applywell-browser-test:${COMPOSE_PROJECT_NAME}
-    profiles: !reset []
     depends_on: !reset []
     extra_hosts:
       - "rebind.test:127.0.0.1"

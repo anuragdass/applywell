@@ -131,6 +131,9 @@ x-app: &app
     - BROWSER_CONNECT_RETRY_SECONDS
     - BROWSER_SESSION_SECONDS
     - BROWSER_SESSIONS_AT_ONCE
+    - BROWSER_TASK_DEADLINE_SECONDS
+    - BROWSER_TASK_SOFT_TIME_LIMIT_SECONDS
+    - BROWSER_TASK_TIME_LIMIT_SECONDS
     - REMAP_SIGTERM=SIGQUIT
 
 x-healthcheck: &healthcheck
@@ -267,6 +270,37 @@ services:
       <<: *healthcheck
       test: ["CMD", "python", "-m", "applywell.worker.health", "slow"]
 
+  # Holds a browser for minutes per job, so it has a queue and an image of its own.
+  browser-worker:
+    <<: *app
+    build:
+      context: .
+      target: browser-worker
+    image: applywell-browser-worker:local
+    restart: unless-stopped
+    command:
+      - celery
+      - --app
+      - applywell.worker.browser_app
+      - worker
+      - --queues
+      - browser
+      - --hostname
+      - browser@%h
+    mem_limit: 768m
+    stop_grace_period: 30s
+    depends_on: *background-dependencies
+    # It stands on two networks and must pass nothing between them.
+    sysctls:
+      - net.ipv4.ip_forward=0
+    # The only service of the application on the browser's network.
+    networks:
+      - default
+      - browser
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "python", "-m", "applywell.worker.health", "browser"]
+
   beat:
     <<: *app
     pull_policy: never
@@ -281,9 +315,6 @@ services:
   # Opens pages of strangers. It has a network of its own, and docker/browser/start.sh closes every
   # private address to it, the host included.
   browser:
-    # Nothing uses it yet, so a normal start leaves it out.
-    profiles:
-      - browser
     build:
       context: .
       target: browser
