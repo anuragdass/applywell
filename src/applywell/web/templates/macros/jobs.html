@@ -53,6 +53,7 @@
       </h{{ level }}>
       <p>{% if job.company %}<bdi>{{ job.company }}</bdi>{% else %}<span class="muted">Company not given</span>{% endif %}</p>
       {{ _place(job) }}
+      {{ _other_places(job) }}
       {% if job.place_unclear and job.state != "closed" %}
       <p class="job__check">{{ ui.icon("circle-alert", size="sm") }}<span>Check the place: {{ product_name }} cannot tell whether this job is in a country you chose.</span></p>
       {% endif %}
@@ -87,7 +88,7 @@
       {% elif job.state == "will_apply" %}
       {{ _outcome(job, "check", "Saved: you want to apply", _undo(job, "apply", saving)) }}
       {% else %}
-      {{ _outcome(job, "x", "Skipped", _undo(job, "skip", saving)) }}
+      {{ _outcome(job, "x", "Skipped in every place" if job.other_places else "Skipped", _undo(job, "skip", saving)) }}
       {% endif %}
     {% endcall %}
     {% endif %}
@@ -117,6 +118,19 @@
 </div>
 {% else %}
 <p class="muted">Place not given</p>
+{% endif %}
+{% endmacro %}
+
+{# Each link leads to the posting for that place, where it can be chosen instead of this one. #}
+{% macro _other_places(job) %}
+{% if job.other_places %}
+{% call ui.disclosure("Same job in " ~ job.other_places|length ~ " other place" ~ ("s" if job.other_places|length != 1)) %}
+  <ul class="job__copies" role="list">
+    {% for other in job.other_places %}
+    <li><a class="link" href="{{ other.path }}">{% if other.places %}{% for place in other.places %}<bdi>{{ place }}</bdi>{{ " or " if not loop.last }}{% endfor %}{% else %}Place not given{% endif %}</a>{% if other.chosen %} <span>You chose this one</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+{% endcall %}
 {% endif %}
 {% endmacro %}
 

@@ -1838,6 +1838,16 @@ html:not(.can-upload) .file[data-view="empty"]:not([data-state]) .file__body {
   overflow-wrap: anywhere;
 }
 
+.job__copies {
+  margin-top: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.job__copies .link {
+  display: inline-block;
+  padding-block: var(--space-3);
+}
+
 .jobs-preferences {
   display: flex;
   flex-direction: column;

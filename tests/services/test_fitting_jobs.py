@@ -1,7 +1,7 @@
 import asyncio
 from dataclasses import replace
 from datetime import date, timedelta
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import delete
@@ -627,3 +627,33 @@ async def test_a_cursor_of_one_list_is_refused_by_the_other(
         await listed(database, person, "all", cursor=fitting)
     with pytest.raises(InvalidCursorError):
         await listed(database, person, cursor=every)
+
+
+async def test_of_the_copies_of_a_job_the_best_fit_within_reach_is_listed(
+    database: Database, settings: Settings, person: UUID, board_id: UUID
+) -> None:
+    await has_skills(database, person, "Kubernetes", "Terraform")
+    await wants(database, person, "Gardener")
+    await worked_since(database, person, 2023)
+    one, two = uuid4(), uuid4()
+    skilled = "Kubernetes and Terraform."
+    await add_job(database, board_id, "Gardener", Job(same_job=one, published=days_before(1)))
+    best = await add_job(
+        database,
+        board_id,
+        "Gardener",
+        Job(same_job=one, published=days_before(2), description=skilled, places=("Pune",)),
+    )
+    await add_job(
+        database, board_id, "Gardener", Job(same_job=one, published=days_before(1), asks_years=20)
+    )
+    for place in ("Rome", "Oslo"):
+        await add_job(
+            database, board_id, "Gardener", Job(same_job=two, places=(place,), asks_years=20)
+        )
+    await run_due(database, settings)
+
+    page = await listed(database, person)
+
+    assert [shown.job.id for shown in page.jobs] == [best]
+    assert (page.total, page.left_out_for_years) == (1, 1)

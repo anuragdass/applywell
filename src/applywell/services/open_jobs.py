@@ -14,6 +14,8 @@ from applywell.db.job_decisions import JobNotFoundError
 from applywell.schemas.career import Skill
 from applywell.schemas.open_jobs import (
     AccountJob,
+    JobCopy,
+    JobSummary,
     JobView,
     ListedJob,
     ListName,
@@ -87,10 +89,13 @@ async def read_open_jobs(
             after=after,
             limit=OPEN_JOBS_PAGE_SIZE + 1,
         )
-    shown = listing.jobs[:OPEN_JOBS_PAGE_SIZE]
+        shown = listing.jobs[:OPEN_JOBS_PAGE_SIZE]
+        copies = await open_jobs.read_copies(
+            session, account_id, markets, [item.same_job_id for item in shown]
+        )
     more = len(listing.jobs) > OPEN_JOBS_PAGE_SIZE
     return OpenJobsPage(
-        jobs=tuple(_shown(item, matches, skill_ids) for item in shown),
+        jobs=tuple(_shown(item, copies, matches, skill_ids) for item in shown),
         total=listing.total,
         left_out_for_years=listing.left_out_for_years,
         next_cursor=_cursor_at(shown[-1].position) if more else None,
@@ -121,10 +126,16 @@ def _not_looked_for(skills: Sequence[ConfirmedFact], matches: AccountSkills) -> 
     )
 
 
-def _shown(item: ListedJob, matches: AccountSkills, confirmed: frozenset[UUID]) -> ShownJob:
+def _shown(
+    item: ListedJob,
+    copies: Sequence[JobCopy],
+    matches: AccountSkills,
+    confirmed: frozenset[UUID],
+) -> ShownJob:
     named = (matches.skills[position] for position in item.skill_positions)
     return ShownJob(
         job=item.job,
+        other_places=_other_places(item.job, item.same_job_id, copies),
         title_fits=item.title_fits,
         # A skill removed since the last matching is still in it.
         skill_fact_ids=confirmed.intersection(
@@ -134,14 +145,29 @@ def _shown(item: ListedJob, matches: AccountSkills, confirmed: frozenset[UUID]) 
     )
 
 
+def _other_places(
+    job: JobSummary, same_job_id: UUID, copies: Sequence[JobCopy]
+) -> tuple[JobCopy, ...]:
+    """One copy for each set of places the job's own posting does not name."""
+    others: dict[tuple[str, ...], JobCopy] = {}
+    for copy in copies:
+        if copy.same_job_id != same_job_id or copy.posting_id == job.id:
+            continue
+        if copy.chosen or (copy.places != job.places and copy.places not in others):
+            others[copy.places] = copy
+    return tuple(others.values())
+
+
 async def read_job(account_id: UUID, job_id: UUID, *, database: Database) -> AccountJob:
     async with database.consistent_reads() as session:
         markets = _markets_in(await _facts_of(session, account_id))
         state = await job_decisions.read_job_state(session, account_id, job_id)
         job = await open_jobs.find_job(session, job_id, markets)
-    if job is None:
-        raise JobNotFoundError
-    return AccountJob(job=job, state=state)
+        same_job_id = await open_jobs.find_same_job_id(session, job_id)
+        if job is None or same_job_id is None:
+            raise JobNotFoundError
+        copies = await open_jobs.read_copies(session, account_id, markets, [same_job_id])
+    return AccountJob(job=job, state=state, other_places=_other_places(job, same_job_id, copies))
 
 
 async def _facts_of(session: AsyncSession, account_id: UUID) -> tuple[ConfirmedFact, ...]:
