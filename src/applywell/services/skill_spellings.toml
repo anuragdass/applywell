@@ -22,6 +22,14 @@ known = [
     "ux", "verilog", "vuejs", "welding", "zendesk",
 ]
 
+# Words whose postings have been measured not to prove them.
+unprovable = [
+    "cooking", "support", "teams", "linear",
+    # Mostly the first word of a longer name, such as "data analysis" or "project management".
+    "data", "project", "product", "customer", "business", "system", "software", "service",
+    "program", "cloud", "network",
+]
+
 [[group]]
 spellings = ["postgresql", "postgres", "postgre sql"]
 
@@ -141,3 +149,235 @@ spellings = ["financial planning and analysis", "fp&a"]
 
 [[group]]
 spellings = ["mergers and acquisitions", "m&a"]
+
+# How a posting proves a word that is not `known`. `beside` are skills a list names it with,
+# `before`, `after` and `end` the wording only a skill takes. `end` must close its phrase.
+[wording]
+beside = [
+    "python", "java", "javascript", "typescript", "sql", "csharp", "c++", "golang", "kotlin",
+    "scala", "ruby", "php", "perl", "html", "html5", "css3", "matlab", "reactjs", "nodejs",
+    "nextjs", "angular", "angularjs", "vuejs", "django", "flask", "fastapi", "docker",
+    "kubernetes", "terraform", "ansible", "jenkins", "github", "gitlab", "kafka", "hadoop",
+    "redis", "mysql", "postgresql", "postgres", "elasticsearch", "graphql", "grpc", "aws",
+    "azure", "powershell", "bash", "linux", "tableau", "powerpoint", "microsoft word",
+    "ms word", "microsoft excel", "ms excel", "microsoft office", "ms office", "netsuite",
+    "quickbooks", "autocad", "solidworks", "photoshop", "indesign", "figma", "pytorch",
+    "tensorflow", "spring boot", "rest api", "machining", "welding", "soldering", "carpentry",
+    "phlebotomy", "hvac", "bookkeeping",
+]
+joined = [
+    "and", "or",
+]
+before = [
+    "proficient in", "proficiency in", "proficient with", "proficiency with", "written in",
+    "programming in", "coding in",
+]
+after = [
+    "programming language", "spreadsheet", "skill",
+]
+not_after = [
+    "skill building", "skill development", "skill growth",
+]
+after_listed = [
+    "programming", "developer",
+]
+end = [
+    "experience with", "experience in", "knowledge of", "expertise in",
+]
+
+# Words measured to be safe beside a single skill. `company` words anywhere in a posting settle
+# the meaning, and any `unless` words, there or in the written name, undo every proof. A word
+# `not_right_after` or `not_right_before` one of these is part of another name in that place.
+
+[[listed]]
+word = "go"
+not_right_before = ["getter", "live", "above", "beyond", "further"]
+
+[[listed]]
+word = "r"
+
+[[listed]]
+word = "c"
+not_right_after = ["objective", "mvvm"]
+not_right_before = ["plus", "level", "suite", "corp"]
+
+[[listed]]
+word = "excel"
+not_right_before = ["at"]
+
+[[listed]]
+word = "react"
+not_right_before = ["native"]
+company = [
+    "javascript", "typescript", "html", "css", "nodejs",
+]
+
+[[listed]]
+word = "spring"
+not_right_before = ["health"]
+
+[[listed]]
+word = "spark"
+not_right_before = ["innovation", "joy", "fun", "curiosity", "creativity", "of"]
+company = [
+    "hadoop", "kafka", "scala", "pyspark", "flink", "hive",
+]
+
+[[listed]]
+word = "swift"
+not_right_before = ["payment", "message"]
+
+[[listed]]
+word = "rust"
+
+[[listed]]
+word = "word"
+not_right_before = ["of"]
+
+[[listed]]
+word = "express"
+not_right_after = ["american"]
+not_right_before = ["interest"]
+
+[[listed]]
+word = "rest"
+not_right_before = ["of"]
+
+[[listed]]
+word = "git"
+
+[[listed]]
+word = "node"
+
+[[listed]]
+word = "hive"
+
+[[listed]]
+word = "ray"
+
+[[listed]]
+word = "css"
+company = [
+    "html", "javascript", "typescript", "react", "reactjs",
+]
+
+[[listed]]
+word = "vue"
+company = [
+    "javascript", "typescript", "angular", "angularjs", "vuejs",
+]
+
+[[listed]]
+word = "airflow"
+company = [
+    "dbt", "snowflake", "etl", "spark", "databricks", "bigquery",
+]
+unless = [
+    "thermal", "hvac",
+]
+
+[[listed]]
+word = "llm"
+company = [
+    "ai", "ml", "machine learning", "genai", "generative ai", "large language model",
+    "prompt engineering", "pytorch",
+]
+unless = [
+    "jd", "llb", "juris doctor", "juri doctor", "law degree", "master of law", "degree in law",
+    "degree in taxation", "taxation or llm", "llm degree",
+]
+
+[[listed]]
+word = "gcp"
+company = [
+    "aws", "azure", "google cloud", "kubernetes", "terraform", "bigquery",
+]
+unless = [
+    "good clinical practice", "clinical trial", "ich",
+]
+
+[[listed]]
+word = "crm"
+company = [
+    "salesforce", "hubspot", "customer relationship management",
+]
+unless = [
+    "crew resource management",
+]
+
+[[listed]]
+word = "erp"
+company = [
+    "netsuite", "sap", "oracle", "enterprise resource planning",
+]
+unless = [
+    "exposure and response prevention",
+]
+
+[[listed]]
+word = "nlp"
+company = [
+    "machine learning", "natural language processing", "deep learning", "pytorch",
+    "large language model",
+]
+unless = [
+    "neuro linguistic",
+]
+
+[[listed]]
+word = "sap"
+company = [
+    "erp", "netsuite", "oracle", "s/4hana", "enterprise resource planning",
+]
+unless = [
+    "special access program", "statistical analysis plan", "substance abuse",
+]
+
+[[listed]]
+word = "oracle"
+company = [
+    "sql", "netsuite", "database", "erp", "postgresql", "mysql",
+]
+unless = [
+    "red bull racing", "price oracle", "oracle manipulation",
+]
+
+[[listed]]
+word = "sage"
+
+[[listed]]
+word = "helm"
+
+[[listed]]
+word = "argocd"
+
+[[listed]]
+word = "grafana"
+
+[[listed]]
+word = "dbt"
+
+[[listed]]
+word = "bigquery"
+
+[[listed]]
+word = "redshift"
+
+[[listed]]
+word = "datadog"
+
+[[listed]]
+word = "splunk"
+
+[[listed]]
+word = "slack"
+
+[[listed]]
+word = "workday"
+
+[[listed]]
+word = "numpy"
+
+[[listed]]
+word = "zoom"
+not_right_before = ["in", "out"]

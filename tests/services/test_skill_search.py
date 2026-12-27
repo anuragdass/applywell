@@ -9,7 +9,7 @@ from applywell.db.connection import Database
 from applywell.db.models import JobBoardRecord, JobPostingRecord
 from applywell.db.search_words import read_search_words, read_title_words, search_words
 from applywell.db.skill_mentions import read_skill_mentions
-from applywell.schemas.skills import SkillMentions, SkillSearch
+from applywell.schemas.skills import SkillMentions, SkillSearch, WordProof
 from applywell.services.job_filter import equal_spellings
 from applywell.services.skill_search import read_skill_searches, skill_spellings
 from tests.services.test_open_jobs import SEEN, add_board
@@ -181,7 +181,6 @@ async def test_a_title_names_a_skill_but_no_phrase_runs_from_it_into_the_descrip
         "React",
         "Express",
         "Access",
-        "Teams",
         "Word",
         "Rust",
         "Swift",
@@ -222,7 +221,7 @@ async def test_a_title_names_a_skill_but_no_phrase_runs_from_it_into_the_descrip
         "EC2",
     ],
 )
-async def test_one_word_that_the_tables_do_not_vouch_for_claims_nothing(
+async def test_one_word_claims_nothing_from_a_posting_that_does_not_prove_it(
     database: Database, board_id: UUID, name: str
 ) -> None:
     await post(database, board_id, f"{name} and {name.lower()}s.", title=name)
@@ -230,8 +229,145 @@ async def test_one_word_that_the_tables_do_not_vouch_for_claims_nothing(
     (skill,) = await searches(database, name)
     found = await mentions(database, name)
 
-    assert (skill.state, skill.spellings) == ("unproven", ())
+    assert skill.state == "searchable"
+    assert skill.proof
+    assert (found.postings, found.open_counts) == ({}, (0,))
+
+
+@pytest.mark.parametrize("name", ["Cooking", "Support", "Teams", "Linear", "Data", "Project"])
+async def test_a_word_no_posting_can_prove_stays_unproven(
+    database: Database, board_id: UUID, name: str
+) -> None:
+    await post(database, board_id, f"Proficient in {name.lower()}. Strong {name.lower()} skills.")
+
+    (skill,) = await searches(database, name)
+    found = await mentions(database, name)
+
+    assert (skill.state, skill.spellings, skill.proof) == ("unproven", (), None)
     assert (found.postings, found.open_counts) == ({}, (None,))
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("Go", "Our stack: Python, Go, Java."),
+        ("Go", "You write Go and Python."),
+        ("Go", "Python or Go is what we run."),
+        ("Go", "Tools: Spring Boot, Go."),
+        ("Go", "Go / C++ services."),
+        ("Go", "Python, Go or Rust. Spring Boot and Java or SQL elsewhere."),
+        ("Go", "Proficiency in Go."),
+        ("Go", "Two years of experience in Go. Then more."),
+        ("Go", "Go programming for gardeners."),
+        ("Go", "We need a Go developer."),
+        ("go", "- PYTHON, GO"),
+        ("Go (Programming Language)", "Written in Go."),
+        ("Excel", "You are proficient in Excel."),
+        ("Excel", "Excel skills are a must."),
+        ("Excel (Advanced)", "Build the Excel spreadsheet."),
+        ("Excel", "Reports in Excel and PowerPoint."),
+        ("R", "Analysis in SQL or R."),
+        ("C", "Firmware in C and C++."),
+        ("React", "Screens in React with TypeScript elsewhere."),
+        ("Spring", "Java, Spring."),
+        ("Spark", "Spark jobs fed by Kafka."),
+        ("LLM", "Ship an LLM product. AI first."),
+        ("Large Language Model", "Tune each LLM with PyTorch."),
+        ("LLM", "Large language models in production."),
+        ("GCP", "Deploy to AWS or GCP."),
+        ("GCP", "GCP projects managed with Terraform."),
+        ("CRM", "Log each call in the CRM, we use Salesforce."),
+        ("Cascading Style Sheets", "CSS for our HTML pages."),
+        ("SAP", "Close the books in SAP, our ERP."),
+        ("Cooking Oil Recycling", "Cooking oil recycling rounds."),
+        ("C", "Java, C/C++."),
+        ("C", "Proficient in C and C++."),
+        ("C", "Firmware in C++, C and SQL."),
+        ("React", "React Native apps, and React with TypeScript elsewhere."),
+        ("React", "JavaScript, React."),
+        ("Falconry", "Proficient in falconry."),
+        ("Falconry", "Falconry skills and a calm voice."),
+        ("Falconry", "Knowledge of falconry. Gloves given."),
+    ],
+)
+async def test_a_posting_that_shows_a_word_means_the_skill_names_it(
+    database: Database, board_id: UUID, name: str, text: str
+) -> None:
+    assert await is_named(database, board_id, name, text)
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("Go", "Own the go to market plan for Python tools."),
+        ("Go", "Python teams go further."),
+        ("Go", "We use Python. Go and see."),
+        ("Go", "Ask about Go\n\nPython is welcome."),
+        ("Go", "Go, Rust"),
+        ("Rust", "Go, Rust"),
+        ("Excel", "You will excel at Python support."),
+        ("React", "You react quickly to customers."),
+        ("Express", "Express interest in Python."),
+        ("Spark", "Spark joy in every Hadoop meeting."),
+        ("Spring", "Start in the spring."),
+        ("Spark", "Every story starts with a spark of ambition. Kafka pipelines."),
+        ("Chef", "Cook beside our Python and chef teams."),
+        ("C", "Java, C++"),
+        ("C", "Proficient in C++"),
+        ("C", "SQL, C-suite reporting"),
+        ("C", "Python and C-level engagement"),
+        ("C", "Objective-C, Kotlin"),
+        ("C", "MVVM-C, Java"),
+        ("C", "Objective-C and Kotlin"),
+        ("C", "An Objective-C developer"),
+        ("C", "Proficient in Objective-C."),
+        ("React", "JavaScript, React Native"),
+        ("React", "Proficient in React Native. We write TypeScript."),
+        ("React", "TypeScript and HTML"),
+        ("CSS", "TypeScript and HTML"),
+        ("LLM", "We sell AI."),
+        ("Express", "American Express, Java"),
+        ("Express", "American Express skills"),
+        ("Excel", "Know SQL and excel at teamwork."),
+        ("Go", "A Python go-getter."),
+        ("Retail", "Experience in retail operations."),
+        ("Word", "We grow by word of mouth."),
+        ("Access", "Access to Python courses."),
+        ("LLM", "A JD or LLM is required. We sell AI."),
+        ("LLM", "Juris Doctor; LLM preferred. Machine learning clients."),
+        ("GCP", "Follow GCP in every clinical trial. Data sits on AWS."),
+        ("GCP", "GCP and good clinical practice. Terraform is a bonus."),
+        ("CRM", "Crew resource management (CRM) training. Salesforce helps."),
+        ("SAP", "Draft the SAP (statistical analysis plan). ERP aside."),
+        ("Oracle", "Partner of Oracle Red Bull Racing. SQL helps."),
+        ("Airflow", "Thermal airflow models fed to Snowflake."),
+        ("Falconry", "Proficiency is in falconry."),
+        ("Go", "PYTHON; GO"),
+        ("Falconry", "Support falconry skill development."),
+        ("Falconry", "Python, falconry, Java."),
+        ("Writing", "Proficiency in writing production code."),
+        ("\ue000", "Proficient in many things. Knowledge of. Falconry skills."),
+    ],
+)
+async def test_a_posting_that_does_not_show_a_word_means_the_skill_does_not_name_it(
+    database: Database, board_id: UUID, name: str, text: str
+) -> None:
+    assert not await is_named(database, board_id, name, text)
+
+
+async def test_a_posting_counts_once_for_a_skill_it_names_and_proves(
+    database: Database, board_id: UUID
+) -> None:
+    both = await post(database, board_id, "A large language model (LLM) for our AI.")
+    spelled = await post(database, board_id, "A large language model.")
+    proven = await post(database, board_id, "An LLM for our AI.")
+    await post(database, board_id, "An LLM from a law school.")
+    await post(database, board_id, "An LLM for our AI.", closed=True)
+
+    found = await mentions(database, "LLM", "Phlebotomy")
+
+    assert found.postings == dict.fromkeys((both, spelled, proven), frozenset({0}))
+    assert found.open_counts == (3, 0)
 
 
 async def test_names_for_one_skill_are_searched_once_and_keep_every_way_they_were_written(
@@ -367,32 +503,66 @@ async def test_a_name_as_a_resume_writes_it_is_searched_for_what_it_means(
 @pytest.mark.parametrize(
     ("name", "states"),
     [
-        ("Go (Programming Language)", ["unproven"]),
-        ("Go Programming", ["unproven"]),
-        ("Excel (Advanced)", ["unproven"]),
-        ("Excel - Advanced", ["unproven"]),
-        ("Excel (beginner to expert)", ["unproven"]),
-        ("CSR", ["unproven"]),
-        ("Spark (Advanced)", ["unproven"]),
-        ("Welding; Triage", ["searchable", "unproven"]),
+        ("Go (Programming Language)", ["searchable"]),
+        ("Excel (beginner to expert)", ["searchable"]),
+        ("Welding; Triage", ["searchable", "searchable"]),
         ("GCP (Good Clinical Practice)", ["unproven"]),
         ("LLM (Master of Laws)", ["unproven"]),
         ("CRM (Crew Resource Management)", ["unproven"]),
         ("CRM - Crew Resource Management", ["unproven"]),
-        ("Sales, Marketing", ["unproven", "unproven"]),
-        ("Sales/Marketing", ["unproven", "unproven"]),
-        ("HTML/CSS", ["searchable", "unproven"]),
-        ("C/C++", ["unproven", "searchable"]),
-        ("Python, Falconry", ["searchable", "unproven"]),
-        ("Python, Machine Learning", ["searchable", "searchable"]),
+        ("Cooking, Python", ["unproven", "searchable"]),
     ],
 )
-async def test_an_unproven_word_stays_unproven_however_it_is_written(
+async def test_a_name_that_shows_another_meaning_is_left_unproven(
     database: Database, name: str, states: list[str]
 ) -> None:
     skills = await searches(database, name)
 
     assert [skill.state for skill in skills] == states
+
+
+async def test_a_word_the_tables_do_not_list_is_not_read_as_its_longer_name(
+    database: Database, board_id: UUID
+) -> None:
+    await post(database, board_id, "We keep every electronic medical record.")
+    named = await post(database, board_id, "Proficient in EMR.")
+
+    found = await mentions(database, "EMR")
+
+    assert found.postings == {named: frozenset({0})}
+
+
+async def test_a_listed_word_also_finds_the_longer_name_of_its_skill(
+    database: Database, board_id: UUID
+) -> None:
+    assert await is_named(database, board_id, "Go", "Services written in Golang.")
+
+
+async def test_one_name_listing_more_than_any_line_of_skills_is_unreadable(
+    database: Database,
+) -> None:
+    longest = ", ".join(f"skill{number}" for number in range(50))
+
+    read = await searches(database, longest)
+    (refused,) = await searches(database, f"{longest}, one more")
+
+    assert len(read) == 50
+    assert (refused.state, refused.spellings, refused.proof) == ("unreadable", (), None)
+
+
+@pytest.mark.parametrize("word", ["o'brien", "o\\brien"])
+async def test_a_word_holding_a_sign_of_the_query_language_is_searched_as_text(
+    database: Database, board_id: UUID, word: str
+) -> None:
+    job_id = await post(database, board_id, "Proficient in O Brien.")
+    (skill,) = await searches(database, "Falconry")
+    assert skill.proof
+    proof = skill.proof.model_copy(update={"words": (WordProof(word=word),)})
+
+    async with database.unit_of_work() as session:
+        found = await read_skill_mentions(session, [skill.model_copy(update={"proof": proof})])
+
+    assert found.postings == {job_id: frozenset({0})}
 
 
 async def test_one_skill_from_several_written_names_is_searched_once(database: Database) -> None:
@@ -474,6 +644,7 @@ async def test_skill_names_are_not_shown_by_repr(database: Database) -> None:
     skills = await searches(database, "Phlebotomy")
 
     assert "hlebotomy" not in repr(skills)
+    assert "alconry" not in repr(await searches(database, "Falconry"))
 
 
 @pytest.mark.parametrize(
@@ -553,6 +724,31 @@ async def test_every_entry_of_the_tables_is_a_spelling_of_one_skill(database: Da
     every = [words for group in read for words in group]
     assert len(every) == len(set(every))
     assert all(every)
+    async with database.unit_of_work() as session:
+        single = await read_search_words(
+            session, [*(row.word for row in table.listed), *table.unprovable]
+        )
+        phrases = await read_search_words(
+            session,
+            [
+                *(phrase for _, listed in table.wording for phrase in listed),
+                *(phrase for row in table.listed for phrase in (*row.company, *row.unless)),
+            ],
+        )
+    async with database.unit_of_work() as session:
+        beside = await read_search_words(
+            session,
+            [
+                word
+                for row in table.listed
+                for word in (*row.not_right_after, *row.not_right_before)
+            ],
+        )
+    assert all(len(words) == 1 for words in beside)
+    assert all(len(words) == 1 for words in single)
+    assert len(single) == len(set(single))
+    assert not set(single) & set(known)
+    assert all(phrases)
     assert not any(" " in word for word in table.known)
     assert all(known)
     assert len(known) == len(set(known))

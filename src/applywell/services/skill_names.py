@@ -16,6 +16,8 @@ _BETWEEN_ITEMS = re.compile(
 # A comma or a slash also joins the words of one name, as in "TCP/IP".
 _BETWEEN_PARTS = re.compile(r"\s*[,/]\s*")
 _DATED = re.compile(r"(?P<rest>.*?\S)\s+20\d\d")
+# More than any line of skills holds. A longer one is not read, so one name cannot ask without end.
+_MOST_PARTS = 50
 _AROUND_A_NAME = tuple(
     re.compile(pattern, re.IGNORECASE)
     for pattern in (
@@ -41,6 +43,12 @@ def _parts(item: str) -> tuple[str, ...]:
     return parts if len(parts) > 1 else ()
 
 
+def _readable_items(name: str) -> tuple[str, ...]:
+    items = _items(name)
+    parts = sum(max(len(_parts(item)), 1) for item in items)
+    return items if parts <= _MOST_PARTS else ()
+
+
 def _peeled(text: str) -> Iterator[tuple[str, str | None]]:
     """What is left as one thing around the name after another is taken off, and the detail that
     went with it. Each step is shorter, and there is one way down."""
@@ -52,7 +60,7 @@ def _peeled(text: str) -> Iterator[tuple[str, str | None]]:
 def texts_read_in(name: str) -> Iterator[str]:
     """Every text whose words the reading of `name` needs."""
     yield name
-    for item in _items(name):
+    for item in _readable_items(name):
         for text in (item, *_parts(item)):
             yield text
             if dated := _DATED.fullmatch(text):
@@ -81,7 +89,10 @@ class Vocabulary:
         return len(spelling) > 1 or spelling in self.known
 
     def meanings(self, name: str) -> tuple[Meaning, ...]:
-        return tuple(meaning for item in _items(name) for meaning in self._item(item))
+        items = _readable_items(name)
+        if not items:
+            return (self._meaning(()),)
+        return tuple(meaning for item in items for meaning in self._item(item))
 
     def _item(self, item: str) -> tuple[Meaning, ...]:
         said = self.words[item]

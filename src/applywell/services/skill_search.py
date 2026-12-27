@@ -12,6 +12,7 @@ from applywell.schemas.open_jobs import WordSet
 from applywell.schemas.skills import SkillSearch, SkillSpellings
 from applywell.services.job_filter import equal_spellings
 from applywell.services.skill_names import Skill, Vocabulary, texts_read_in
+from applywell.services.skill_proof import ProofRules, read_proof_rules
 
 
 @dataclass(slots=True)
@@ -35,6 +36,7 @@ async def read_skill_searches(
     if not names:
         return ()
     vocabulary = await _read_vocabulary(session, names)
+    rules = await read_proof_rules(session, skill_spellings())
     wanted: dict[Skill, _Wanted] = {}
     for name in names:
         for meaning in vocabulary.meanings(name):
@@ -42,14 +44,27 @@ async def read_skill_searches(
             skill.names[name] = None
             skill.spellings.update(dict.fromkeys(meaning.skill))
             skill.clear = skill.clear or any(map(vocabulary.is_unmistakable, meaning.said))
-    return tuple(_search(skill, vocabulary) for skill in wanted.values())
+    return tuple(_search(skill, vocabulary, rules) for skill in wanted.values())
 
 
-def _search(skill: _Wanted, vocabulary: Vocabulary) -> SkillSearch:
+def _search(skill: _Wanted, vocabulary: Vocabulary, rules: ProofRules) -> SkillSearch:
     names = tuple(skill.names)
-    if skill.clear:
-        spellings = tuple(filter(vocabulary.is_unmistakable, skill.spellings))
-        return SkillSearch(names=names, state="searchable", spellings=spellings)
+    said = tuple(vocabulary.words[name] for name in names)
+    doubted = (
+        spelling[0]
+        for spelling in skill.spellings
+        if spelling and not vocabulary.is_unmistakable(spelling)
+    )
+    proof = rules.proof(doubted, said)
+    # A listed word is read as its table reads it, so the skill's other spellings count too.
+    read_as_listed = proof is not None and any(word.listed for word in proof.words)
+    spellings = (
+        tuple(filter(vocabulary.is_unmistakable, skill.spellings))
+        if skill.clear or read_as_listed
+        else ()
+    )
+    if spellings or proof:
+        return SkillSearch(names=names, state="searchable", spellings=spellings, proof=proof)
     return SkillSearch(names=names, state="unproven" if any(skill.spellings) else "unreadable")
 
 
