@@ -1,10 +1,21 @@
 """The profile facts that a person's work and study give, one value per thing."""
 
+import re
 import unicodedata
 from typing import Annotated, Final, Literal, Self
 from urllib.parse import urlsplit
 
-from pydantic import AfterValidator, Field, StrictBool, StringConstraints, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StringConstraints,
+    model_validator,
+)
+from pydantic_core import PydanticCustomError
 
 from applywell.schemas.profile_text import (
     NAME_MAX_LENGTH,
@@ -14,9 +25,17 @@ from applywell.schemas.profile_text import (
     clean_line,
 )
 from applywell.schemas.resume_facts import LinkKind, PartialDate
+from applywell.schemas.resumes import LARGEST_TEXT_READ_BYTES
 
 HIGHLIGHT_MAX_LENGTH = 2000
 URL_MAX_LENGTH = 2000
+# Far more points than one job of a real resume has.
+HIGHLIGHTS_MAX_COUNT = 200
+# No reading can give one job more text than it was given to read.
+HIGHLIGHTS_MAX_CHARACTERS = LARGEST_TEXT_READ_BYTES
+_SCHEME = re.compile(r"[a-z][a-z0-9+.-]*://", re.IGNORECASE)
+
+type CareerRule = Literal["no_name", "ends_before_start", "current_and_ended"]
 
 
 def _without_icons(text: str) -> str:
@@ -34,7 +53,7 @@ def _web_address(text: str) -> str:
     address = clean_line(text)
     if any(character.isspace() for character in address):
         raise ValueError("has a space in it")
-    full = address if "://" in address else f"https://{address}"
+    full = address if _SCHEME.match(address) else f"https://{address}"
     parts = urlsplit(full)
     # Reading the port refuses "javascript:x" and its like, which only look like a host.
     _ = parts.port
@@ -46,9 +65,40 @@ def _web_address(text: str) -> str:
     return full
 
 
-def _require_dates_in_order(start: PartialDate | None, end: PartialDate | None) -> None:
-    if start and end and start.is_later_than(end):
-        raise ValueError("ends before it starts")
+def _ends_before_it_starts(start: PartialDate | None, end: PartialDate | None) -> bool:
+    return bool(start and end and start.is_later_than(end))
+
+
+def _refuse_broken_rules(*rules: tuple[CareerRule, bool, str]) -> None:
+    """One refusal that names every rule that is broken, not only the first of them."""
+    broken = [(rule, reason) for rule, is_broken, reason in rules if is_broken]
+    if broken:
+        raise PydanticCustomError(
+            "broken_rules",
+            "{reasons}",
+            {
+                "reasons": " and ".join(reason for _, reason in broken),
+                "rules": tuple(rule for rule, _ in broken),
+            },
+        )
+
+
+def _require_few_enough_points(points: object) -> object:
+    """Before the points are cleaned, so that far too much of them costs no cleaning."""
+    if not isinstance(points, list | tuple):
+        return points
+    if len(points) > HIGHLIGHTS_MAX_COUNT:
+        raise PydanticCustomError("too_many_points", "has too many points")
+    typed = sum(len(point) for point in points if isinstance(point, str))
+    if typed > HIGHLIGHTS_MAX_CHARACTERS * UNCLEANED_FACTOR:
+        raise PydanticCustomError("points_too_long", "has too much text in its points")
+    return points
+
+
+def _require_short_enough_points(points: tuple[str, ...]) -> tuple[str, ...]:
+    if sum(map(len, points)) > HIGHLIGHTS_MAX_CHARACTERS:
+        raise PydanticCustomError("points_too_long", "has too much text in its points")
+    return points
 
 
 type CareerName = Annotated[
@@ -75,6 +125,11 @@ type Highlight = Annotated[
     AfterValidator(_require_letter_or_digit),
     Field(max_length=HIGHLIGHT_MAX_LENGTH),
 ]
+type Highlights = Annotated[
+    tuple[Highlight, ...],
+    BeforeValidator(_require_few_enough_points),
+    AfterValidator(_require_short_enough_points),
+]
 type WebAddress = Annotated[
     str,
     StringConstraints(max_length=URL_MAX_LENGTH),
@@ -91,19 +146,23 @@ class Job(ProfileModel):
     start: PartialDate | None = Field(default=None, repr=False)
     end: PartialDate | None = Field(default=None, repr=False)
     current: StrictBool = False
-    highlights: tuple[Highlight, ...] = Field(default=(), repr=False)
+    highlights: Highlights = Field(default=(), repr=False)
 
     @model_validator(mode="after")
-    def require_a_name(self) -> Self:
-        if not (self.employer or self.title):
-            raise ValueError("needs an employer or a title")
-        return self
-
-    @model_validator(mode="after")
-    def require_a_possible_period(self) -> Self:
-        _require_dates_in_order(self.start, self.end)
-        if self.current and self.end:
-            raise ValueError("is current and has ended")
+    def require_a_possible_job(self) -> Self:
+        _refuse_broken_rules(
+            ("no_name", not (self.employer or self.title), "needs an employer or a title"),
+            (
+                "ends_before_start",
+                _ends_before_it_starts(self.start, self.end),
+                "ends before it starts",
+            ),
+            (
+                "current_and_ended",
+                self.current and self.end is not None,
+                "is current and has ended",
+            ),
+        )
         return self
 
 
@@ -117,14 +176,19 @@ class Education(ProfileModel):
     result: CareerShortName | None = Field(default=None, repr=False)
 
     @model_validator(mode="after")
-    def require_a_name(self) -> Self:
-        if not (self.institution or self.degree or self.field):
-            raise ValueError("needs an institution, a degree or a field")
-        return self
-
-    @model_validator(mode="after")
-    def require_a_possible_period(self) -> Self:
-        _require_dates_in_order(self.start, self.end)
+    def require_a_possible_course(self) -> Self:
+        _refuse_broken_rules(
+            (
+                "no_name",
+                not (self.institution or self.degree or self.field),
+                "needs an institution, a degree or a field",
+            ),
+            (
+                "ends_before_start",
+                _ends_before_it_starts(self.start, self.end),
+                "ends before it starts",
+            ),
+        )
         return self
 
 
@@ -152,3 +216,61 @@ class Link(ProfileModel):
 type CareerValue = Job | Education | Skill | Certification | Language | Link
 
 CAREER_KINDS: Final = ("job", "education", "skill", "certification", "language", "link")
+
+
+class _TypedForm(BaseModel):
+    """A form as it was sent, before anything in it is checked."""
+
+    model_config = ConfigDict(frozen=True, hide_input_in_errors=True)
+
+
+class JobForm(_TypedForm):
+    kind: Literal["job"] = "job"
+    title: str = Field(default="", repr=False)
+    employer: str = Field(default="", repr=False)
+    location: str = Field(default="", repr=False)
+    start_month: str = Field(default="", repr=False)
+    start_year: str = Field(default="", repr=False)
+    end_month: str = Field(default="", repr=False)
+    end_year: str = Field(default="", repr=False)
+    current: str = Field(default="", repr=False)
+    highlights: str = Field(default="", repr=False)
+
+
+class EducationForm(_TypedForm):
+    kind: Literal["education"] = "education"
+    institution: str = Field(default="", repr=False)
+    degree: str = Field(default="", repr=False)
+    field: str = Field(default="", repr=False)
+    start_month: str = Field(default="", repr=False)
+    start_year: str = Field(default="", repr=False)
+    end_month: str = Field(default="", repr=False)
+    end_year: str = Field(default="", repr=False)
+    result: str = Field(default="", repr=False)
+
+
+class SkillForm(_TypedForm):
+    kind: Literal["skill"] = "skill"
+    name: str = Field(default="", repr=False)
+
+
+class CertificationForm(_TypedForm):
+    kind: Literal["certification"] = "certification"
+    name: str = Field(default="", repr=False)
+
+
+class LanguageForm(_TypedForm):
+    kind: Literal["language"] = "language"
+    name: str = Field(default="", repr=False)
+
+
+class LinkForm(_TypedForm):
+    kind: Literal["link"] = "link"
+    link_kind: str = Field(default="", repr=False)
+    url: str = Field(default="", repr=False)
+
+
+type CareerForm = Annotated[
+    JobForm | EducationForm | SkillForm | CertificationForm | LanguageForm | LinkForm,
+    Field(discriminator="kind"),
+]

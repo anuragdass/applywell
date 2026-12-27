@@ -22,6 +22,7 @@ from applywell.web.check_wording import (
     BEING_READ,
     CHANGED,
     CONFIRMED,
+    CORRECTED,
     HOW_IT_IS_NOW,
     MAY_BE_OFFERED_AGAIN,
     REMOVED,
@@ -91,6 +92,8 @@ def message(
     words = said_sentence(said, confirmed=confirmed, doubtful=page.doubtful)
     if item and said is Said.CONFIRMED:
         lead, name, words = CONFIRMED, item.spoken_name, ""
+    if item and said is Said.CORRECTED:
+        lead, name, words = CORRECTED, item.spoken_name, ""
     if item and said is Said.REMOVED:
         lead, name, words = REMOVED, item.spoken_name, MAY_BE_OFFERED_AGAIN
     if said in SAYS_HOW_IT_IS_NOW:
@@ -109,7 +112,7 @@ def is_supported(said: Said, of: UUID | None, page: CheckPage) -> bool:
     """An address can be made by anyone, so only what is stored is said."""
     item = page.find(of) if of else None
     match said:
-        case Said.CONFIRMED:
+        case Said.CONFIRMED | Said.CORRECTED:
             return item is not None and item.confirmed
         case Said.REPEATED:
             return item is not None and not item.confirmed

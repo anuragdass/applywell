@@ -8,6 +8,12 @@ from applywell.schemas.resume_facts import Doubt, FactPart, LinkKind, PartialDat
 
 CONFIRMED = "Confirmed"
 REMOVED = "Removed"
+CORRECTED = "Saved and confirmed"
+ALREADY_HAS = "Your profile already has this."
+GONE_WHILE_CORRECTING = (
+    "This was removed or changed after you opened this page, so nothing was saved. "
+    "What you typed is still below, for you to copy."
+)
 NOTHING_TO_CONFIRM_AT_ONCE = "There was nothing left to confirm at once."
 CHANGED_SO_NOTHING = "What was read has changed, so nothing was confirmed."
 CHANGED = "What was read from your resume has changed."
@@ -40,6 +46,8 @@ def said_sentence(said: Said, *, confirmed: int = 0, doubtful: int = 0) -> str:
             sentence = f"{NO_LONGER_THERE} {MAY_BE_OFFERED_AGAIN}"
         case Said.REPEATED:
             sentence = REPEATED
+        case Said.CORRECTED:
+            sentence = f"{CORRECTED}."
         case _:
             assert_never(said)
     return sentence
@@ -106,6 +114,18 @@ DOUBT_SENTENCES: Final[Mapping[Doubt, str]] = {
     ),
 }
 
+CORRECT_HEADINGS: Final[Mapping[str, str]] = {
+    "job": "Correct this job",
+    "education": "Correct this education",
+    "skill": "Correct this skill",
+    "certification": "Correct this course or certificate",
+    "language": "Correct this language",
+    "link": "Correct this link",
+}
+MONTH_NAMES: Final[Mapping[str, str]] = {
+    str(month): calendar.month_name[month] for month in range(1, 13)
+}
+
 # None for what this page does not list.
 UNKEPT_NOUNS: Final[Mapping[FactPart, tuple[str, str] | None]] = {
     FactPart.FULL_NAME: None,
@@ -135,6 +155,9 @@ LINK_KIND_WORDS: Final[Mapping[LinkKind, str | None]] = {
     "github": "GitHub",
     "portfolio": "Portfolio",
     "other": None,
+}
+LINK_KIND_CHOICES: Final[Mapping[str, str]] = {
+    kind: words or "Other" for kind, words in LINK_KIND_WORDS.items()
 }
 
 

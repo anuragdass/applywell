@@ -6,6 +6,7 @@ from pydantic import ValidationError
 
 from applywell.schemas.career import (
     HIGHLIGHT_MAX_LENGTH,
+    HIGHLIGHTS_MAX_COUNT,
     Certification,
     Education,
     Job,
@@ -469,3 +470,24 @@ def test_a_confirmed_job_or_course_covers_only_the_same_whole_value() -> None:
 
     assert not_yet_confirmed(offered, [confirmed(job.value), confirmed(course.value)]) == ()
     assert not_yet_confirmed(offered, [newer]) == offered
+
+
+def test_a_job_keeps_the_points_that_fit_and_counts_the_rest() -> None:
+    many = tuple(f"Point number {number}" for number in range(HIGHLIGHTS_MAX_COUNT + 3))
+    long = tuple(f"{number} " + "a" * 1900 for number in range(22))
+
+    proposals = resume_proposals(
+        checked(
+            experience=(
+                employment("Orchard Works", position("Gardener", highlights=many)),
+                employment("Hillside", position("Grower", highlights=(*long, "Short"))),
+            )
+        )
+    )
+
+    first, second = (proposed.value for proposed in proposals.facts)
+    assert isinstance(first, Job)
+    assert isinstance(second, Job)
+    assert first.highlights == many[:HIGHLIGHTS_MAX_COUNT]
+    assert second.highlights == (*long[:21], "Short")
+    assert [drop.part for drop in proposals.dropped] == [FactPart.HIGHLIGHT] * 4
