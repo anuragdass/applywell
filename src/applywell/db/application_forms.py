@@ -1,0 +1,111 @@
+from collections.abc import Sequence
+from uuid import UUID
+
+from sqlalchemy import exists, func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from applywell.db.clock import from_now
+from applywell.db.job_decisions import decision_counts
+from applywell.db.models import (
+    AgentStateRecord,
+    ApplicationFormRecord,
+    JobBoardRecord,
+    JobDecisionRecord,
+    JobPostingRecord,
+)
+from applywell.schemas.application_forms import ApplicationForm, FormClaim
+from applywell.schemas.jobs import FeedFailure
+
+_FORM = ApplicationFormRecord
+
+
+async def postings_with_a_form_to_read(session: AsyncSession, limit: int) -> Sequence[UUID]:
+    """Those someone wants to apply to, whose platform publishes its questions."""
+    paused = exists().where(
+        AgentStateRecord.account_id == JobDecisionRecord.account_id, AgentStateRecord.paused
+    )
+    due = await session.scalars(
+        select(JobPostingRecord.id)
+        .join(JobBoardRecord, JobBoardRecord.id == JobPostingRecord.board_id)
+        .join(JobDecisionRecord, JobDecisionRecord.posting_id == JobPostingRecord.id)
+        .outerjoin(_FORM, _FORM.posting_id == JobPostingRecord.id)
+        .where(
+            JobBoardRecord.platform == "greenhouse",
+            JobDecisionRecord.decision == "apply",
+            decision_counts(),
+            ~paused,
+            or_(_FORM.posting_id.is_(None), _FORM.next_reading_at <= func.now()),
+        )
+        .group_by(JobPostingRecord.id)
+        .order_by(func.min(JobDecisionRecord.decided_at), JobPostingRecord.id)
+        .limit(limit)
+    )
+    return due.all()
+
+
+async def claim_form_reading(
+    session: AsyncSession, posting_id: UUID, lease_seconds: float
+) -> FormClaim | None:
+    lease_end = from_now(lease_seconds)
+    claimed = await session.execute(
+        insert(_FORM)
+        .values(posting_id=posting_id, next_reading_at=lease_end, unfinished_claims=1)
+        .on_conflict_do_update(
+            index_elements=[_FORM.posting_id],
+            set_={
+                "next_reading_at": lease_end,
+                "unfinished_claims": _FORM.unfinished_claims + 1,
+            },
+            where=_FORM.next_reading_at <= func.clock_timestamp(),
+        )
+        .returning(_FORM.next_reading_at, _FORM.unfinished_claims)
+    )
+    row = claimed.one_or_none()
+    if row is None:
+        return None
+    leased_until, attempt = row
+    found = await session.execute(
+        select(JobBoardRecord.name, JobPostingRecord.external_id)
+        .join(JobPostingRecord, JobPostingRecord.board_id == JobBoardRecord.id)
+        .where(JobPostingRecord.id == posting_id)
+    )
+    board, job_id = found.one()
+    return FormClaim(
+        posting_id=posting_id,
+        board=board,
+        job_id=job_id,
+        leased_until=leased_until,
+        attempt=attempt,
+    )
+
+
+async def keep_form(session: AsyncSession, claim: FormClaim, form: ApplicationForm) -> None:
+    await _end_claim(
+        session,
+        claim,
+        next_reading_at=None,
+        read_at=func.clock_timestamp(),
+        failure=None,
+        form=form.model_dump(mode="json"),
+    )
+
+
+async def record_form_failure(
+    session: AsyncSession, claim: FormClaim, failure: FeedFailure, retry_seconds: float
+) -> None:
+    await _end_claim(session, claim, next_reading_at=from_now(retry_seconds), failure=failure)
+
+
+async def _end_claim(session: AsyncSession, claim: FormClaim, **outcome: object) -> None:
+    # The lease end identifies the claim: a newer claim has replaced it.
+    await session.execute(
+        update(_FORM)
+        .where(_FORM.posting_id == claim.posting_id, _FORM.next_reading_at == claim.leased_until)
+        .values(unfinished_claims=0, **outcome)
+    )
+
+
+async def find_form(session: AsyncSession, posting_id: UUID) -> ApplicationForm | None:
+    stored = await session.scalar(select(_FORM.form).where(_FORM.posting_id == posting_id))
+    return None if stored is None else ApplicationForm.model_validate(stored)

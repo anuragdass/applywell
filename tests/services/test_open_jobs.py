@@ -74,6 +74,7 @@ class Job:
     levels: tuple[Level, ...] = ()
     workplaces: tuple[Workplace, ...] = ()
     cities: tuple[str, ...] | None = None
+    external_id: str | None = None
 
 
 async def add_job(database: Database, board_id: UUID, title: str, job: Job = Job()) -> UUID:
@@ -82,7 +83,7 @@ async def add_job(database: Database, board_id: UUID, title: str, job: Job = Job
             id=job.job_id or uuid4(),
             same_job_id=job.same_job or uuid4(),
             board_id=board_id,
-            external_id=str(uuid4()),
+            external_id=job.external_id or str(uuid4()),
             company=job.company,
             title=title,
             locations=list(job.places),

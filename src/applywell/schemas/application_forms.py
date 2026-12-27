@@ -1,6 +1,7 @@
 from typing import Annotated, Literal, Self
+from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 from applywell.schemas.jobs import (
     REJECTION_REASON_LENGTH,
@@ -100,3 +101,11 @@ class ApplicationForm(FormModel):
     questions: tuple[Question, ...]
     notices: tuple[FormNotice, ...]
     unreadable: tuple[UnreadableQuestion, ...]
+
+
+class FormClaim(FormModel):
+    posting_id: UUID
+    board: BoardName
+    job_id: ExternalId
+    leased_until: AwareDatetime
+    attempt: int = Field(ge=1)

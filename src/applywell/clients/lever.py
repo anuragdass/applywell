@@ -9,6 +9,7 @@ from applywell.clients.html_text import html_to_text
 from applywell.clients.job_feed import (
     FeedResponseInvalidError,
     fetch_feed,
+    listing_limits,
     read_listing,
     require_board_name,
 )
@@ -52,7 +53,7 @@ class LeverClient:
             self._http,
             _POSTINGS_URL.format(host=_HOSTS[region], site=site),
             params={"mode": "json"},
-            settings=self._settings,
+            limits=listing_limits(self._settings),
         )
         return await read_listing(
             body,

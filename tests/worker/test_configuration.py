@@ -12,6 +12,7 @@ from applywell.config import Settings
 from applywell.worker.broker import broker_url
 from applywell.worker.comparison_tasks import SWEEP_COMPARISONS_TASK
 from applywell.worker.factory import create_celery
+from applywell.worker.form_tasks import READ_FORM_TASK, SWEEP_FORMS_TASK
 from applywell.worker.posting_tasks import READ_POSTING_TASK, SWEEP_POSTINGS_TASK
 from applywell.worker.queues import CHECK_BROWSER_TASK
 from applywell.worker.resume_tasks import READ_RESUME_TASK, SWEEP_RESUMES_TASK
@@ -76,6 +77,7 @@ def test_beat_schedules_each_task_at_its_interval_and_lets_it_expire(settings: S
             "skill_match_sweep_interval_seconds": 7,
             "posting_sweep_interval_seconds": 25,
             "posting_comparison_sweep_interval_seconds": 6,
+            "application_form_sweep_interval_seconds": 4,
         }
     )
 
@@ -91,6 +93,7 @@ def test_beat_schedules_each_task_at_its_interval_and_lets_it_expire(settings: S
         SWEEP_SKILL_MATCHES_TASK: (timedelta(seconds=7), {"expires": 7}),
         SWEEP_POSTINGS_TASK: (timedelta(seconds=25), {"expires": 25}),
         SWEEP_COMPARISONS_TASK: (timedelta(seconds=6), {"expires": 6}),
+        SWEEP_FORMS_TASK: (timedelta(seconds=4), {"expires": 4}),
     }
 
 
@@ -116,6 +119,8 @@ def test_slow_work_has_its_own_queues_and_limits(
         SWEEP_SKILL_MATCHES_TASK,
         MATCH_SKILLS_TASK,
         SWEEP_POSTINGS_TASK,
+        SWEEP_FORMS_TASK,
+        READ_FORM_TASK,
         PRUNE_EVENTS_TASK,
     ):
         assert app.amqp.router.route({}, task)["queue"].name == "celery"

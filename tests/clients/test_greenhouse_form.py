@@ -484,7 +484,7 @@ async def test_a_slow_response_is_cut_off(settings: Settings) -> None:
             yield b" "
             await asyncio.sleep(0.01)
 
-    quick = settings.model_copy(update={"feed_timeout_seconds": 0.2})
+    quick = settings.model_copy(update={"application_form_timeout_seconds": 0.2})
 
     async with asyncio.timeout(5):
         with pytest.raises(BoardUnavailableError):
@@ -493,7 +493,7 @@ async def test_a_slow_response_is_cut_off(settings: Settings) -> None:
 
 async def test_an_oversized_response_is_refused(settings: Settings) -> None:
     body = json.dumps(application(question("Long", field("a")))).encode()
-    small = settings.model_copy(update={"feed_max_response_bytes": len(body) - 1})
+    small = settings.model_copy(update={"application_form_max_response_bytes": len(body) - 1})
 
     with pytest.raises(FeedResponseInvalidError, match="bytes"):
         await read(small, lambda request: httpx2.Response(200, content=body))

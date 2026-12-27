@@ -25,6 +25,7 @@ from tests.worker.test_board_refresh_processes import QueuedMessage
 from tests.worker.test_worker_processes import NODE, celery_process, quiet
 
 SHORT = {
+    "APPLICATION_FORM_TIMEOUT_SECONDS": "1",
     "TASK_DEADLINE_SECONDS": "8",
     "TASK_SOFT_TIME_LIMIT_SECONDS": "9",
     "TASK_TIME_LIMIT_SECONDS": "10",
@@ -33,6 +34,7 @@ SHORT = {
 }
 # A run that breaks is given up only once its lease has ended.
 BROKEN = {
+    "APPLICATION_FORM_TIMEOUT_SECONDS": "1",
     "TASK_DEADLINE_SECONDS": "3",
     "TASK_SOFT_TIME_LIMIT_SECONDS": "4",
     "TASK_TIME_LIMIT_SECONDS": "5",

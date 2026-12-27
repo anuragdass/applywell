@@ -1,3 +1,4 @@
+import asyncio
 import re
 from functools import partial
 
@@ -10,7 +11,9 @@ from applywell.clients.job_feed import (
     FeedResponseInvalidError,
     JobIdInvalidError,
     JobNotFoundError,
+    ResponseLimits,
     fetch_feed,
+    listing_limits,
     read_listing,
     require_board_name,
 )
@@ -47,7 +50,7 @@ class GreenhouseClient:
             self._http,
             _JOBS_URL.format(board=board),
             params={"content": "true"},
-            settings=self._settings,
+            limits=listing_limits(self._settings),
         )
         return await read_listing(
             body,
@@ -66,10 +69,13 @@ class GreenhouseClient:
             self._http,
             f"{_JOBS_URL.format(board=board)}/{job_id}",
             params={"questions": "true"},
-            settings=self._settings,
+            limits=ResponseLimits(
+                self._settings.application_form_timeout_seconds,
+                self._settings.application_form_max_response_bytes,
+            ),
             not_found=JobNotFoundError("the job does not exist or is closed"),
         )
-        return parse_application_form(body, board=board, job_id=job_id)
+        return await asyncio.to_thread(parse_application_form, body, board=board, job_id=job_id)
 
 
 def _listed_jobs(body: bytes) -> tuple[JsonValue, ...]:
