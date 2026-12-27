@@ -60,6 +60,7 @@ class UploadSite:
         context = {
             "request": request,
             "session_csrf_token": "the-token",
+            "alerts_known_here": False,
             "answer_limit_ms": ANSWER_LIMIT_MS,
             "rules": RESUME_FILE,
             "errors": errors,

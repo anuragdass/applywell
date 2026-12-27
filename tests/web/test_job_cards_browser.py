@@ -56,7 +56,11 @@ class JobsPage:
     async def serve(self, route: Route) -> None:
         request = SimpleNamespace(url=SimpleNamespace(path="/jobs"))
         html = environment.from_string(PAGE).render(
-            cards=self.cards, request=request, answer_limit_ms=5000, session_csrf_token="token"
+            cards=self.cards,
+            request=request,
+            answer_limit_ms=5000,
+            session_csrf_token="token",
+            alerts_known_here=False,
         )
         await route.fulfill(body=html, content_type="text/html", headers=dict(SECURITY_HEADERS))
 
