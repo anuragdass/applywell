@@ -538,6 +538,18 @@ async def test_a_listed_word_also_finds_the_longer_name_of_its_skill(
     assert await is_named(database, board_id, "Go", "Services written in Golang.")
 
 
+async def test_one_name_listing_more_than_any_line_of_skills_is_unreadable(
+    database: Database,
+) -> None:
+    longest = ", ".join(f"skill{number}" for number in range(50))
+
+    read = await searches(database, longest)
+    (refused,) = await searches(database, f"{longest}, one more")
+
+    assert len(read) == 50
+    assert (refused.state, refused.spellings, refused.proof) == ("unreadable", (), None)
+
+
 @pytest.mark.parametrize("word", ["o'brien", "o\\brien"])
 async def test_a_word_holding_a_sign_of_the_query_language_is_searched_as_text(
     database: Database, board_id: UUID, word: str
