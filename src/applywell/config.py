@@ -162,6 +162,14 @@ class Settings(BaseSettings):
     skill_match_sweep_interval_seconds: float = Field(default=5, ge=1, le=3600)
     skill_match_sweep_limit: int = Field(default=20, ge=1, le=1000)
 
+    browser_provider: Literal["chromium"] = "chromium"
+    browser_host: str = "browser"
+    browser_port: int = Field(default=9223, ge=1, le=65535)
+    browser_connect_timeout_seconds: float = Field(default=30, ge=0.1, le=300)
+    browser_connect_retry_seconds: float = Field(default=0.5, ge=0.1, le=60)
+    browser_session_seconds: float = Field(default=600, ge=0.1, le=7200)
+    browser_sessions_at_once: int = Field(default=2, ge=1, le=10)
+
     llm_model: str | None = None
     llm_api_key: SecretStr | None = None
     llm_base_url: str | None = None
@@ -174,6 +182,13 @@ class Settings(BaseSettings):
     llm_temperature: float | None = Field(default=None, ge=0, le=2)
     llm_max_output_tokens: int | None = Field(default=None, ge=256, le=131_072)
     llm_reasoning_effort: ReasoningEffort | None = None
+
+    @field_validator("browser_provider", mode="before")
+    @classmethod
+    def require_known_browser(cls, provider: object) -> object:
+        if provider != "chromium":
+            raise ValueError("use chromium, the only browser there is for now")
+        return provider
 
     @field_validator("allowed_hosts", mode="before")
     @classmethod

@@ -124,6 +124,13 @@ x-app: &app
     - SKILL_MATCH_MAX_SEARCHES
     - SKILL_MATCH_SWEEP_INTERVAL_SECONDS
     - SKILL_MATCH_SWEEP_LIMIT
+    - BROWSER_PROVIDER
+    - BROWSER_HOST
+    - BROWSER_PORT
+    - BROWSER_CONNECT_TIMEOUT_SECONDS
+    - BROWSER_CONNECT_RETRY_SECONDS
+    - BROWSER_SESSION_SECONDS
+    - BROWSER_SESSIONS_AT_ONCE
     - REMAP_SIGTERM=SIGQUIT
 
 x-healthcheck: &healthcheck
@@ -270,6 +277,55 @@ services:
     healthcheck:
       <<: *healthcheck
       test: ["CMD", "python", "-m", "applywell.worker.health", "celerybeat"]
+
+  # Opens pages of strangers. It has a network of its own, and docker/browser/start.sh closes every
+  # private address to it, the host included.
+  browser:
+    # Nothing uses it yet, so a normal start leaves it out.
+    profiles:
+      - browser
+    build:
+      context: .
+      target: browser
+    image: applywell-browser:local
+    logging: *logging
+    depends_on:
+      preflight:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run
+    shm_size: 512m
+    mem_limit: 1536m
+    cpus: 2
+    pids_limit: 1024
+    # For start.sh to set the firewall and switch users. It then drops them all, and no process of the
+    # browser ever has one; docker-init and the health check keep them.
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_ADMIN
+      - SETGID
+      - SETPCAP
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
+      - seccomp:docker/browser/seccomp.json
+    networks:
+      - browser
+    healthcheck:
+      <<: *healthcheck
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen("http://127.0.0.1:9223/json/version", timeout=5).read()
+
+networks:
+  browser:
 
 volumes:
   pgdata:

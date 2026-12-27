@@ -120,7 +120,7 @@ docker compose run --rm --build --no-deps preflight python -m applywell.check_ai
 
 | Variable | What it will choose |
 |---|---|
-| `BROWSER_PROVIDER` | Where the browser runs: its own container, Browserbase, or any remote browser |
+| `BROWSER_PROVIDER` | Only `chromium`, our own container, for now; no feature uses it yet |
 
 ## Architecture
 
@@ -174,6 +174,7 @@ docker compose -f compose.test.yaml run --rm --build lint     # ruff
 docker compose -f compose.test.yaml run --rm --build types    # mypy strict, deprecated API
 docker compose -f compose.test.yaml run --rm --build test     # pytest
 docker compose -f compose.test.yaml run --rm --build schema   # models match migrations
+docker compose -f compose.test.yaml run --rm --build browser-tests  # the browser container and its firewall
 ```
 
 After changing a model, generate the migration. Migrations are never written by hand.

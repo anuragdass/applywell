@@ -68,6 +68,97 @@ services:
     mem_limit: 3g
     command: ["pytest", "-n", "${TEST_WORKERS:-3}"]
 
+  # The browser as compose.yaml runs it, tried against pages on a network with public addresses, so
+  # that the rules that close private addresses stay exactly as they are.
+  browser:
+    extends:
+      file: compose.yaml
+      service: browser
+    image: applywell-browser-test:${COMPOSE_PROJECT_NAME}
+    profiles: !reset []
+    depends_on: !reset []
+    extra_hosts:
+      - "rebind.test:127.0.0.1"
+    networks: !override
+      browser:
+        ipv4_address: ${BROWSER_TEST_NETWORK:-10.213.0}.10
+      practice:
+
+  # Tries the firewall from where a taken-over browser would be: its network, its user.
+  browser-probe:
+    <<: *checks
+    command: ["python", "-m", "tests.browser_service.probe_server", "0.0.0.0", "9300"]
+    network_mode: service:browser
+    pid: service:browser
+    user: "10002:10002"
+    cap_drop:
+      - ALL
+
+  # Only root may stop the watch over the browser, to stand in for a computer that sleeps.
+  watch-probe:
+    <<: *checks
+    command: ["python", "-m", "tests.browser_service.probe_server", "0.0.0.0", "9302"]
+    network_mode: service:browser
+    pid: service:browser
+    user: "0:0"
+    cap_drop:
+      - ALL
+
+  # Tries it from where the host is: the gateway of the browser's network.
+  host-probe:
+    <<: *checks
+    command:
+      - python
+      - -m
+      - tests.browser_service.probe_server
+      - ${BROWSER_TEST_NETWORK:-10.213.0}.1
+      - "9301"
+    network_mode: host
+    cap_drop:
+      - ALL
+
+  practice:
+    <<: *checks
+    command: ["python", "-m", "tests.browser_service.practice_server"]
+    networks:
+      practice:
+        aliases:
+          - practice.test
+          - frame.test
+
+  browser-tests:
+    <<: *database-checks
+    command: ["pytest", "tests/browser_service"]
+    environment:
+      BROWSER_SERVICE_TESTS: "true"
+      DEBUG: "true"
+      POSTGRES_HOST: db
+      POSTGRES_USER: applywell
+      POSTGRES_PASSWORD: disposable-test-database
+      POSTGRES_DB: applywell
+      REDIS_HOST: redis
+      REDIS_PASSWORD: disposable-test-redis
+      SECRET_KEY: disposable-test-signing-key-not-a-secret
+      BROWSER_TEST_NETWORK: ${BROWSER_TEST_NETWORK:-10.213.0}
+    networks:
+      - default
+      - browser
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      browser:
+        condition: service_healthy
+      practice:
+        condition: service_started
+      browser-probe:
+        condition: service_started
+      host-probe:
+        condition: service_started
+      watch-probe:
+        condition: service_started
+
   schema:
     <<: *database-checks
     command: ["sh", "-c", "alembic upgrade head && alembic check"]
@@ -79,3 +170,15 @@ services:
       - ./migrations:/app/migrations
     entrypoint: ["sh", "-c", "alembic upgrade head && alembic revision --autogenerate -m \"$$0\""]
     command: ["describe the change"]
+
+networks:
+  browser:
+    ipam:
+      config:
+        - subnet: ${BROWSER_TEST_NETWORK:-10.213.0}.0/24
+          gateway: ${BROWSER_TEST_NETWORK:-10.213.0}.1
+  practice:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${PRACTICE_SUBNET:-192.175.48.0/24}
