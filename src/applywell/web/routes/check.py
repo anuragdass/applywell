@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Annotated, Final, assert_never
 from urllib.parse import urlencode
@@ -8,25 +9,40 @@ from starlette.responses import RedirectResponse, Response
 
 from applywell.db.connection import Database
 from applywell.db.profile_facts import FactNotFoundError, ShownFactsChangedError
-from applywell.schemas.check_page import DIGEST_LENGTH, CheckQuery, NewsQuery, Said
+from applywell.schemas.career_facts import CareerCounts
+from applywell.schemas.check_page import (
+    ALREADY_NAMED_MAX,
+    DIGEST_LENGTH,
+    CheckQuery,
+    NewsQuery,
+    Said,
+)
 from applywell.schemas.stored_resumes import ResumeState, ResumeSummary
 from applywell.services.career_facts import (
     confirm_certain_facts,
-    count_waiting_facts,
+    count_facts,
     read_career_facts,
 )
 from applywell.services.profile import RepeatedFactError, confirm_fact, remove_fact
 from applywell.web.check_view import CheckPage, Item, check_page, digest_of
 from applywell.web.check_wording import (
+    ADD_WORDS,
+    ADD_YOUR_FACTS,
+    ADDED,
+    ALREADY_ON_THE_LIST,
     ALSO_CHANGED,
     BEING_READ,
     CHANGED,
+    CHECK_WHAT_WAS_READ,
     CONFIRMED,
     CORRECTED,
     HOW_IT_IS_NOW,
     MAY_BE_OFFERED_AGAIN,
     REMOVED,
     REPEATED,
+    YOUR_FACTS,
+    added_sentence,
+    check_page_words,
     confirm_all_words,
     doubtful_sentence,
     said_sentence,
@@ -39,6 +55,8 @@ from applywell.web.templating import templates
 
 CHECK_PATH: Final = "/profile/check"
 NEWS_PATH: Final = f"{CHECK_PATH}/news"
+# Here and not with the route that adds, which this module's page leads to.
+ADD_PATH: Final = CHECK_PATH + "/add/{kind}"
 CONFIRM_ALL_PATH: Final = f"{CHECK_PATH}/confirm"
 NOTHING_SHOWN: Final = digest_of(())
 
@@ -58,6 +76,10 @@ class Message:
     at: UUID | None = None
     lead: str = ""
     name: str = ""
+    already: tuple[Item, ...] = ()
+    more_already: bool = False
+    # The words and the address of a link to add one more.
+    again: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -71,12 +93,32 @@ async def read_page(account_id: UUID, database: Database) -> Read:
     return Read(check_page(view), view.resume)
 
 
-async def path_to_check(
-    account_id: UUID, stored: ResumeSummary | None, database: Database
-) -> str | None:
-    if stored is None or stored.state is not ResumeState.READ:
+@dataclass(frozen=True)
+class ProfileLink:
+    """The way from another screen to the page: the screen's next step while `to_check` is set."""
+
+    words: str
+    to_check: int = 0
+    path: str = CHECK_PATH
+
+
+def profile_link(counts: CareerCounts, *, ready: bool) -> ProfileLink | None:
+    """Before the basics are given there is only the way to what waits.
+
+    `ready`: what waits can be checked from this screen.
+    """
+    if counts.waiting and ready:
+        return ProfileLink(CHECK_WHAT_WAS_READ, counts.waiting)
+    if not counts.has_basics:
         return None
-    return CHECK_PATH if await count_waiting_facts(account_id, database=database) else None
+    return ProfileLink(YOUR_FACTS if counts.listed else ADD_YOUR_FACTS)
+
+
+async def resume_profile_link(
+    account_id: UUID, stored: ResumeSummary | None, database: Database
+) -> ProfileLink | None:
+    counts = await count_facts(account_id, database=database)
+    return profile_link(counts, ready=stored is not None and stored.state is ResumeState.READ)
 
 
 def message(
@@ -101,6 +143,22 @@ def message(
     return Message(said, words, there, lead, name)
 
 
+def added_message(
+    page: CheckPage, at: UUID, already: Sequence[UUID], more_already: bool
+) -> Message | None:
+    """Said of all that was added with the fact at `at`, which an address alone cannot claim."""
+    group, item = page.group_of(at), page.find(at)
+    named = tuple(found for fact_id in already if (found := page.find(fact_id)))
+    if not group or not item or not item.stated_at or len(named) < len(already):
+        return None
+    count = sum(other.stated_at == item.stated_at for other in group.items)
+    lead, name, words = (
+        (ADDED, item.spoken_name, "") if count == 1 else ("", "", added_sentence(group.kind, count))
+    )
+    again = (ADD_WORDS[group.kind].again, ADD_PATH.format(kind=group.kind))
+    return Message(Said.ADDED, words, at, lead, name, named, more_already, again)
+
+
 def after_changes(said: Message, changed: bool) -> Message:
     """What the press did stays first; that the list moved under it comes after."""
     if not changed or said.said in SAYS_HOW_IT_IS_NOW:
@@ -112,7 +170,7 @@ def is_supported(said: Said, of: UUID | None, page: CheckPage) -> bool:
     """An address can be made by anyone, so only what is stored is said."""
     item = page.find(of) if of else None
     match said:
-        case Said.CONFIRMED | Said.CORRECTED:
+        case Said.CONFIRMED | Said.CORRECTED | Said.ADDED:
             return item is not None and item.confirmed
         case Said.REPEATED:
             return item is not None and not item.confirmed
@@ -152,6 +210,7 @@ def page_fields(read: Read, said: Message | None = None) -> dict[str, object]:
     return {
         **news_fields(read, page.seen),
         "page": page,
+        "page_words": check_page_words(page.waiting),
         "said": said,
         "summary_heading": summary_heading(page.waiting),
         "doubtful_words": doubtful_sentence(page.doubtful, page.waiting),
@@ -159,6 +218,7 @@ def page_fields(read: Read, said: Message | None = None) -> dict[str, object]:
         "resume_words": state_sentence(resume) if resume else None,
         "news_path": NEWS_PATH,
         "confirm_all_path": CONFIRM_ALL_PATH,
+        "already_words": ALREADY_ON_THE_LIST,
     }
 
 
@@ -184,12 +244,21 @@ def answered_region(request: Request, read: Read, said: Message) -> Response:
     return region(request, read, said, f"{named} {said.words}".strip())
 
 
-def back_to_page(said: Said, *, of: UUID | None = None, at: UUID | None = None) -> Response:
-    query = {"said": said.value}
+def back_to_page(
+    said: Said,
+    *,
+    of: UUID | None = None,
+    at: UUID | None = None,
+    already: Sequence[UUID] = (),
+) -> Response:
+    query = [("said", said.value)]
     if of:
-        query["of"] = str(of)
+        query.append(("of", str(of)))
     if at:
-        query["at"] = str(at)
+        query.append(("at", str(at)))
+    query.extend(("had", str(fact_id)) for fact_id in already[:ALREADY_NAMED_MAX])
+    if len(already) > ALREADY_NAMED_MAX:
+        query.append(("more", "true"))
     return RedirectResponse(f"{CHECK_PATH}?{urlencode(query)}#said", status_code=303)
 
 
@@ -203,7 +272,9 @@ async def show_check(
     read = await read_page(user.account.id, context.database)
     said, of, page = query.said, query.of, read.page
     shown = None
-    if said and is_supported(said, of, page):
+    if said is Said.ADDED:
+        shown = added_message(page, of, query.had, query.more) if of else None
+    elif said and is_supported(said, of, page):
         shown = message(said, page, item=page.find(of) if of else None, at=query.at)
     return templates.TemplateResponse(request, "check.html", page_fields(read, shown))
 

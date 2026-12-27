@@ -2,15 +2,15 @@
 {% import "macros/ui.html" as ui %}
 {% import "macros/forms.html" as forms %}
 {% import "macros/career.html" as career %}
-{% block title %}{% if errors or gone_words %}Not saved{% else %}{{ heading }}{% endif %}{% endblock %}
+{% block title %}{% if errors or gone_words %}Not saved{% else %}{{ page.heading }}{% endif %}{% endblock %}
 {% block head %}
 {{ super() }}
 <script src="/static/js/fields.js" defer></script>
 {% endblock %}
 {% block heading %}
 <div class="page-heading">
-  <h1>{{ heading }}</h1>
-  <p class="page-heading__reason">What you save is confirmed. If your resume is read the same way again, the old wording is not listed again.</p>
+  <h1>{{ page.heading }}</h1>
+  <p class="page-heading__reason">{{ page.reason }}</p>
 </div>
 {% endblock %}
 {% block content %}
@@ -19,19 +19,20 @@
 {% endif %}
 {% if errors %}
 {{ forms.error_summary(errors, "Save", "Nothing has been saved.") }}
-{% if existing_path %}
-<p>{{ ui.link("See the one you already have", existing_path, attributes={"id": "see-existing"}) }}</p>
+{% if existing %}
+<p>{{ ui.link(existing.words, existing.path, attributes={"id": "see-existing"}) }}</p>
 {% endif %}
 {% endif %}
-{% call forms.form("correct-form", action, session_csrf_token, class="panel form", attributes={"novalidate": ""}) %}
+{% call forms.form("career-form", page.action, session_csrf_token, class="panel form", attributes={"novalidate": ""}) %}
   {{ forms.hidden_field("kind", form.kind) }}
-  {{ career.fields(form, errors, months, link_kinds, still_there) }}
+  {% if page.since %}{{ forms.hidden_field("since", page.since) }}{% endif %}
+  {{ career.fields(form, errors, months, link_kinds, still_there, box=page.box) }}
   {% call ui.button_row() %}
   {% if gone_words %}
-  {{ ui.button("Back to the list", href=back_path, id="correct-back") }}
+  {{ ui.button("Back to the list", href=page.back_path, id="form-back") }}
   {% else %}
   {{ ui.button("Save", busy_label="Saving") }}
-  {{ ui.button("Cancel", variant="secondary", href=back_path, id="correct-cancel") }}
+  {{ ui.button("Cancel", variant="secondary", href=page.back_path, id="form-cancel") }}
   {% endif %}
   {% endcall %}
 {% endcall %}

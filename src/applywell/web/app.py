@@ -11,7 +11,9 @@ from applywell import PRODUCT_NAME
 from applywell.db.accounts import AccountNotFoundError
 from applywell.db.job_decisions import JobNotFoundError
 from applywell.schemas.career import HIGHLIGHTS_MAX_CHARACTERS
+from applywell.schemas.profile_text import NAME_MAX_LENGTH
 from applywell.services.open_jobs import NoMarketsChosenError
+from applywell.web.career_form import NAME_BOXES, NAMES_PER_FORM_MAX
 from applywell.web.context import AppContext
 from applywell.web.dependencies import verify_csrf_token
 from applywell.web.errors import register_error_handlers
@@ -20,6 +22,7 @@ from applywell.web.middleware.access import AccessMiddleware, handle_missing_acc
 from applywell.web.middleware.body_limit import BodyLimitMiddleware, PathLimit
 from applywell.web.middleware.headers import SecurityHeadersMiddleware
 from applywell.web.routes import (
+    add,
     auth,
     check,
     correct,
@@ -39,7 +42,9 @@ MAX_UPLOAD_BYTES = RESUME_FILE.max_bytes + MAX_BODY_BYTES
 # Room for the longest job preferences in a script that is sent as nine bytes a letter.
 MAX_JOB_PREFERENCES_BYTES = 128 * 1024
 # The longest points of a job, at twelve bytes a letter; the rest of the form is small.
-MAX_CORRECTION_BYTES = HIGHLIGHTS_MAX_CHARACTERS * 12 + MAX_BODY_BYTES
+MAX_JOB_FORM_BYTES = HIGHLIGHTS_MAX_CHARACTERS * 12 + MAX_BODY_BYTES
+# Room for as many of the longest names as one form takes, at nine bytes a letter.
+MAX_NAMES_FORM_BYTES = NAMES_PER_FORM_MAX * NAME_MAX_LENGTH * 9 + MAX_BODY_BYTES
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +88,12 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
         upload=PathLimit(RESUME.path, MAX_UPLOAD_BYTES),
         long_forms=(
             PathLimit(JOB_PREFERENCES.path, MAX_JOB_PREFERENCES_BYTES),
-            PathLimit(correct.CORRECT_PATH, MAX_CORRECTION_BYTES),
+            PathLimit(correct.CORRECT_PATH, MAX_JOB_FORM_BYTES),
+            PathLimit(check.ADD_PATH.format(kind="job"), MAX_JOB_FORM_BYTES),
+            *(
+                PathLimit(check.ADD_PATH.format(kind=kind), MAX_NAMES_FORM_BYTES)
+                for kind in NAME_BOXES
+            ),
         ),
     )
     app.add_middleware(AccessMiddleware)
@@ -98,7 +108,8 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
     app.add_exception_handler(JobNotFoundError, jobs.handle_missing_job)
     app.add_exception_handler(NoMarketsChosenError, jobs.handle_no_markets)
     app.mount("/static", StaticFiles(directory=STATIC_DIRECTORY), name="static")
-    for module in (auth, overview, jobs, check, correct, setup, resume, events, health):
+    # Before the pages of one fact, whose addresses would else take "add" for a fact's id.
+    for module in (auth, overview, jobs, add, check, correct, setup, resume, events, health):
         app.include_router(module.router)
     app.include_router(resume.uploads)
     if context.settings.debug:

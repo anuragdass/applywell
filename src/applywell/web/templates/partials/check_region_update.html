@@ -1,4 +1,6 @@
+{% import "macros/facts.html" as facts %}
 {% include "partials/check_region.html" %}
+{{ facts.heading(page_words, out_of_band=true) }}
 <div id="check-news" hx-swap-oob="innerHTML">{% include "partials/check_news.html" %}</div>
 {% if announce %}<p id="announcer" hx-swap-oob="innerHTML">{{ announce }}</p>{% endif %}
 <div id="notices" hx-swap-oob="innerHTML"></div>

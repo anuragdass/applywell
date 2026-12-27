@@ -1,14 +1,12 @@
 {% extends "app.html" %}
-{% block title %}Check what was read{% endblock %}
+{% import "macros/facts.html" as facts %}
+{% block title %}{{ page_words.title }}{% endblock %}
 {% block head %}
 {{ super() }}
 <script src="/static/js/check.js" defer></script>
 {% endblock %}
 {% block heading %}
-<div class="page-heading">
-  <h1>Check what was read</h1>
-  <p class="page-heading__reason">Only what you confirm is used to find jobs and apply for them.</p>
-</div>
+{{ facts.heading(page_words) }}
 {% endblock %}
 {% block content %}
 <div class="stack" id="check-area" data-one-at-a-time hx-ext="sse" sse-connect="/events" sse-close="session-expired">

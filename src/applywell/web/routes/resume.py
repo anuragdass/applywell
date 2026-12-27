@@ -52,7 +52,7 @@ from applywell.web.resume_wording import (
     state_sentence,
     too_many_sentence,
 )
-from applywell.web.routes.check import path_to_check
+from applywell.web.routes.check import resume_profile_link
 from applywell.web.routes.setup import step_context
 from applywell.web.setup_steps import RESUME, SETUP_PATH
 from applywell.web.templating import templates
@@ -131,7 +131,7 @@ async def resume_page(
     replaces_only_the_form = refused is not None and "hx-request" in request.headers
     fields: dict[str, object] = {
         **panel_fields(stored),
-        "check_path": await path_to_check(account_id, stored, context.database),
+        "profile_link": await resume_profile_link(account_id, stored, context.database),
         "notice": notice.message
         if notice and notice.of_stored in (None, stored is not None)
         else None,
@@ -215,7 +215,7 @@ async def show_stored_resume(
         headers = {"HX-Reswap": "none"}
     fields = {
         **panel_fields(stored),
-        "check_path": await path_to_check(user.account.id, stored, context.database),
+        "profile_link": await resume_profile_link(user.account.id, stored, context.database),
         "changed": changed,
         "skip_path": skip_path_for(stored),
     }

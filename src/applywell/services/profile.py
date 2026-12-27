@@ -1,5 +1,7 @@
-from collections.abc import Sequence
+from collections.abc import Hashable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
+from dataclasses import dataclass
+from typing import Final
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -7,6 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from applywell.db import profile_facts, skipped_questions
 from applywell.db.accounts import require_account
 from applywell.db.connection import Database
+from applywell.db.events import publish_event
+from applywell.schemas.career import CareerKind, CareerValue, Education, Job
+from applywell.schemas.events import ProfileChanged
 from applywell.schemas.profile import (
     JOB_PREFERENCES_KIND,
     BasicFact,
@@ -31,11 +36,29 @@ from applywell.services.fact_repeats import (
     values_to_remember,
 )
 
+# Far more than a person has to state, and few enough for the page that lists them all.
+CAREER_FACTS_MAX: Final[Mapping[CareerKind, int]] = {
+    "job": 50,
+    "education": 30,
+    "skill": 300,
+    "certification": 100,
+    "language": 30,
+    "link": 30,
+}
+
 
 class RepeatedFactError(Exception):
     def __init__(self, existing_id: UUID) -> None:
         super().__init__("the profile already has this")
         self.existing_id = existing_id
+
+
+class ProfileFullError(Exception):
+    def __init__(self, kind: str, at_most: int, held: int) -> None:
+        super().__init__("the profile holds no more of this kind")
+        self.kind = kind
+        self.at_most = at_most
+        self.held = held
 
 
 class RepeatedMarketError(Exception):
@@ -65,6 +88,73 @@ async def save_user_fact(
         saved = await profile_facts.save_user_fact(session, account_id, value)
         await _refuse_repeat(session, account_id, saved)
     return saved
+
+
+async def read_newest_fact_id(
+    account_id: UUID, kind: CareerKind, *, database: Database
+) -> UUID | None:
+    async with database.unit_of_work() as session:
+        return await profile_facts.find_newest_fact_id(session, account_id, kind)
+
+
+async def _held_facts(
+    session: AsyncSession, account_id: UUID, kind: str, wanted: Mapping[Hashable, CareerValue]
+) -> tuple[dict[Hashable, Fact], int]:
+    """What is held of what is wanted, by repeat key, and how many of the kind are held in all."""
+    # Jobs and courses can hold far too much text to read all of them for one comparison.
+    long = {key: value for key, value in wanted.items() if isinstance(value, Job | Education)}
+    if not long:
+        facts = await profile_facts.list_facts_including_unconfirmed(session, account_id, kind=kind)
+        return {repeat_key(fact.value): fact for fact in facts}, len(facts)
+    held: dict[Hashable, Fact] = {}
+    for key, value in long.items():
+        if fact := await profile_facts.find_equal_fact(session, account_id, value):
+            held[key] = fact
+    return held, await profile_facts.count_facts_of_kind(session, account_id, kind)
+
+
+@dataclass(frozen=True)
+class Addition:
+    """What became of the entries of one form, each in the order typed."""
+
+    added: tuple[Fact, ...]
+    already_there: tuple[Fact, ...]
+
+
+async def add_facts(
+    account_id: UUID,
+    values: Sequence[CareerValue],
+    *,
+    since: UUID | None,
+    database: Database,
+) -> Addition:
+    """Adds, all or none, those that the profile does not have yet. All are of one kind.
+
+    `since` is the newest fact of the kind there was when the form was opened. The same value
+    stated by the person after it was stored by this form, sent before, and so counts as added.
+    """
+    wanted = _each_once(values)
+    kind = values[0].kind
+    async with database.unit_of_work() as session:
+        await require_account(session, account_id, one_at_a_time=True)
+        held, count = await _held_facts(session, account_id, kind, wanted)
+        new = [value for key, value in wanted.items() if key not in held]
+        stored: tuple[ConfirmedFact, ...] = ()
+        if new:
+            _require_room(kind, count, len(new))
+            stored = await profile_facts.add_user_facts(session, account_id, new)
+            await publish_event(session, account_id, ProfileChanged())
+            held |= {repeat_key(fact.value): fact for fact in stored}
+    stored_now = {fact.id for fact in stored}
+    added: list[Fact] = []
+    already_there: list[Fact] = []
+    for key, value in wanted.items():
+        fact = held[key]
+        by_this_form = fact.id in stored_now or (
+            fact.source == "user" and fact.value == value and (since is None or fact.id > since)
+        )
+        (added if by_this_form else already_there).append(fact)
+    return Addition(tuple(added), tuple(already_there))
 
 
 async def save_basics(account_id: UUID, basics: Basics, *, database: Database) -> None:
@@ -121,12 +211,14 @@ async def confirm_fact(
             session, account_id, fact_id, correction, kept_of=values_to_remember
         )
         await _refuse_repeat(session, account_id, confirmed)
+        await publish_event(session, account_id, ProfileChanged())
     return confirmed
 
 
 async def remove_fact(account_id: UUID, fact_id: UUID, *, database: Database) -> None:
     async with database.unit_of_work() as session:
         await profile_facts.delete_fact(session, account_id, fact_id)
+        await publish_event(session, account_id, ProfileChanged())
 
 
 async def find_missing_basics(account_id: UUID, *, database: Database) -> MissingBasics:
@@ -187,6 +279,20 @@ async def _refuse_repeat(session: AsyncSession, account_id: UUID, written: Confi
     for other in await profile_facts.list_facts_including_unconfirmed(session, account_id):
         if other.id != written.id and repeat_key(other.value) == key:
             raise RepeatedFactError(other.id)
+
+
+def _each_once(values: Sequence[CareerValue]) -> dict[Hashable, CareerValue]:
+    """The first spelling of each."""
+    once: dict[Hashable, CareerValue] = {}
+    for value in values:
+        once.setdefault(repeat_key(value), value)
+    return once
+
+
+def _require_room(kind: CareerKind, held: int, new: int) -> None:
+    at_most = CAREER_FACTS_MAX[kind]
+    if held + new > at_most:
+        raise ProfileFullError(kind, at_most, held)
 
 
 def saved_job_preferences(confirmed: Sequence[ConfirmedFact]) -> JobPreferences | None:

@@ -340,7 +340,8 @@ ul {
   gap: var(--space-6);
 }
 
-#notices:empty {
+#notices:empty,
+#overview-profile:empty {
   display: none;
 }
 
@@ -1623,6 +1624,10 @@ html:not(.can-upload) .file[data-view="empty"]:not([data-state]) .file__body {
 
 .facts {
   border-bottom: var(--border);
+}
+
+.facts + .button-row {
+  margin-top: var(--space-3);
 }
 
 .fact {

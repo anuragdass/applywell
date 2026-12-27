@@ -3,8 +3,6 @@ from typing import Annotated, Final
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.exceptions import RequestValidationError
-from pydantic import TypeAdapter, ValidationError
 from starlette.responses import Response
 
 from applywell.db.connection import Database
@@ -13,22 +11,20 @@ from applywell.schemas.career import CareerForm, CareerValue
 from applywell.schemas.check_page import Said
 from applywell.services.career_facts import read_career_facts
 from applywell.services.profile import RepeatedFactError, confirm_fact
-from applywell.web.career_form import STILL_THERE, check_career_form, filled_career_form
+from applywell.web.career_form import check_career_form, filled_career_form
+from applywell.web.career_page import CareerPage, Existing, career_page, validated_form
 from applywell.web.check_wording import (
     ALREADY_HAS,
     CORRECT_HEADINGS,
+    CORRECT_REASON,
     GONE_WHILE_CORRECTING,
-    LINK_KIND_CHOICES,
-    MONTH_NAMES,
+    SEE_THE_ONE,
 )
 from applywell.web.dependencies import Context, CurrentSession
 from applywell.web.refused_form import RefusedForm
 from applywell.web.routes.check import CHECK_PATH, back_to_page
-from applywell.web.templating import templates
 
 CORRECT_PATH: Final = CHECK_PATH + "/{fact_id}/correct"
-
-_CAREER_FORM: TypeAdapter[CareerForm] = TypeAdapter(CareerForm)
 
 router = APIRouter()
 
@@ -40,11 +36,7 @@ class Typed:
 
 
 async def submitted_form(request: Request) -> CareerForm:
-    # FastAPI's own form models cannot be one of several, which the kind decides here.
-    try:
-        return _CAREER_FORM.validate_python(dict(await request.form()))
-    except ValidationError as refused:
-        raise RequestValidationError(refused.errors()) from None
+    return validated_form(dict(await request.form()))
 
 
 def correction_page(
@@ -55,22 +47,20 @@ def correction_page(
     existing_id: UUID | None = None,
     gone: bool = False,
 ) -> Response:
-    return templates.TemplateResponse(
+    page = CareerPage(
+        form=typed.form,
+        heading=CORRECT_HEADINGS[typed.form.kind],
+        reason=CORRECT_REASON,
+        action=CORRECT_PATH.format(fact_id=typed.fact_id),
+        back_path=CHECK_PATH if gone else f"{CHECK_PATH}#fact-{typed.fact_id}",
+    )
+    existing = Existing(f"{CHECK_PATH}#fact-{existing_id}", SEE_THE_ONE) if existing_id else None
+    return career_page(
         request,
-        "check_correct.html",
-        {
-            "form": typed.form,
-            "heading": CORRECT_HEADINGS[typed.form.kind],
-            "errors": errors or {},
-            "gone_words": GONE_WHILE_CORRECTING if gone else None,
-            "action": CORRECT_PATH.format(fact_id=typed.fact_id),
-            "back_path": CHECK_PATH if gone else f"{CHECK_PATH}#fact-{typed.fact_id}",
-            "existing_path": f"{CHECK_PATH}#fact-{existing_id}" if existing_id else None,
-            "months": MONTH_NAMES,
-            "link_kinds": LINK_KIND_CHOICES,
-            "still_there": STILL_THERE,
-        },
-        status_code=409 if gone else 422 if errors else 200,
+        page,
+        errors=errors,
+        existing=existing,
+        gone_words=GONE_WHILE_CORRECTING if gone else None,
     )
 
 

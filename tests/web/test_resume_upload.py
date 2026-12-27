@@ -14,6 +14,7 @@ from sqlalchemy import exc
 from applywell.config import Settings
 from applywell.db import resumes
 from applywell.db.connection import Database
+from applywell.schemas.career import CAREER_KINDS
 from applywell.schemas.resumes import MEBIBYTE, ResumeProblem
 from applywell.schemas.stored_resumes import (
     RESUME_FAILURES,
@@ -28,6 +29,7 @@ from applywell.services.resume_facts import NoFactsFoundError
 from applywell.services.resume_reading import read_claimed_resume, record_breakage
 from applywell.services.resumes import keep_resume
 from applywell.web.app import MAX_UPLOAD_BYTES, create_app
+from applywell.web.career_form import NAME_BOXES
 from applywell.web.file_rules import RESUME_FILE, shown_size
 from applywell.web.middleware.body_limit import UploadRefusal, UploadRefusedError
 from applywell.web.resume_wording import (
@@ -720,7 +722,9 @@ def route_paths(app: RunningApp) -> set[str]:
 
 async def test_every_other_path_keeps_the_small_body_limit(app: RunningApp) -> None:
     look_alikes = {"/profile/check/a/b/correct", "/profile/check/a/correct/more"}
-    paths = route_paths(app) | look_alikes | {"/nowhere", f"{PATH}/", "/static/css/app.css"}
+    added = {f"/profile/check/add/{kind}" for kind in (*CAREER_KINDS, "jobs")}
+    paths = route_paths(app) | look_alikes | added
+    paths |= {"/nowhere", f"{PATH}/", "/static/css/app.css"}
     larger = b"x" * (16 * 1024 + 1)
     async with app.signed_in_client() as (client, _):
         refused = {
@@ -734,6 +738,7 @@ async def test_every_other_path_keeps_the_small_body_limit(app: RunningApp) -> N
         PATH,
         JOB_PREFERENCES.path,
         CORRECT_PATH,
+        *(f"/profile/check/add/{kind}" for kind in ("job", *NAME_BOXES)),
     }
     assert other_method.status_code == 413
 
