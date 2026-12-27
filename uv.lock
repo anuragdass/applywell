@@ -137,6 +137,9 @@ dependencies = [
 ]
 
 [package.dev-dependencies]
+browser = [
+    { name = "playwright" },
+]
 dev = [
     { name = "aiosmtpd" },
     { name = "basedpyright" },
@@ -185,6 +188,7 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
+browser = [{ name = "playwright", specifier = ">=1.66.1" }]
 dev = [
     { name = "aiosmtpd", specifier = ">=1.4.6" },
     { name = "basedpyright", specifier = ">=1.40.3" },

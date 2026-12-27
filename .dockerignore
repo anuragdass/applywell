@@ -9,4 +9,5 @@
 !tests
 !typings
 !docs/logo.svg
+!docker
 **/__pycache__
