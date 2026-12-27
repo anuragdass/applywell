@@ -1,3 +1,4 @@
+from datetime import timedelta
 from typing import Literal
 from uuid import UUID
 
@@ -43,6 +44,21 @@ class EqualSpellings(BaseModel):
 
     group: tuple[SpellingGroup, ...] = Field(min_length=1)
     usually_equal: UsuallyEqualWords
+
+
+class FitRule(BaseModel):
+    """A posting fits by a title that fits a role, or by naming enough rare skills."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+    roles: tuple[RoleTerms, ...] = Field(repr=False)
+    written_skill_of_position: dict[int, int] = Field(repr=False)
+    enough: int = Field(ge=1)
+    title_newer_by: timedelta
+    skill_newer_by: timedelta
+    skills_counted: int = Field(ge=0)
+    own_years: float | None = Field(ge=0, repr=False)
+    asked_years_at_most: float | None = Field(ge=0, repr=False)
 
 
 class JobFilter(BaseModel):
