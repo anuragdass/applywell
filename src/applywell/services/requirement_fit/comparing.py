@@ -40,6 +40,7 @@ from applywell.services.skill_names import Vocabulary
 from applywell.services.skill_search import read_vocabulary
 
 _NAMED_LIKE_SKILLS: Final = frozenset({"skill", "certificate", "experience", "other"})
+_SHORT_WITHOUT_YEARS: Final = frozenset({"education", "eligibility"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,6 +147,30 @@ async def compare_requirements(
         table=table,
     )
     return tuple(tuple(map(comparison.answer, reading.requirements)) for reading in readings)
+
+
+async def find_ruled_out(
+    session: AsyncSession,
+    readings: Sequence[PostingRequirements],
+    confirmed: Sequence[ConfirmedFact],
+    today: date,
+) -> tuple[bool, ...]:
+    """For each reading, whether it demands what the confirmed facts are clearly below."""
+    decisive = [
+        reading.model_copy(
+            update={"requirements": tuple(filter(_can_rule_out, reading.requirements))}
+        )
+        for reading in readings
+    ]
+    answers = await compare_requirements(session, decisive, confirmed, today)
+    return tuple(any(map(rules_out, answered)) for answered in answers)
+
+
+def _can_rule_out(requirement: Requirement) -> bool:
+    return requirement.strength == "must" and (
+        requirement.kind in _SHORT_WITHOUT_YEARS
+        or any(one.years is not None for one in requirement.any_of)
+    )
 
 
 def rules_out(answered: AnsweredRequirement) -> bool:

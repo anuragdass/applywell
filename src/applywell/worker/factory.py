@@ -6,6 +6,7 @@ from celery import Celery
 
 from applywell.config import Settings
 from applywell.worker.broker import broker_transport_options, broker_url
+from applywell.worker.comparison_tasks import SWEEP_COMPARISONS_TASK
 from applywell.worker.posting_tasks import READ_POSTING_TASK, SWEEP_POSTINGS_TASK
 from applywell.worker.queues import (
     BROWSER_QUEUE,
@@ -39,6 +40,7 @@ def create_celery(settings: Settings) -> Celery:
             "applywell.worker.resume_tasks",
             "applywell.worker.skill_tasks",
             "applywell.worker.posting_tasks",
+            "applywell.worker.comparison_tasks",
         ],
         set_as_current=True,
     )
@@ -98,6 +100,9 @@ def create_celery(settings: Settings) -> Celery:
             ),
             "sweep-postings": periodic(
                 SWEEP_POSTINGS_TASK, settings.posting_sweep_interval_seconds
+            ),
+            "sweep-comparisons": periodic(
+                SWEEP_COMPARISONS_TASK, settings.posting_comparison_sweep_interval_seconds
             ),
             "prune-events": periodic(PRUNE_EVENTS_TASK, settings.events_prune_interval_seconds),
             "prune-sessions": periodic(

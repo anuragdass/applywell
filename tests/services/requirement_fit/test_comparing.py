@@ -1,5 +1,4 @@
 from collections.abc import Sequence
-from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from uuid import UUID, uuid4
 
@@ -9,15 +8,9 @@ from applywell.db.connection import Database
 from applywell.schemas.career import Certification, Education, Job, Language, Skill
 from applywell.schemas.profile import ConfirmedFact, FactValue, WorkEligibility
 from applywell.schemas.requirement_fit import AnsweredRequirement, Standing
-from applywell.schemas.requirements import (
-    Alternative,
-    PostingRequirements,
-    Requirement,
-    RequirementKind,
-    Strength,
-)
 from applywell.schemas.resume_facts import PartialDate
-from applywell.services.requirement_fit import compare_requirements, rules_out
+from applywell.services.requirement_fit import compare_requirements, find_ruled_out, rules_out
+from tests.services.requirement_fit.asking import Asks, asking
 
 TODAY = date(2026, 6, 15)
 CONFIRMED_AT = datetime(2026, 1, 1, tzinfo=UTC)
@@ -47,41 +40,18 @@ def job(title: str, first: int, last: int | None, *points: str) -> Job:
     )
 
 
-@dataclass(frozen=True)
-class Asks:
-    """One requirement; a name of None is experience in general."""
-
-    kind: RequirementKind
-    names: tuple[str | None, ...]
-    years: float | None = None
-    others: bool = False
-    strength: Strength = "must"
-    says: str = field(default="As the posting says it.")
-
-    def requirement(self) -> Requirement:
-        return Requirement(
-            kind=self.kind,
-            strength=self.strength,
-            any_of=tuple(Alternative(name=name, years=self.years) for name in self.names),
-            others_accepted=self.others,
-            evidence=self.says,
-        )
-
-
 async def compare(
-    database: Database, facts: Sequence[ConfirmedFact], *asked: Requirement
+    database: Database, facts: Sequence[ConfirmedFact], *asked: Asks
 ) -> tuple[AnsweredRequirement, ...]:
-    reading = PostingRequirements(
-        requirements=asked, dropped=(), instructions_found=False, partly_read=False
-    )
+    reading = asking(*asked)
     async with database.unit_of_work() as session:
         [answers] = await compare_requirements(session, [reading], facts, TODAY)
-    assert [answer.requirement for answer in answers] == list(asked)
+    assert [answer.requirement for answer in answers] == [one.requirement() for one in asked]
     return answers
 
 
 async def standing(database: Database, values: Sequence[FactValue], asks: Asks) -> Standing:
-    [answer] = await compare(database, [confirmed(value) for value in values], asks.requirement())
+    [answer] = await compare(database, [confirmed(value) for value in values], asks)
     return answer.standing
 
 
@@ -314,9 +284,7 @@ async def test_an_answer_names_the_facts_that_show_it(database: Database) -> Non
         Asks("skill", ("Kotlin",)),
     ]
 
-    answers = await compare(
-        database, [python, nurse, bachelor], *(one.requirement() for one in asked)
-    )
+    answers = await compare(database, [python, nurse, bachelor], *asked)
 
     shown: list[tuple[UUID, ...]] = [(python.id,), (nurse.id,), (bachelor.id,), (nurse.id,), ()]
     assert [answer.fact_ids for answer in answers] == shown
@@ -324,18 +292,10 @@ async def test_an_answer_names_the_facts_that_show_it(database: Database) -> Non
 
 
 async def test_postings_are_answered_together_and_kept_apart(database: Database) -> None:
-    def reading(*asked: Asks) -> PostingRequirements:
-        return PostingRequirements(
-            requirements=tuple(one.requirement() for one in asked),
-            dropped=(),
-            instructions_found=False,
-            partly_read=False,
-        )
-
     readings = [
-        reading(Asks("skill", ("Python",)), Asks("skill", ("Kotlin",))),
-        reading(),
-        reading(Asks("skill", ("Kotlin",))),
+        asking(Asks("skill", ("Python",)), Asks("skill", ("Kotlin",))),
+        asking(),
+        asking(Asks("skill", ("Kotlin",))),
     ]
     async with database.unit_of_work() as session:
         answers = await compare_requirements(
@@ -365,6 +325,22 @@ RULED_OUT = [
 async def test_only_a_demand_the_facts_are_clearly_below_rules_a_job_out(
     database: Database, asks: Asks, expected: bool
 ) -> None:
-    [answer] = await compare(database, [confirmed(NURSE), confirmed(BACHELOR)], asks.requirement())
+    [answer] = await compare(database, [confirmed(NURSE), confirmed(BACHELOR)], asks)
 
     assert rules_out(answer) is expected
+
+
+async def test_a_posting_is_ruled_out_by_any_one_of_its_demands(database: Database) -> None:
+    masters = Asks("education", ("Master's",))
+    readings = [
+        asking(Asks("skill", ("Kotlin",)), Asks("experience", ("nursing",), 5)),
+        asking(Asks("experience", ("nursing",), 5), masters),
+        asking(Asks("education", ("Master's",), strength="nice")),
+        asking(Asks("skill", ("wound care",), 9)),
+        asking(),
+    ]
+    facts = [confirmed(NURSE), confirmed(BACHELOR)]
+    async with database.unit_of_work() as session:
+        found = await find_ruled_out(session, readings, facts, TODAY)
+
+    assert found == (False, True, False, True, False)
