@@ -290,6 +290,16 @@ def test_an_unknown_sign_up_value_is_refused_by_name(
         load_settings()
 
 
+@pytest.mark.parametrize("value", ["lightpanda", "Chromium", "none"])
+def test_an_unknown_browser_is_refused_in_plain_words(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("BROWSER_PROVIDER", value)
+
+    with pytest.raises(ConfigurationError, match=r"BROWSER_PROVIDER: use chromium"):
+        load_settings()
+
+
 def test_example_file_lists_every_setting() -> None:
     example = (ROOT / ".env.example").read_text()
     listed = set(re.findall(r"^(?:# )?([A-Z_]+)=", example, re.MULTILINE))

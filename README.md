@@ -120,7 +120,7 @@ docker compose run --rm --build --no-deps preflight python -m applywell.check_ai
 
 | Variable | What it will choose |
 |---|---|
-| `BROWSER_PROVIDER` | Where the browser runs: its own container, Browserbase, or any remote browser |
+| `BROWSER_PROVIDER` | Only `chromium`, our own container, for now; no feature uses it yet |
 
 ## Architecture
 
