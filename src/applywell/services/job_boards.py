@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from uuid import UUID
 
 import httpx2
@@ -11,6 +12,7 @@ from applywell.config import Settings
 from applywell.db.connection import Database
 from applywell.db.job_postings import (
     add_job_board,
+    lock_job_board,
     record_read_failure,
     require_unstored_job_board,
     save_listing,
@@ -27,7 +29,9 @@ from applywell.schemas.job_boards import (
 )
 from applywell.schemas.jobs import BoardListing
 from applywell.services.job_board_links import job_board_address
+from applywell.services.listing_grouping import find_same_jobs, sketch_listing
 from applywell.services.listing_reading import read_places_and_experience
+from applywell.services.same_job import Sketch
 from applywell.services.starter_companies import starter_companies
 
 
@@ -40,10 +44,11 @@ async def add_job_board_from_link(
     listing_with_readings = await read_places_and_experience(
         await _list_jobs(address, http, settings)
     )
+    sketches = await sketch_listing(listing_with_readings)
     async with database.unit_of_work() as session:
         board = await add_job_board(session, address)
         read = await start_board_read(session, board.id)
-        await _save(session, read, listing_with_readings, settings)
+        await _save(session, read, listing_with_readings, sketches, settings)
     return board
 
 
@@ -66,14 +71,22 @@ async def refresh_job_board(
             await record_read_failure(session, read, error.code)
         raise
     listing_with_readings = await read_places_and_experience(listing)
+    sketches = await sketch_listing(listing_with_readings)
     async with database.unit_of_work() as session:
-        return await _save(session, read, listing_with_readings, settings)
+        return await _save(session, read, listing_with_readings, sketches, settings)
 
 
 async def _save(
-    session: AsyncSession, read: BoardRead, listing: ReadListing, settings: Settings
+    session: AsyncSession,
+    read: BoardRead,
+    listing: ReadListing,
+    sketches: Mapping[str, Sketch],
+    settings: Settings,
 ) -> RefreshSummary:
-    summary = await save_listing(session, read, listing)
+    # Taken before the stored postings are read, so another save cannot change them meanwhile.
+    await lock_job_board(session, read.board.id)
+    same_jobs = await find_same_jobs(session, read.board.id, listing, sketches)
+    summary = await save_listing(session, read, listing, same_jobs)
     if summary.changes_open_postings:
         await mark_postings_changed(session, settings.skill_match_gather_seconds)
     return summary
