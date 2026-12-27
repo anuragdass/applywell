@@ -1,4 +1,6 @@
+import re
 from collections.abc import Callable
+from random import Random
 from uuid import UUID, uuid4
 
 import pytest
@@ -9,9 +11,10 @@ from applywell.db.connection import Database
 from applywell.db.models import JobBoardRecord, JobPostingRecord
 from applywell.db.search_words import read_search_words, read_title_words, search_words
 from applywell.db.skill_mentions import read_skill_mentions
+from applywell.schemas.open_jobs import WordSet
 from applywell.schemas.skills import SkillMentions, SkillSearch, WordProof
 from applywell.services.job_filter import equal_spellings
-from applywell.services.skill_names import Vocabulary
+from applywell.services.skill_names import Vocabulary, shapes_around, texts_read_in
 from applywell.services.skill_search import read_skill_searches, skill_spellings
 from tests.services.test_open_jobs import SEEN, add_board
 
@@ -425,8 +428,8 @@ POSTGRES = said("postgresql", "postgre", "postgre sql")
         ("HR (Human Resources)", [said("human resource")]),
         ("FP&A", [said("financial planning and analysi", "fp and a")]),
         ("M&A", [said("merger and acquisition", "m and a")]),
-        ("Cost Per Acquisition (CPA)", [said("cost per acquisition cpa")]),
-        ("Total Productive Maintenance (TPM)", [said("total productive maintenance tpm")]),
+        ("Cost Per Acquisition (CPA)", [said("cost per acquisition")]),
+        ("Total Productive Maintenance (TPM)", [said("total productive maintenance")]),
         ("Power (BI)", [said("power bi")]),
         ("Care (Elderly)", [said("care elderly")]),
         ("Driving (HGV)", [said("driving hgv")]),
@@ -465,6 +468,7 @@ POSTGRES = said("postgresql", "postgre", "postgre sql")
         ("SQL; NoSQL", [SQL, said("nosql")]),
         ("Java 17 / Python 3", [said("java"), said("python")]),
         ("CI/CD", [said("ci cd", "cicd")]),
+        ("CI/CD (Jenkins)", [said("ci cd", "cicd"), said("jenkin")]),
         ("A/B testing", [said("a b testing")]),
         ("TCP/IP", [said("tcp ip")]),
         ("PL/SQL", [said("pl sql", "plsql")]),
@@ -574,7 +578,7 @@ async def test_an_ordinary_or_a_short_word_still_needs_proof(
         ("Snowflake data modeling", ["snowflake"]),
         ("GDPR with Langfuse", ["langfuse", "gdpr"]),
         ("Metrics with Grafana", ["grafana"]),
-        ("Trivy/image scanning", ["trivy"]),
+        ("Trivy/image scanning", ["trivy", "image scanning"]),
     ],
 )
 async def test_the_names_inside_a_longer_written_name_are_searched(
@@ -666,7 +670,7 @@ async def test_no_other_thing_is_taken_from_inside_a_name(database: Database, na
         ("Go (Gin, gRPC)", ["golang", "grpc"]),
         ("C++ (STL, Boost)", ["c plu plu"]),
         ("HTML5/CSS3 (Sass)", ["html", "css3"]),
-        ("Six Sigma (Green Belt)", ["six sigma green belt"]),
+        ("Six Sigma (Green Belt)", ["six sigma"]),
         ("Amazon Web Services (AWS)", ["amazon web service"]),
         ("Python and Django development", ["python", "django"]),
     ],
@@ -694,6 +698,218 @@ async def test_what_brackets_hold_adds_only_the_names_in_it(
     skills = await searches(database, name)
 
     assert [set(skill.spellings) for skill in skills] == found
+
+
+async def searched(database: Database, name: str) -> list[str]:
+    """The first words each search of a written name looks for, sorted."""
+    found: list[str] = []
+    for skill in await searches(database, name):
+        found += [" ".join(spelling) for spelling in skill.spellings[:1]]
+        if skill.proof and not skill.spellings:
+            found.append(skill.proof.words[0].word)
+    return sorted(found)
+
+
+@pytest.mark.parametrize(
+    ("name", "found"),
+    [
+        ("Power BI (DAX, Power Query)", ["power bi"]),
+        ("Power BI/Tableau", ["power bi", "tableau"]),
+        ("Tableau, Power BI (advanced)", ["power bi", "tableau"]),
+        ("Oracle (PL/SQL)", ["oracle", "sql"]),
+        ("AWS: EC2, S3", ["amazon web service", "ec2", "s3"]),
+        ("Google Analytics (GA4)", ["google analytic"]),
+        ("Adobe Illustrator (vector artwork)", ["adobe illustrator"]),
+        ("Adobe Photoshop: retouching", ["adobe photoshop", "retouching"]),
+        ("Spring Boot (REST, JPA)", ["rest", "spring boot"]),
+        ("Six Sigma (Green Belt)", ["six sigma"]),
+        ("Microsoft Word (mail merge)", ["microsoft word"]),
+        ("Machine Learning: regression", ["ml", "regression"]),
+        ("Lean Manufacturing/Six Sigma", ["lean manufacturing", "six sigma"]),
+        ("Project management (Agile, Scrum)", ["project management", "scrum"]),
+        ("Customer service (Zendesk)", ["customer service", "zendesk"]),
+        ("Frameworks (React Native)", ["react native"]),
+        ("Power BI (desktop): DAX", ["dax", "power bi"]),
+        ("Oracle database (PL/SQL)", ["oracle", "sql"]),
+        ("Kubernetes environment (EKS)", ["kubernete"]),
+        ("HVAC systems (ducts)", ["hvac"]),
+        ("Project management skills (budgets)", ["project management"]),
+        ("Salesforce system (reports)", ["salesforce"]),
+        ("Power BI skills: DAX", ["dax", "power bi"]),
+        ("ERP systems (SAP, NetSuite)", ["enterprise resource planning", "netsuite", "sap"]),
+        ("CI/CD (Jenkins)", ["ci cd", "jenkin"]),
+        ("Version control (Git)", ["git", "version control"]),
+        ("JavaScript frameworks (React)", ["js", "reactj"]),
+        ("AWS (region: Ohio)", ["amazon web service"]),
+        ("AWS (EC2: Linux)", ["amazon web service", "linux"]),
+        ("A/B testing/Tableau", ["tableau"]),
+        ("Jira/project tools", ["jira"]),
+        ("Excel/financial analysis", ["financial analysi"]),
+        ("SQL databases (MySQL)", ["mysql", "sql"]),
+        ("Lifeguarding: pools", ["lifeguarding", "pool"]),
+        ("Full stack: Django", ["django", "fullstack"]),
+        ("User experience: Figma", ["figma", "ux"]),
+        ("AI tools (chat)", ["ai"]),
+        ("Langfuse skills (evals)", ["langfuse"]),
+        ("Python and tools: Jira", ["jira", "python"]),
+        ("Tools and Python: Jira", ["jira", "python"]),
+        ("Good Manufacturing Practice (GMP)", ["good manufacturing practice"]),
+        ("Market research (R)", ["market research"]),
+        ("Driving licence (B, C)", ["driving licence"]),
+        ("Languages (C, R)", ["c", "r"]),
+        ("Sales training (SPIN)", ["sale training"]),
+        ("Technical training (CNC)", ["cnc", "technical training"]),
+        ("Mother/baby care (postnatal)", ["baby care", "mother"]),
+        ("Special education (SEN)", ["special education"]),
+        ("Frontend/Backend: React", ["backend", "frontend", "reactj"]),
+        ("A/B testing: Jira", ["a b testing", "jira"]),
+        ("Full stack/Django: Jira", ["django", "fullstack", "jira"]),
+        ("Core Python skills and other tools: Jira", ["core python", "jira"]),
+    ],
+)
+async def test_a_skill_of_ordinary_words_is_found_with_its_details(
+    database: Database, name: str, found: list[str]
+) -> None:
+    assert await searched(database, name) == found
+
+
+@pytest.mark.parametrize(
+    ("name", "found"),
+    [
+        ("Tools: Jira, Confluence", ["confluence", "jira"]),
+        ("Cloud: AWS, Azure", ["amazon web service", "microsoft azure"]),
+        ("Cloud (AWS, Azure)", ["amazon web service", "microsoft azure"]),
+        ("Languages (Python, Java)", ["java", "python"]),
+        ("Programming languages: C++, Go", ["c plu plu", "golang"]),
+        ("Databases: MySQL", ["mysql"]),
+        ("Soft skills (communication)", ["communication"]),
+        ("Tools (main): Jira", ["jira"]),
+        ("Experienced in: Jira", ["jira"]),
+        ("Soft skills (communication), Python (Django)", ["communication", "django", "python"]),
+        ("Familiar with (Python)", ["python"]),
+        ("Additional Information: Jira", ["jira"]),
+        ("Professional Development: Jira", ["jira"]),
+        ("Working Hours: Jira", ["jira"]),
+        ("Cloud Providers: AWS", ["amazon web service"]),
+        ("Cloud Services: AWS", ["amazon web service"]),
+        ("Languages Spoken: Python", ["python"]),
+        ("Key technical skills: Jira", ["jira"]),
+        ("Other relevant experience: Jira", ["jira"]),
+        ("Teams (Microsoft)", ["microsoft"]),
+        ("Design: Figma", ["figma"]),
+        ("Advanced: Python", ["python"]),
+        ("Advanced (Python)", ["python"]),
+        ("Qualifications (Diploma)", ["diploma"]),
+        ("Education (BSc)", ["bsc"]),
+        ("Skills & Tools: Jira", ["jira"]),
+        ("Tools & technologies: Docker", ["docker"]),
+        ("Certifications & Training: Jira", ["jira"]),
+        ("Frameworks and Libraries: Django", ["django"]),
+        ("Tools, Technologies & Platforms: Docker", ["docker"]),
+        ("Languages, Tools and Frameworks: Python", ["python"]),
+        ("Software and Systems (SAP)", ["sap"]),
+        ("Sales/Marketing: Jira", ["jira"]),
+        ("Duties and Responsibilities: Jira", ["jira"]),
+        ("Training and Development (Jira)", ["jira"]),
+        ("Education / Training: Jira", ["jira"]),
+        ("Relevant training: Jira", ["jira"]),
+        ("Professional training: Jira", ["jira"]),
+        ("Key responsibilities: Jira", ["jira"]),
+        ("Products & services: Jira", ["jira"]),
+        ("Tools/Tech: Jira", ["jira"]),
+        ("Jira, Soft skills (communication)", ["communication", "jira"]),
+    ],
+)
+async def test_a_label_is_no_skill_of_its_own(
+    database: Database, name: str, found: list[str]
+) -> None:
+    assert await searched(database, name) == found
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "A/B testing",
+        "Profit/loss statements",
+        "Client/server architecture",
+        "Nursing (ICU, ER)",
+        "Access (queries, forms)",
+    ],
+)
+async def test_a_name_that_holds_no_name_stays_whole(database: Database, name: str) -> None:
+    async with database.unit_of_work() as session:
+        (written,) = await read_search_words(session, [name])
+
+    assert await searched(database, name) == [" ".join(written)]
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "counts"),
+    [
+        ("Spanish (native)", "You are proficient in Spanish.", True),
+        ("Spanish (native)", "Spanish native speakers welcome.", True),
+        ("Spanish (native)", "We opened a Spanish office.", False),
+        ("Leadership (team of 10)", "You are proficient in leadership.", True),
+        ("Access (queries)", "You are proficient in Access.", True),
+        ("Access (queries)", "Access to free lunch.", False),
+        ("Power (BI)", "Reports are built in Power BI.", True),
+        ("Power (BI)", "We power the grid.", False),
+        ("Oracle (PL/SQL)", "Oracle leads our funding round.", False),
+        ("Oracle (PL/SQL)", "You are proficient in Oracle.", True),
+        ("Excel (VLOOKUP)", "We excel at what we do.", False),
+        ("Word (formatting)", "Spread the word.", False),
+    ],
+)
+async def test_an_ordinary_word_with_details_needs_the_proof_it_needs_alone(
+    database: Database, board_id: UUID, name: str, text: str, counts: bool
+) -> None:
+    assert await is_named(database, board_id, name, text) is counts
+
+
+def test_no_written_name_stops_the_reading_of_skills() -> None:
+    table = skill_spellings()
+    around = shapes_around(table.general, table.vendors)
+    pieces = (
+        ("AWS", "Oracle", "Excel", "Tools", "skills", "cloud", "data", "native", "v2", "2024")
+        + ("(", ")", "[", "]", ":", ": ", ",", ", ", "/", ";", "|", " - ", " and ", "-", "&")
+        + (" ",) * 6
+    )
+
+    def words(text: str) -> WordSet:
+        return tuple(re.findall(r"[a-z0-9]+", text.lower()))
+
+    known = {text: words(text) for text in (*table.known, *table.headings)}
+    random = Random(0)  # noqa: S311
+    for _ in range(20_000):
+        name = "".join(random.choices(pieces, k=random.randint(1, 16)))
+        vocabulary = Vocabulary(
+            words=known | {text: words(text) for text in texts_read_in(name, around)},
+            group_of={},
+            known=frozenset(map(words, table.known)),
+            around=around,
+            ordinary=frozenset(),
+            listed=frozenset({"oracle", "excel"}),
+            unprovable=frozenset(table.unprovable),
+            headings=frozenset(map(words, table.headings)),
+            joining=frozenset(map(words, table.wording.joined)),
+            titles=frozenset(map(words, table.titles)),
+        )
+
+        assert vocabulary.meanings(name)
+
+
+async def test_a_name_the_tables_hold_is_still_searched_with_details(database: Database) -> None:
+    table = skill_spellings()
+    groups = (*equal_spellings().group, *table.group)
+    spellings = (spelling for group in groups for spelling in group.spellings)
+    names = dict.fromkeys((*table.known, *(row.word for row in table.listed), *spellings))
+    written = [form for name in names for form in (name, f"{name} (zzq)", f"{name}: zzq")]
+
+    skills = await searches(database, *written)
+
+    for name in names:
+        of_name = [skill for skill in skills if name in skill.names]
+        assert all({f"{name} (zzq)", f"{name}: zzq"} <= set(skill.names) for skill in of_name), name
 
 
 @pytest.mark.parametrize("name", ["AWS EC2", "AWS S3", "JavaScript ES6"])
@@ -843,6 +1059,9 @@ def test_a_row_in_the_tables_wins_over_the_rule_for_distinctive_words(
         ordinary=frozenset(),
         listed=frozenset(listed),
         unprovable=frozenset(unprovable),
+        headings=frozenset(),
+        joining=frozenset(),
+        titles=frozenset(),
     )
 
     assert vocabulary.is_unmistakable(("zzqrow",)) is unmistakable
@@ -1074,6 +1293,9 @@ async def test_every_entry_of_the_tables_is_a_spelling_of_one_skill(database: Da
     async with database.unit_of_work() as session:
         terms = await read_search_words(session, (*table.vendors, *table.ordinary))
         general = await read_search_words(session, table.general)
+    async with database.unit_of_work() as session:
+        headings = await read_search_words(session, table.headings)
+    assert all(headings)
     async with database.unit_of_work() as session:
         repeated = await read_search_words(session, table.repeated)
         asking = await read_search_words(

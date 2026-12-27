@@ -43,6 +43,8 @@ class SkillSpellings(BaseModel):
     general: tuple[str, ...] = Field(min_length=1)
     vendors: tuple[str, ...] = Field(min_length=1)
     ordinary: tuple[str, ...]
+    headings: tuple[str, ...] = Field(min_length=1)
+    titles: tuple[str, ...] = Field(min_length=1)
     asking: tuple[str, ...] = Field(min_length=1)
     linking: tuple[str, ...] = Field(min_length=1)
     asking_repeated: tuple[str, ...] = Field(min_length=1)
