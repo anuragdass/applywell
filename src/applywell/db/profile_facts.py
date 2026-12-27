@@ -1,7 +1,7 @@
 from collections.abc import Callable, Collection, Sequence
 from uuid import UUID
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import Select, and_, delete, func, literal, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +15,7 @@ from applywell.schemas.profile import (
     Fact,
     FactValue,
     ProposedFact,
+    SettledFact,
 )
 
 _REPLACED = (
@@ -62,15 +63,13 @@ async def list_facts_including_unconfirmed(
 async def list_confirmed_facts(
     session: AsyncSession, account_id: UUID
 ) -> tuple[ConfirmedFact, ...]:
-    records = await session.scalars(
-        select(ProfileFactRecord)
-        .where(
-            ProfileFactRecord.account_id == account_id,
-            ProfileFactRecord.confirmed_at.is_not(None),
-        )
-        .order_by(ProfileFactRecord.kind, ProfileFactRecord.id)
-    )
+    records = await session.scalars(_confirmed_facts(account_id))
     return tuple(_read(ConfirmedFact, record) for record in records)
+
+
+async def list_settled_facts(session: AsyncSession, account_id: UUID) -> tuple[SettledFact, ...]:
+    records = await session.scalars(_confirmed_facts(account_id))
+    return tuple(_settled(record) for record in records)
 
 
 async def save_user_fact(
@@ -120,12 +119,12 @@ async def add_proposed_facts(
 async def replace_resume_facts(
     session: AsyncSession,
     account_id: UUID,
-    new_facts: Callable[[Sequence[ConfirmedFact]], Sequence[ProposedFact]],
+    new_facts: Callable[[Sequence[SettledFact]], Sequence[ProposedFact]],
 ) -> None:
-    """`new_facts` is given what is confirmed, so that it can leave out what that covers."""
+    """`new_facts` is given what the person settled, so that it can tell what repeats it."""
     await discard_unconfirmed_resume_facts(session, account_id)
-    confirmed = await list_confirmed_facts(session, account_id)
-    await add_proposed_facts(session, account_id, new_facts(confirmed))
+    settled = await list_settled_facts(session, account_id)
+    await add_proposed_facts(session, account_id, new_facts(settled))
 
 
 async def discard_unconfirmed_resume_facts(session: AsyncSession, account_id: UUID) -> None:
@@ -147,8 +146,14 @@ async def discard_unconfirmed_resume_facts(session: AsyncSession, account_id: UU
 
 
 async def confirm_fact(
-    session: AsyncSession, account_id: UUID, fact_id: UUID, correction: FactValue | None
+    session: AsyncSession,
+    account_id: UUID,
+    fact_id: UUID,
+    correction: FactValue | None,
+    *,
+    kept_of: Callable[[Sequence[FactValue]], Sequence[FactValue]],
 ) -> ConfirmedFact:
+    """`kept_of` is given every value the corrected fact has had, oldest first."""
     await require_account(session, account_id)
     record = await session.scalar(
         select(ProfileFactRecord)
@@ -161,6 +166,8 @@ async def confirm_fact(
         raise FactKindMismatchError
     if correction is None or correction == _read(Fact, record).value:
         return await _confirm_as_stored(session, record)
+    settled = _settled(record)
+    former_values = kept_of((*settled.former_values, settled.value))
     return await _confirm(
         session,
         fact_id,
@@ -169,6 +176,7 @@ async def confirm_fact(
             "value": _stored_value(correction),
             "source": "user",
             "evidence": None,
+            "former_values": [_stored_value(value) for value in former_values],
         },
     )
 
@@ -227,6 +235,17 @@ async def delete_fact(session: AsyncSession, account_id: UUID, fact_id: UUID) ->
     )
     if deleted is None:
         raise FactNotFoundError
+
+
+def _confirmed_facts(account_id: UUID) -> Select[ProfileFactRecord]:
+    return (
+        select(ProfileFactRecord)
+        .where(
+            ProfileFactRecord.account_id == account_id,
+            ProfileFactRecord.confirmed_at.is_not(None),
+        )
+        .order_by(ProfileFactRecord.kind, ProfileFactRecord.id)
+    )
 
 
 def _single_fact(account_id: UUID, kind: str) -> Select[ProfileFactRecord]:
@@ -317,18 +336,39 @@ def _stored_value(value: FactValue) -> dict[str, object]:
 
 
 def _read[FactT: Fact](model: type[FactT], record: ProfileFactRecord) -> FactT:
+    return _validated(
+        model,
+        record,
+        {
+            "id": record.id,
+            "value": _with_kind(record, record.value),
+            "source": record.source,
+            "evidence": record.evidence,
+            "doubts": record.doubts,
+            "confirmed_at": record.confirmed_at,
+            "created_at": record.created_at,
+            "updated_at": record.updated_at,
+        },
+    )
+
+
+def _settled(record: ProfileFactRecord) -> SettledFact:
+    former_values = [_with_kind(record, value) for value in record.former_values]
+    return _validated(
+        SettledFact,
+        record,
+        {"value": _with_kind(record, record.value), "former_values": former_values},
+    )
+
+
+def _with_kind(record: ProfileFactRecord, stored: dict[str, object]) -> dict[str, object]:
+    return {**stored, "kind": record.kind}
+
+
+def _validated[ModelT: BaseModel](
+    model: type[ModelT], record: ProfileFactRecord, stored: dict[str, object]
+) -> ModelT:
     try:
-        return model.model_validate(
-            {
-                "id": record.id,
-                "value": {**record.value, "kind": record.kind},
-                "source": record.source,
-                "evidence": record.evidence,
-                "doubts": record.doubts,
-                "confirmed_at": record.confirmed_at,
-                "created_at": record.created_at,
-                "updated_at": record.updated_at,
-            }
-        )
+        return model.model_validate(stored)
     except ValidationError:
         raise UnreadableFactError(record.id, record.kind) from None

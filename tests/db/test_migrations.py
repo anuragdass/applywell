@@ -22,6 +22,7 @@ BEFORE_WORDS_REVISION = "75eca0c76254"
 # The last revision without the places of job postings.
 BEFORE_PLACES_REVISION = "d99cd0bca2cf"
 BEFORE_EXPERIENCE_REVISION = "965050480faa"
+BEFORE_CORRECTIONS_REVISION = "31c39760a55d"
 
 
 async def test_models_and_migrations_agree(migrated: None) -> None:
@@ -188,6 +189,40 @@ async def test_postings_already_stored_can_be_matched_right_after_the_upgrade(
                 )
             )
             assert row.one() == (["head", "gardener"], "example orchard", None)
+    finally:
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+
+async def test_facts_stored_before_corrections_were_remembered_stay_valid(
+    database: Database,
+) -> None:
+    config = Config(ROOT / "alembic.ini")
+    await asyncio.to_thread(command.downgrade, config, BEFORE_CORRECTIONS_REVISION)
+    try:
+        account_id = await add_account(database)
+        async with database.unit_of_work() as session:
+            await session.execute(
+                text(
+                    "INSERT INTO profile_facts "
+                    "(account_id, kind, value, source, evidence, confirmed_at) VALUES "
+                    "(:account_id, 'skill', '{}', 'resume', 'quote', NULL), "
+                    "(:account_id, 'skill', '{}', 'user', NULL, now())"
+                ),
+                {"account_id": account_id},
+            )
+
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+        await asyncio.to_thread(command.check, config)
+        async with database.unit_of_work() as session:
+            empty = "SELECT count(*) FROM profile_facts WHERE former_values = '[]'"
+            assert await session.scalar(text(empty)) == 2
+            await session.execute(
+                text("UPDATE profile_facts SET former_values = '[{}]' WHERE source = 'user'")
+            )
+        await asyncio.to_thread(command.downgrade, config, BEFORE_CORRECTIONS_REVISION)
+        async with database.unit_of_work() as session:
+            assert await session.scalar(text("SELECT count(*) FROM profile_facts")) == 2
     finally:
         await asyncio.to_thread(command.upgrade, config, "head")
 

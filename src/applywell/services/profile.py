@@ -25,7 +25,11 @@ from applywell.schemas.profile import (
     WorkEligibilityToAsk,
     work_eligibility_kind,
 )
-from applywell.services.fact_repeats import is_known_by_name, repeat_key
+from applywell.services.fact_repeats import (
+    is_known_by_name,
+    repeat_key,
+    values_to_remember,
+)
 
 
 class RepeatedFactError(Exception):
@@ -113,7 +117,9 @@ async def confirm_fact(
 ) -> ConfirmedFact:
     async with database.unit_of_work() as session:
         await require_account(session, account_id, one_at_a_time=True)
-        confirmed = await profile_facts.confirm_fact(session, account_id, fact_id, correction)
+        confirmed = await profile_facts.confirm_fact(
+            session, account_id, fact_id, correction, kept_of=values_to_remember
+        )
         await _refuse_repeat(session, account_id, confirmed)
     return confirmed
 

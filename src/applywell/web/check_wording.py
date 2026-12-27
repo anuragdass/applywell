@@ -112,6 +112,14 @@ DOUBT_SENTENCES: Final[Mapping[Doubt, str]] = {
     Doubt.EMPLOYER_MAY_INCLUDE_PLACE: (
         "The name of the employer may have a place in it. Check the name."
     ),
+    Doubt.LIKE_A_CONFIRMED_JOB: (
+        "This looks like a job you already confirmed. "
+        "If it is the same job, remove the one that is not right."
+    ),
+    Doubt.LIKE_A_CONFIRMED_COURSE: (
+        "This looks like education you already confirmed. "
+        "If it is the same course, remove the one that is not right."
+    ),
 }
 
 CORRECT_HEADINGS: Final[Mapping[str, str]] = {

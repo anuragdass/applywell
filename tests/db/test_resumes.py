@@ -26,7 +26,7 @@ from applywell.db.resumes import (
     remove_resume,
     wait_to_read_resume,
 )
-from applywell.schemas.profile import ConfirmedFact, ProposedFact
+from applywell.schemas.profile import ProposedFact, SettledFact
 from applywell.schemas.resume_facts import CheckedResume, Doubt, Evidence, SkillFact
 from applywell.schemas.resumes import MEBIBYTE, ResumeProblem
 from applywell.schemas.stored_resumes import (
@@ -76,7 +76,7 @@ async def other_id(database: Database) -> UUID:
     return await add_account(database, "other@example.com")
 
 
-def no_facts(confirmed: Sequence[ConfirmedFact]) -> Sequence[ProposedFact]:
+def no_facts(settled: Sequence[SettledFact]) -> Sequence[ProposedFact]:
     return ()
 
 
