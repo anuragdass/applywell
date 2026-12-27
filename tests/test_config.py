@@ -302,6 +302,36 @@ def test_an_unknown_browser_is_refused_in_plain_words(
         load_settings()
 
 
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("BROWSER_TASK_DEADLINE_SECONDS", "750"),
+        ("BROWSER_TASK_SOFT_TIME_LIMIT_SECONDS", "780"),
+        ("BROWSER_TASK_TIME_LIMIT_SECONDS", "3600"),
+    ],
+)
+def test_browser_task_limits_must_increase(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ConfigurationError, match=r"BROWSER_TASK_.* must increase in that order"):
+        load_settings()
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [("BROWSER_SESSION_SECONDS", "630"), ("BROWSER_CONNECT_TIMEOUT_SECONDS", "40")],
+)
+def test_a_browser_session_must_end_by_its_own_limit_first(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ConfigurationError, match="BROWSER_TASK_DEADLINE_SECONDS must exceed"):
+        load_settings()
+
+
 def test_example_file_lists_every_setting() -> None:
     example = (ROOT / ".env.example").read_text()
     listed = set(re.findall(r"^(?:# )?([A-Z_]+)=", example, re.MULTILINE))

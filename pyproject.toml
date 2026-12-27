@@ -38,7 +38,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-# Only the test image and the browser's image install it: the application does not use it yet.
+# Only the browser's images and the test image install it; the rest of the application does not.
 browser = [
   "playwright>=1.66.1",
 ]

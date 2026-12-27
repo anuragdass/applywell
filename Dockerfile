@@ -16,6 +16,9 @@ COPY LICENSE ./
 COPY src ./src
 RUN uv sync --locked --no-dev --no-editable
 
+FROM build AS browser-worker-build
+RUN uv sync --locked --no-dev --no-editable --group browser
+
 FROM dependencies AS browser-client
 RUN uv sync --locked --no-install-project --only-group browser
 
@@ -52,11 +55,22 @@ COPY docs/logo.svg ./docs/
 ENV PATH=/app/.venv/bin:$PATH RUFF_CACHE_DIR=/tmp/ruff MYPY_CACHE_DIR=/tmp/mypy PYTEST_ADDOPTS="-p no:cacheprovider"
 USER app
 
-FROM base AS runtime
-COPY --from=build /app/.venv ./.venv
+FROM base AS application
 COPY alembic.ini ./
 COPY migrations ./migrations
 ENV PATH=/app/.venv/bin:$PATH
+
+# The application plus the browser client, for the one worker that drives the browser.
+FROM application AS browser-worker
+# The Node.js driver inside the Playwright wheel links against libatomic.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libatomic1 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=browser-worker-build /app/.venv ./.venv
+USER app
+
+FROM application AS runtime
+COPY --from=build /app/.venv ./.venv
 USER app
 EXPOSE 8000
 CMD ["python", "-m", "applywell.web"]

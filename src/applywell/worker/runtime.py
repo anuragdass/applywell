@@ -53,8 +53,8 @@ async def open_http_client() -> httpx2.AsyncClient:
 _runtimes: list[WorkerRuntime] = []
 
 
-def open_runtime(settings: Settings) -> None:
-    _runtimes.append(WorkerRuntime(settings))
+def open_runtime(runtime: WorkerRuntime) -> None:
+    _runtimes.append(runtime)
 
 
 def close_runtime() -> None:
@@ -63,16 +63,16 @@ def close_runtime() -> None:
 
 
 def run_in_worker[T](job: Callable[[WorkerRuntime], Coroutine[object, None, T]]) -> T:
-    runtime = _process_runtime()
+    runtime = process_runtime()
     return runtime.run(job(runtime), runtime.settings.task_deadline_seconds)
 
 
 def run_slow_in_worker[T](job: Callable[[WorkerRuntime], Coroutine[object, None, T]]) -> T:
-    runtime = _process_runtime()
+    runtime = process_runtime()
     return runtime.run(job(runtime), runtime.settings.slow_task_deadline_seconds)
 
 
-def _process_runtime() -> WorkerRuntime:
+def process_runtime() -> WorkerRuntime:
     if not _runtimes:
         raise RuntimeError("This process has no worker runtime")
     return _runtimes[0]

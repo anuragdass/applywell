@@ -176,6 +176,9 @@ class Settings(BaseSettings):
     browser_connect_retry_seconds: float = Field(default=0.5, ge=0.1, le=60)
     browser_session_seconds: float = Field(default=600, ge=0.1, le=7200)
     browser_sessions_at_once: int = Field(default=2, ge=1, le=10)
+    browser_task_deadline_seconds: float = Field(default=720, ge=0.1, le=10_800)
+    browser_task_soft_time_limit_seconds: int = Field(default=750, ge=1, le=10_800)
+    browser_task_time_limit_seconds: int = Field(default=780, ge=2, le=14_400)
 
     llm_model: str | None = None
     llm_api_key: SecretStr | None = None
@@ -405,6 +408,28 @@ class Settings(BaseSettings):
             )
         if self.feed_timeout_seconds >= self.slow_task_deadline_seconds:
             raise ValueError("FEED_TIMEOUT_SECONDS must be below SLOW_TASK_DEADLINE_SECONDS")
+        return self
+
+    @model_validator(mode="after")
+    def require_room_for_a_browser_session(self) -> Self:
+        if not (
+            self.browser_task_deadline_seconds
+            < self.browser_task_soft_time_limit_seconds
+            < self.browser_task_time_limit_seconds
+            < self.broker_visibility_timeout_seconds
+        ):
+            raise ValueError(
+                "BROWSER_TASK_DEADLINE_SECONDS, BROWSER_TASK_SOFT_TIME_LIMIT_SECONDS, "
+                "BROWSER_TASK_TIME_LIMIT_SECONDS and BROKER_VISIBILITY_TIMEOUT_SECONDS must "
+                "increase in that order"
+            )
+        # The client starts, the browser is connected to and, at the end, asked whether it lives.
+        longest_session = self.browser_session_seconds + 3 * self.browser_connect_timeout_seconds
+        if longest_session >= self.browser_task_deadline_seconds:
+            raise ValueError(
+                "BROWSER_TASK_DEADLINE_SECONDS must exceed BROWSER_SESSION_SECONDS plus three "
+                "times BROWSER_CONNECT_TIMEOUT_SECONDS"
+            )
         return self
 
     @model_validator(mode="after")

@@ -61,7 +61,7 @@ REDIS_CLIENTS = TypeAdapter(list[RedisClientInfo])
 
 @asynccontextmanager
 async def celery_process(
-    log: Path, *arguments: str, **environment: str
+    log: Path, *arguments: str, application: str = "applywell.worker.app", **environment: str
 ) -> AsyncGenerator[asyncio.subprocess.Process]:
     with log.open("ab") as output:
         process = await asyncio.create_subprocess_exec(
@@ -69,7 +69,7 @@ async def celery_process(
             "-m",
             "celery",
             "--app",
-            "applywell.worker.app",
+            application,
             *arguments,
             env=os.environ | WORKER_ENVIRONMENT | environment,
             stdout=output,

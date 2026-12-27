@@ -129,11 +129,11 @@ To check that your model works, run this; it sends one small question to each mo
 docker compose run --rm --build --no-deps preflight python -m applywell.check_ai_model
 ```
 
-**Planned**
+**Browser.** It runs in every start and its worker checks it; filling in applications with it is still planned.
 
-| Variable | What it will choose |
+| Variable | What it chooses |
 |---|---|
-| `BROWSER_PROVIDER` | Only `chromium`, our own container, for now; no feature uses it yet |
+| `BROWSER_PROVIDER` | Only `chromium`, our own container, for now |
 
 ## Architecture
 
@@ -143,6 +143,8 @@ docker compose run --rm --build --no-deps preflight python -m applywell.check_ai
 | `worker` | Celery worker for quick background jobs |
 | `slow-worker` | Celery worker for slow background jobs, such as reading job boards |
 | `beat` | Celery scheduler |
+| `browser-worker` | Celery worker for jobs that use the browser; when it starts, it checks that the browser answers |
+| `browser` | Chromium on a network of its own, with every private address closed to it |
 | `redis` | Carries messages to the worker and counts sign-in attempts |
 | `db` | PostgreSQL, which holds all application state |
 | `preflight` | Checks the settings before anything else starts, then exits |

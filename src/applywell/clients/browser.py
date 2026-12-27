@@ -35,12 +35,11 @@ class BrowserGoneError(BrowserError):
 class BrowserSessions:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
-        self._free = asyncio.Semaphore(settings.browser_sessions_at_once)
         self._stopping: set[asyncio.Task[None]] = set()
 
     @asynccontextmanager
     async def session(self) -> AsyncGenerator[BrowserContext]:
-        async with self._free, self._driver() as playwright:
+        async with self._driver() as playwright:
             browser = await self._connect(playwright)
             async with self._context(browser) as context:
                 yield context

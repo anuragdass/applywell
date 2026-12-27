@@ -1,11 +1,9 @@
 import asyncio
 import os
 import signal
-import socket
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import suppress
 from pathlib import Path
-from typing import NamedTuple
 
 import pytest
 from playwright.async_api import (
@@ -13,7 +11,6 @@ from playwright.async_api import (
     BrowserContext,
     Error,
     Page,
-    Playwright,
     Route,
     async_playwright,
 )
@@ -26,35 +23,11 @@ from applywell.clients.browser import (
     BrowserUnreachableError,
 )
 from applywell.config import Settings
+from tests.browser_remote import Remote, drivers_below, free_port, launch
 from tests.conftest import eventually
 
 # A listener that is missing shows as a wait that never ends, so each test has a limit.
 pytestmark = [pytest.mark.usefixtures("required_environment"), pytest.mark.timeout(60)]
-
-
-class Remote(NamedTuple):
-    browser: Browser
-    port: int
-
-    async def contexts(self) -> int:
-        session = await self.browser.new_browser_cdp_session()
-        found = await session.send("Target.getBrowserContexts")
-        await session.detach()
-        return len(found["browserContextIds"])
-
-    async def has_no_context(self) -> bool:
-        return await self.contexts() == 0
-
-
-def free_port() -> int:
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        port: int = listener.getsockname()[1]
-        return port
-
-
-async def launch(playwright: Playwright, port: int) -> Browser:
-    return await playwright.chromium.launch(args=[f"--remote-debugging-port={port}"])
 
 
 @pytest.fixture
@@ -261,19 +234,11 @@ async def test_a_page_that_is_still_navigating_at_the_end_is_not_taken_for_dead(
         await closing.evaluate("setTimeout(() => window.close())")
 
 
-def drivers() -> int:
-    found = 0
-    for command in Path("/proc").glob("[0-9]*/cmdline"):
-        with suppress(FileNotFoundError, ProcessLookupError):
-            found += b"run-driver" in command.read_bytes()
-    return found
-
-
 async def test_a_session_cancelled_at_any_moment_of_its_start_leaves_no_driver(
     sessions: Callable[..., BrowserSessions],
 ) -> None:
     browsers = sessions()
-    before = drivers()
+    before = drivers_below(os.getpid())
 
     async def open_and_hold() -> None:
         async with browsers.session():
@@ -287,7 +252,7 @@ async def test_a_session_cancelled_at_any_moment_of_its_start_leaves_no_driver(
             await task
 
     async def none_left() -> bool:
-        return drivers() == before
+        return drivers_below(os.getpid()) == before
 
     await eventually(none_left)
 
@@ -319,26 +284,6 @@ async def test_a_driver_that_hangs_is_given_up(
         return not exists(pid)
 
     await eventually(reaped)
-
-
-async def test_a_session_waits_for_a_free_place(
-    remote: Remote, sessions: Callable[..., BrowserSessions]
-) -> None:
-    browsers = sessions(browser_sessions_at_once=1)
-    second_opened = asyncio.Event()
-
-    async def open_second() -> None:
-        async with browsers.session():
-            second_opened.set()
-
-    async with browsers.session():
-        task = asyncio.create_task(open_second())
-        with pytest.raises(TimeoutError):
-            async with asyncio.timeout(1):
-                await second_opened.wait()
-        assert await remote.contexts() == 1
-    async with asyncio.timeout(20):
-        await task
 
 
 async def test_downloads_are_refused(sessions: Callable[..., BrowserSessions]) -> None:
