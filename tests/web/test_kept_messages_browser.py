@@ -2,6 +2,7 @@ import pytest
 from playwright.async_api import APIResponse, Browser, Page, Route, expect
 
 from applywell.db.connection import Database
+from applywell.web.career_page import CHECK_PATH
 from applywell.web.routes import check, overview, resume
 from tests.conftest import eventually
 from tests.db.test_resume_facts import read
@@ -171,7 +172,7 @@ async def test_a_failure_on_the_check_page_is_still_told_after_a_refresh(
     await app.complete_setup()
     account_id = await account_of(app)
     await read(database, account_id, checked(skills=(skill("Pruning"), skill("Grafting"))))
-    held = await signed_in(chromium, app, check.CHECK_PATH)
+    held = await signed_in(chromium, app, CHECK_PATH)
     page = held.page
     await watch(held)
     button = page.locator("#confirm-all-form button")

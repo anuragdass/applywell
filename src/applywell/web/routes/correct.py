@@ -12,7 +12,7 @@ from applywell.schemas.check_page import Said
 from applywell.services.career_facts import read_career_facts
 from applywell.services.profile import RepeatedFactError, confirm_fact
 from applywell.web.career_form import check_career_form, filled_career_form
-from applywell.web.career_page import CareerPage, Existing, career_page, validated_form
+from applywell.web.career_page import CHECK_PATH, CareerPage, Existing, career_page, validated_form
 from applywell.web.check_wording import (
     ALREADY_HAS,
     CORRECT_HEADINGS,
@@ -22,7 +22,7 @@ from applywell.web.check_wording import (
 )
 from applywell.web.dependencies import Context, CurrentSession
 from applywell.web.refused_form import RefusedForm
-from applywell.web.routes.check import CHECK_PATH, back_to_page
+from applywell.web.routes.check import back_to_page
 
 CORRECT_PATH: Final = CHECK_PATH + "/{fact_id}/correct"
 

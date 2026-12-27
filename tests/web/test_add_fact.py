@@ -658,3 +658,25 @@ async def test_a_pasted_list_is_parted_at_its_signs(
         "Node.js",
         "scikit-learn",
     ]
+
+
+@pytest.mark.parametrize("kind", ["skill", "certification", "language"])
+async def test_what_a_job_asks_for_is_filled_in_and_not_saved(
+    app: RunningApp, database: Database, kind: str
+) -> None:
+    await app.complete_setup()
+    async with app.signed_in_client() as (client, _):
+        response = await client.get(add_path(kind), params={"name": 'C++ "x" <b>\u202e'})
+
+    assert response.status_code == 200
+    assert "C++ &#34;x&#34; &lt;b&gt;" in response.text
+    assert "\u202e" not in response.text
+    assert await facts_of(database, await account_of(app)) == ()
+
+
+async def test_a_name_too_long_to_fill_in_is_refused(app: RunningApp) -> None:
+    await app.complete_setup()
+    async with app.signed_in_client() as (client, _):
+        response = await client.get(add_path("skill"), params={"name": "x" * 201})
+
+    assert response.status_code == 422

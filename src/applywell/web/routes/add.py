@@ -1,7 +1,7 @@
 from typing import Annotated, Final
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from pydantic import ValidationError
 from starlette.responses import Response
 
@@ -9,10 +9,13 @@ from applywell.db.connection import Database
 from applywell.schemas.career import CareerForm
 from applywell.schemas.check_page import Said
 from applywell.schemas.profile import Fact
+from applywell.schemas.profile_text import NAME_MAX_LENGTH
 from applywell.services.profile import ProfileFullError, add_facts, read_newest_fact_id
 from applywell.web.career_form import NAME_BOXES, check_new_entries
 from applywell.web.career_page import (
+    ADD_PATH,
     CAREER_FORM,
+    CHECK_PATH,
     CareerPage,
     Existing,
     career_page,
@@ -29,8 +32,9 @@ from applywell.web.check_wording import (
     full_sentence,
 )
 from applywell.web.dependencies import Context, CurrentSession
+from applywell.web.hidden_characters import clean_text
 from applywell.web.refused_form import RefusedForm
-from applywell.web.routes.check import ADD_PATH, CHECK_PATH, back_to_page
+from applywell.web.routes.check import back_to_page
 
 # The boxes that say which thing an entry is, at the first filled of which a repeat is said.
 _NAMING_FIELDS: Final = ("url", "name", "title", "employer", "institution", "degree", "field")
@@ -38,9 +42,9 @@ _NAMING_FIELDS: Final = ("url", "name", "title", "employer", "institution", "deg
 router = APIRouter()
 
 
-def new_form(kind: str) -> CareerForm:
+def new_form(kind: str, name: str = "") -> CareerForm:
     try:
-        return CAREER_FORM.validate_python({"kind": kind})
+        return CAREER_FORM.validate_python({"kind": kind, "name": name})
     except ValidationError:
         raise HTTPException(status_code=404) from None
 
@@ -106,9 +110,14 @@ async def _add(
 
 @router.get(ADD_PATH)
 async def show_addition(
-    request: Request, context: Context, user: CurrentSession, kind: str
+    request: Request,
+    context: Context,
+    user: CurrentSession,
+    kind: str,
+    name: Annotated[str, Query(max_length=NAME_MAX_LENGTH)] = "",
 ) -> Response:
-    form = new_form(kind)
+    """`name` is what a job asks for: it is only filled in, for the person to save or not."""
+    form = new_form(kind, clean_text(name))
     since = await read_newest_fact_id(user.account.id, form.kind, database=context.database)
     return career_page(request, _addition_page(form, since))
 

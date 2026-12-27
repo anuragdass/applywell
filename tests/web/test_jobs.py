@@ -1,20 +1,24 @@
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import httpx2
 import pytest
 from sqlalchemy import func, update
 
+from applywell.config import Settings
 from applywell.db import skill_matches
 from applywell.db.connection import Database
 from applywell.db.models import JobPostingRecord
+from applywell.schemas.career import Education, Skill
 from applywell.schemas.career import Job as WorkedJob
-from applywell.schemas.career import Skill
 from applywell.schemas.profile import JobPreferences
 from applywell.schemas.resume_facts import PartialDate
 from applywell.services import open_jobs
+from applywell.services.posting_comparison import compare_read_postings
 from applywell.services.profile import add_facts, save_job_preferences, save_user_fact
 from applywell.web.journey import Journey
 from applywell.web.setup_steps import JOB_PREFERENCES
+from tests.services.requirement_fit.asking import Asks, was_read
 from tests.services.test_open_jobs import Job, add_board, add_job, days_before
 from tests.web.conftest import RunningApp
 from tests.web.markup import element, elements
@@ -221,7 +225,7 @@ async def test_a_person_with_skills_is_told_what_decides_and_what_is_left_out(
 
     assert "or that name two or more of your less common skills" in first
     assert "The best fits come first." in first
-    assert "1 job is left out because it asks for over a year more experience" in first
+    assert "1 job is left out because it clearly asks for more than your profile shows." in first
     assert "Jobs that fit your skills are still being looked up." in first
     assert "Show more jobs" in first
     assert "the best 2 of 3" in first
@@ -249,7 +253,7 @@ async def test_without_skills_the_jobs_are_newest_first_and_those_left_out_are_c
     async with app.signed_in_client() as (client, _):
         first = (await client.get("/jobs")).text
 
-    assert "2 jobs are left out because they ask for over a year more experience" in first
+    assert "2 jobs are left out because they clearly ask for more than your profile shows." in first
     assert "the newest 2 of 3" in first
     assert "Show older jobs" in first
     assert "best" not in first
@@ -572,3 +576,82 @@ async def test_the_reasons_stay_on_the_card_after_a_choice(
         assert "The title fits a role you prefer: Gardener" in page
         assert "your profile does not show whether you have that" in page
         assert "“<bdi>Years asked.</bdi>”" in page
+
+
+async def left_out_job(app: RunningApp, database: Database, settings: Settings) -> UUID:
+    """A gardener without a master's degree, and a job that demands one."""
+    await app.complete_setup()
+    account_id = await app.create_account()
+    await save_job_preferences(account_id, preferring("Gardener"), database=database)
+    await save_user_fact(
+        account_id, Education(institution="Hillside College", degree="BSc"), database=database
+    )
+    [job_id] = await add_jobs(database, "Gardener")
+    await was_read(
+        database,
+        job_id,
+        Asks("education", ("Master's degree",), says="A master's degree <b>is</b> required."),
+        Asks("skill", ("Espalier & topiary",)),
+    )
+    await compare_read_postings(
+        account_id, today=datetime.now(UTC).date(), database=database, settings=settings
+    )
+    return job_id
+
+
+async def test_a_job_left_out_is_found_with_its_reasons(
+    app: RunningApp, database: Database, settings: Settings
+) -> None:
+    await left_out_job(app, database, settings)
+    async with app.signed_in_client() as (client, _):
+        matching = (await client.get("/jobs")).text
+        left_out = (await client.get("/jobs?show=more")).text
+
+    assert titles(matching) == []
+    assert "1 job is left out because it clearly asks for more" in matching
+    assert links(matching).count("/jobs?show=more") == 1
+    assert links(matching).count("/jobs?show=all") == 1
+    assert links(matching).count(PREFERENCES_PATH) == 1
+    assert titles(left_out) == ["Gardener"]
+    assert "1 job that asks for more" in left_out
+    assert "the education in your profile is below that" in left_out
+    assert "A master&#39;s degree &lt;b&gt;is&lt;/b&gt; required." in left_out
+    assert "/profile/check/add/skill?name=Espalier+%26+topiary" in links(left_out)
+    assert "Show only jobs that fit me" in left_out
+    assert "read in full" not in left_out
+
+
+async def test_the_list_of_jobs_left_out_can_be_empty(app: RunningApp, database: Database) -> None:
+    await app.complete_setup()
+    account_id = await app.create_account()
+    await save_job_preferences(account_id, preferring("Gardener"), database=database)
+    async with app.signed_in_client() as (client, _):
+        page = (await client.get("/jobs?show=more")).text
+
+    assert "No jobs are left out" in page
+    assert "/jobs" in links(page)
+
+
+async def test_an_unknown_list_leads_to_the_jobs(app: RunningApp) -> None:
+    await app.complete_setup()
+    async with app.signed_in_client() as (client, _):
+        response = await client.get("/jobs?show=everything")
+
+    assert (response.status_code, response.headers["location"]) == (303, "/jobs")
+
+
+async def test_a_job_not_read_in_full_says_so_on_the_list_and_on_its_page(
+    app: RunningApp, database: Database
+) -> None:
+    await app.complete_setup()
+    [open_job, closed] = await add_jobs(database, "Gardener", "Baker")
+    async with app.signed_in_client() as (client, token):
+        listing = (await client.get("/jobs")).text
+        single = (await client.get(f"/jobs/{open_job}")).text
+        await close(database, closed)
+        gone = (await client.get(f"/jobs/{closed}")).text
+
+    assert "The jobs on this page have not been read in full" in listing
+    assert "This job has not been read in full" in single
+    assert "read in full" not in gone
+    assert token

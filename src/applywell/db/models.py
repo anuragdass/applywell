@@ -408,6 +408,22 @@ class PostingReadingRecord(Base):
     requirements: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
 
 
+class PostingVerdictRecord(Base):
+    """Whether what one text requires is clearly beyond the confirmed facts of an account."""
+
+    __tablename__ = "posting_verdicts"
+
+    account_id: Mapped[UUID] = mapped_column(
+        ForeignKey(AccountRecord.id, ondelete="CASCADE"), primary_key=True
+    )
+    text_key: Mapped[str] = mapped_column(
+        ForeignKey(PostingReadingRecord.text_key, ondelete="CASCADE"), primary_key=True
+    )
+    ruled_out: Mapped[bool]
+    profile_key: Mapped[str] = mapped_column(String(32))
+    """Another one than that of the present facts means that the verdict is out of date."""
+
+
 class JobDecisionRecord(Base):
     __tablename__ = "job_decisions"
     __table_args__ = (CheckConstraint("decision IN ('apply', 'skip')", name="known_decision"),)

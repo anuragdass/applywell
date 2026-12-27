@@ -1,7 +1,8 @@
 import pytest
 
 from applywell.schemas.job_fit import JobFit, YearsAsked, YearsComparison
-from applywell.web.job_reasons import Reason, reasons_against, reasons_for
+from applywell.web.job_reasons import reasons_against, reasons_for
+from applywell.web.reason import Reason
 
 QUOTE = "We look for years of experience"
 

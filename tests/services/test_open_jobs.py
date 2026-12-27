@@ -161,7 +161,7 @@ async def test_a_listed_job_carries_what_a_card_shows(
             ),
         ),
         total=1,
-        left_out_for_years=0,
+        left_out=0,
         next_cursor=None,
         view="all",
         preferences_saved=False,
@@ -188,7 +188,7 @@ def nothing_to_show() -> OpenJobsPage:
     return OpenJobsPage(
         jobs=(),
         total=0,
-        left_out_for_years=0,
+        left_out=0,
         next_cursor=None,
         view="all",
         preferences_saved=False,

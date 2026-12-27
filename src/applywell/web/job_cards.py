@@ -14,7 +14,7 @@ from pydantic import (
 from applywell.schemas.job_decisions import JobState
 from applywell.schemas.jobs import HttpsUrl, Workplace
 from applywell.web.hidden_characters import OutsideLabel, OutsideLines
-from applywell.web.job_reasons import Reason
+from applywell.web.reason import Reason
 
 type CompanyColour = Literal["clay", "moss", "plum", "lagoon", "sand"]
 
@@ -94,6 +94,51 @@ class JobCard(BaseModel):
         return WORKPLACE_WORDS[self.workplace] if self.workplace else None
 
 
+class ListWords(BaseModel):
+    """How one kind of list is spoken of."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    none: str
+    one: str
+    many: str
+    further: str
+    rest: str
+    first: str
+    more: str
+    back: str
+
+
+_BY_FIT: Final = {
+    "further": "These are further down the list.",
+    "rest": "more",
+    "first": "best",
+    "more": "Show more jobs",
+    "back": "Back to the best fits",
+}
+_BY_DATE: Final = {
+    "further": "These are older jobs.",
+    "rest": "older",
+    "first": "newest",
+    "more": "Show older jobs",
+    "back": "Back to the newest jobs",
+}
+_FOR_YOU: Final = {"none": "Jobs for you", "one": "job for you", "many": "jobs for you"}
+BEST_JOBS: Final = ListWords(**_FOR_YOU, **_BY_FIT)
+NEWEST_JOBS: Final = ListWords(**_FOR_YOU, **_BY_DATE)
+OPEN_JOBS: Final = ListWords(none="Open jobs", one="open job", many="open jobs", **_BY_DATE)
+UNFIT_JOBS: Final = ListWords(
+    none="Jobs that ask for more",
+    one="job that asks for more",
+    many="jobs that ask for more",
+    further="These are further down the list.",
+    rest="more",
+    first="first",
+    more="Show more jobs",
+    back="Back to the start of the list",
+)
+
+
 class JobList(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -101,7 +146,7 @@ class JobList(BaseModel):
     total: int = Field(ge=0)
     older_path: AppPath | None = None
     newest_path: AppPath | None = None
-    best_first: bool = False
+    words: ListWords = NEWEST_JOBS
 
     @model_validator(mode="after")
     def rest_can_be_reached(self) -> Self:

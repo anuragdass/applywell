@@ -1,33 +1,33 @@
 {% import "macros/ui.html" as ui %}
 {% import "macros/forms.html" as forms %}
 
-{% macro job_list(list, csrf_token, id="jobs", level=2, every_job=false) %}
+{% macro job_list(list, csrf_token, id="jobs", level=2) %}
 <section class="job-list" aria-labelledby="{{ id }}-heading">
   {% if not list.total %}
-  <h{{ level }} class="job-list__heading" id="{{ id }}-heading">{{ "Open jobs" if every_job else "Jobs for you" }}</h{{ level }}>
+  <h{{ level }} class="job-list__heading" id="{{ id }}-heading">{{ list.words.none }}</h{{ level }}>
   {% if caller is defined %}
   {{ caller() }}
   {% else %}
   {{ ui.empty_state("inbox", "No jobs are waiting for your choice", "New jobs do not appear here by themselves yet. Look again later.") }}
   {% endif %}
   {% else %}
-  <h{{ level }} class="job-list__heading" id="{{ id }}-heading">{{ list.total }} {{ "open " if every_job }}job{{ "s" if list.total != 1 }}{{ "" if every_job else " for you" }}</h{{ level }}>
+  <h{{ level }} class="job-list__heading" id="{{ id }}-heading">{{ list.total }} {{ list.words.one if list.total == 1 else list.words.many }}</h{{ level }}>
   {% if list.jobs %}
-  <p class="job-list__lead">{% if list.newest_path %}{{ "These are further down the list. " if list.best_first else "These are older jobs. " }}{% endif %}A title opens the job on the employer’s own page.</p>
+  <p class="job-list__lead">{% if list.newest_path %}{{ list.words.further }} {% endif %}A title opens the job on the employer’s own page.</p>
   {% call job_items() %}
     {% for job in list.jobs %}
     {{ job_card(job, csrf_token, level=level + 1) }}
     {% endfor %}
   {% endcall %}
   {% else %}
-  <p class="job-list__lead">No {{ "more" if list.best_first else "older" }} jobs are left to decide on.</p>
+  <p class="job-list__lead">No {{ list.words.rest }} jobs are left to decide on.</p>
   {% endif %}
   {% if list.older_path or list.newest_path %}
   <div class="job-list__more">
-    {% if list.older_path %}{{ ui.button("Show more jobs" if list.best_first else "Show older jobs", variant="secondary", href=list.older_path) }}{% endif %}
-    {% if list.newest_path %}{{ ui.button("Back to the best fits" if list.best_first else "Back to the newest jobs", variant="quiet" if list.jobs else "primary", href=list.newest_path) }}{% endif %}
+    {% if list.older_path %}{{ ui.button(list.words.more, variant="secondary", href=list.older_path) }}{% endif %}
+    {% if list.newest_path %}{{ ui.button(list.words.back, variant="quiet" if list.jobs else "primary", href=list.newest_path) }}{% endif %}
     {% if list.jobs and list.jobs|length < list.total %}
-    <p class="muted">This page shows {% if list.newest_path %}{{ list.jobs|length }} {{ "more" if list.best_first else "older" }} job{{ "s" if list.jobs|length != 1 }}{% else %}the {{ "best" if list.best_first else "newest" }} {{ list.jobs|length }}{% endif %} of {{ list.total }}.</p>
+    <p class="muted">This page shows {% if list.newest_path %}{{ list.jobs|length }} {{ list.words.rest }} job{{ "s" if list.jobs|length != 1 }}{% else %}the {{ list.words.first }} {{ list.jobs|length }}{% endif %} of {{ list.total }}.</p>
     {% endif %}
   </div>
   {% endif %}
@@ -151,7 +151,7 @@
 {% endmacro %}
 
 {% macro _reason(icon_name, reason) %}
-<li class="reason reason--{{ icon_name }}">{{ ui.icon(icon_name, size="sm") }}<div class="reason__text"><bdi>{{ reason.words }}</bdi>{% if reason.quote %}<blockquote class="reason__quote">“<bdi>{{ reason.quote }}</bdi>”</blockquote>{% endif %}</div></li>
+<li class="reason reason--{{ icon_name }}">{{ ui.icon(icon_name, size="sm") }}<div class="reason__text"><bdi>{{ reason.words }}</bdi>{% if reason.quote %}<blockquote class="reason__quote">“<bdi>{{ reason.quote }}</bdi>”</blockquote>{% endif %}{% if reason.link %}<div>{{ ui.link(reason.link.words, reason.link.path, icon_name="arrow-right") }}</div>{% endif %}</div></li>
 {% endmacro %}
 
 {% macro _choice(job, choice, label, busy_label, about, variant, saving) %}

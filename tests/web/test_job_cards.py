@@ -15,8 +15,8 @@ from applywell.web.job_cards import (
     company_colour,
     company_initial,
 )
-from applywell.web.job_reasons import Reason
 from applywell.web.job_samples import MANY_PLACES, job_card_samples, job_list_samples, said
+from applywell.web.reason import Reason
 from applywell.web.templating import environment
 from tests.web.markup import assert_ids_are_distinct, element, elements
 

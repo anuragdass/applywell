@@ -14,6 +14,7 @@ from applywell.schemas.career import HIGHLIGHTS_MAX_CHARACTERS
 from applywell.schemas.profile_text import NAME_MAX_LENGTH
 from applywell.services.open_jobs import NoMarketsChosenError
 from applywell.web.career_form import NAME_BOXES, NAMES_PER_FORM_MAX
+from applywell.web.career_page import ADD_PATH
 from applywell.web.context import AppContext
 from applywell.web.dependencies import verify_csrf_token
 from applywell.web.errors import register_error_handlers
@@ -105,11 +106,8 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
                 for journey in Journey
             ),
             PathLimit(correct.CORRECT_PATH, MAX_JOB_FORM_BYTES),
-            PathLimit(check.ADD_PATH.format(kind="job"), MAX_JOB_FORM_BYTES),
-            *(
-                PathLimit(check.ADD_PATH.format(kind=kind), MAX_NAMES_FORM_BYTES)
-                for kind in NAME_BOXES
-            ),
+            PathLimit(ADD_PATH.format(kind="job"), MAX_JOB_FORM_BYTES),
+            *(PathLimit(ADD_PATH.format(kind=kind), MAX_NAMES_FORM_BYTES) for kind in NAME_BOXES),
         ),
     )
     app.add_middleware(AccessMiddleware)

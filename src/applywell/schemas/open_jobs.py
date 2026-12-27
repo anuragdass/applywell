@@ -9,7 +9,8 @@ from applywell.schemas.job_fit import JobFit
 from applywell.schemas.jobs import FeedMoment, HttpsUrl, Workplace
 from applywell.schemas.profile import Market
 
-type JobView = Literal["matching", "all"]
+type JobView = Literal["matching", "unfit", "all"]
+"""`unfit` holds the jobs that would match, but clearly ask for more than the profile shows."""
 type SkillSearchState = Literal["looking_up", "failed", "up_to_date"]
 type WordSet = tuple[str, ...]
 
@@ -75,9 +76,11 @@ class JobFilter(BaseModel):
     markets: tuple[Market, ...] = Field(repr=False)
     avoided_companies: tuple[str, ...] = Field(default=(), repr=False)
     fit: FitRule | None = None
+    left_out: bool = False
+    """The jobs that match and are left out, in place of those that are kept."""
 
 
-type ListName = Literal["all_jobs", "fitting_jobs"]
+type ListName = Literal["all_jobs", "fitting_jobs", "unfit_jobs"]
 
 
 class OpenJobsPosition(BaseModel):
@@ -127,7 +130,7 @@ class OpenListing(BaseModel):
 
     jobs: tuple[ListedJob, ...]
     total: int = Field(ge=0)
-    left_out_for_years: int = Field(ge=0)
+    left_out: int = Field(ge=0)
 
 
 class ShownJob(BaseModel):
@@ -151,7 +154,7 @@ class OpenJobsPage(BaseModel):
 
     jobs: tuple[ShownJob, ...]
     total: int = Field(ge=0)
-    left_out_for_years: int = Field(ge=0)
+    left_out: int = Field(ge=0)
     by_skills: bool
     skill_search: SkillSearchState
     next_cursor: str | None

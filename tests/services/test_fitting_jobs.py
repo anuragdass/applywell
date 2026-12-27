@@ -240,8 +240,8 @@ async def test_a_job_asking_more_than_a_year_above_is_left_out_and_counted(
     assert [short_of_years(shown) for shown in page.jobs] == (
         [] if listed_as is None else [listed_as]
     )
-    assert (page.total, page.left_out_for_years) == ((0, 1) if listed_as is None else (1, 0))
-    assert (every.total, every.left_out_for_years) == (1, 0)
+    assert (page.total, page.left_out) == ((0, 1) if listed_as is None else (1, 0))
+    assert (every.total, every.left_out) == (1, 0)
 
 
 @pytest.mark.parametrize("state", ["unclear", "none_stated", "unread"])
@@ -254,7 +254,7 @@ async def test_years_that_are_not_decided_leave_nothing_out(
 
     page = await listed(database, person)
 
-    assert (page.total, page.left_out_for_years) == (1, 0)
+    assert (page.total, page.left_out) == (1, 0)
 
 
 @pytest.mark.parametrize("undated", [False, True])
@@ -269,7 +269,7 @@ async def test_an_uncertain_time_leaves_nothing_out(
 
     page = await listed(database, person)
 
-    assert (page.total, page.left_out_for_years) == (1, 0)
+    assert (page.total, page.left_out) == (1, 0)
     assert [short_of_years(shown) for shown in page.jobs] == [False]
 
 
@@ -295,7 +295,7 @@ async def test_only_open_undecided_jobs_here_of_wanted_companies_are_listed_and_
 
     page = await listed(database, person)
 
-    assert (titles(page), page.total, page.left_out_for_years) == (["Kept"], 1, 1)
+    assert (titles(page), page.total, page.left_out) == (["Kept"], 1, 1)
 
 
 async def test_without_roles_the_skills_alone_decide(
@@ -662,7 +662,7 @@ async def test_of_the_copies_of_a_job_the_best_fit_within_reach_is_listed(
     page = await listed(database, person)
 
     assert [shown.job.id for shown in page.jobs] == [best]
-    assert (page.total, page.left_out_for_years) == (1, 1)
+    assert (page.total, page.left_out) == (1, 1)
 
 
 async def test_the_reasons_are_the_same_on_every_view_and_after_a_choice(
