@@ -8,10 +8,10 @@ from applywell.db.connection import Database
 from applywell.services.career_facts import count_facts
 from applywell.services.profile import read_confirmed_facts, read_work_eligibility_questions
 from applywell.services.resumes import find_resume
+from applywell.web.career_page import CHECK_PATH
 from applywell.web.dependencies import Context, CurrentSession
 from applywell.web.journey import PROFILE_PATH
 from applywell.web.profile_view import ProfilePart, profile_parts
-from applywell.web.routes.check import CHECK_PATH
 from applywell.web.setup_steps import BASICS, JOB_PREFERENCES, RESUME, WORK_ELIGIBILITY
 from applywell.web.templating import templates
 

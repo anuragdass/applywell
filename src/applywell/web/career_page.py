@@ -15,6 +15,8 @@ from applywell.web.career_form import STILL_THERE, NameBox
 from applywell.web.check_wording import LINK_KIND_CHOICES, MONTH_NAMES
 from applywell.web.templating import templates
 
+CHECK_PATH: Final = "/profile/check"
+ADD_PATH: Final = CHECK_PATH + "/add/{kind}"
 CAREER_FORM: Final[TypeAdapter[CareerForm]] = TypeAdapter(CareerForm)
 
 

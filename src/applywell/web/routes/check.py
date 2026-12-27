@@ -24,6 +24,7 @@ from applywell.services.career_facts import (
     read_career_facts,
 )
 from applywell.services.profile import RepeatedFactError, confirm_fact, remove_fact
+from applywell.web.career_page import ADD_PATH, CHECK_PATH
 from applywell.web.check_view import CheckPage, Item, check_page, digest_of
 from applywell.web.check_wording import (
     ADD_WORDS,
@@ -54,10 +55,7 @@ from applywell.web.resume_wording import state_sentence
 from applywell.web.setup_steps import RESUME
 from applywell.web.templating import templates
 
-CHECK_PATH: Final = "/profile/check"
 NEWS_PATH: Final = f"{CHECK_PATH}/news"
-# Here and not with the route that adds, which this module's page leads to.
-ADD_PATH: Final = CHECK_PATH + "/add/{kind}"
 CONFIRM_ALL_PATH: Final = f"{CHECK_PATH}/confirm"
 NOTHING_SHOWN: Final = digest_of(())
 

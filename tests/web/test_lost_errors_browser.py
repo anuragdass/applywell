@@ -6,6 +6,7 @@ from playwright.async_api import Browser, Locator, Page, Route, expect
 from sqlalchemy import exc
 
 from applywell.db.connection import Database
+from applywell.web.career_page import CHECK_PATH
 from applywell.web.routes import check, jobs, overview, resume
 from tests.conftest import eventually, expire_sessions
 from tests.db.test_resume_facts import read
@@ -240,7 +241,7 @@ async def test_a_failed_confirmation_is_told_on_its_fact(
     status, redrawn = case
     await app.complete_setup()
     await read(database, await account_of(app), checked(skills=(skill("Pruning"),)))
-    held = await signed_in(chromium, app, check.CHECK_PATH)
+    held = await signed_in(chromium, app, CHECK_PATH)
     page = held.page
     await held.hold("**/confirm")
     item = fact(page, "Pruning")
