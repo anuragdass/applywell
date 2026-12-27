@@ -27,7 +27,7 @@ ERROR_PAGES = {
     422: ErrorPage("That did not go through", "Something in the request was not valid. Try again."),
     503: ErrorPage(
         "Temporarily unavailable",
-        f"{PRODUCT_NAME} cannot reach its database right now. Try again in a moment.",
+        f"{PRODUCT_NAME} could not reach its database. Try again in a moment.",
     ),
 }
 GENERIC_ERROR_PAGE = ErrorPage(
@@ -47,7 +47,12 @@ def error_response(request: Request, status_code: int) -> Response:
         )
     target, template = "#notices", "partials/request_error.html"
     # While the database is away the status panel would be stale, so the error replaces it.
-    if status_code == HTTPStatus.SERVICE_UNAVAILABLE and request.url.path.startswith("/agent/"):
+    # Not for a press: the next refresh of the panel would take away what says that it failed.
+    if (
+        status_code == HTTPStatus.SERVICE_UNAVAILABLE
+        and request.method == "GET"
+        and request.url.path.startswith("/agent/")
+    ):
         target, template = "#agent-status", "partials/status_unavailable.html"
     return templates.TemplateResponse(
         request,

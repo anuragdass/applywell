@@ -20,6 +20,7 @@ HAND_WRITTEN = re.compile(
     re.VERBOSE,
 )
 
+SWAPPED_BESIDE = re.compile(r"<[^>]*\bhx-swap-oob\b[^>]*>")
 SYNCED = re.compile(r"<(?!form\b)\w+\b[^>]*\bhx-sync=[^>]*")
 
 
@@ -167,6 +168,34 @@ def test_a_form_that_changes_something_comes_from_its_macro() -> None:
 def test_a_page_with_htmx_that_cannot_show_a_missing_answer_is_noticed(body: str) -> None:
     with pytest.raises(AssertionError, match="needs one"):
         assert_a_missing_answer_can_be_shown(f'<script src="/static/vendor/htmx-2.js">{body}')
+
+
+def swaps_the_messages_from_outside(markup: str) -> bool:
+    return any("notices" in tag for tag in SWAPPED_BESIDE.findall(markup))
+
+
+@pytest.mark.parametrize(
+    ("markup", "swapped"),
+    [
+        ('<div id="notices" hx-swap-oob="innerHTML"></div>', True),
+        ('<div\n  hx-swap-oob="innerHTML:#notices"></div>', True),
+        ('<div id="notices" role="alert"></div>', False),
+        ('<div id="check-news" hx-swap-oob="innerHTML"></div>', False),
+    ],
+)
+def test_an_answer_that_swaps_the_messages_is_recognised(markup: str, swapped: bool) -> None:
+    assert swaps_the_messages_from_outside(markup) is swapped
+
+
+def test_no_answer_takes_a_message_away_by_itself() -> None:
+    # A refresh is answered with the same parts as a press, and only a press may clear.
+    found = [
+        path.name
+        for path in TEMPLATES.rglob("*.html")
+        if swaps_the_messages_from_outside(path.read_text())
+    ]
+
+    assert found == []
 
 
 def lets_forms_inherit_its_sync(markup: str) -> bool:

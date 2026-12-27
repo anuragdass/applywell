@@ -579,7 +579,7 @@ async def test_a_database_that_is_away_is_said_so(
         control = await send_file(client, token, headers=HTMX)
 
     assert (plain.status_code, control.status_code) == (503, 503)
-    assert "cannot reach its database" in plain.text
+    assert "could not reach its database" in plain.text
     assert control.headers["HX-Retarget"] == "#notices"
     assert await stored(app) is None
 

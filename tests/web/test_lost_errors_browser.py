@@ -147,15 +147,54 @@ async def test_a_failed_pause_is_told(
 
     await held.routes.pop().continue_()
 
-    if status == 503:
-        await assert_told_once(page.locator("#agent-status"), "Cannot reach the database")
-        await expect(page.locator("#notices")).to_be_empty()
-        await expect(page.locator("#agent-status .status__label")).to_be_focused()
-        await assert_works_again(page.get_by_role("button", name="Try again"), "/agent/status")
-    else:
-        await assert_told_once(page.locator("#notices"), WORDS[status])
-        await assert_works_again(button, "/agent/pause")
+    await assert_told_once(page.locator("#notices"), WORDS[status])
+    await assert_works_again(button, "/agent/pause")
     assert held.errors == []
+
+
+@pytest.mark.parametrize("redrawn", [True, False])
+async def test_a_failed_try_again_is_told_in_the_status(
+    chromium: Browser, quiet_app: RunningApp, monkeypatch: pytest.MonkeyPatch, redrawn: bool
+) -> None:
+    await quiet_app.complete_setup()
+    held = await signed_in(chromium, quiet_app, "/")
+    page = held.page
+    retry = page.get_by_role("button", name="Try again")
+    with monkeypatch.context() as patched:
+        break_the_route(patched, overview, "get_agent_state", 503)
+        quiet_app.context.broker.publish_to_everyone("refresh")
+        await expect(retry).to_be_visible()
+    await after_the_quiet_moment(page)
+    presses: list[Route] = []
+
+    async def hold_the_press(route: Route) -> None:
+        if route.request.headers["hx-trigger"] == "status-retry-form":
+            presses.append(route)
+        else:
+            await route.continue_()
+
+    async def holding() -> bool:
+        return bool(presses)
+
+    await page.route("**/agent/status", hold_the_press)
+    await retry.press("Enter")
+    await eventually(holding)
+    if redrawn:
+        quiet_app.context.broker.publish_to_everyone("refresh")
+        await page.locator("#agent-toggle").focus()
+
+    break_the_route(monkeypatch, overview, "get_agent_state", 503)
+    asked_again: list[str] = []
+    page.on("request", lambda request: asked_again.append(request.url))
+    await presses[0].continue_()
+
+    await assert_told_once(page.locator("#agent-status"), "Cannot reach the database")
+    await expect(page.locator("#notices")).to_be_empty()
+    focused = page.locator("#agent-status .status__label") if redrawn else retry
+    await expect(focused).to_be_focused()
+    # A request that the failure led to would have been made long before now.
+    await after_the_quiet_moment(page)
+    assert asked_again == []
 
 
 @pytest.mark.parametrize("case", [*product((403, 422, 500, 503), (True, False))])
