@@ -275,8 +275,14 @@ document.addEventListener("htmx:beforeRequest", (event) => {
 });
 
 document.addEventListener("htmx:beforeSwap", (event) => {
-  const { requestConfig, target } = event.detail;
+  const { requestConfig, target, isError } = event.detail;
   formsBeforeSwap = formIds();
+  // Refreshes and answers can pass each other: such an area drops an overtaken one and asks again.
+  const area = requestConfig.target;
+  if (isSubmission(requestConfig) && !isError && "redrawnAfterAnswers" in area.dataset) {
+    event.detail.shouldSwap &&= requestConfig.elt.isConnected;
+    htmx.trigger(area, "redraw");
+  }
   // An error is sent for the top of the page. A form with a place of its own has it shown there.
   if (target.id === "notices") {
     event.detail.target = noticesOf(requestConfig.elt);
