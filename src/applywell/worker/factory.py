@@ -6,9 +6,11 @@ from celery import Celery
 
 from applywell.config import Settings
 from applywell.worker.broker import broker_transport_options, broker_url
+from applywell.worker.posting_tasks import READ_POSTING_TASK, SWEEP_POSTINGS_TASK
 from applywell.worker.queues import (
     BROWSER_QUEUE,
     CHECK_BROWSER_TASK,
+    POSTING_QUEUE,
     RESUME_QUEUE,
     SLOW_QUEUE,
 )
@@ -36,6 +38,7 @@ def create_celery(settings: Settings) -> Celery:
             "applywell.worker.tasks",
             "applywell.worker.resume_tasks",
             "applywell.worker.skill_tasks",
+            "applywell.worker.posting_tasks",
         ],
         set_as_current=True,
     )
@@ -61,10 +64,12 @@ def create_celery(settings: Settings) -> Celery:
             PRUNE_SESSIONS_TASK: {"max_retries": settings.prune_max_retries},
             REFRESH_BOARD_TASK: slow_limits,
             READ_RESUME_TASK: slow_limits,
+            READ_POSTING_TASK: slow_limits,
         },
         task_routes={
             REFRESH_BOARD_TASK: {"queue": SLOW_QUEUE},
             READ_RESUME_TASK: {"queue": RESUME_QUEUE},
+            READ_POSTING_TASK: {"queue": POSTING_QUEUE},
             CHECK_BROWSER_TASK: {"queue": BROWSER_QUEUE},
         },
         task_serializer="json",
@@ -90,6 +95,9 @@ def create_celery(settings: Settings) -> Celery:
             "sweep-resumes": periodic(SWEEP_RESUMES_TASK, settings.resume_sweep_interval_seconds),
             "sweep-skill-matches": periodic(
                 SWEEP_SKILL_MATCHES_TASK, settings.skill_match_sweep_interval_seconds
+            ),
+            "sweep-postings": periodic(
+                SWEEP_POSTINGS_TASK, settings.posting_sweep_interval_seconds
             ),
             "prune-events": periodic(PRUNE_EVENTS_TASK, settings.events_prune_interval_seconds),
             "prune-sessions": periodic(

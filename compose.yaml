@@ -271,7 +271,7 @@ services:
       - applywell.worker.app
       - worker
       - --queues
-      - slow,resumes
+      - slow,resumes,postings
       - --hostname
       - slow@%h
       - --concurrency
