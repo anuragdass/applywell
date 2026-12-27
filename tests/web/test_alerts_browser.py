@@ -429,7 +429,7 @@ async def test_signing_out_ends_the_alerts_of_this_browser(page: Page, app: Runn
     await turn_on_button(page).click()
     await expect(page.get_by_text("Alerts are on in this browser.")).to_be_visible()
 
-    await page.get_by_role("button", name="Sign out").click()
+    await page.get_by_role("button", name="Sign out", exact=True).click()
     await page.wait_for_url(f"{app.url}/login")
 
     assert await endpoints(app.context.database) == []
