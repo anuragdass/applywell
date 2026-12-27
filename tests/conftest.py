@@ -146,8 +146,8 @@ async def database(settings: Settings, migrated: None) -> AsyncGenerator[Databas
     async with database.unit_of_work() as session:
         await session.execute(
             text(
-                "TRUNCATE account_agent_states, account_events, accounts, job_boards "
-                "RESTART IDENTITY CASCADE"
+                "TRUNCATE account_agent_states, account_events, accounts, job_boards, "
+                "posting_readings RESTART IDENTITY CASCADE"
             )
         )
     yield database

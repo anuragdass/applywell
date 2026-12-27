@@ -1,8 +1,10 @@
 """What one posting asks of an applicant, as far as its own words prove it."""
 
+from enum import StrEnum
 from typing import Literal, Self
+from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 type RequirementKind = Literal[
     "skill", "experience", "education", "certificate", "language", "eligibility", "other"
@@ -66,3 +68,26 @@ class PostingRequirements(RequirementModel):
     instructions_found: bool
     partly_read: bool
     """Only the headed lists were short enough to read; requirements in other places are missing."""
+
+
+class PostingReadingFailure(StrEnum):
+    TOO_LONG = "too_long"
+    NOT_ENGLISH = "not_english"
+    AI_UNUSABLE = "ai_unusable"
+    INTERRUPTED_TOO_OFTEN = "interrupted_too_often"
+    READING_TIMED_OUT = "reading_timed_out"
+    INTERNAL_ERROR = "internal_error"
+
+
+POSTING_READING_FAILURES: tuple[PostingReadingFailure, ...] = tuple(PostingReadingFailure)
+
+
+class PostingClaim(RequirementModel):
+    """The right to read one text, which other postings may share."""
+
+    posting_id: UUID
+    text_key: str
+    title: str = Field(repr=False)
+    description: str = Field(repr=False)
+    leased_until: AwareDatetime
+    attempt: int = Field(ge=1)
