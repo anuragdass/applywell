@@ -1,11 +1,13 @@
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from itertools import batched
+from types import MappingProxyType
 from uuid import UUID
 
 from sqlalchemy import (
     Float,
     String,
+    Uuid,
     all_,
     any_,
     case,
@@ -18,7 +20,7 @@ from sqlalchemy import (
     update,
     values,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, insert
+from sqlalchemy.dialects.postgresql import ARRAY, distinct_on, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.db.clock import from_now
@@ -34,6 +36,7 @@ from applywell.schemas.job_boards import (
 )
 from applywell.schemas.job_places import JobPlaces
 from applywell.schemas.jobs import FeedFailure, RejectedPosting
+from applywell.schemas.same_job import GroupFounder, StoredPosting
 from applywell.schemas.starter_companies import StarterCompany
 
 _BATCH_SIZE = 500
@@ -188,17 +191,81 @@ async def record_read_failure(session: AsyncSession, read: BoardRead, failure: F
     )
 
 
-async def save_listing(
-    session: AsyncSession, read: BoardRead, listing: ReadListing
-) -> RefreshSummary:
+async def lock_job_board(session: AsyncSession, board_id: UUID) -> JobBoardRecord:
     # The lock makes saves of one board take turns, so what one reads here stays true until commit.
     board = await session.scalar(
-        select(JobBoardRecord)
-        .where(JobBoardRecord.id == read.board.id)
-        .with_for_update(key_share=True)
+        select(JobBoardRecord).where(JobBoardRecord.id == board_id).with_for_update(key_share=True)
     )
     if board is None:
         raise JobBoardNotFoundError("there is no such job board")
+    return board
+
+
+async def read_stored_postings(
+    session: AsyncSession, board_id: UUID, external_ids: Sequence[str]
+) -> tuple[StoredPosting, ...]:
+    """The open postings of a board, and the closed ones among `external_ids`."""
+    listed = literal(list(external_ids), ARRAY(String))
+    result = await session.execute(
+        select(
+            JobPostingRecord.id,
+            JobPostingRecord.external_id,
+            JobPostingRecord.same_job_id,
+            JobPostingRecord.title,
+            JobPostingRecord.experience_minimum_years.label("minimum_years"),
+            func.md5(JobPostingRecord.description).label("description_digest"),
+        ).where(
+            JobPostingRecord.board_id == board_id,
+            or_(
+                JobPostingRecord.closed_at.is_(None),
+                JobPostingRecord.external_id == any_(listed),
+            ),
+        )
+    )
+    return tuple(StoredPosting.model_validate(row) for row in result)
+
+
+async def read_group_founders(
+    session: AsyncSession, board_id: UUID, same_job_ids: Sequence[UUID]
+) -> tuple[GroupFounder, ...]:
+    group = JobPostingRecord.same_job_id
+    result = await session.execute(
+        select(
+            JobPostingRecord.id,
+            JobPostingRecord.external_id,
+            group,
+            JobPostingRecord.title,
+            JobPostingRecord.experience_minimum_years.label("minimum_years"),
+            func.count().over(partition_by=group).label("size"),
+        )
+        .where(
+            JobPostingRecord.board_id == board_id,
+            group == any_(literal(list(same_job_ids), ARRAY(Uuid))),
+        )
+        .ext(distinct_on(group))
+        .order_by(group, JobPostingRecord.id)
+    )
+    return tuple(GroupFounder.model_validate(row) for row in result)
+
+
+async def read_descriptions(session: AsyncSession, posting_ids: Sequence[UUID]) -> dict[UUID, str]:
+    wanted = literal(list(posting_ids), ARRAY(Uuid))
+    result = await session.execute(
+        select(JobPostingRecord.id, JobPostingRecord.description).where(
+            JobPostingRecord.id == any_(wanted)
+        )
+    )
+    return {row.id: row.description for row in result}
+
+
+async def save_listing(
+    session: AsyncSession,
+    read: BoardRead,
+    listing: ReadListing,
+    same_jobs: Mapping[str, UUID] = MappingProxyType({}),
+) -> RefreshSummary:
+    """`same_jobs` holds, by external id, the ids that are to differ from the stored ones."""
+    board = await lock_job_board(session, read.board.id)
     rejected = len(listing.rejected)
     if board.last_succeeded_at is not None and read.started_at <= board.last_succeeded_at:
         return RefreshSummary(rejected=rejected, superseded=True)
@@ -208,6 +275,7 @@ async def save_listing(
         new += saved.new
         changed += saved.changed
         reopened += saved.reopened
+    await _store_same_jobs(session, read, same_jobs)
     closed = await _close_missing(session, read, listing.rejected)
     board.last_succeeded_at = read.started_at
     if board.last_checked_at is None or board.last_checked_at <= read.started_at:
@@ -329,6 +397,30 @@ async def _correct_experience(
             experience_minimum_years=read_now.c.minimum_years,
             experience_evidence=read_now.c.evidence,
         )
+        .execution_options(synchronize_session=False)
+    )
+
+
+async def _store_same_jobs(
+    session: AsyncSession, read: BoardRead, same_jobs: Mapping[str, UUID]
+) -> None:
+    if not same_jobs:
+        return
+    found = (
+        func.unnest(
+            literal(list(same_jobs), ARRAY(String)),
+            literal(list(same_jobs.values()), ARRAY(Uuid)),
+        )
+        .table_valued(column("external_id", String), column("same_job_id", Uuid))
+        .render_derived(name="found")
+    )
+    await session.execute(
+        update(JobPostingRecord)
+        .where(
+            JobPostingRecord.board_id == read.board.id,
+            JobPostingRecord.external_id == found.c.external_id,
+        )
+        .values(same_job_id=found.c.same_job_id)
         .execution_options(synchronize_session=False)
     )
 

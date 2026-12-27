@@ -15,12 +15,12 @@ _DESCRIPTIONS_PER_THREAD_CALL = 10
 
 
 async def read_places_and_experience(listing: BoardListing) -> ReadListing:
-    places = await _read_once_each(
+    places = await read_once_each(
         (posting.locations for posting in listing.postings),
         read_job_places,
         _PLACES_PER_THREAD_CALL,
     )
-    asked = await _read_once_each(
+    asked = await read_once_each(
         ((posting.title, posting.description) for posting in listing.postings),
         _read_experience,
         _DESCRIPTIONS_PER_THREAD_CALL,
@@ -42,7 +42,7 @@ def _read_experience(title_and_description: tuple[str, str]) -> PostingExperienc
     return PostingExperience.from_asked(read_experience_asked(*title_and_description))
 
 
-async def _read_once_each[Key, Reading](
+async def read_once_each[Key, Reading](
     keys: Iterable[Key], read: Callable[[Key], Reading], per_thread_call: int
 ) -> dict[Key, Reading]:
     readings: dict[Key, Reading] = {}

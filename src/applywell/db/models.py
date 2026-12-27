@@ -337,6 +337,7 @@ class JobPostingRecord(Base):
     experience_minimum_years: Mapped[float | None]
     experience_evidence: Mapped[str | None] = mapped_column(String(EVIDENCE_LENGTH))
     url: Mapped[str] = mapped_column(Text)
+    same_job_id: Mapped[UUID] = mapped_column(server_default=func.uuidv7())
     source_published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     source_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
