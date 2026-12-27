@@ -1,0 +1,17 @@
+{% extends "app.html" %}
+{% block title %}Your profile{% endblock %}
+{% block heading %}
+<div class="page-heading">
+  <h1>Your profile</h1>
+  <p class="page-heading__reason">{{ product_name }} uses this to find jobs and to fill in applications. You can change any of it at any time.</p>
+</div>
+{% endblock %}
+{% block content %}
+<div class="stack" hx-ext="sse" sse-connect="/events" sse-close="session-expired">
+  {% include "partials/connection_notice.html" %}
+  {% if saved_words %}{{ ui.notice(saved_words, announce=true) }}{% endif %}
+  <div class="stack" id="profile-parts" hx-get="{{ parts_path }}" hx-trigger="sse:resume, sse:profile, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body" hx-sync="this:replace" hx-disinherit="hx-sync">
+    {% include "partials/profile_parts.html" %}
+  </div>
+</div>
+{% endblock %}

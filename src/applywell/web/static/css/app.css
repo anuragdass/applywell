@@ -252,7 +252,9 @@ body {
 h1,
 h2,
 p,
-ul {
+ul,
+dl,
+dd {
   margin: 0;
   padding: 0;
 }
@@ -1620,6 +1622,44 @@ html:not(.can-upload) .file[data-view="empty"]:not([data-state]) .file__body {
 
 .disclosure[open] > .disclosure__summary .icon {
   transform: rotate(0.5turn);
+}
+
+.profile-part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.profile-part__heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+.answers {
+  display: grid;
+  gap: var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+.answers__one {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-4);
+}
+
+.answers dt {
+  flex: 1 1 var(--width-input);
+  color: var(--color-text-muted);
+  font: var(--type-small);
+}
+
+.answers dd {
+  flex: 1 1 var(--width-wrap);
+  min-width: 0;
 }
 
 .facts {

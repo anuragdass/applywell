@@ -27,6 +27,7 @@ KEYWORDS = frozenset(
         "auto-fit",
         "background-color",
         "balance",
+        "baseline",
         "block",
         "border-box",
         "border-color",

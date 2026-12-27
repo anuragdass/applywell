@@ -24,6 +24,7 @@ from tests.web.test_setup import marked, summary_links
 
 PATH = "/setup/work-eligibility"
 SKIP_PATH = "/setup/work-eligibility/skip"
+CHANGE_PATH = "/profile/work-eligibility"
 QUESTIONS = ("india_authorized", "india_sponsorship", "us_authorized", "us_sponsorship")
 ANSWERS = {
     "us_authorized": "no",
@@ -406,7 +407,7 @@ async def test_the_overview_leads_back_to_what_was_skipped_until_it_is_answered(
     assert "You skipped work permission for India and the United States." in both
     assert "You skipped work permission for India." in one
     for page, ways_back in ((untouched, 0), (both, 1), (one, 1), (answered, 0)):
-        links = [item for item in elements(page) if item.attributes.get("href") == PATH]
+        links = [item for item in elements(page) if item.attributes.get("href") == CHANGE_PATH]
         assert len(links) == ways_back
 
 

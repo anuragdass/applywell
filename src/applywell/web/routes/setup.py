@@ -1,8 +1,10 @@
-from typing import Annotated
+from typing import Annotated, Final
+from uuid import UUID
 
 from fastapi import APIRouter, Form, Request
 from starlette.responses import RedirectResponse, Response
 
+from applywell.db.connection import Database
 from applywell.schemas.profile import (
     JOB_PREFERENCES_KIND,
     BasicsForm,
@@ -15,6 +17,7 @@ from applywell.schemas.profile import (
 from applywell.services.countries import country_names, dialing_codes
 from applywell.services.profile import (
     find_missing_work_eligibility,
+    find_work_eligibility_to_ask,
     read_confirmed_facts,
     read_job_preferences,
     read_work_eligibility_questions,
@@ -31,11 +34,17 @@ from applywell.web.job_preferences_form import (
     check_job_preferences,
     filled_job_preferences_form,
 )
+from applywell.web.journey import (
+    PROFILE_PATH,
+    SETUP_PATH,
+    Journey,
+    journey_of,
+    saying_saved,
+)
 from applywell.web.refused_form import RefusedForm
 from applywell.web.setup_steps import (
     BASICS,
     JOB_PREFERENCES,
-    SETUP_PATH,
     SETUP_STEPS,
     WORK_ELIGIBILITY,
     SetupStep,
@@ -50,22 +59,33 @@ from applywell.web.work_eligibility_form import (
     filled_work_eligibility_form,
 )
 
+SAVED_SO_ASKED: Final = (
+    "Your details are saved. One more thing: say whether you may work where you want to look."
+)
+
 router = APIRouter()
+steps = APIRouter()
 
 
 def step_context(
+    journey: Journey,
     step: SetupStep,
     errors: dict[str, tuple[str, ...]],
     fields: dict[str, object],
-    skip_path: str | None = None,
+    *,
+    can_skip: bool = False,
 ) -> dict[str, object]:
+    place = f"Your setup, step {SETUP_STEPS.index(step) + 1} of {len(SETUP_STEPS)}"
+    changing = journey is Journey.PROFILE
     return {
         **fields,
         "step": step,
-        "step_number": SETUP_STEPS.index(step) + 1,
-        "step_count": len(SETUP_STEPS),
+        "step_path": journey.path_of(step),
+        "place": None if changing else place,
+        "save": "Save" if changing else "Save and continue",
+        "cancel_path": PROFILE_PATH if changing else None,
         "errors": errors,
-        "skip_path": skip_path,
+        "skip_path": journey.skip_path_of(step) if can_skip else None,
     }
 
 
@@ -75,12 +95,12 @@ def step_page(
     errors: dict[str, tuple[str, ...]],
     fields: dict[str, object],
     *,
-    skip_path: str | None = None,
+    can_skip: bool = False,
 ) -> Response:
     return templates.TemplateResponse(
         request,
         step.template,
-        step_context(step, errors, fields, skip_path),
+        step_context(journey_of(request), step, errors, fields, can_skip=can_skip),
         status_code=422 if errors else 200,
     )
 
@@ -107,6 +127,8 @@ def work_eligibility_page(
     questions: WorkEligibilityQuestions,
     form: WorkEligibilityForm,
     refused: RefusedForm | None = None,
+    *,
+    saved_before: bool = False,
 ) -> Response:
     unanswered = [market for market in questions.markets if not questions.answer_for(market)]
     return step_page(
@@ -120,8 +142,9 @@ def work_eligibility_page(
             "places": MARKET_NAMES_IN_A_SENTENCE,
             "later": LATER,
             "later_instead": LATER_INSTEAD,
+            "saved_words": SAVED_SO_ASKED if saved_before else None,
         },
-        skip_path=WORK_ELIGIBILITY.skip_path if unanswered else None,
+        can_skip=bool(unanswered),
     )
 
 
@@ -136,23 +159,31 @@ def job_preferences_page(
         JOB_PREFERENCES,
         refused.errors if refused else {},
         {"form": form, "levels": LEVEL_NAMES, "workplaces": WORKPLACE_NAMES},
-        skip_path=None if saved else JOB_PREFERENCES.skip_path,
+        can_skip=saved is None,
     )
 
 
 @router.get(SETUP_PATH)
 async def continue_setup(context: Context, user: CurrentSession) -> Response:
     step = await next_step(user.account.id, context.database)
-    return RedirectResponse(step.path if step else "/", status_code=303)
+    return RedirectResponse(Journey.SETUP.path_of(step) if step else "/", status_code=303)
 
 
-@router.get(BASICS.path)
+@steps.get(f"/{BASICS.key}")
 async def show_basics(request: Request, context: Context, user: CurrentSession) -> Response:
     facts = await read_confirmed_facts(user.account.id, database=context.database)
     return basics_page(request, user.account.email, filled_form(facts))
 
 
-@router.post(BASICS.path)
+async def path_after_basics(journey: Journey, account_id: UUID, database: Database) -> str:
+    if journey is Journey.PROFILE:
+        asked = await find_work_eligibility_to_ask(account_id, database=database)
+        if asked.markets:
+            return saying_saved(journey.path_of(WORK_ELIGIBILITY), BASICS)
+    return journey.path_after_saving(BASICS)
+
+
+@steps.post(f"/{BASICS.key}")
 async def submit_basics(
     request: Request,
     context: Context,
@@ -163,20 +194,27 @@ async def submit_basics(
     if isinstance(checked, RefusedForm):
         return basics_page(request, user.account.email, form, checked)
     await save_basics(user.account.id, checked, database=context.database)
-    return RedirectResponse(SETUP_PATH, status_code=303)
+    return RedirectResponse(
+        await path_after_basics(journey_of(request), user.account.id, context.database),
+        status_code=303,
+    )
 
 
-@router.get(WORK_ELIGIBILITY.path)
+@steps.get(f"/{WORK_ELIGIBILITY.key}")
 async def show_work_eligibility(
-    request: Request, context: Context, user: CurrentSession
+    request: Request,
+    context: Context,
+    user: CurrentSession,
+    saved: str | None = None,
 ) -> Response:
     questions = await read_work_eligibility_questions(user.account.id, database=context.database)
     if not questions.markets:
-        return RedirectResponse(SETUP_PATH, status_code=303)
-    return work_eligibility_page(request, questions, filled_work_eligibility_form(questions))
+        return RedirectResponse(journey_of(request), status_code=303)
+    form = filled_work_eligibility_form(questions)
+    return work_eligibility_page(request, questions, form, saved_before=saved == BASICS.key)
 
 
-@router.post(WORK_ELIGIBILITY.path)
+@steps.post(f"/{WORK_ELIGIBILITY.key}")
 async def submit_work_eligibility(
     request: Request,
     context: Context,
@@ -190,10 +228,12 @@ async def submit_work_eligibility(
     await save_work_eligibility(
         user.account.id, checked.answers, skipped=checked.later, database=context.database
     )
-    return RedirectResponse(SETUP_PATH, status_code=303)
+    return RedirectResponse(
+        journey_of(request).path_after_saving(WORK_ELIGIBILITY), status_code=303
+    )
 
 
-@router.post(WORK_ELIGIBILITY.skip_path)
+@router.post(f"{SETUP_PATH}/{WORK_ELIGIBILITY.key}/skip")
 async def skip_work_eligibility(context: Context, user: CurrentSession) -> Response:
     missing = await find_missing_work_eligibility(user.account.id, database=context.database)
     kinds = {work_eligibility_kind(market) for market in missing.missing}
@@ -201,7 +241,7 @@ async def skip_work_eligibility(context: Context, user: CurrentSession) -> Respo
     return RedirectResponse(SETUP_PATH, status_code=303)
 
 
-@router.get(JOB_PREFERENCES.path)
+@steps.get(f"/{JOB_PREFERENCES.key}")
 async def show_job_preferences(
     request: Request, context: Context, user: CurrentSession
 ) -> Response:
@@ -209,7 +249,7 @@ async def show_job_preferences(
     return job_preferences_page(request, saved, filled_job_preferences_form(saved))
 
 
-@router.post(JOB_PREFERENCES.path)
+@steps.post(f"/{JOB_PREFERENCES.key}")
 async def submit_job_preferences(
     request: Request,
     context: Context,
@@ -221,10 +261,10 @@ async def submit_job_preferences(
         saved = await read_job_preferences(user.account.id, database=context.database)
         return job_preferences_page(request, saved, form, checked)
     await save_job_preferences(user.account.id, checked, database=context.database)
-    return RedirectResponse(SETUP_PATH, status_code=303)
+    return RedirectResponse(journey_of(request).path_after_saving(JOB_PREFERENCES), status_code=303)
 
 
-@router.post(JOB_PREFERENCES.skip_path)
+@router.post(f"{SETUP_PATH}/{JOB_PREFERENCES.key}/skip")
 async def skip_job_preferences(context: Context, user: CurrentSession) -> Response:
     await skip_questions(user.account.id, {JOB_PREFERENCES_KIND}, database=context.database)
     return RedirectResponse(SETUP_PATH, status_code=303)

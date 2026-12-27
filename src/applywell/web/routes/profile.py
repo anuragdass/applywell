@@ -1,0 +1,57 @@
+from typing import Final
+from uuid import UUID
+
+from fastapi import APIRouter, Request
+from starlette.responses import Response
+
+from applywell.db.connection import Database
+from applywell.services.career_facts import count_facts
+from applywell.services.profile import read_confirmed_facts, read_work_eligibility_questions
+from applywell.services.resumes import find_resume
+from applywell.web.dependencies import Context, CurrentSession
+from applywell.web.journey import PROFILE_PATH
+from applywell.web.profile_view import ProfilePart, profile_parts
+from applywell.web.routes.check import CHECK_PATH
+from applywell.web.setup_steps import BASICS, JOB_PREFERENCES, RESUME, WORK_ELIGIBILITY
+from applywell.web.templating import templates
+
+PARTS_PATH: Final = f"{PROFILE_PATH}/parts"
+SAVED_WORDS: Final = {
+    BASICS.key: "Your details are saved.",
+    RESUME.key: "Your resume is saved.",
+    WORK_ELIGIBILITY.key: "Your work permission is saved.",
+    JOB_PREFERENCES.key: "The jobs you want are saved.",
+}
+
+router = APIRouter()
+
+
+async def read_parts(account_id: UUID, database: Database) -> tuple[ProfilePart, ...]:
+    return profile_parts(
+        await read_confirmed_facts(account_id, database=database),
+        await find_resume(account_id, database=database),
+        await read_work_eligibility_questions(account_id, database=database),
+        await count_facts(account_id, database=database),
+        CHECK_PATH,
+    )
+
+
+@router.get(PROFILE_PATH)
+async def show_profile(
+    request: Request, context: Context, user: CurrentSession, saved: str | None = None
+) -> Response:
+    return templates.TemplateResponse(
+        request,
+        "profile.html",
+        {
+            "parts": await read_parts(user.account.id, context.database),
+            "parts_path": PARTS_PATH,
+            "saved_words": SAVED_WORDS.get(saved) if saved else None,
+        },
+    )
+
+
+@router.get(PARTS_PATH)
+async def show_profile_parts(request: Request, context: Context, user: CurrentSession) -> Response:
+    parts = await read_parts(user.account.id, context.database)
+    return templates.TemplateResponse(request, "partials/profile_parts.html", {"parts": parts})

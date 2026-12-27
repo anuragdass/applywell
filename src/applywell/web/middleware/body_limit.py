@@ -87,9 +87,21 @@ class PathLimit:
     max_bytes: int
 
 
+@dataclass(frozen=True)
+class UploadLimit:
+    """One limit, and one count of uploads in hand, for every path that takes the file."""
+
+    paths: frozenset[str]
+    max_bytes: int
+
+
 class BodyLimitMiddleware:
     def __init__(
-        self, app: ASGIApp, max_body_bytes: int, upload: PathLimit, long_forms: Sequence[PathLimit]
+        self,
+        app: ASGIApp,
+        max_body_bytes: int,
+        upload: UploadLimit,
+        long_forms: Sequence[PathLimit],
     ) -> None:
         self.app = app
         self.limited = RequestBodyLimitMiddleware(app, max_body_size=max_body_bytes)
@@ -105,7 +117,7 @@ class BodyLimitMiddleware:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         posted_to = scope["path"] if scope["type"] == "http" and scope["method"] == "POST" else None
-        if posted_to == self.upload.path:
+        if posted_to in self.upload.paths:
             await self.take_upload(scope, receive, send)
         else:
             await self.limit_for(posted_to)(scope, receive, send)

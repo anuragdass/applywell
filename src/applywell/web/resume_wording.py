@@ -46,6 +46,7 @@ class SendWords:
 
 
 FIRST_FILE = SendWords("Resume", "Send and continue", "primary")
+ADDED_FILE = SendWords("Resume", "Send", "primary")
 NEW_FILE = SendWords("New resume", "Send new resume", "secondary")
 
 STATE_SENTENCES: dict[ResumeState, str] = {

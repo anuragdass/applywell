@@ -32,9 +32,11 @@ from applywell.web.dependencies import (
     require_user_session,
 )
 from applywell.web.file_rules import RESUME_FILE, shown_size
+from applywell.web.journey import SETUP_PATH, Journey, journey_of
 from applywell.web.middleware.access import find_session, sign_in_required
 from applywell.web.middleware.body_limit import UploadRefusedError
 from applywell.web.resume_wording import (
+    ADDED_FILE,
     FIRST_FILE,
     NEW_FILE,
     NO_FILE,
@@ -54,16 +56,14 @@ from applywell.web.resume_wording import (
 )
 from applywell.web.routes.check import resume_profile_link
 from applywell.web.routes.setup import step_context
-from applywell.web.setup_steps import RESUME, SETUP_PATH
+from applywell.web.setup_steps import RESUME
 from applywell.web.templating import templates
 
 logger = logging.getLogger(__name__)
 
 FORM_TEMPLATE = "partials/resume_form.html"
 UPDATE_TEMPLATE = "partials/resume_update.html"
-REMOVE_PATH = f"{RESUME.path}/remove"
-STORED_PATH = f"{RESUME.path}/stored"
-READ_AGAIN_PATH = f"{RESUME.path}/read-again"
+RESUME_ROUTE = f"/{RESUME.key}"
 
 
 class PageNotice(StrEnum):
@@ -101,23 +101,23 @@ class Notice:
     of_stored: bool | None = None
 
 
-def panel_fields(stored: ResumeSummary | None) -> dict[str, object]:
+def panel_fields(journey: Journey, stored: ResumeSummary | None) -> dict[str, object]:
+    path = journey.path_of(RESUME)
+    in_setup = journey is Journey.SETUP
+    first_file = FIRST_FILE if in_setup else ADDED_FILE
     return {
         "stored": stored,
         "size": shown_size(stored.size_bytes) if stored else None,
         "status": state_sentence(stored) if stored else None,
-        "remove_path": REMOVE_PATH,
-        "continue_path": SETUP_PATH,
-        "stored_path": STORED_PATH,
-        "read_again_path": READ_AGAIN_PATH,
+        "remove_path": f"{path}/remove",
+        "continue_path": journey,
+        "continue_words": "Continue" if in_setup else "Back to your profile",
+        "stored_path": f"{path}/stored",
+        "read_again_path": f"{path}/read-again",
         "read_again": READ_AGAIN,
         "read_again_says": READ_AGAIN_SAYS,
-        "send": NEW_FILE if stored else FIRST_FILE,
+        "send": NEW_FILE if stored else first_file,
     }
-
-
-def skip_path_for(stored: ResumeSummary | None) -> str | None:
-    return None if stored else RESUME.skip_path
 
 
 async def resume_page(
@@ -127,10 +127,11 @@ async def resume_page(
     refused: Refused | None = None,
     notice: Notice | None = None,
 ) -> Response:
+    journey = journey_of(request)
     stored = await find_resume(account_id, database=context.database)
     replaces_only_the_form = refused is not None and "hx-request" in request.headers
     fields: dict[str, object] = {
-        **panel_fields(stored),
+        **panel_fields(journey, stored),
         "profile_link": await resume_profile_link(account_id, stored, context.database),
         "notice": notice.message
         if notice and notice.of_stored in (None, stored is not None)
@@ -145,14 +146,14 @@ async def resume_page(
     return templates.TemplateResponse(
         request,
         FORM_TEMPLATE if replaces_only_the_form else RESUME.template,
-        step_context(RESUME, errors, fields, skip_path_for(stored)),
+        step_context(journey, RESUME, errors, fields, can_skip=stored is None),
         status_code=answered.status_code if answered else HTTPStatus.OK,
         headers=retarget if replaces_only_the_form else None,
     )
 
 
-def notice_path(notice: PageNotice) -> str:
-    return f"{RESUME.path}?notice={notice}"
+def notice_path(journey: Journey, notice: PageNotice) -> str:
+    return f"{journey.path_of(RESUME)}?notice={notice}"
 
 
 def ask_to_wait(response: Response, seconds: float) -> None:
@@ -188,10 +189,11 @@ async def refused_page(request: Request, refused: Refused) -> Response:
 
 
 router = APIRouter()
+steps = APIRouter()
 uploads = APIRouter(route_class=UploadRoute)
 
 
-@router.get(RESUME.path)
+@steps.get(RESUME_ROUTE)
 async def show_resume(
     request: Request, context: Context, user: CurrentSession, notice: PageNotice | None = None
 ) -> Response:
@@ -201,10 +203,14 @@ async def show_resume(
     return await resume_page(request, context, user.account.id, notice=said)
 
 
-@router.get(STORED_PATH)
+@steps.get(f"{RESUME_ROUTE}/stored")
 async def show_stored_resume(
-    request: Request, context: Context, user: CurrentSession, shown: bool
+    request: Request,
+    context: Context,
+    user: CurrentSession,
+    shown: bool,
 ) -> Response:
+    journey = journey_of(request)
     stored = await find_resume(user.account.id, database=context.database)
     changed = shown != (stored is not None)
     if changed:
@@ -214,17 +220,17 @@ async def show_stored_resume(
     else:
         headers = {"HX-Reswap": "none"}
     fields = {
-        **panel_fields(stored),
+        **panel_fields(journey, stored),
         "profile_link": await resume_profile_link(user.account.id, stored, context.database),
         "changed": changed,
-        "skip_path": skip_path_for(stored),
+        "skip_path": None if stored else journey.skip_path_of(RESUME),
     }
     return templates.TemplateResponse(
         request, UPDATE_TEMPLATE, {**fields, "step": RESUME}, headers=headers
     )
 
 
-@uploads.post(RESUME.path, form_limits={"max_files": 4, "max_fields": 4, "max_part_size": 1024})
+@uploads.post(RESUME_ROUTE, form_limits={"max_files": 4, "max_fields": 4, "max_part_size": 1024})
 async def submit_resume(
     request: Request,
     context: Context,
@@ -249,27 +255,32 @@ async def submit_resume(
     except ResumeTextError as error:
         refused = Refused(failure_sentence(error.problem), name)
         return await resume_page(request, context, account_id, refused)
+    saved_path = journey_of(request).path_after_saving(RESUME)
     if "hx-request" in request.headers:
-        return Response(status_code=204, headers={"HX-Redirect": SETUP_PATH})
-    return RedirectResponse(SETUP_PATH, status_code=303)
+        return Response(status_code=204, headers={"HX-Redirect": saved_path})
+    return RedirectResponse(saved_path, status_code=303)
 
 
-@router.post(RESUME.skip_path)
+@router.post(f"{SETUP_PATH}{RESUME_ROUTE}/skip")
 async def skip_resume(context: Context, user: CurrentSession) -> Response:
     await skip_resume_unless_stored(user.account.id, database=context.database)
     return RedirectResponse(SETUP_PATH, status_code=303)
 
 
-@router.post(REMOVE_PATH)
+@steps.post(f"{RESUME_ROUTE}/remove")
 async def delete_resume(
-    user: CurrentSession, session: DatabaseSession, resume_id: Annotated[UUID, Form()]
+    request: Request,
+    user: CurrentSession,
+    session: DatabaseSession,
+    resume_id: Annotated[UUID, Form()],
 ) -> Response:
+    journey = journey_of(request)
     removed = await remove_resume(session, user.account.id, resume_id)
-    path = RESUME.path if removed else notice_path(PageNotice.NOT_REMOVED)
+    path = journey.path_of(RESUME) if removed else notice_path(journey, PageNotice.NOT_REMOVED)
     return RedirectResponse(path, status_code=303)
 
 
-@router.post(READ_AGAIN_PATH)
+@steps.post(f"{RESUME_ROUTE}/read-again")
 async def ask_to_read_again(
     request: Request,
     context: Context,
@@ -292,4 +303,6 @@ async def ask_to_read_again(
         return await resume_page(request, context, account_id, notice=uncounted)
     outcome = await read_resume_again(account_id, resume_id, uploaded_at, database=context.database)
     notice = READ_AGAIN_NOTICES.get(outcome)
-    return RedirectResponse(notice_path(notice) if notice else RESUME.path, status_code=303)
+    journey = journey_of(request)
+    path = notice_path(journey, notice) if notice else journey.path_of(RESUME)
+    return RedirectResponse(path, status_code=303)

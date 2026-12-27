@@ -8,10 +8,11 @@ import httpx2
 
 from applywell.schemas.stored_resumes import ResumeSummary
 from applywell.services.resumes import find_resume
+from applywell.web.journey import Journey
 from applywell.web.setup_steps import RESUME
 from tests.web.conftest import EMAIL, RunningApp
 
-PATH = RESUME.path
+PATH = Journey.SETUP.path_of(RESUME)
 BOUNDARY = "invented-boundary"
 CONTENT_TYPE = f"multipart/form-data; boundary={BOUNDARY}"
 PDF = b"%PDF-1.7\ninvented resume of Meera Inventedson"

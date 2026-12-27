@@ -49,6 +49,7 @@ from applywell.web.check_wording import (
     summary_heading,
 )
 from applywell.web.dependencies import Context, CurrentSession
+from applywell.web.journey import Journey
 from applywell.web.resume_wording import state_sentence
 from applywell.web.setup_steps import RESUME
 from applywell.web.templating import templates
@@ -201,7 +202,7 @@ def news_fields(read: Read, shown_seen: str) -> dict[str, object]:
         ),
         "changed_words": CHANGED if page.seen != shown_seen else None,
         "check_path": CHECK_PATH,
-        "resume_path": RESUME.path,
+        "resume_path": Journey.PROFILE.path_of(RESUME),
     }
 
 

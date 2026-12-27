@@ -14,7 +14,8 @@ from applywell.services.open_jobs import InvalidCursorError, read_job, read_open
 from applywell.web.dependencies import Context, CurrentSession
 from applywell.web.errors import error_response
 from applywell.web.job_cards import JobCard, JobList, OtherPlace, PublishedDay
-from applywell.web.setup_steps import JOB_PREFERENCES, SETUP_PATH
+from applywell.web.journey import SETUP_PATH, Journey
+from applywell.web.setup_steps import JOB_PREFERENCES
 from applywell.web.templating import templates
 
 JOBS_PATH: Final = "/jobs"
@@ -117,7 +118,7 @@ async def show_jobs(
         {
             "list": jobs,
             "page": page,
-            "preferences_step": JOB_PREFERENCES,
+            "preferences_path": Journey.PROFILE.path_of(JOB_PREFERENCES),
             "matching_path": list_path("matching"),
             "all_jobs_path": list_path("all"),
         },

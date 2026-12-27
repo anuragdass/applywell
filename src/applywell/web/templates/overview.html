@@ -4,11 +4,11 @@
 {% block content %}
 <div class="stack" hx-ext="sse" sse-connect="/events" sse-close="session-expired">
   {% include "partials/connection_notice.html" %}
-  {% if unfinished_step %}
+  {% if unfinished_path %}
   <section class="panel stack" aria-labelledby="setup-heading">
     <h2 id="setup-heading">Tell {{ product_name }} who you are</h2>
     <p class="muted">It needs your name, where you live, your phone number and where to look before it can apply for jobs.</p>
-    {{ ui.button("Add your details", href=unfinished_step.path) }}
+    {{ ui.button("Add your details", href=unfinished_path) }}
   </section>
   {% endif %}
   <section class="panel" id="agent-status" aria-label="Agent status" aria-live="polite" data-redrawn-after-answers
@@ -16,15 +16,15 @@
     hx-trigger="sse:state, sse:worker, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body, redraw">
     {% include "partials/agent_status.html" %}
   </section>
-  <div id="overview-profile" hx-get="{{ profile_path }}" hx-trigger="sse:resume, sse:profile, sse:refresh, htmx:sseOpen from:body" hx-sync="this:replace" hx-disinherit="hx-sync">{% include "partials/overview_profile.html" %}</div>
-  {% if missing_resume_step %}
-  <p class="muted">{{ product_name }} does not have your resume yet. {{ ui.link("Add your resume", missing_resume_step.path, icon_name="arrow-right") }}</p>
+  <div id="overview-profile" hx-get="{{ profile_link_path }}" hx-trigger="sse:resume, sse:profile, sse:refresh, htmx:sseOpen from:body" hx-sync="this:replace" hx-disinherit="hx-sync">{% include "partials/overview_profile.html" %}</div>
+  {% if missing_resume_path %}
+  <p class="muted">{{ product_name }} does not have your resume yet. {{ ui.link("Add your resume", missing_resume_path, icon_name="arrow-right") }}</p>
   {% endif %}
-  {% if skipped_places and not unfinished_step %}
-  <p class="muted">You skipped work permission for {{ skipped_places|join(" and ") }}. {{ ui.link("Answer now", skipped_step.path, icon_name="arrow-right") }}</p>
+  {% if skipped_places and not unfinished_path %}
+  <p class="muted">You skipped work permission for {{ skipped_places|join(" and ") }}. {{ ui.link("Answer now", skipped_path, icon_name="arrow-right") }}</p>
   {% endif %}
-  {% if missing_preferences_step %}
-  <p class="muted">{{ product_name }} does not know which jobs to look for yet. {{ ui.link("Add your job preferences", missing_preferences_step.path, icon_name="arrow-right") }}</p>
+  {% if missing_preferences_path %}
+  <p class="muted">{{ product_name }} does not know which jobs to look for yet. {{ ui.link("Add your job preferences", missing_preferences_path, icon_name="arrow-right") }}</p>
   {% endif %}
   <section aria-labelledby="applications-heading">
     <h2 class="section-title" id="applications-heading">Applications</h2>
