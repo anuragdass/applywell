@@ -9,7 +9,7 @@ from typing import Final
 
 from applywell.schemas.application_answers import NotForTheModel, PersonOnlyTopics
 from applywell.schemas.application_forms import Question, SectionKind
-from applywell.services.application_answers.wording import plain_words
+from applywell.services.application_answers.wording import names_company, plain_words
 
 _SECTION_TOPICS: Final[Mapping[SectionKind, NotForTheModel]] = {
     "compliance": "identity",
@@ -30,8 +30,8 @@ def topic_for_the_person(question: Question, company: str | None) -> NotForTheMo
 
 def _is_about_dealings(label: str, company: str | None) -> bool:
     asked = plain_words(label)
-    names = filter(None, (plain_words(company or ""), "our company", "us"))
-    return any(re.search(rf"\b{re.escape(name)}\b", asked) for name in names) and bool(
+    names = (company, "our company", "us")
+    return any(names_company(asked, name) for name in names) and bool(
         _any_of(_listed().dealings_with_the_employer).search(asked)
     )
 

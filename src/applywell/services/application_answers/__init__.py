@@ -1,6 +1,11 @@
 from applywell.services.application_answers.applicant import Applicant
 from applywell.services.application_answers.by_code import answer_by_code
 from applywell.services.application_answers.by_model import answer_by_model
+from applywell.services.application_answers.given_before import (
+    answer_to_keep,
+    question_key,
+    recall_given,
+)
 from applywell.services.application_answers.settling import (
     keep_settled,
     leave_the_rest,
@@ -15,9 +20,12 @@ __all__ = [
     "JobAsked",
     "answer_by_code",
     "answer_by_model",
+    "answer_to_keep",
     "keep_settled",
     "leave_the_rest",
+    "question_key",
     "questions_for_the_model",
+    "recall_given",
     "state_of",
     "with_facts_keys",
 ]

@@ -55,6 +55,10 @@ def asks_for_the_resume(question: Question) -> bool:
     return question.kind == "file" and question.id == "resume"
 
 
+def takes_text_instead(question: Question) -> bool:
+    return any(field.kind == "long_text" for field in question.alternatives)
+
+
 def is_only_copied(question: Question) -> bool:
     """Whether the question asks for something the profile either states or does not."""
     return question.id in _STANDARD_FIELDS or plain_words(question.label) in _LINK_LABELS
