@@ -49,7 +49,7 @@ async def read_skill_searches(
         for meaning in vocabulary.meanings(name):
             skill = wanted.setdefault(meaning.skill, _Wanted())
             skill.names[name] = None
-            skill.spellings.update(dict.fromkeys(meaning.skill))
+            skill.spellings.update(dict.fromkeys((*meaning.skill, *meaning.said)))
             skill.clear = skill.clear or any(map(vocabulary.is_unmistakable, meaning.said))
     return tuple(_search(skill, vocabulary, rules) for skill in wanted.values())
 
@@ -89,7 +89,8 @@ async def _read_vocabulary(
     groups = tuple(group.spellings for group in (*equal_spellings().group, *table.group))
     around = shapes_around(table.general, table.vendors)
     read_in_names = chain.from_iterable(texts_read_in(name, around) for name in names)
-    texts = tuple(dict.fromkeys(chain(read_in_names, table.known, table.ordinary, *groups)))
+    listed = chain(table.known, table.ordinary, table.headings, table.titles, table.wording.joined)
+    texts = tuple(dict.fromkeys(chain(read_in_names, listed, *groups)))
     words = dict(zip(texts, await read_search_words(session, texts), strict=True))
     group_of: dict[WordSet, Skill] = {}
     for spellings in groups:
@@ -104,4 +105,7 @@ async def _read_vocabulary(
         | frozenset(chain.from_iterable(words[it] for it in table.ordinary)),
         listed=frozenset(rules.listed),
         unprovable=rules.unprovable,
+        headings=frozenset(words[it] for it in table.headings),
+        titles=frozenset(words[it] for it in table.titles),
+        joining=frozenset(words[it] for it in table.wording.joined),
     )

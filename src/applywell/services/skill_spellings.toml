@@ -47,6 +47,28 @@ general = [
 # Companies whose name a resume puts before a product's own.
 vendors = ["amazon", "apache", "aws", "google", "microsoft"]
 
+# What may end a label such as "Soft skills" or "Familiar with": words for a kind of thing, and
+# phrases postings use about themselves. What is left is the skill only if it names one.
+headings = [
+    "additional information", "application", "area", "as", "certification", "cloud service",
+    "competency", "concept", "coursework", "database", "environment", "experience", "expertise",
+    "framework", "hour", "in", "include", "including", "interest", "knowledge", "language",
+    "library", "method", "methodology", "of", "on", "other", "platform", "practice",
+    "professional development", "proficiency", "provider", "relevant", "skill", "software",
+    "spoken", "stack", "strength", "suite", "system", "technical", "technique", "technology", "to",
+    "tool", "using", "with",
+]
+
+# Resume headings and levels that postings hold as words of their own. Only the whole of what
+# details are written about is one: "Special education" is no title.
+titles = [
+    "additional", "advanced", "basic", "computer", "core", "duties and responsibilities",
+    "education", "employment history", "general", "key", "key responsibilities", "level",
+    "licensure", "other information", "products and services", "professional qualification",
+    "professional training", "qualification", "relevant training", "strong",
+    "training and development",
+]
+
 # What a posting writes before a skill it asks for, each followed by `linking` with or without
 # "the". Read for a `repeated` word, and for an employer's own name, which also takes
 # `asking_employer`: "experience on" alone mostly praises what a company offers.
