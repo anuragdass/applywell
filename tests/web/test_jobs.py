@@ -4,6 +4,7 @@ import httpx2
 import pytest
 from sqlalchemy import func, update
 
+from applywell.db import skill_matches
 from applywell.db.connection import Database
 from applywell.db.models import JobPostingRecord
 from applywell.schemas.career import Job as WorkedJob
@@ -219,6 +220,7 @@ async def test_a_person_with_skills_is_told_what_decides_and_what_is_left_out(
     assert "or that name two or more of your less common skills" in first
     assert "The best fits come first." in first
     assert "1 job is left out because it asks for over a year more experience" in first
+    assert "Jobs that fit your skills are still being looked up." in first
     assert "Show more jobs" in first
     assert "the best 2 of 3" in first
     assert "Back to the best fits" in second
@@ -248,6 +250,32 @@ async def test_without_skills_the_jobs_are_newest_first_and_those_left_out_are_c
     assert "the newest 2 of 3" in first
     assert "Show older jobs" in first
     assert "best" not in first
+
+
+async def test_an_empty_list_never_says_nothing_fits_while_the_skills_are_looked_up(
+    app: RunningApp, database: Database
+) -> None:
+    await app.complete_setup()
+    account_id = await app.create_account()
+    skills = [Skill(name="wound care"), Skill(name="motor controls")]
+    await add_facts(account_id, skills, since=None, database=database)
+    async with app.signed_in_client() as (client, _):
+        looking = (await client.get("/jobs")).text
+        async with database.unit_of_work() as session:
+            claim = await skill_matches.claim_skill_matching(session, account_id, 60)
+        assert claim is not None
+        async with database.unit_of_work() as session:
+            await skill_matches.record_skill_matching_failure(session, claim)
+        failed = (await client.get("/jobs")).text
+
+    assert "Jobs that fit your skills are still being looked up" in looking
+    assert "No jobs that fit you" not in looking
+    assert "did not finish" not in looking
+    assert "The search by your skills did not finish" in failed
+    assert "still being looked up" not in failed
+    assert "No jobs that fit you" not in failed
+    for page in (looking, failed):
+        assert "/jobs?show=all" in links(page)
 
 
 async def test_an_empty_list_says_to_look_again_later(app: RunningApp, database: Database) -> None:

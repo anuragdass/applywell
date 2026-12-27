@@ -162,6 +162,7 @@ async def test_a_listed_job_carries_what_a_card_shows(
         view="all",
         preferences_saved=False,
         by_skills=False,
+        skill_search="up_to_date",
         companies_avoided=False,
     )
 
@@ -188,6 +189,7 @@ def nothing_to_show() -> OpenJobsPage:
         view="all",
         preferences_saved=False,
         by_skills=False,
+        skill_search="up_to_date",
         companies_avoided=False,
     )
 

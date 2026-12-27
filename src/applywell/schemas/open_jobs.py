@@ -9,6 +9,7 @@ from applywell.schemas.jobs import FeedMoment, HttpsUrl, Workplace
 from applywell.schemas.profile import Market
 
 type JobView = Literal["matching", "all"]
+type SkillSearchState = Literal["looking_up", "failed", "up_to_date"]
 type WordSet = tuple[str, ...]
 
 
@@ -138,6 +139,7 @@ class OpenJobsPage(BaseModel):
     total: int = Field(ge=0)
     left_out_for_years: int = Field(ge=0)
     by_skills: bool
+    skill_search: SkillSearchState
     next_cursor: str | None
     view: JobView
     preferences_saved: bool

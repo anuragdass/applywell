@@ -130,6 +130,7 @@ class AccountSkills(BaseModel):
     left_out: int = Field(default=0, ge=0)
     matched_at: AwareDatetime | None = None
     failed_at: AwareDatetime | None = None
+    scheduled: bool = False
 
 
 class SkillMatchingClaim(BaseModel):

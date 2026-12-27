@@ -16,6 +16,9 @@
     {%- if page.left_out_for_years == 1 %} 1 job is left out because it asks for over a year more experience than you have.
     {%- elif page.left_out_for_years %} {{ page.left_out_for_years }} jobs are left out because they ask for over a year more experience than you have.
     {%- endif %}
+    {%- if list.total and page.skill_search == "looking_up" %} Jobs that fit your skills are still being looked up.
+    {%- elif list.total and page.skill_search == "failed" %} The last search by your skills did not finish, so some jobs may be missing. It is tried again when your skills or the open jobs change.
+    {%- endif %}
     {%- if page.companies_avoided %} Companies you asked to avoid are left out.{% endif %}
     {%- if page.preferences_saved %} Level, workplace and city are not used yet.{% endif -%}
   </p>
@@ -31,8 +34,15 @@
   {% endif %}
 </div>
 {% if page.view == "matching" %}
+{% if page.skill_search == "looking_up" %}
+  {% set empty_title, empty_text = "Jobs that fit your skills are still being looked up", "Open this page again shortly, or look at all open jobs in your countries meanwhile." %}
+{% elif page.skill_search == "failed" %}
+  {% set empty_title, empty_text = "The search by your skills did not finish", "It is tried again when your skills or the open jobs change. Meanwhile, look at all open jobs in your countries." %}
+{% else %}
+  {% set empty_title, empty_text = "No jobs that fit you are waiting", "Look at all open jobs in your countries, or change which jobs you want." %}
+{% endif %}
 {% call jobs.job_list(list, session_csrf_token) %}
-  {% call ui.empty_state("inbox", "No jobs that fit you are waiting", "Look at all open jobs in your countries, or change which jobs you want.") %}
+  {% call ui.empty_state("inbox", empty_title, empty_text) %}
     {% call ui.button_row() %}
       {{ ui.button("Show all open jobs", href=all_jobs_path) }}
       {{ ui.button(change_label, variant="secondary", href=preferences_step.path) }}

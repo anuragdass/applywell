@@ -7,17 +7,19 @@ import pytest
 from sqlalchemy import delete
 
 from applywell.config import Settings
+from applywell.db import skill_matches
 from applywell.db.connection import Database
 from applywell.db.models import AccountRecord
 from applywell.schemas.career import Job as WorkedJob
 from applywell.schemas.career import Skill
-from applywell.schemas.open_jobs import JobView, OpenJobsPage, ShownJob
+from applywell.schemas.open_jobs import JobView, OpenJobsPage, ShownJob, SkillSearchState
 from applywell.schemas.profile import JobPreferences
 from applywell.schemas.resume_facts import PartialDate
 from applywell.services import job_fit, open_jobs
 from applywell.services.open_jobs import InvalidCursorError, read_open_jobs
 from applywell.services.profile import (
     add_facts,
+    confirm_fact,
     remove_fact,
     save_job_preferences,
     save_user_fact,
@@ -131,7 +133,7 @@ async def test_a_job_of_another_title_is_listed_when_it_names_two_rare_skills(
         (role, True, frozenset()),
         (other_title, False, frozenset(ids)),
     ]
-    assert (page.total, page.by_skills) == (2, True)
+    assert (page.total, page.by_skills, page.skill_search) == (2, True, "up_to_date")
 
 
 async def test_a_skill_that_many_postings_name_proves_nothing(
@@ -314,7 +316,7 @@ async def test_without_skills_the_list_holds_the_roles_newest_first(
     page = await listed(database, person)
 
     assert [shown.job.published_at for shown in page.jobs] == [days_before(2), days_before(9)]
-    assert not page.by_skills
+    assert (page.by_skills, page.skill_search) == (False, "up_to_date")
 
 
 async def test_one_skill_alone_adds_no_job(
@@ -341,6 +343,97 @@ async def test_a_removed_skill_stops_counting_before_the_next_matching(
     assert (await listed(database, person)).jobs == ()
 
 
+async def search_state(database: Database, account_id: UUID) -> SkillSearchState:
+    return (await listed(database, account_id)).skill_search
+
+
+async def refresh_postings(database: Database) -> None:
+    async with database.unit_of_work() as session:
+        await skill_matches.mark_postings_changed(session, 0)
+
+
+async def give_up_matching(database: Database, account_id: UUID) -> None:
+    async with database.unit_of_work() as session:
+        claim = await skill_matches.claim_skill_matching(session, account_id, 60)
+    assert claim is not None
+    async with database.unit_of_work() as session:
+        await skill_matches.record_skill_matching_failure(session, claim)
+
+
+async def test_skills_added_after_a_matching_without_any_are_being_looked_up(
+    database: Database, settings: Settings, person: UUID, board_id: UUID
+) -> None:
+    await add_job(database, board_id, "By skills", naming("wound care, motor controls"))
+    await run_due(database, settings)
+    await wants(database, person, "Gardener")
+
+    await has_skills(database, person, "wound care", "motor controls")
+
+    waiting = await listed(database, person)
+    assert (waiting.total, waiting.skill_search) == (0, "looking_up")
+    await run_due(database, settings)
+    found = await listed(database, person)
+    assert (titles(found), found.skill_search) == (["By skills"], "up_to_date")
+
+
+async def test_only_a_skill_that_is_new_to_the_matching_is_being_looked_up(
+    database: Database, settings: Settings, person: UUID, board_id: UUID
+) -> None:
+    first, second = await has_skills(database, person, "wound care", "motor controls")
+    assert await search_state(database, person) == "looking_up"
+    await run_due(database, settings)
+    assert await search_state(database, person) == "up_to_date"
+
+    await has_skills(database, person, "conduit bending")
+    assert await search_state(database, person) == "looking_up"
+    await run_due(database, settings)
+
+    await confirm_fact(person, first, correction=Skill(name="general ledger"), database=database)
+    assert await search_state(database, person) == "looking_up"
+    await run_due(database, settings)
+
+    await remove_fact(person, second, database=database)
+    assert await search_state(database, person) == "up_to_date"
+
+
+async def test_a_refresh_of_the_postings_alone_is_no_search_that_is_waited_for(
+    database: Database, settings: Settings, person: UUID, board_id: UUID
+) -> None:
+    await has_skills(database, person, "wound care", "motor controls")
+    await run_due(database, settings)
+
+    await refresh_postings(database)
+
+    assert await search_state(database, person) == "up_to_date"
+
+
+async def test_a_search_that_was_given_up_is_said_to_have_failed(
+    database: Database, settings: Settings, person: UUID, board_id: UUID
+) -> None:
+    await add_job(database, board_id, "By skills", naming("wound care, motor controls"))
+    await has_skills(database, person, "wound care", "motor controls")
+    await give_up_matching(database, person)
+    assert await search_state(database, person) == "failed"
+
+    await refresh_postings(database)
+    assert await search_state(database, person) == "looking_up"
+    await run_due(database, settings)
+    assert await search_state(database, person) == "up_to_date"
+
+    await refresh_postings(database)
+    await give_up_matching(database, person)
+    stale = await listed(database, person)
+    assert (titles(stale), stale.skill_search) == (["By skills"], "failed")
+
+    await refresh_postings(database)
+    assert await search_state(database, person) == "failed"
+    await has_skills(database, person, "conduit bending")
+    assert await search_state(database, person) == "looking_up"
+    async with database.unit_of_work() as session:
+        await skill_matches.claim_skill_matching(session, person, 60)
+    assert await search_state(database, person) == "looking_up"
+
+
 async def test_the_jobs_of_an_account_being_deleted_are_read_without_waiting(
     database: Database, person: UUID, board_id: UUID
 ) -> None:
@@ -348,6 +441,20 @@ async def test_the_jobs_of_an_account_being_deleted_are_read_without_waiting(
         await session.execute(delete(AccountRecord).where(AccountRecord.id == person))
         async with asyncio.timeout(10):
             assert (await listed(database, person)).jobs == ()
+
+
+async def test_a_skill_beyond_the_searches_allowed_is_not_waited_for_for_ever(
+    database: Database, settings: Settings, person: UUID, board_id: UUID
+) -> None:
+    one_search = settings.model_copy(update={"skill_match_max_searches": 1})
+    await has_skills(database, person, "wound care", "motor controls")
+    await run_due(database, one_search)
+
+    await refresh_postings(database)
+    assert await search_state(database, person) == "up_to_date"
+
+    await has_skills(database, person, "conduit bending")
+    assert await search_state(database, person) == "looking_up"
 
 
 async def test_many_skills_outrank_a_fitting_title_and_a_few_do_not(

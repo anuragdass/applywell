@@ -20,6 +20,7 @@ from applywell.schemas.open_jobs import (
     OpenJobsPage,
     OpenJobsPosition,
     ShownJob,
+    SkillSearchState,
 )
 from applywell.schemas.profile import ConfirmedFact, Market
 from applywell.schemas.skills import AccountSkills
@@ -96,7 +97,27 @@ async def read_open_jobs(
         view=shown_view,
         preferences_saved=preferences is not None,
         by_skills=bool(skill_ids),
+        skill_search=_skill_search(confirmed, matches) if rule else "up_to_date",
         companies_avoided=bool(job_filter.avoided_companies),
+    )
+
+
+def _skill_search(confirmed: Sequence[ConfirmedFact], matches: AccountSkills) -> SkillSearchState:
+    skills = tuple(fact for fact in confirmed if isinstance(fact.value, Skill))
+    if not skills:
+        return "up_to_date"
+    # A postings refresh schedules a run too: only a skill that no run has looked for counts.
+    if _not_looked_for(skills, matches) and (matches.scheduled or matches.failed_at is None):
+        return "looking_up"
+    return "up_to_date" if matches.failed_at is None else "failed"
+
+
+def _not_looked_for(skills: Sequence[ConfirmedFact], matches: AccountSkills) -> bool:
+    held = {fact_id for skill in matches.skills for fact_id in skill.fact_ids}
+    # Beyond the cap on searches a skill is never held: then only a later one is still to come.
+    since = matches.matched_at if matches.left_out else None
+    return any(
+        skill.id not in held and (since is None or skill.confirmed_at > since) for skill in skills
     )
 
 
