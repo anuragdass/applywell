@@ -30,7 +30,7 @@ def _settle(question: Question, applicant: Applicant, job: JobAsked) -> Question
         return copied
     if permitted := _work_permission(question, applicant, job):
         return permitted
-    topic = topic_for_the_person(question)
+    topic = topic_for_the_person(question, job.company)
     if topic is None and question.kind in _KINDS_FOR_THE_MODEL and not is_only_copied(question):
         return ForTheModel(question_id=question.id)
     if question.required:

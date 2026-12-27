@@ -29,7 +29,8 @@ record = [
 ]
 
 agreement = [
-    "acknowledg*", "agree and", "agree that", "agree to", "agreement*", "arbitrat*", "attest*",
+    "acknowledg*", "agree and", "agree that", "agree to", "agreement*", "ai polic*",
+    "arbitrat*", "attest*",
     "by applying", "by checking", "by clicking", "by continuing", "by selecting", "by signing",
     "by submitting", "certify", "confidentiality", "consent*", "do you agree", "i accept",
     "i agree", "i am aware", "i confirm", "i declare", "i have read", "i understand",
@@ -48,4 +49,18 @@ relationship = [
 document = [
     "aadhaar", "aadhar", "driver* licen*", "emergency contact*", "home address", "national id*",
     "pan number", "passport*", "social security", "ssn", "street address",
+]
+
+plans = [
+    "anticipat*", "available to begin", "available to start", "earliest", "intend*",
+    "interests you", "motivat*", "notice period", "plan on", "plan to", "planning on",
+    "planning to", "plans to", "start date", "when can you", "when could you", "when will you",
+    "why",
+]
+
+# Counted only in a question that names the employer who asks, as in "Have you worked for us?".
+# The profile may not list every job, so its silence is no answer.
+dealings_with_the_employer = [
+    "applied", "consult*", "contract*", "employ*", "engaged", "intern", "interviewed", "refer*",
+    "work at", "work for", "worked",
 ]

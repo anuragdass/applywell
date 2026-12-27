@@ -6,9 +6,9 @@ from pydantic import Field
 from applywell.schemas.application_forms import FormModel
 from applywell.schemas.jobs import ExternalId
 
-type AnswerOrigin = Literal["profile", "account", "resume"]
+type AnswerOrigin = Literal["profile", "account", "resume", "model"]
 type NotForTheModel = Literal[
-    "work_permission", "pay", "identity", "record", "agreement", "relationship", "document"
+    "work_permission", "pay", "identity", "record", "agreement", "relationship", "document", "plans"
 ]
 
 
@@ -79,3 +79,6 @@ class PersonOnlyTopics(FormModel):
     agreement: tuple[str, ...]
     relationship: tuple[str, ...]
     document: tuple[str, ...]
+    plans: tuple[str, ...]
+    dealings_with_the_employer: tuple[str, ...]
+    """Only together with the name of the employer who asks."""
