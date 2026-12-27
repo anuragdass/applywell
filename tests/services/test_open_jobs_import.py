@@ -18,7 +18,7 @@ from applywell.services.profile import save_user_fact
 from tests.conftest import database_time, eventually
 from tests.job_feeds import greenhouse_job
 from tests.services.test_job_boards import add, feed, refresh, stored_postings
-from tests.services.test_open_jobs import statements_of
+from tests.services.test_open_jobs import TODAY, statements_of
 
 JOB_URL = "https://jobs.example.com/"
 ASHBY = JobBoardAddress(platform="ashby", name="example-orchard")
@@ -58,8 +58,8 @@ async def test_an_address_is_accepted_up_to_the_length_it_is_stored_at(
     assert [len(posting.url) for posting in (await stored_postings(database)).values()] == [
         URL_MAX_LENGTH
     ]
-    page = await read_open_jobs(american, database=database)
-    assert [len(str(job.url)) for job in page.jobs] == [URL_MAX_LENGTH]
+    page = await read_open_jobs(american, today=TODAY, database=database)
+    assert [len(str(shown.job.url)) for shown in page.jobs] == [URL_MAX_LENGTH]
 
 
 def ashby_jobs(**published: datetime) -> httpx2.Response:
@@ -84,7 +84,7 @@ async def publish(
 
 
 def shown(page: OpenJobsPage) -> list[tuple[str, datetime | None]]:
-    return [(job.title, job.published_at) for job in page.jobs]
+    return [(shown.job.title, shown.job.published_at) for shown in page.jobs]
 
 
 @pytest.fixture
@@ -100,18 +100,22 @@ async def test_a_job_published_again_moves_up_with_its_new_date_and_never_repeat
     start = await database_time(database)
     long_ago, lately, between = (start - timedelta(days=days) for days in (40, 5, 10))
     await publish(database, settings, board_id, a=long_ago, b=lately, c=between)
-    first = await read_open_jobs(american, database=database)
+    first = await read_open_jobs(american, today=TODAY, database=database)
     assert shown(first) == [("b", lately)]
 
     again = await database_time(database)
     later_still = await database_time(database)
     await publish(database, settings, board_id, a=again, b=later_still, c=between)
 
-    second = await read_open_jobs(american, cursor=first.next_cursor, database=database)
+    second = await read_open_jobs(
+        american, cursor=first.next_cursor, today=TODAY, database=database
+    )
     assert (shown(second), second.next_cursor) == ([("c", between)], None)
-    top = await read_open_jobs(american, database=database)
+    top = await read_open_jobs(american, today=TODAY, database=database)
     assert shown(top) == [("b", later_still)]
-    next_one = await read_open_jobs(american, cursor=top.next_cursor, database=database)
+    next_one = await read_open_jobs(
+        american, cursor=top.next_cursor, today=TODAY, database=database
+    )
     assert shown(next_one) == [("a", again)]
 
 
@@ -123,19 +127,21 @@ async def test_a_future_moment_is_believed_only_after_a_refresh_that_follows_it(
     start = await database_time(database)
     soon, yesterday = start + timedelta(seconds=1), start - timedelta(days=1)
     await publish(database, settings, board_id, a=soon, b=yesterday)
-    first = await read_open_jobs(american, database=database)
+    first = await read_open_jobs(american, today=TODAY, database=database)
     assert shown(first) == [("a", None)]
 
     async def passed() -> bool:
         return await database_time(database) > soon
 
     await eventually(passed)
-    assert await read_open_jobs(american, database=database) == first
+    assert await read_open_jobs(american, today=TODAY, database=database) == first
     await publish(database, settings, board_id, a=soon, b=yesterday)
 
-    second = await read_open_jobs(american, cursor=first.next_cursor, database=database)
+    second = await read_open_jobs(
+        american, cursor=first.next_cursor, today=TODAY, database=database
+    )
     assert (shown(second), second.next_cursor) == ([("b", yesterday)], None)
-    assert shown(await read_open_jobs(american, database=database)) == [("a", soon)]
+    assert shown(await read_open_jobs(american, today=TODAY, database=database)) == [("a", soon)]
 
 
 async def test_the_import_leaves_the_listed_moment_to_the_database(
@@ -173,11 +179,11 @@ async def test_an_apply_is_asked_again_after_a_job_returns_and_a_skip_is_not(
     await refresh(database, settings, board_id, feed())
     await refresh(database, settings, board_id, feed(wanted, unwanted))
 
-    page = await read_open_jobs(american, database=database)
-    assert ([job.id for job in page.jobs], page.total) == ([wanted_id], 1)
+    page = await read_open_jobs(american, today=TODAY, database=database)
+    assert ([shown.job.id for shown in page.jobs], page.total) == ([wanted_id], 1)
 
     assert await decide_on_job(american, wanted_id, "apply", database=database) == "will_apply"
     for _ in range(2):
         await refresh(database, settings, board_id, feed(wanted, unwanted))
-        page = await read_open_jobs(american, database=database)
+        page = await read_open_jobs(american, today=TODAY, database=database)
         assert (page.jobs, page.total) == ((), 0)

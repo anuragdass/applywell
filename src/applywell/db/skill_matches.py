@@ -126,6 +126,7 @@ async def read_account_skills(session: AsyncSession, account_id: UUID) -> Accoun
         left_out=state.left_out,
         matched_at=state.matched_at,
         failed_at=state.failed_at,
+        scheduled=state.next_matching_at is not None or state.leased_until is not None,
     )
 
 

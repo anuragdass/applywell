@@ -11,9 +11,10 @@ from applywell.schemas.profile import JobPreferences
 from applywell.services import open_jobs
 from applywell.services.job_decisions import decide_on_job
 from applywell.services.job_filter import equal_spellings
-from applywell.services.open_jobs import read_open_jobs
+from applywell.services.open_jobs import InvalidCursorError, read_open_jobs
 from applywell.services.profile import save_job_preferences
 from tests.services.test_open_jobs import (
+    TODAY,
     Job,
     add_board,
     add_job,
@@ -48,7 +49,9 @@ async def add_titles(database: Database, *job_titles: str) -> list[UUID]:
 async def listed(
     database: Database, account_id: UUID, view: JobView = "matching", cursor: str | None = None
 ) -> OpenJobsPage:
-    return await read_open_jobs(account_id, view=view, cursor=cursor, database=database)
+    return await read_open_jobs(
+        account_id, view=view, cursor=cursor, today=TODAY, database=database
+    )
 
 
 @pytest.fixture
@@ -318,11 +321,11 @@ async def test_pages_stay_right_across_views_changes_and_choices(
 
     first = await listed(database, seeker)
     second = await listed(database, seeker, cursor=first.next_cursor)
-    every_from_there = await listed(database, seeker, "all", first.next_cursor)
+    with pytest.raises(InvalidCursorError):
+        await listed(database, seeker, "all", first.next_cursor)
 
     assert (titles(first), titles(second)) == (["Baker 1", "Baker 3"], ["Baker 5", "Baker 6"])
     assert (first.total, second.total, second.next_cursor) == (4, 4, None)
-    assert titles(every_from_there) == ["Cooper 4", "Baker 5"]
 
     await prefer(database, seeker, wanting("Cooper"))
     after_the_change = await listed(database, seeker, cursor=first.next_cursor)

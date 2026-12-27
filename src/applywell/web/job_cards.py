@@ -120,6 +120,7 @@ class JobList(BaseModel):
     total: int = Field(ge=0)
     older_path: AppPath | None = None
     newest_path: AppPath | None = None
+    best_first: bool = False
 
     @model_validator(mode="after")
     def rest_can_be_reached(self) -> Self:

@@ -1,3 +1,4 @@
+from datetime import timedelta
 from typing import Literal
 from uuid import UUID
 
@@ -8,6 +9,7 @@ from applywell.schemas.jobs import FeedMoment, HttpsUrl, Workplace
 from applywell.schemas.profile import Market
 
 type JobView = Literal["matching", "all"]
+type SkillSearchState = Literal["looking_up", "failed", "up_to_date"]
 type WordSet = tuple[str, ...]
 
 
@@ -45,19 +47,37 @@ class EqualSpellings(BaseModel):
     usually_equal: UsuallyEqualWords
 
 
+class FitRule(BaseModel):
+    """A posting fits by a title that fits a role, or by naming enough rare skills."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+    roles: tuple[RoleTerms, ...] = Field(repr=False)
+    written_skill_of_position: dict[int, int] = Field(repr=False)
+    enough: int = Field(ge=1)
+    title_newer_by: timedelta
+    skill_newer_by: timedelta
+    skills_counted: int = Field(ge=0)
+    own_years: float | None = Field(ge=0, repr=False)
+    asked_years_at_most: float | None = Field(ge=0, repr=False)
+
+
 class JobFilter(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
     markets: tuple[Market, ...] = Field(repr=False)
-    roles: tuple[RoleTerms, ...] | None = Field(default=None, repr=False)
     avoided_companies: tuple[str, ...] = Field(default=(), repr=False)
+    fit: FitRule | None = None
+
+
+type ListName = Literal["all_jobs", "fitting_jobs"]
 
 
 class OpenJobsPosition(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
-    list_name: Literal["open_jobs"]
-    listed_at: FeedMoment
+    list_name: ListName
+    ranked_at: FeedMoment
     job_id: UUID
 
 
@@ -79,6 +99,30 @@ class ListedJob(BaseModel):
 
     job: JobSummary
     position: OpenJobsPosition
+    title_fits: bool = False
+    skill_positions: tuple[int, ...] = Field(default=(), repr=False)
+    asks_more_years: bool = False
+
+
+class OpenListing(BaseModel):
+    """One page of a list, with how many jobs the whole list holds."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    jobs: tuple[ListedJob, ...]
+    total: int = Field(ge=0)
+    left_out_for_years: int = Field(ge=0)
+
+
+class ShownJob(BaseModel):
+    """A job of a page, with the confirmed skills it names."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+    job: JobSummary
+    title_fits: bool = False
+    skill_fact_ids: frozenset[UUID] = Field(default=frozenset(), repr=False)
+    asks_more_years: bool = False
 
 
 class AccountJob(BaseModel):
@@ -91,8 +135,11 @@ class AccountJob(BaseModel):
 class OpenJobsPage(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    jobs: tuple[JobSummary, ...]
+    jobs: tuple[ShownJob, ...]
     total: int = Field(ge=0)
+    left_out_for_years: int = Field(ge=0)
+    by_skills: bool
+    skill_search: SkillSearchState
     next_cursor: str | None
     view: JobView
     preferences_saved: bool
