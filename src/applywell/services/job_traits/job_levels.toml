@@ -1,0 +1,100 @@
+# Words of a job title that state a level. `only_before` and `only_after` name the words beside
+# which an entry counts at all; `not_before` and `not_after` those that give it another meaning.
+
+# In such a title the level words belong to another person or to an office.
+level_of_another = ["assistant", "chief of staff", "office of", "reporting to"]
+
+[[level]]
+name = "intern"
+words = ["intern", "interns", "internship", "internships", "apprentice", "apprenticeship"]
+not_before = [
+  "program", "programs", "programme", "coordinator", "manager", "recruiter", "recruiting",
+  "recruitment",
+]
+
+[[level]]
+name = "entry"
+words = [
+  "entry level", "junior", "jr", "new grad", "new grads", "new graduate", "recent graduate",
+  "graduate trainee", "university graduate", "early career", "early in career", "fresher",
+  "freshers", "trainee",
+]
+not_before = [
+  "program", "programs", "programme", "coordinator", "manager", "recruiter", "recruiting",
+  "recruitment", "talent",
+]
+
+# "Entry/Mid level", but not "data entry clerk".
+[[level]]
+name = "entry"
+words = ["entry"]
+only_before = ["mid", "to", "or", "senior"]
+
+[[level]]
+name = "mid"
+words = ["mid", "midlevel", "intermediate"]
+not_before = [
+  "america", "atlantic", "career", "century", "day", "enterprise", "market", "night", "office",
+  "size", "sized", "south", "term", "west",
+]
+
+[[level]]
+name = "mid"
+words = ["ii"]
+not_after = ["class", "part", "phase", "stage", "tier", "type", "war"]
+
+[[level]]
+name = "senior"
+words = ["iii"]
+not_after = ["class", "part", "phase", "stage", "tier", "type"]
+
+# Before a higher level "senior" only strengthens it. Before the others it says who is served.
+[[level]]
+name = "senior"
+words = ["senior", "sr", "snr"]
+not_before = [
+  "director", "directors", "distinguished", "lead", "principal", "staff", "svp", "vice", "vp",
+  "care", "citizen", "citizens", "home", "housing", "living", "services",
+]
+
+[[level]]
+name = "lead"
+words = ["lead", "principal", "distinguished"]
+not_before = ["gen", "generation", "investigator", "qualification"]
+
+# A staff nurse or a staff accountant is no lead.
+[[level]]
+name = "lead"
+words = ["staff"]
+not_after = ["technical", "of"]
+only_before = [
+  "ai", "android", "analytics", "applied", "application", "applications", "backend", "cloud",
+  "data", "design", "designer", "developer", "embedded", "engineer", "firmware", "forward",
+  "frontend", "full", "fullstack", "hardware", "infrastructure", "ios", "kernel", "machine", "ml",
+  "mobile", "network", "platform", "product", "production", "program", "research", "scientist",
+  "security", "site", "software", "solutions", "sre", "sw", "system", "systems", "technical",
+  "ux", "web",
+]
+only_after = ["designer", "developer", "engineer", "scientist"]
+
+# A product manager or an account manager may have any level.
+[[level]]
+name = "manager"
+words = ["manager", "managers"]
+says_nothing_alone = true
+
+[[level]]
+name = "director"
+words = ["director", "directors", "head of", "global head"]
+
+[[level]]
+name = "executive"
+words = [
+  "avp", "ceo", "cfo", "cio", "ciso", "cmo", "coo", "cto", "evp", "president", "svp", "vp",
+  "chief administrative", "chief commercial", "chief compliance", "chief customer", "chief data",
+  "chief executive", "chief financial", "chief human", "chief information", "chief legal",
+  "chief marketing", "chief medical", "chief operating", "chief people", "chief product",
+  "chief revenue", "chief risk", "chief security", "chief strategy", "chief technology",
+]
+# "Senior Manager, CEO's Office"
+not_before = ["office", "s"]

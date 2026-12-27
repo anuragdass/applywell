@@ -1,5 +1,5 @@
 from datetime import UTC, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal, get_args
 
 from pydantic import (
     AfterValidator,
@@ -15,6 +15,7 @@ from pydantic import (
 
 type Platform = Literal["greenhouse", "ashby", "lever"]
 type Workplace = Literal["remote", "hybrid", "onsite"]
+WORKPLACES: Final[tuple[Workplace, ...]] = get_args(Workplace.__value__)
 type FeedFailure = Literal[
     "board_name_invalid",
     "board_not_found",

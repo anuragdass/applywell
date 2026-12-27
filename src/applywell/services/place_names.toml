@@ -17,7 +17,16 @@ US = [
   "Santa Clara", "Cupertino", "Redwood City", "San Mateo", "Foster City", "Milpitas", "Fremont",
   "Pleasanton", "San Ramon", "Los Gatos", "Santa Monica", "Santa Barbara", "Culver City",
   "El Segundo", "Irvine", "Costa Mesa", "Orange County", "San Diego", "Honolulu", "Anchorage",
-  "Omaha", "Huntsville", "Manhattan", "Brooklyn", "Silicon Valley", "Tysons",
+  "Omaha", "Huntsville", "Manhattan", "Brooklyn", "Silicon Valley", "Tysons", "Bay Area",
+  "San Francisco Bay Area", "San Bruno", "Burlingame", "Pasadena", "Burbank", "Glendale",
+  "Long Beach", "Anaheim", "Santa Ana", "Newport Beach", "Bethesda", "North Bethesda",
+  "Rockville", "Silver Spring", "Waltham", "Lexington", "Fort Worth", "Frisco", "Irving",
+  "Richardson", "Cary", "Chapel Hill", "Research Triangle", "Broomfield", "Chandler", "Mesa",
+  "Goodyear", "St Paul", "Saint Paul", "Saint Louis", "Draper", "Provo", "Fort Lauderdale",
+  "Boca Raton", "Clearwater", "Hoboken", "Stamford", "Evanston", "Naperville", "Schaumburg",
+  "Oak Brook", "Alpharetta", "Marietta", "Sugar Land", "The Woodlands", "Round Rock",
+  "King of Prussia", "Conshohocken", "La Jolla", "Carlsbad", "Southfield", "Mercer Island",
+  "Tucson", "Albuquerque", "Livingston", "Chantilly", "Cottonwood Heights",
 ]
 IN = [
   "Bengaluru", "Bangalore", "Gurugram", "Gurgaon", "Mumbai", "Bombay", "Navi Mumbai", "Thane",
@@ -28,7 +37,9 @@ IN = [
   "Trivandrum", "Thiruvananthapuram", "Bhubaneswar", "Bhubaneshwar", "Patna", "Ranchi", "Raipur",
   "Bhopal", "Ludhiana", "Amritsar", "Mohali", "Dehradun", "Guwahati", "Varanasi", "Agra",
   "Meerut", "Mathura", "Madurai", "Tirupati", "Guntur", "Rajkot", "Jodhpur", "Udaipur", "Nashik",
-  "Aurangabad", "Hubli", "Belgaum", "Rohtak", "Haridwar",
+  "Aurangabad", "Hubli", "Hubballi", "Belgaum", "Belagavi", "Rohtak", "Haridwar",
+  "Secunderabad", "Pimpri", "Chinchwad", "Ernakulam", "Baroda", "Nasik", "Prayagraj",
+  "Allahabad", "Chandigarh", "Panchkula",
 ]
 CA = [
   "Toronto", "Montreal", "Ottawa", "Calgary", "Edmonton", "Kitchener", "Waterloo", "Mississauga",
@@ -213,6 +224,7 @@ DE = [
   "Bavaria", "Baden Württemberg", "North Rhine Westphalia", "Hesse",
 ]
 IN = [
+  "IND",
   "Orissa", "Uttaranchal", "Pondicherry",
 ]
 CZ = [
@@ -251,6 +263,8 @@ Vancouver = { countries = ["CA", "US"], usual = "CA", is_city = true }
 Hyderabad = { countries = ["IN", "PK"], usual = "IN", is_city = true }
 Delhi = { countries = ["IN", "US", "CA"], usual = "IN", is_city = true }
 Cambridge = { countries = ["US", "GB", "CA"], is_city = true }
+Alexandria = { countries = ["US", "EG"], is_city = true }
+Aurora = { countries = ["US", "CA"], usual = "US", is_city = true }
 Birmingham = { countries = ["GB", "US"], is_city = true }
 Perth = { countries = ["AU", "GB"], usual = "AU", is_city = true }
 Punjab = { countries = ["IN", "PK"], is_city = false }

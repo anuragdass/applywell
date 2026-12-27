@@ -29,11 +29,14 @@ _HYPHENATED_AFTER_THEM = frozenset({"office", "person", "site"})
 _WORK_STYLES = frozenset(
     {"hybrid", "onsite", "office", "offices", "hq", "headquarters", "in", "on", "site", "the"}
 )
-_FILLERS = _WORK_STYLES | frozenset({"remote", "metro", "area", "greater", "bay", "based", "mso"})
+_FILLERS = _WORK_STYLES | frozenset(
+    {"remote", "metro", "area", "greater", "bay", "based", "mso", "hub"}
+)
 
 
 @dataclass(frozen=True, slots=True)
 class Item:
+    name: tuple[str, ...]
     meaning: Meaning | None
     hyphenated: bool
     capital: bool
@@ -97,7 +100,8 @@ def _add(part: Part, words: tuple[_Word, ...], meaning: Meaning | None) -> None:
     part.words.extend(word.folded for word in words)
     if meaning is not None or first.folded not in _FILLERS:
         capital = first.written.isupper()
-        part.items.append(Item(meaning, hyphenated="-" in first.gap, capital=capital))
+        name = tuple(word.folded for word in words)
+        part.items.append(Item(name, meaning, hyphenated="-" in first.gap, capital=capital))
 
 
 def _asides(words: tuple[_Word, ...]) -> dict[int, bool]:

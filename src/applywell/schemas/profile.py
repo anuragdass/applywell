@@ -240,6 +240,8 @@ type FactValue = Annotated[
 ]
 
 MARKETS: Final[tuple[Market, ...]] = get_args(Market.__value__)
+LEVELS: Final[tuple[Level, ...]] = get_args(Level.__value__)
+"""The lowest first."""
 WORK_ELIGIBILITY_KINDS: Final = tuple(map(work_eligibility_kind, MARKETS))
 JOB_PREFERENCES_KIND: Final[JobPreferencesKind] = "job_preferences"
 USER_ONLY_KINDS: Final = (*WORK_ELIGIBILITY_KINDS, JOB_PREFERENCES_KIND)

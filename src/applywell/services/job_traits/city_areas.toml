@@ -1,0 +1,70 @@
+# Places that people travel between every day, so that a job in one of them counts for all.
+# A name that several areas share stands in each: whoever wants one of them keeps the jobs of all.
+
+[areas]
+"New York" = [
+  "New York", "New York City", "NYC", "Manhattan", "Brooklyn", "Jersey City", "Hoboken", "Newark",
+  "Livingston",
+]
+"San Francisco Bay Area" = [
+  "San Francisco Bay Area", "Bay Area", "San Francisco", "San Fransisco", "SF", "SSF",
+  "South San Francisco", "Silicon Valley", "Oakland", "Berkeley", "Emeryville", "Palo Alto",
+  "Menlo Park", "Mountain View", "Sunnyvale", "Santa Clara", "Cupertino", "Redwood City",
+  "San Mateo", "Foster City", "Burlingame", "San Bruno", "Milpitas", "Fremont", "Newark",
+  "Pleasanton", "San Ramon", "Los Gatos", "San Jose", "Dublin",
+]
+"Los Angeles" = [
+  "Los Angeles", "Santa Monica", "Culver City", "El Segundo", "Pasadena", "Burbank", "Glendale",
+  "Long Beach",
+]
+"Orange County" = [
+  "Orange County", "Irvine", "Costa Mesa", "Anaheim", "Santa Ana", "Newport Beach",
+]
+"San Diego" = ["San Diego", "La Jolla", "Carlsbad"]
+"Seattle" = ["Seattle", "SEA", "Bellevue", "Redmond", "Kirkland", "Mercer Island"]
+"Boston" = ["Boston", "Cambridge", "Somerville", "Waltham", "Lexington"]
+"Washington DC" = [
+  "Washington DC", "DC", "District of Columbia", "Arlington", "Alexandria", "McLean", "Reston",
+  "Herndon", "Tysons", "Bethesda", "North Bethesda", "Rockville", "Silver Spring",
+  "Chantilly",
+]
+"Chicago" = [
+  "Chicago", "CHI", "Evanston", "Naperville", "Schaumburg", "Oak Brook", "Aurora",
+]
+"Atlanta" = ["Atlanta", "ATL", "Alpharetta", "Marietta"]
+"Dallas" = ["Dallas", "Plano", "Fort Worth", "Frisco", "Irving", "Richardson", "Arlington"]
+"Houston" = ["Houston", "Sugar Land", "The Woodlands", "Pasadena"]
+"Austin" = ["Austin", "Round Rock"]
+"Philadelphia" = ["Philadelphia", "King of Prussia", "Conshohocken"]
+"Research Triangle" = ["Research Triangle", "Raleigh", "Durham", "Chapel Hill", "Cary"]
+"Denver" = ["Denver", "Boulder", "Broomfield", "Aurora"]
+"Phoenix" = ["Phoenix", "Scottsdale", "Tempe", "Chandler", "Mesa", "Goodyear", "Glendale"]
+"Minneapolis" = ["Minneapolis", "St Paul", "Saint Paul"]
+"Detroit" = ["Detroit", "Southfield", "Ann Arbor"]
+"Salt Lake City" = ["Salt Lake City", "Lehi", "Draper", "Provo", "Cottonwood Heights"]
+"Miami" = ["Miami", "Fort Lauderdale", "Boca Raton"]
+"Tampa" = ["Tampa", "Clearwater"]
+"St Louis" = ["St Louis", "Saint Louis"]
+"Bengaluru" = ["Bengaluru", "Bangalore"]
+"Delhi NCR" = [
+  "Delhi NCR", "NCR Delhi", "NCR", "Delhi", "New Delhi", "Gurugram", "Gurgaon", "Noida",
+  "Greater Noida", "Ghaziabad", "Faridabad",
+]
+"Mumbai" = ["Mumbai", "Bombay", "Navi Mumbai", "Thane"]
+"Hyderabad" = ["Hyderabad", "Secunderabad"]
+"Pune" = ["Pune", "Pimpri", "Chinchwad"]
+"Chennai" = ["Chennai", "Madras"]
+"Kolkata" = ["Kolkata", "Calcutta"]
+"Chandigarh" = ["Chandigarh", "Mohali", "Panchkula"]
+"Kochi" = ["Kochi", "Cochin", "Ernakulam"]
+"Visakhapatnam" = ["Visakhapatnam", "Vizag"]
+"Mysuru" = ["Mysuru", "Mysore"]
+"Mangaluru" = ["Mangaluru", "Mangalore"]
+"Thiruvananthapuram" = ["Thiruvananthapuram", "Trivandrum"]
+"Bhubaneswar" = ["Bhubaneswar", "Bhubaneshwar"]
+"Vadodara" = ["Vadodara", "Baroda"]
+"Panaji" = ["Panaji", "Panjim"]
+"Prayagraj" = ["Prayagraj", "Allahabad"]
+"Nashik" = ["Nashik", "Nasik"]
+"Belagavi" = ["Belagavi", "Belgaum"]
+"Hubballi" = ["Hubballi", "Hubli"]
