@@ -23,6 +23,7 @@ from applywell.services.resume_text.errors import ResumeTextError
 from applywell.services.resumes import give_up_if_interrupted
 from applywell.worker.queues import RESUME_QUEUE, waiting_messages
 from applywell.worker.runtime import WorkerRuntime, run_in_worker, run_slow_in_worker
+from applywell.worker.withheld import WithheldError, withheld
 
 SWEEP_RESUMES_TASK = "applywell.sweep_resumes"
 READ_RESUME_TASK = "applywell.read_resume"
@@ -30,7 +31,7 @@ READ_RESUME_TASK = "applywell.read_resume"
 logger = logging.getLogger(__name__)
 
 
-class ResumeReadingBrokeError(Exception):
+class ResumeReadingBrokeError(WithheldError):
     """Stands for an unexpected error, whose message could quote the resume."""
 
 
@@ -94,7 +95,7 @@ def _read_claimed(claim: ResumeClaim) -> None:
     except DATABASE_UNAVAILABLE:
         raise
     except Exception as error:
-        broke = ResumeReadingBrokeError(type(error).__name__).with_traceback(error.__traceback__)
+        broke = withheld(error, ResumeReadingBrokeError)
     else:
         return
     # Logged before it is recorded: without the database, this is all that is left of it.
