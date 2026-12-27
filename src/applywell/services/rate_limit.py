@@ -129,10 +129,11 @@ class AttemptLimits:
             )
         )
 
-    async def count_resume_upload(self, account_id: UUID) -> None:
+    async def count_resume_reading(self, account_id: UUID) -> None:
+        """An upload and a request to read again: each can cost a reading by the model."""
         await self._acquire(
             _Limit(
-                self._key("resume-upload:account", str(account_id)),
+                self._key("resume-reading:account", str(account_id)),
                 self._settings.resume_upload_max_attempts,
                 self._settings.resume_upload_window_seconds,
             )

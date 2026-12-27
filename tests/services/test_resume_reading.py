@@ -54,7 +54,7 @@ from applywell.services.resume_reading import (
 )
 from applywell.services.resume_text.errors import ResumeReaderError, ResumeTextError
 from applywell.services.resume_text.reader import read_resume
-from applywell.services.resumes import keep_resume
+from applywell.services.resumes import find_resume, keep_resume, read_resume_again
 from tests.account_steps import held_connection_recorder
 from tests.conftest import add_account, database_time, delete_account
 from tests.services.checked_resumes import checked, skill
@@ -363,13 +363,21 @@ async def test_a_used_up_limit_makes_the_resume_wait(
     await assert_due_in(database, resume_id, wait, attempts_spent=0, since=since)
 
 
-async def uploaded_ago(database: Database, resume_id: UUID, age: timedelta) -> None:
+async def asked_ago(database: Database, resume_id: UUID, age: timedelta) -> UUID:
+    """As if uploaded and asked to be read that long ago; the id it then has."""
     async with database.unit_of_work() as session:
-        await session.execute(
+        aged_id = await session.scalar(
             update(ResumeRecord)
             .where(ResumeRecord.id == resume_id)
-            .values(uploaded_at=func.now() - age, next_reading_at=func.now() - age)
+            .values(
+                id=func.uuidv7(-age),
+                uploaded_at=func.now() - age,
+                next_reading_at=func.now() - age,
+            )
+            .returning(ResumeRecord.id)
         )
+    assert isinstance(aged_id, UUID)
+    return aged_id
 
 
 AGES_AND_WAITS = (
@@ -388,7 +396,7 @@ UNSPENT_FAILURES = (
     list(product(UNSPENT_FAILURES, AGES_AND_WAITS)),
     ids=lambda case: f"{case[0].cause} after {case[1][0]}",
 )
-async def test_a_wait_grows_with_the_age_of_the_upload_up_to_the_wait_setting(
+async def test_a_wait_grows_while_a_reading_stays_pending_up_to_the_wait_setting(
     database: Database,
     account_id: UUID,
     ai: Settings,
@@ -398,13 +406,35 @@ async def test_a_wait_grows_with_the_age_of_the_upload_up_to_the_wait_setting(
     error, (age, wait) = case
     fail_extraction(monkeypatch, error)
     resume_id = await upload(database, account_id)
-    await uploaded_ago(database, resume_id, age)
+    resume_id = await asked_ago(database, resume_id, age)
 
     since = await database_time(database)
     with pytest.raises(type(error)):
         await read(database, resume_id, ai)
 
     await assert_due_in(database, resume_id, wait, attempts_spent=0, since=since)
+
+
+async def test_an_old_upload_asked_to_be_read_again_waits_like_a_fresh_one(
+    database: Database, account_id: UUID, ai: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fail_extraction(monkeypatch, NoFactsFoundError(dropped=(), instructions_found=False))
+    old_id = await asked_ago(database, await upload(database, account_id), timedelta(days=7))
+    with pytest.raises(NoFactsFoundError):
+        await read(database, old_id, ai)
+    seen = await find_resume(account_id, database=database)
+    assert seen is not None
+    await read_resume_again(account_id, seen.id, seen.uploaded_at, database=database)
+    again = await find_resume(account_id, database=database)
+    assert again is not None
+    fail_extraction(monkeypatch, QuotaUsedUpError(PROVIDER, "RateLimitError", 429, 0))
+
+    since = await database_time(database)
+    with pytest.raises(QuotaUsedUpError):
+        await read(database, again.id, ai)
+
+    await assert_due_in(database, again.id, 60, attempts_spent=0, since=since)
+    assert (await stored_reading(database, again.id)).asked_at > seen.uploaded_at
 
 
 class RateLimited(Exception):

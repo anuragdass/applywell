@@ -127,7 +127,7 @@ class BodyLimitMiddleware:
         if user is None:
             raise RuntimeError("An upload reached the body limit without a session")
         try:
-            await get_context(request).attempt_limits.count_resume_upload(user.account.id)
+            await get_context(request).attempt_limits.count_resume_reading(user.account.id)
         except TooManyAttemptsError as limit:
             return UploadRefusedError(UploadRefusal.TOO_MANY, limit.retry_after_seconds)
         except AttemptLimitsUnavailableError as error:

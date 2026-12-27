@@ -1,6 +1,8 @@
+import logging
 import math
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
+from enum import StrEnum
 from http import HTTPStatus
 from typing import Annotated
 from uuid import UUID
@@ -8,13 +10,20 @@ from uuid import UUID
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
+from pydantic import AwareDatetime
 from starlette.exceptions import HTTPException
 from starlette.responses import RedirectResponse, Response
 
 from applywell.db.resumes import remove_resume
-from applywell.schemas.stored_resumes import ResumeSummary, safe_file_name
+from applywell.schemas.stored_resumes import ReadAgainOutcome, ResumeSummary, safe_file_name
+from applywell.services.rate_limit import AttemptLimitsUnavailableError, TooManyAttemptsError
 from applywell.services.resume_text.errors import ResumeTextError
-from applywell.services.resumes import find_resume, keep_resume, skip_resume_unless_stored
+from applywell.services.resumes import (
+    find_resume,
+    keep_resume,
+    read_resume_again,
+    skip_resume_unless_stored,
+)
 from applywell.web.context import AppContext, get_context
 from applywell.web.dependencies import (
     Context,
@@ -29,22 +38,51 @@ from applywell.web.resume_wording import (
     FIRST_FILE,
     NEW_FILE,
     NO_FILE,
+    NOT_READ_OUTDATED,
+    NOT_READ_REMOVED,
+    NOT_READ_REPLACED,
     ONE_FILE,
+    READ_AGAIN,
+    READ_AGAIN_NOT_COUNTED,
+    READ_AGAIN_SAYS,
     REPLACED_MEANWHILE,
     UNRECEIVED,
     failure_sentence,
     refusal_sentence,
     state_sentence,
+    too_many_sentence,
 )
 from applywell.web.routes.setup import step_context
 from applywell.web.setup_steps import RESUME, SETUP_PATH
 from applywell.web.templating import templates
 
+logger = logging.getLogger(__name__)
+
 FORM_TEMPLATE = "partials/resume_form.html"
 UPDATE_TEMPLATE = "partials/resume_update.html"
 REMOVE_PATH = f"{RESUME.path}/remove"
 STORED_PATH = f"{RESUME.path}/stored"
-REPLACED_PATH = f"{RESUME.path}?replaced=1"
+READ_AGAIN_PATH = f"{RESUME.path}/read-again"
+
+
+class PageNotice(StrEnum):
+    NOT_REMOVED = "not_removed"
+    NOT_READ_REPLACED = "not_read_replaced"
+    NOT_READ_OUTDATED = "not_read_outdated"
+    NOT_READ_REMOVED = "not_read_removed"
+
+
+NOTICES = {
+    PageNotice.NOT_REMOVED: REPLACED_MEANWHILE,
+    PageNotice.NOT_READ_REPLACED: NOT_READ_REPLACED,
+    PageNotice.NOT_READ_OUTDATED: NOT_READ_OUTDATED,
+    PageNotice.NOT_READ_REMOVED: NOT_READ_REMOVED,
+}
+READ_AGAIN_NOTICES = {
+    ReadAgainOutcome.REPLACED: PageNotice.NOT_READ_REPLACED,
+    ReadAgainOutcome.OUTDATED: PageNotice.NOT_READ_OUTDATED,
+    ReadAgainOutcome.REMOVED: PageNotice.NOT_READ_REMOVED,
+}
 
 
 @dataclass(frozen=True)
@@ -52,6 +90,14 @@ class Refused:
     problem: str
     file_name: str = ""
     status_code: int = HTTPStatus.UNPROCESSABLE_ENTITY
+
+
+@dataclass(frozen=True)
+class Notice:
+    message: str
+    status_code: int = HTTPStatus.OK
+    # Whether it speaks of a stored resume, and is left out when that no longer fits.
+    of_stored: bool | None = None
 
 
 def panel_fields(stored: ResumeSummary | None) -> dict[str, object]:
@@ -62,6 +108,9 @@ def panel_fields(stored: ResumeSummary | None) -> dict[str, object]:
         "remove_path": REMOVE_PATH,
         "continue_path": SETUP_PATH,
         "stored_path": STORED_PATH,
+        "read_again_path": READ_AGAIN_PATH,
+        "read_again": READ_AGAIN,
+        "read_again_says": READ_AGAIN_SAYS,
         "send": NEW_FILE if stored else FIRST_FILE,
     }
 
@@ -75,23 +124,34 @@ async def resume_page(
     context: AppContext,
     account_id: UUID,
     refused: Refused | None = None,
-    notice: str | None = None,
+    notice: Notice | None = None,
 ) -> Response:
     stored = await find_resume(account_id, database=context.database)
     replaces_only_the_form = refused is not None and "hx-request" in request.headers
     fields: dict[str, object] = {
         **panel_fields(stored),
-        "notice": notice,
+        "notice": notice.message
+        if notice and notice.of_stored in (None, stored is not None)
+        else None,
         "rules": RESUME_FILE,
         "not_kept": safe_file_name(refused.file_name) if refused else "",
     }
     errors: dict[str, tuple[str, ...]] = {"resume": (refused.problem,)} if refused else {}
+    answered = refused or notice
     return templates.TemplateResponse(
         request,
         FORM_TEMPLATE if replaces_only_the_form else RESUME.template,
         step_context(RESUME, errors, fields, skip_path_for(stored)),
-        status_code=refused.status_code if refused else HTTPStatus.OK,
+        status_code=answered.status_code if answered else HTTPStatus.OK,
     )
+
+
+def notice_path(notice: PageNotice) -> str:
+    return f"{RESUME.path}?notice={notice}"
+
+
+def ask_to_wait(response: Response, seconds: float) -> None:
+    response.headers["Retry-After"] = str(math.ceil(seconds))
 
 
 class UploadRoute(APIRoute):
@@ -105,7 +165,7 @@ class UploadRoute(APIRoute):
                 refused = Refused(refusal_sentence(error), status_code=error.status_code)
                 response = await refused_page(request, refused)
                 if error.retry_after_seconds is not None:
-                    response.headers["Retry-After"] = str(math.ceil(error.retry_after_seconds))
+                    ask_to_wait(response, error.retry_after_seconds)
                 return response
             except RequestValidationError:
                 return await refused_page(request, Refused(UNRECEIVED))
@@ -128,10 +188,12 @@ uploads = APIRouter(route_class=UploadRoute)
 
 @router.get(RESUME.path)
 async def show_resume(
-    request: Request, context: Context, user: CurrentSession, replaced: bool = False
+    request: Request, context: Context, user: CurrentSession, notice: PageNotice | None = None
 ) -> Response:
-    notice = REPLACED_MEANWHILE if replaced else None
-    return await resume_page(request, context, user.account.id, notice=notice)
+    said = None
+    if notice:
+        said = Notice(NOTICES[notice], of_stored=notice is not PageNotice.NOT_READ_REMOVED)
+    return await resume_page(request, context, user.account.id, notice=said)
 
 
 @router.get(STORED_PATH)
@@ -193,4 +255,31 @@ async def delete_resume(
     user: CurrentSession, session: DatabaseSession, resume_id: Annotated[UUID, Form()]
 ) -> Response:
     removed = await remove_resume(session, user.account.id, resume_id)
-    return RedirectResponse(RESUME.path if removed else REPLACED_PATH, status_code=303)
+    path = RESUME.path if removed else notice_path(PageNotice.NOT_REMOVED)
+    return RedirectResponse(path, status_code=303)
+
+
+@router.post(READ_AGAIN_PATH)
+async def ask_to_read_again(
+    request: Request,
+    context: Context,
+    user: CurrentSession,
+    resume_id: Annotated[UUID, Form()],
+    uploaded_at: Annotated[AwareDatetime, Form()],
+) -> Response:
+    account_id = user.account.id
+    try:
+        await context.attempt_limits.count_resume_reading(account_id)
+    except TooManyAttemptsError as limit:
+        sentence = too_many_sentence(limit.retry_after_seconds)
+        too_many = Notice(sentence, HTTPStatus.TOO_MANY_REQUESTS)
+        response = await resume_page(request, context, account_id, notice=too_many)
+        ask_to_wait(response, limit.retry_after_seconds)
+        return response
+    except AttemptLimitsUnavailableError as error:
+        logger.warning("Reading again refused: the attempt could not be counted (%s)", error)
+        uncounted = Notice(READ_AGAIN_NOT_COUNTED, HTTPStatus.SERVICE_UNAVAILABLE)
+        return await resume_page(request, context, account_id, notice=uncounted)
+    outcome = await read_resume_again(account_id, resume_id, uploaded_at, database=context.database)
+    notice = READ_AGAIN_NOTICES.get(outcome)
+    return RedirectResponse(notice_path(notice) if notice else RESUME.path, status_code=303)
