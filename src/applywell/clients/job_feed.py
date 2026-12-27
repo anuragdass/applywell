@@ -2,6 +2,7 @@ import asyncio
 import time
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from typing import ClassVar
 
 import httpx2
@@ -57,6 +58,16 @@ class FeedResponseInvalidError(JobFeedError):
     code = "response_invalid"
 
 
+@dataclass(frozen=True, slots=True)
+class ResponseLimits:
+    seconds: float
+    max_bytes: int
+
+
+def listing_limits(settings: Settings) -> ResponseLimits:
+    return ResponseLimits(settings.feed_timeout_seconds, settings.feed_max_response_bytes)
+
+
 class _Identified(BaseModel):
     id: NumericId | ExternalId
 
@@ -73,16 +84,14 @@ async def fetch_feed(
     url: str,
     *,
     params: dict[str, str],
-    settings: Settings,
+    limits: ResponseLimits,
     not_found: JobFeedError | None = None,
 ) -> bytes:
-    timeout_seconds = settings.feed_timeout_seconds
-    max_bytes = settings.feed_max_response_bytes
     try:
         async with (
-            asyncio.timeout(timeout_seconds),
+            asyncio.timeout(limits.seconds),
             http.stream(
-                "GET", url, params=params, follow_redirects=False, timeout=timeout_seconds
+                "GET", url, params=params, follow_redirects=False, timeout=limits.seconds
             ) as response,
         ):
             _require_success(response, not_found)
@@ -90,8 +99,8 @@ async def fetch_feed(
             body = bytearray()
             async for chunk in response.aiter_bytes():
                 body += chunk
-                if len(body) > max_bytes:
-                    raise FeedResponseInvalidError(f"the response exceeds {max_bytes} bytes")
+                if len(body) > limits.max_bytes:
+                    raise FeedResponseInvalidError(f"the response exceeds {limits.max_bytes} bytes")
             return bytes(body)
     except (TimeoutError, httpx2.TimeoutException) as error:
         raise BoardUnavailableError("the job board did not answer in time") from error
