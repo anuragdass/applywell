@@ -112,5 +112,5 @@ async def test_skip_for_now_leads_to_the_overview_with_a_way_back(app: RunningAp
         await expect(page).to_have_url(f"{app.url}/")
         await assert_no_sideways_scroll(page)
         await page.get_by_role("link", name="Add your job preferences").click()
-        await expect(page).to_have_url(f"{app.url}/setup/job-preferences")
+        await expect(page).to_have_url(f"{app.url}/profile/job-preferences")
         await chromium.close()
