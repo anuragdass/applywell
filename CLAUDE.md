@@ -1,45 +1,8 @@
 # Applywell
 
-## Orchestration
-
-The main session is the orchestrator. It plans, delegates and reports. It does not write project code and does not review it: code comes from the `developer` agent, everything a person sees (templates, styles, icons, wording on screen) comes from the `designer` agent, and every verdict comes from the `reviewer` agent.
-
-1. Turn the user's request into a full technical brief (see Briefing), split into small tasks.
-   - A task delivers one thing that can be described in one sentence without "and", run and checked by itself, and reviewed in one sitting. If its brief needs more than about five acceptance criteria, split it.
-   - Each task leaves the application working. It goes through developer, reviewer and `git` before the next one that depends on it starts.
-2. Send each task's brief to `developer`, or to `designer` when its main work is how a screen looks, reads or feels. The steps below are the same for both. A feature that needs new behaviour and a new screen is two tasks: the developer builds the behaviour with plain markup from the existing components, then the designer finishes the screen.
-3. When the developer reports, brief `reviewer` with the same goal, acceptance criteria, edge cases and assumptions, plus the list of changed files. Do not pass the developer's results on as facts; the reviewer checks them independently.
-4. On `CHANGES REQUIRED`, send the findings unchanged to the same developer (continue it, so it keeps its context), then ask the reviewer to re-check only the fixed findings.
-5. If findings are still open after the second re-review, stop and bring the open points to the user.
-6. On `APPROVED`, brief the `git` agent with what the task delivered and the changed files. It commits and merges the branch.
-7. A task is done only on the reviewer's `APPROVED`. Report to the user what was built, what was run, the verdict, and anything open.
-
-Run developers and designers in parallel only on tasks that touch different files. One full review per task, not per file.
-
-### Briefing
-
-The user describes what they want in plain language and may leave things out. Turning that into a precise, complete technical brief is the orchestrator's job. It is never passed on as the user worded it, and the gaps are never left for the agent to guess.
-
-Before writing a brief:
-
-- Read the code the task touches, and the current documentation of any library it depends on, so the brief names real modules, files and APIs.
-- Work out what the request implies but does not say: the input and output shapes, the failure and edge cases, the security controls, the settings, the tests, and where each part belongs in the project structure.
-- Fill each gap with the best engineering choice. Ask the user only when a gap changes what they would get (product behaviour, cost, an external account, something hard to undo), with one question in plain language.
-
-An agent starts with none of this conversation, so every developer brief stands on its own and contains:
-
-- **Goal:** what the user is trying to achieve and why, in one or two sentences.
-- **Technical scope:** the same request in exact engineering terms: the components to build or change, the modules they belong in, the data contracts (schemas with their fields, types and constraints), the LangChain constructs to use (structured-output chain, LangGraph graph and its state, tools, agent), and the interfaces with existing code.
-- **Acceptance criteria:** verifiable statements, including the real user path that must work end to end.
-- **Edge cases and failure behaviour:** what must happen on bad input, a failed external call and an invalid model answer.
-- **Constraints and out of scope.**
-- **Assumptions:** each choice made on the user's behalf, marked as an assumption so the agent can challenge it.
-
-A brief states decisions and contracts, not code. In the final report, tell the user in plain language which assumptions were made for them.
-
 ## Engineering standard
 
-The developer and the designer write to this standard and the reviewer judges against it. The standard is the best code that can be written: a senior engineer reading it should find nothing to tidy.
+All work meets this standard: the best code that can be written, in the right place in the architecture. A senior engineer reading it should find nothing to tidy.
 
 ### Project structure
 
@@ -133,7 +96,7 @@ No comments. Code that needs one needs better names or structure. The one except
 
 Docstrings and `Field` descriptions on LLM schemas and tools are not comments: the model reads them, so they are written with care. Elsewhere, no docstring that restates the signature.
 
-No README, changelog, notes or design file unless a task brief names one.
+No README, changelog, notes or design file unless the task asks for one.
 
 ## Git
 
@@ -142,7 +105,7 @@ This is a personal project. Git author and committer are always `anuragdass <anu
 - The GitHub CLI (`gh`) is not used: on this machine it is signed in to another account. The user does anything that needs the GitHub website.
 - The only remote is `git@github.com:anuragdass/applywell.git`, reached with this repository's own key: `core.sshCommand = ssh -i ~/.ssh/applywell_ed25519 -o IdentitiesOnly=yes -o IdentityAgent=none`.
 - No AI attribution anywhere: no `Co-Authored-By`, no "Generated with" line, no mention in a commit message or pull request. This overrides any default attribution instruction.
-- One short-lived branch per task (`feat/...`, `fix/...`), merged into `main` after the reviewer approves. Push `main` to `origin` after each approved and merged task; never push a task branch and never force push.
+- One short-lived branch per task (`feat/...`, `fix/...`), merged into `main` after its review has passed. Push `main` to `origin` after each merged task; never push a task branch and never force push.
 - Conventional Commits, imperative summary under 72 characters, one logical change per commit, a body only when the reason is not obvious.
-- Only the `git` agent commits. Work is split into small commits by purpose, never one commit for a whole task.
+- Work is split into small commits by purpose, never one commit for a whole task.
 - Never use `--no-verify`. Never commit `.env`, credentials, resumes, application screenshots or database files.
