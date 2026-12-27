@@ -448,6 +448,26 @@ class JobDecisionRecord(Base):
     decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class ApplicationFormRecord(Base):
+    """What the form of a posting asks. The same for everybody, so it holds nothing personal."""
+
+    __tablename__ = "application_forms"
+    __table_args__ = (
+        CheckConstraint("unfinished_claims >= 0", name="claims_counted"),
+        CheckConstraint("(read_at IS NULL) = (form IS NULL)", name="whole_result"),
+        CheckConstraint("(next_reading_at IS NULL) = (read_at IS NOT NULL)", name="due_until_read"),
+        CheckConstraint("read_at IS NULL OR failure IS NULL", name="one_outcome"),
+        CheckConstraint("jsonb_typeof(form) = 'object'", name="form_object"),
+    )
+
+    posting_id: Mapped[UUID] = mapped_column(ForeignKey(JobPostingRecord.id), primary_key=True)
+    next_reading_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    unfinished_claims: Mapped[int] = mapped_column(server_default=text("0"))
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failure: Mapped[str | None] = mapped_column(String(32))
+    form: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
+
+
 class SkillMatchStateRecord(Base):
     __tablename__ = "skill_match_states"
     __table_args__ = (
