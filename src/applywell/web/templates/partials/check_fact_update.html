@@ -1,0 +1,7 @@
+{% import "macros/facts.html" as facts %}
+{{ facts.fact(item, session_csrf_token, check_path, problem=problem, landing=true, show_kind=item.id in look_first_ids) }}
+{{ facts.summary(page, summary_heading, doubtful_words, confirm_all_words, confirm_all_path, session_csrf_token, out_of_band=true) }}
+{{ facts.shown(page, out_of_band=true) }}
+{% if looked_at_all %}{{ facts.look_first_heading(0, out_of_band=true) }}{% endif %}
+{% if announce %}<p id="announcer" hx-swap-oob="innerHTML">{{ announce }}</p>{% endif %}
+<div id="notices" hx-swap-oob="innerHTML"></div>

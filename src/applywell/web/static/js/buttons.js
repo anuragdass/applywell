@@ -14,6 +14,8 @@ const quietUntil = new Map();
 let formsBeforeSwap = new Set();
 let copied = { id: null, state: null, timer: null };
 let areaWithFocus = null;
+// What an answer refreshed beside the place that was pressed.
+const besideThePress = new WeakSet();
 let nextPageNotice = null;
 
 function announce(message) {
@@ -40,12 +42,22 @@ function findPressed(buttons, request) {
     : buttons.find((button) => busyLabel(button) === request?.label);
 }
 
+// Where answers replace parts of one another, one request at a time is taken.
+function groupOf(form) {
+  return form.closest("[data-one-at-a-time]");
+}
+
+function isHeld(group) {
+  return group !== null && [...openRequests.values()].some((request) => request.group === group);
+}
+
 function showRequest(form) {
   const request = openRequests.get(keyOf(form));
+  const held = Boolean(request) || isHeld(groupOf(form));
   const buttons = submitButtons(form).filter((button) => !button.disabled);
   const pressed = request && findPressed(buttons, request);
   for (const button of buttons) {
-    button.ariaDisabled = request ? "true" : null;
+    button.ariaDisabled = held ? "true" : null;
     button.classList.toggle("button--busy", button === pressed);
   }
 }
@@ -59,17 +71,20 @@ function startRequest(form, submitter, release = null) {
   const label = button && busyLabel(button);
   // Reloading, as it says to, would now break off this request.
   nextPageNotice?.remove();
-  openRequests.set(keyOf(form), { button, label, release });
-  showRequest(form);
+  const group = groupOf(form);
+  openRequests.set(keyOf(form), { button, label, release, group });
+  (group ? [...group.querySelectorAll("form")] : [form]).forEach(showRequest);
   if (label) {
     announce(label);
   }
 }
 
 function endRequest(key) {
-  clearTimeout(openRequests.get(key)?.release);
+  const request = openRequests.get(key);
+  clearTimeout(request?.release);
   openRequests.delete(key);
   showRequests(key);
+  request?.group?.querySelectorAll("form").forEach(showRequest);
 }
 
 function isBusy(form) {
@@ -174,6 +189,9 @@ async function copyCommand(button) {
 
 function restoreStates() {
   [...openRequests.keys()].forEach(showRequests);
+  [...openRequests.values()].forEach((request) => {
+    request.group?.querySelectorAll("form").forEach(showRequest);
+  });
   showCopyState();
 }
 
@@ -284,8 +302,16 @@ document.addEventListener("htmx:beforeSwap", (event) => {
   areaWithFocus = target.contains(document.activeElement) ? target : null;
 });
 
+document.addEventListener("htmx:oobAfterSwap", (event) => {
+  if (groupOf(event.target)) {
+    besideThePress.add(event.target);
+  }
+});
+
 document.addEventListener("htmx:afterSwap", (event) => {
-  quietNewForms(event.target, isSubmission(event.detail.requestConfig));
+  const answersPress =
+    isSubmission(event.detail.requestConfig) && !besideThePress.has(event.target);
+  quietNewForms(event.target, answersPress);
   // htmx reports an inner swap on the element that was swapped into, not on what arrived.
   const { elt } = event.detail.requestConfig;
   if (event.target.id === elt.dataset.notices) {

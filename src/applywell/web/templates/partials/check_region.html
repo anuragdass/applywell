@@ -1,0 +1,47 @@
+{% import "macros/ui.html" as ui %}
+{% import "macros/facts.html" as facts %}
+<div class="stack" id="check">
+  {{ facts.shown(page) }}
+  {% if page.items %}
+  {{ facts.summary(page, summary_heading, doubtful_words, confirm_all_words, confirm_all_path, session_csrf_token, said=said) }}
+  {% if page.look_first %}
+  <section aria-labelledby="look-first-heading">
+    {{ facts.look_first_heading(page.doubtful) }}
+    <ul class="facts" role="list">
+      {% for item in page.look_first %}{{ facts.fact(item, session_csrf_token, check_path, said=said, show_kind=true) }}{% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+  {% for group in page.groups %}
+  <section aria-labelledby="{{ group.key }}-heading">
+    <h2 class="section-title" id="{{ group.key }}-heading">{{ group.heading }}</h2>
+    <ul class="facts" role="list">
+      {% for item in group.items %}{{ facts.fact(item, session_csrf_token, check_path, said=said) }}{% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+  {% else %}
+  {% if said %}{{ facts.message(said) }}{% endif %}
+  <div class="panel" id="check-empty" tabindex="-1">
+    {% if page.state == "none" %}
+    {% call ui.empty_state("inbox", "There is nothing to check yet", "Add your resume, and what is read from it will be listed here.") %}
+      {{ ui.button("Add your resume", href=resume_path, id="check-resume") }}
+    {% endcall %}
+    {% elif page.state in ("waiting", "being_read") %}
+    {% call ui.empty_state("file-text", "Your resume is not read yet", resume_words) %}
+      <p class="muted live-only">This page updates by itself.</p>
+      <noscript><p class="muted">Reload this page later to see how far it is.</p></noscript>
+      {{ ui.button("Continue to Jobs", variant="secondary", href="/jobs", id="check-continue") }}
+    {% endcall %}
+    {% elif page.state == "failed" %}
+    {% call ui.empty_state("circle-alert", "Nothing could be read", resume_words) %}
+      {{ ui.button("Go to your resume", href=resume_path, id="check-resume") }}
+    {% endcall %}
+    {% else %}
+    {% call ui.empty_state("inbox", "No jobs, education or skills are listed here", "To list them, your resume has to be read again.") %}
+      {{ ui.button("Go to your resume", href=resume_path, id="check-resume") }}
+    {% endcall %}
+    {% endif %}
+  </div>
+  {% endif %}
+</div>

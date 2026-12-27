@@ -116,10 +116,10 @@
 <span class="company-mark{% if initial %} company-mark--{{ company|company_colour }}{% endif %}" aria-hidden="true">{% if initial %}{{ initial }}{% else %}{{ icon("building-2") }}{% endif %}</span>
 {% endmacro %}
 
-{% macro disclosure(summary, outside=none) %}
+{% macro disclosure(summary, outside=none, about=none, open=false) %}
 {% if not summary or not summary|trim %}{{ reject("Hidden details need words that say what they are") }}{% endif %}
-<details class="disclosure">
-  <summary class="disclosure__summary"><span class="disclosure__label"><span>{% if outside %}<bdi>{{ outside }}</bdi>{% endif %}{{ summary }}</span>{{ icon("chevron-down", size="sm") }}</span></summary>
+<details class="disclosure"{{ {"open": "" if open else none}|xmlattr }}>
+  <summary class="disclosure__summary"><span class="disclosure__label"><span>{% if outside %}<bdi>{{ outside }}</bdi>{% endif %}{{ summary }}{% if about %}<span class="visually-hidden"> {{ about }}</span>{% endif %}</span>{{ icon("chevron-down", size="sm") }}</span></summary>
   {{ caller() }}
 </details>
 {% endmacro %}

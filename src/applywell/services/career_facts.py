@@ -17,7 +17,7 @@ from applywell.schemas.career import (
     Link,
     Skill,
 )
-from applywell.schemas.career_facts import CareerFacts, CertainConfirmation
+from applywell.schemas.career_facts import CareerFacts
 from applywell.schemas.profile import Fact
 from applywell.schemas.resume_facts import FactPart
 
@@ -49,10 +49,20 @@ async def read_career_facts(account_id: UUID, *, database: Database) -> CareerFa
     )
 
 
+async def count_waiting_facts(account_id: UUID, *, database: Database) -> int:
+    """How many facts of work and study wait to be confirmed."""
+    async with database.unit_of_work() as session:
+        await require_existing_account(session, account_id)
+        return await profile_facts.count_waiting_career_facts(session, account_id)
+
+
 async def confirm_certain_facts(
     account_id: UUID, fact_ids: Collection[UUID], *, database: Database
-) -> CertainConfirmation:
-    """Confirms those of the named facts that wait and carry no doubt, and no others."""
+) -> int:
+    """Confirms all of the named facts or, if one is gone or has a doubt, none.
+
+    Answers with how many of them were waiting.
+    """
     if len(fact_ids) > CONFIRMED_AT_ONCE_MAX:
         raise TooManyFactsError
     async with database.unit_of_work() as session:
