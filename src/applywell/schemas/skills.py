@@ -3,7 +3,7 @@
 from typing import Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 from applywell.schemas.open_jobs import SpellingGroup, WordSet
 
@@ -87,3 +87,41 @@ class SkillMentions(BaseModel):
 
     postings: dict[UUID, frozenset[int]] = Field(repr=False)
     open_counts: tuple[int | None, ...] = Field(repr=False)
+
+
+class CountedSkill(BaseModel):
+    model_config = ConfigDict(
+        frozen=True, extra="forbid", from_attributes=True, hide_input_in_errors=True
+    )
+
+    fact_ids: tuple[UUID, ...] = Field(min_length=1)
+    open_count: int | None = Field(ge=0, repr=False)
+
+
+class SkillMatches(BaseModel):
+    """What one calculation found. Positions in `postings` follow the order of `skills`."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+    skills: tuple[CountedSkill, ...]
+    postings: dict[UUID, frozenset[int]] = Field(repr=False)
+    left_out: int = Field(ge=0)
+
+
+class AccountSkills(BaseModel):
+    """The stored skills of an account, at the positions its matches name them by."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+    skills: tuple[CountedSkill, ...] = ()
+    left_out: int = Field(default=0, ge=0)
+    matched_at: AwareDatetime | None = None
+    failed_at: AwareDatetime | None = None
+
+
+class SkillMatchingClaim(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    account_id: UUID
+    leased_until: AwareDatetime
+    attempt: int = Field(ge=1)

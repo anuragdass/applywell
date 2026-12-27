@@ -8,6 +8,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.db.accounts import lock_account, require_account
+from applywell.db.clock import from_now
 from applywell.db.events import publish_event
 from applywell.db.models import ResumeRecord
 from applywell.db.profile_facts import discard_unconfirmed_resume_facts, replace_resume_facts
@@ -300,11 +301,7 @@ async def wait_to_read_resume(session: AsyncSession, claim: ResumeClaim, wait: R
 async def put_back_failed_resume_reading(
     session: AsyncSession, claim: ResumeClaim, delay_seconds: float
 ) -> bool:
-    return await _write_claimed(session, claim, {"next_reading_at": _from_now(delay_seconds)})
-
-
-def _from_now(seconds: float) -> ColumnElement[datetime]:
-    return func.clock_timestamp(type_=DateTime(timezone=True)) + timedelta(seconds=seconds)
+    return await _write_claimed(session, claim, {"next_reading_at": from_now(delay_seconds)})
 
 
 def _held_by(claim: ResumeClaim) -> tuple[ColumnElement[bool], ...]:

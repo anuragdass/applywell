@@ -10,10 +10,12 @@ from sqlalchemy import (
     ForeignKey,
     Identity,
     Index,
+    Integer,
     LargeBinary,
     String,
     Text,
     UniqueConstraint,
+    Uuid,
     case,
     column,
     false,
@@ -366,3 +368,47 @@ class JobDecisionRecord(Base):
     posting_id: Mapped[UUID] = mapped_column(ForeignKey(JobPostingRecord.id), primary_key=True)
     decision: Mapped[str] = mapped_column(String(5))
     decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SkillMatchStateRecord(Base):
+    __tablename__ = "skill_match_states"
+    __table_args__ = (
+        CheckConstraint("unfinished_claims >= 0", name="claims_counted"),
+        CheckConstraint("leased_until IS NULL OR unfinished_claims > 0", name="lease_of_a_claim"),
+        CheckConstraint("left_out >= 0", name="left_out_counted"),
+    )
+
+    account_id: Mapped[UUID] = mapped_column(
+        ForeignKey(AccountRecord.id, ondelete="CASCADE"), primary_key=True
+    )
+    next_matching_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    leased_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    unfinished_claims: Mapped[int] = mapped_column(server_default=text("0"))
+    matched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    left_out: Mapped[int] = mapped_column(server_default=text("0"))
+
+
+class SkillMatchSkillRecord(Base):
+    __tablename__ = "skill_match_skills"
+    __table_args__ = (CheckConstraint("cardinality(fact_ids) > 0", name="from_facts"),)
+
+    account_id: Mapped[UUID] = mapped_column(
+        ForeignKey(AccountRecord.id, ondelete="CASCADE"), primary_key=True
+    )
+    position: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    fact_ids: Mapped[list[UUID]] = mapped_column(ARRAY(Uuid))
+    open_count: Mapped[int | None]
+
+
+class SkillMatchRecord(Base):
+    __tablename__ = "skill_matches"
+    __table_args__ = (CheckConstraint("cardinality(positions) > 0", name="names_a_skill"),)
+
+    account_id: Mapped[UUID] = mapped_column(
+        ForeignKey(AccountRecord.id, ondelete="CASCADE"), primary_key=True
+    )
+    posting_id: Mapped[UUID] = mapped_column(
+        ForeignKey(JobPostingRecord.id, ondelete="CASCADE"), primary_key=True
+    )
+    positions: Mapped[list[int]] = mapped_column(ARRAY(Integer))

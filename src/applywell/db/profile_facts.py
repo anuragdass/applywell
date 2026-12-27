@@ -1,4 +1,5 @@
 from collections.abc import Callable, Collection, Sequence
+from typing import Final
 from uuid import UUID
 
 from pydantic import BaseModel, ValidationError
@@ -8,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.db.accounts import require_account
 from applywell.db.models import ProfileFactRecord
+from applywell.db.skill_matches import mark_skills_changed
 from applywell.schemas.career import CAREER_KINDS, Education, Job
 from applywell.schemas.career_facts import CareerCounts
 from applywell.schemas.profile import (
@@ -20,6 +22,7 @@ from applywell.schemas.profile import (
     SettledFact,
 )
 
+_SKILL: Final = "skill"
 _REPLACED = (
     ProfileFactRecord.id,
     ProfileFactRecord.value,
@@ -117,10 +120,27 @@ async def list_settled_facts(session: AsyncSession, account_id: UUID) -> tuple[S
     return tuple(_settled(record) for record in records)
 
 
+async def list_confirmed_skills(
+    session: AsyncSession, account_id: UUID
+) -> tuple[ConfirmedFact, ...]:
+    """In the order the person confirmed them."""
+    records = await session.scalars(
+        select(ProfileFactRecord)
+        .where(
+            ProfileFactRecord.account_id == account_id,
+            ProfileFactRecord.kind == _SKILL,
+            ProfileFactRecord.confirmed_at.is_not(None),
+        )
+        .order_by(ProfileFactRecord.confirmed_at, ProfileFactRecord.id)
+    )
+    return tuple(_read(ConfirmedFact, record) for record in records)
+
+
 async def save_user_fact(
     session: AsyncSession, account_id: UUID, value: FactValue
 ) -> ConfirmedFact:
     await require_account(session, account_id)
+    await _mark_if_skills(session, account_id, value.kind)
     written = await _write(session, account_id, value, proposal=None)
     if written is not None:
         return _read(ConfirmedFact, written)
@@ -141,6 +161,7 @@ async def add_user_facts(
 ) -> tuple[ConfirmedFact, ...]:
     """Each is stored as a fact of its own, so none may be of a kind that is kept once."""
     await require_account(session, account_id)
+    await _mark_if_skills(session, account_id, *(value.kind for value in values))
     records = await session.scalars(
         insert(ProfileFactRecord).values(confirmed_at=func.now()).returning(ProfileFactRecord),
         [_columns(account_id, value, None) for value in values],
@@ -221,6 +242,7 @@ async def confirm_fact(
         raise FactNotFoundError
     if correction is not None and correction.kind != record.kind:
         raise FactKindMismatchError
+    await _mark_if_skills(session, account_id, record.kind)
     if correction is None or correction == _read(Fact, record).value:
         return await _confirm_as_stored(session, record)
     settled = _settled(record)
@@ -248,6 +270,7 @@ async def confirm_certain_facts(
             ProfileFactRecord.id,
             ProfileFactRecord.confirmed_at.is_not(None),
             func.cardinality(ProfileFactRecord.doubts) > 0,
+            ProfileFactRecord.kind,
         )
         .where(
             ProfileFactRecord.account_id == account_id,
@@ -258,9 +281,12 @@ async def confirm_certain_facts(
         .with_for_update()
     )
     found = result.all()
-    if len(found) < len(set(fact_ids)) or any(doubted for _, _, doubted in found):
+    if len(found) < len(set(fact_ids)) or any(doubted for _, _, doubted, _ in found):
         raise ShownFactsChangedError
-    waiting = [fact_id for fact_id, confirmed, _ in found if not confirmed]
+    waiting = [fact_id for fact_id, confirmed, _, _ in found if not confirmed]
+    await _mark_if_skills(
+        session, account_id, *(kind for _, confirmed, _, kind in found if not confirmed)
+    )
     await session.execute(
         update(ProfileFactRecord)
         .where(ProfileFactRecord.id.in_(waiting))
@@ -290,10 +316,16 @@ async def delete_fact(session: AsyncSession, account_id: UUID, fact_id: UUID) ->
     deleted = await session.scalar(
         delete(ProfileFactRecord)
         .where(ProfileFactRecord.id == fact_id, ProfileFactRecord.account_id == account_id)
-        .returning(ProfileFactRecord.id)
+        .returning(ProfileFactRecord.kind)
     )
     if deleted is None:
         raise FactNotFoundError
+    await _mark_if_skills(session, account_id, deleted)
+
+
+async def _mark_if_skills(session: AsyncSession, account_id: UUID, *kinds: str) -> None:
+    if _SKILL in kinds:
+        await mark_skills_changed(session, account_id)
 
 
 def _confirmed_facts(account_id: UUID) -> Select[ProfileFactRecord]:

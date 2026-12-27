@@ -155,6 +155,12 @@ class Settings(BaseSettings):
     resume_reading_wait_seconds: int = Field(default=3600, ge=1, le=86_400)
     resume_sweep_interval_seconds: float = Field(default=15, ge=1, le=3600)
     resume_sweep_limit: int = Field(default=20, ge=1, le=1000)
+    skill_match_gather_seconds: int = Field(default=300, ge=1, le=3600)
+    skill_match_lease_seconds: int = Field(default=60, ge=2, le=86_400)
+    skill_match_max_attempts: int = Field(default=3, ge=1, le=20)
+    skill_match_max_searches: int = Field(default=300, ge=1, le=300)
+    skill_match_sweep_interval_seconds: float = Field(default=5, ge=1, le=3600)
+    skill_match_sweep_limit: int = Field(default=20, ge=1, le=1000)
 
     llm_model: str | None = None
     llm_api_key: SecretStr | None = None
@@ -353,6 +359,8 @@ class Settings(BaseSettings):
             raise ValueError(
                 "RESUME_READING_RETRY_SECONDS must not exceed RESUME_READING_WAIT_SECONDS"
             )
+        if self.skill_match_lease_seconds <= self.task_time_limit_seconds:
+            raise ValueError("SKILL_MATCH_LEASE_SECONDS must exceed TASK_TIME_LIMIT_SECONDS")
         parse_seconds = ResumeLimits().timeout_seconds
         # Reading a resume asks the model twice: for its facts, then for the items of its lists.
         longest_reading = parse_seconds + 2 * self.llm_timeout_seconds

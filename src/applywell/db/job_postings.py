@@ -1,12 +1,9 @@
 from collections import defaultdict
 from collections.abc import Sequence
-from datetime import datetime, timedelta
 from itertools import batched
 from uuid import UUID
 
 from sqlalchemy import (
-    ColumnElement,
-    DateTime,
     Float,
     String,
     all_,
@@ -24,6 +21,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from applywell.db.clock import from_now
 from applywell.db.models import JobBoardRecord, JobPostingRecord
 from applywell.schemas.job_boards import (
     BoardClaim,
@@ -137,7 +135,7 @@ async def claim_board_refresh(
             JobBoardRecord.next_refresh_at <= func.clock_timestamp(),
         )
         .values(
-            next_refresh_at=_from_now(lease_seconds),
+            next_refresh_at=from_now(lease_seconds),
             unfinished_claims=JobBoardRecord.unfinished_claims + 1,
         )
         .returning(JobBoardRecord.next_refresh_at, JobBoardRecord.unfinished_claims)
@@ -159,14 +157,10 @@ async def schedule_board_refresh(
             JobBoardRecord.id == claim.board_id,
             JobBoardRecord.next_refresh_at == claim.leased_until,
         )
-        .values(next_refresh_at=_from_now(delay_seconds), unfinished_claims=0)
+        .values(next_refresh_at=from_now(delay_seconds), unfinished_claims=0)
         .returning(JobBoardRecord.id)
     )
     return scheduled is not None
-
-
-def _from_now(seconds: float) -> ColumnElement[datetime]:
-    return func.clock_timestamp(type_=DateTime(timezone=True)) + timedelta(seconds=seconds)
 
 
 async def start_board_read(session: AsyncSession, board_id: UUID) -> BoardRead:
