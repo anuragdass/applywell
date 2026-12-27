@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Form, Request
-from pydantic import SecretStr, ValidationError
+from pydantic import ValidationError
 from starlette.responses import RedirectResponse, Response
 
 from applywell import PRODUCT_NAME
@@ -14,18 +14,12 @@ from applywell.db.accounts import AccountExistsError
 from applywell.schemas.accounts import (
     AccessForm,
     Credentials,
-    PasswordProblem,
     SignedIn,
     SignUp,
 )
 from applywell.services.accounts import InvalidCredentialsError, SignUpClosedError
-from applywell.services.password_rules import (
-    MIN_NEW_PASSWORD_LENGTH,
-    WeakPasswordError,
-    check_new_password,
-)
+from applywell.services.password_rules import MIN_NEW_PASSWORD_LENGTH
 from applywell.services.passwords import (
-    MAX_PASSWORD_LENGTH,
     PasswordHashingUnavailableError,
     UnreadablePasswordHashError,
 )
@@ -44,6 +38,7 @@ from applywell.web.cookies import (
 )
 from applywell.web.dependencies import Context, CurrentSession
 from applywell.web.middleware.access import LOGIN_PATH, SIGN_OUT_PATH, SIGN_UP_PATH
+from applywell.web.new_password import new_password_errors
 from applywell.web.templating import templates
 from applywell.web.waiting import wait_in_words
 
@@ -55,12 +50,6 @@ WRONG_CREDENTIALS = "That email address or password is not right. Try again."
 NOT_AN_ADDRESS = "Enter a full email address, such as name@example.com."
 MISSING_EMAIL = "Enter your email address."
 EMAIL_TAKEN = "An account with this email address already exists. Sign in instead."
-PASSWORD_PROBLEM_MESSAGES = {
-    PasswordProblem.TOO_SHORT: f"Use at least {MIN_NEW_PASSWORD_LENGTH} characters.",
-    PasswordProblem.TOO_LONG: f"Use no more than {MAX_PASSWORD_LENGTH} characters.",
-    PasswordProblem.COMMON: "This password is too easy to guess. Choose a different one.",
-    PasswordProblem.MATCHES_EMAIL: "Do not build the password from your email address.",
-}
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -179,16 +168,6 @@ def parse_sign_up(form: AccessForm) -> SignUp | None:
         return SignUp(email=form.email, password=form.password)
     except ValidationError:
         return None
-
-
-def new_password_errors(email: str, password: SecretStr) -> tuple[str, ...]:
-    if not password.get_secret_value():
-        return ("Choose a password.",)
-    try:
-        check_new_password(email, password)
-    except WeakPasswordError as error:
-        return tuple(PASSWORD_PROBLEM_MESSAGES[problem] for problem in error.problems)
-    return ()
 
 
 async def register_and_sign_in(
