@@ -1,9 +1,8 @@
-from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
 from itertools import product
 
 import pytest
-from playwright.async_api import Browser, Locator, Page, Route, async_playwright, expect
+from playwright.async_api import Browser, Locator, Page, Route, expect
 from sqlalchemy import exc
 
 from applywell.db.connection import Database
@@ -38,14 +37,6 @@ DRAW_AGAIN = """(shown, markup) => {
   htmx.process(drawn);
 }"""
 SPOIL_THE_TOKEN = "form => { form.elements.csrf_token.value = 'stale' }"
-
-
-@pytest.fixture
-async def chromium() -> AsyncGenerator[Browser]:
-    async with async_playwright() as playwright:
-        launched = await playwright.chromium.launch()
-        yield launched
-        await launched.close()
 
 
 @dataclass

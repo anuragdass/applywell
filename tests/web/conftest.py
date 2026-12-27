@@ -8,7 +8,7 @@ from uuid import UUID
 
 import httpx2
 import pytest
-from playwright.async_api import BrowserContext, Page, async_playwright
+from playwright.async_api import Browser, BrowserContext, Page, async_playwright
 from pydantic import SecretStr
 
 from applywell.config import Settings
@@ -265,3 +265,11 @@ async def browser() -> AsyncGenerator[BrowserContext]:
         context.set_default_timeout(10_000)
         yield context
         await chromium.close()
+
+
+@pytest.fixture
+async def chromium() -> AsyncGenerator[Browser]:
+    async with async_playwright() as playwright:
+        launched = await playwright.chromium.launch()
+        yield launched
+        await launched.close()

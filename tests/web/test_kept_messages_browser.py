@@ -14,12 +14,9 @@ from tests.web.test_lost_errors_browser import (
     WORDS,
     Held,
     break_the_route,
-    chromium,
     signed_in,
 )
 from tests.web.test_resume_browser import PDF
-
-__all__ = ["chromium"]
 
 COUNT_MESSAGES = """() => {
   window.noticesShown = 0;

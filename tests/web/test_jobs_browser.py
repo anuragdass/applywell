@@ -1,10 +1,10 @@
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import Awaitable, Callable
 from itertools import product
 from typing import Literal
 from uuid import UUID
 
 import pytest
-from playwright.async_api import Browser, Locator, Page, Route, async_playwright, expect
+from playwright.async_api import Browser, Locator, Page, Route, expect
 from sqlalchemy import delete, exc, select
 
 from applywell.db.connection import Database
@@ -29,14 +29,6 @@ from tests.web.test_jobs import PREFERENCES, add_jobs
 SIDEWAYS_OVERFLOW = "document.documentElement.scrollWidth - document.documentElement.clientWidth"
 LONG_TITLE = "Senior Donaudampfschifffahrtsgesellschaftskapitänsausbildungsleiter " * 3
 RIGHT_TO_LEFT = "مهندس برمجيات أول"
-
-
-@pytest.fixture
-async def chromium() -> AsyncGenerator[Browser]:
-    async with async_playwright() as playwright:
-        launched = await playwright.chromium.launch()
-        yield launched
-        await launched.close()
 
 
 async def open_jobs_page(chromium: Browser, app: RunningApp, *, javascript: bool = True) -> Page:
