@@ -7,13 +7,15 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from applywell.db.connection import DATABASE_UNAVAILABLE
 from applywell.schemas.accounts import LiveSession
 from applywell.web.context import get_context
-from applywell.web.cookies import SESSION_COOKIE, clear_cookie, session_token
+from applywell.web.cookies import SESSION_COOKIE, alerts_browser, clear_cookie, session_token
 from applywell.web.errors import error_response
 from applywell.web.live.outage import until_the_database_returns
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 LOGIN_PATH = "/login"
 SIGN_UP_PATH = "/signup"
+SIGN_OUT_PATH = "/logout"
+SERVICE_WORKER_PATH = "/service-worker.js"
 ACCESS_PATHS = frozenset({LOGIN_PATH, SIGN_UP_PATH})
 HEALTH_PATH = "/healthz"
 GALLERY_PATH = "/gallery"
@@ -82,7 +84,8 @@ def is_public(request: Request) -> bool:
     path = request.url.path
     if path == GALLERY_PATH:
         return get_context(request).settings.debug
-    return path == HEALTH_PATH or path.startswith(STATIC_PREFIX)
+    # The browser fetches the worker again long after the session that registered it has ended.
+    return path in (HEALTH_PATH, SERVICE_WORKER_PATH) or path.startswith(STATIC_PREFIX)
 
 
 async def refusal(request: Request) -> Response | None:
@@ -92,11 +95,15 @@ async def refusal(request: Request) -> Response | None:
         return None
     try:
         request.state.user_session = await find_session(request)
+        if request.url.path in ACCESS_PATHS or request.state.user_session is not None:
+            return None
+        response = sign_in_required(request)
+        # Pressing "Sign out" after the session ran out still means: nothing more in this browser.
+        if request.url.path == SIGN_OUT_PATH and (browser := alerts_browser(request)):
+            await get_context(request).alerts.forget_browser(browser)
     except DATABASE_UNAVAILABLE:
         return database_unavailable(request)
-    if request.url.path not in ACCESS_PATHS and request.state.user_session is None:
-        return sign_in_required(request)
-    return None
+    return response
 
 
 class AccessMiddleware:

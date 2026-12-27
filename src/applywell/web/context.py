@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from datetime import timedelta
 
+import httpx2
 from redis.asyncio import Redis
 from starlette.requests import HTTPConnection
 
@@ -12,6 +13,7 @@ from applywell.db.listener import Listener
 from applywell.schemas.accounts import LiveSession
 from applywell.services.accounts import AccountService
 from applywell.services.csrf import CsrfSigner
+from applywell.services.push_alerts import PushAlerts
 from applywell.services.rate_limit import AttemptLimits
 from applywell.web.live.broker import Broker
 from applywell.web.live.feed import EventFeed
@@ -32,6 +34,7 @@ class AppContext:
     broker: Broker
     presence: WorkerPresence
     listener: Listener
+    alerts: PushAlerts
 
 
 def build_context(settings: Settings) -> AppContext:
@@ -63,6 +66,7 @@ def build_context(settings: Settings) -> AppContext:
             (EVENTS_CHANNEL, HEARTBEAT_CHANNEL),
             EventFeed(database, broker, presence),
         ),
+        alerts=PushAlerts(database, httpx2.AsyncHTTPTransport(), settings),
     )
 
 

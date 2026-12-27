@@ -7,6 +7,7 @@
 <script src="/static/vendor/htmx-ext-sse-2.2.4.js" defer></script>
 <script src="/static/js/app.js" defer></script>
 <script src="/static/js/buttons.js" defer></script>
+<script src="/static/js/alerts.js" type="module"></script>
 {% endblock %}
 {% block body %}
 {{ ui.skip_link() }}
@@ -20,6 +21,9 @@
         </li>
         <li>
           {{ ui.nav_link("Jobs", "/jobs", icon_name="inbox", current=request.url.path == "/jobs" or request.url.path.startswith("/jobs/")) }}
+        </li>
+        <li>
+          {{ ui.nav_link("Settings", "/settings", icon_name="settings", current=request.url.path == "/settings" or request.url.path.startswith("/settings/")) }}
         </li>
       </ul>
     </nav>
@@ -39,4 +43,11 @@
     {% block content %}{% endblock %}
   </main>
 </div>
+{% if alerts_known_here %}
+{% call forms.form("alerts-renewal", "/settings/alerts/renew", session_csrf_token, attributes={"hidden": ""}) %}
+  {% for name in ("endpoint", "p256dh", "auth", "server_key") %}
+  {{ forms.hidden_field(name, "") }}
+  {% endfor %}
+{% endcall %}
+{% endif %}
 {% endblock %}

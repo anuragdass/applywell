@@ -139,6 +139,15 @@ class AttemptLimits:
             )
         )
 
+    async def count_test_alert(self, account_id: UUID) -> None:
+        await self._acquire(
+            _Limit(
+                self._key("test-alert:account", str(account_id)),
+                self._settings.push_test_max_attempts,
+                self._settings.push_test_window_seconds,
+            )
+        )
+
     async def forgive(self, attempt: Attempt) -> None:
         await self._release(attempt, clearing_own_count=True)
 

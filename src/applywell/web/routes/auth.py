@@ -34,10 +34,16 @@ from applywell.services.rate_limit import (
     AttemptLimitsUnavailableError,
     TooManyAttemptsError,
 )
-from applywell.web.context import AppContext, find_user_session
-from applywell.web.cookies import LOGIN_COOKIE, SESSION_COOKIE, clear_cookie, set_cookie
+from applywell.web.context import AppContext, find_user_session, get_context
+from applywell.web.cookies import (
+    LOGIN_COOKIE,
+    SESSION_COOKIE,
+    alerts_browser,
+    clear_cookie,
+    set_cookie,
+)
 from applywell.web.dependencies import Context, CurrentSession
-from applywell.web.middleware.access import LOGIN_PATH, SIGN_UP_PATH
+from applywell.web.middleware.access import LOGIN_PATH, SIGN_OUT_PATH, SIGN_UP_PATH
 from applywell.web.templating import templates
 from applywell.web.waiting import wait_in_words
 
@@ -144,8 +150,12 @@ def client_host(request: Request) -> str | None:
     return request.client.host if request.client else None
 
 
-def signed_in_response(context: AppContext, signed_in: SignedIn) -> Response:
+async def signed_in_response(request: Request, signed_in: SignedIn) -> Response:
+    context = get_context(request)
     response = RedirectResponse("/setup", status_code=303)
+    # Another account's alerts must not go on arriving in a browser that this one now uses.
+    if browser := alerts_browser(request):
+        await context.alerts.forget_other_accounts(browser, signed_in.account.id)
     set_cookie(
         response,
         context.settings,
@@ -198,16 +208,17 @@ async def register_and_sign_in(
     except PasswordHashingUnavailableError:
         logger.warning("Sign-up failed: a password could not be hashed")
         return refused(FormState(new.email, notice=ACCOUNT_NOT_CREATED), 503)
-    return signed_in_response(context, signed_in)
+    return await signed_in_response(request, signed_in)
 
 
 async def authenticate_and_sign_in(
-    context: AppContext,
+    request: Request,
     form: AccessForm,
     credentials: Credentials,
     attempt: Attempt,
     refused: Callable[[FormState, int], Response],
 ) -> Response:
+    context = get_context(request)
     try:
         signed_in = await context.accounts.authenticate(credentials)
     except InvalidCredentialsError:
@@ -227,7 +238,7 @@ async def authenticate_and_sign_in(
     except AttemptLimitsUnavailableError as error:
         # The session exists by now, and a count that stays only limits sooner.
         logger.warning("A successful sign-in stays counted (%s)", error)
-    return signed_in_response(context, signed_in)
+    return await signed_in_response(request, signed_in)
 
 
 @router.get(LOGIN_PATH)
@@ -269,7 +280,7 @@ async def sign_in(
     except AttemptLimitsUnavailableError as error:
         logger.warning("Sign-in refused: the attempt could not be counted (%s)", error)
         return refused(FormState(form.email, notice=PASSWORD_NOT_CHECKED), 503)
-    return await authenticate_and_sign_in(context, form, credentials, attempt, refused)
+    return await authenticate_and_sign_in(request, form, credentials, attempt, refused)
 
 
 @router.get(SIGN_UP_PATH)
@@ -314,10 +325,10 @@ async def sign_up(
     return await register_and_sign_in(request, context, new, refused)
 
 
-@router.post("/logout")
-async def sign_out(context: Context, session: CurrentSession) -> Response:
-    await context.accounts.end_session(session.session.id)
-    context.broker.close_session(session.session.id)
+@router.post(SIGN_OUT_PATH)
+async def sign_out(request: Request, context: Context, session: CurrentSession) -> Response:
     response = RedirectResponse(LOGIN_PATH, status_code=303)
+    await context.accounts.end_session(session.session.id, alerts_browser(request))
+    context.broker.close_session(session.session.id)
     clear_cookie(response, context.settings, SESSION_COOKIE)
     return response

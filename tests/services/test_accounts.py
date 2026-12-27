@@ -135,7 +135,7 @@ async def test_an_ended_session_is_gone_and_the_others_stay(service: AccountServ
     registered = await service.register(credentials())
     signed_in = await service.authenticate(credentials())
 
-    await service.end_session(signed_in.session.id)
+    await service.end_session(signed_in.session.id, None)
 
     assert await service.find_session(signed_in.token) is None
     assert await service.find_session(registered.token) is not None
