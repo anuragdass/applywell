@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy import (
     ColumnElement,
     DateTime,
+    Float,
     String,
     all_,
     any_,
@@ -29,9 +30,11 @@ from applywell.schemas.job_boards import (
     BoardRead,
     JobBoard,
     JobBoardAddress,
+    ReadListing,
+    ReadPosting,
     RefreshSummary,
 )
-from applywell.schemas.job_places import JobPlaces, PlacedListing, PlacedPosting
+from applywell.schemas.job_places import JobPlaces
 from applywell.schemas.jobs import FeedFailure, RejectedPosting
 from applywell.schemas.starter_companies import StarterCompany
 
@@ -192,7 +195,7 @@ async def record_read_failure(session: AsyncSession, read: BoardRead, failure: F
 
 
 async def save_listing(
-    session: AsyncSession, read: BoardRead, listing: PlacedListing
+    session: AsyncSession, read: BoardRead, listing: ReadListing
 ) -> RefreshSummary:
     # The lock makes saves of one board take turns, so what one reads here stays true until commit.
     board = await session.scalar(
@@ -222,9 +225,9 @@ async def save_listing(
 
 
 async def _save_postings(
-    session: AsyncSession, read: BoardRead, postings: Sequence[PlacedPosting]
+    session: AsyncSession, read: BoardRead, postings: Sequence[ReadPosting]
 ) -> RefreshSummary:
-    external_ids = literal([placed.posting.external_id for placed in postings], ARRAY(String))
+    external_ids = literal([it.posting.external_id for it in postings], ARRAY(String))
     these = (
         JobPostingRecord.board_id == read.board.id,
         JobPostingRecord.external_id == any_(external_ids),
@@ -242,12 +245,13 @@ async def _save_postings(
                 *(column.is_distinct_from(upsert.excluded[column.key]) for column in _CONTENT)
             ),
         ).returning(JobPostingRecord.id),
-        [_row(read, placed) for placed in postings],
+        [_row(read, it) for it in postings],
         execution_options={"render_nulls": True},
     )
     new = len(postings) - known
     changed = len(written.all()) - new
     await _correct_places(session, read, postings)
+    await _correct_experience(session, read, postings)
     await session.execute(
         update(JobPostingRecord)
         .where(*these, JobPostingRecord.last_seen_at < read.started_at)
@@ -266,11 +270,11 @@ async def _save_postings(
 
 
 async def _correct_places(
-    session: AsyncSession, read: BoardRead, postings: Sequence[PlacedPosting]
+    session: AsyncSession, read: BoardRead, postings: Sequence[ReadPosting]
 ) -> None:
     alike: defaultdict[JobPlaces, list[str]] = defaultdict(list)
-    for placed in postings:
-        alike[placed.places].append(placed.posting.external_id)
+    for it in postings:
+        alike[it.places].append(it.posting.external_id)
     for places, external_ids in alike.items():
         markets = sorted(places.markets)
         await session.execute(
@@ -288,18 +292,61 @@ async def _correct_places(
         )
 
 
-def _row(read: BoardRead, placed: PlacedPosting) -> dict[str, object]:
-    posting = placed.posting
+async def _correct_experience(
+    session: AsyncSession, read: BoardRead, postings: Sequence[ReadPosting]
+) -> None:
+    read_now = (
+        func.unnest(
+            literal([it.posting.external_id for it in postings], ARRAY(String)),
+            literal([it.experience.state for it in postings], ARRAY(String)),
+            literal([it.experience.minimum_years for it in postings], ARRAY(Float)),
+            literal([it.experience.evidence for it in postings], ARRAY(String)),
+        )
+        .table_valued(
+            column("external_id", String),
+            column("state", String),
+            column("minimum_years", Float),
+            column("evidence", String),
+        )
+        .render_derived(name="read_now")
+    )
+    await session.execute(
+        update(JobPostingRecord)
+        .where(
+            JobPostingRecord.board_id == read.board.id,
+            JobPostingRecord.external_id == read_now.c.external_id,
+            or_(
+                JobPostingRecord.experience_state != read_now.c.state,
+                JobPostingRecord.experience_minimum_years.is_distinct_from(
+                    read_now.c.minimum_years
+                ),
+                JobPostingRecord.experience_evidence.is_distinct_from(read_now.c.evidence),
+            ),
+        )
+        .values(
+            experience_state=read_now.c.state,
+            experience_minimum_years=read_now.c.minimum_years,
+            experience_evidence=read_now.c.evidence,
+        )
+        .execution_options(synchronize_session=False)
+    )
+
+
+def _row(read: BoardRead, read_posting: ReadPosting) -> dict[str, object]:
+    posting = read_posting.posting
     return {
         "board_id": read.board.id,
         "external_id": posting.external_id,
         "company": posting.company,
         "title": posting.title,
         "locations": list(posting.locations),
-        "markets": sorted(placed.places.markets),
-        "has_unplaced_text": placed.places.has_unplaced_text,
+        "markets": sorted(read_posting.places.markets),
+        "has_unplaced_text": read_posting.places.has_unplaced_text,
         "workplace": posting.workplace,
         "description": posting.description,
+        "experience_state": read_posting.experience.state,
+        "experience_minimum_years": read_posting.experience.minimum_years,
+        "experience_evidence": read_posting.experience.evidence,
         "url": str(posting.url),
         "source_published_at": posting.published_at,
         "source_updated_at": posting.updated_at,
