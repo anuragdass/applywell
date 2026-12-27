@@ -123,7 +123,10 @@ function isQuiet(form, event) {
 }
 
 function noticesOf(form) {
-  return document.getElementById(form.dataset.notices ?? "notices");
+  return (
+    document.getElementById(form.dataset.notices ?? "notices") ??
+    document.getElementById("notices")
+  );
 }
 
 function showNotice(id, place = document.getElementById("notices")) {
@@ -135,13 +138,34 @@ function showNotice(id, place = document.getElementById("notices")) {
 // Only a form with a place of its own is brought into view, its button too if there is room.
 function reveal(form) {
   if (form.dataset.notices) {
-    form.scrollIntoView({ block: "nearest" });
+    document.getElementById(form.getAttribute("id"))?.scrollIntoView({ block: "nearest" });
     noticesOf(form).scrollIntoView({ block: "nearest" });
   }
 }
 
 function showNoAnswer(form) {
   showNotice("no-answer", noticesOf(form));
+  reveal(form);
+}
+
+// htmx looks for an answer's place from the form, and drops the answer once that form has left.
+function showErrorWithoutForm(event) {
+  const { elt: form, xhr } = event.detail;
+  if (form.isConnected || xhr.status < 400 || xhr.getResponseHeader("HX-Redirect")) {
+    return;
+  }
+  event.preventDefault();
+  const retarget = xhr.getResponseHeader("HX-Retarget");
+  // The application says where its errors go. What does not is not from it, and is not drawn.
+  if (!retarget) {
+    showNoAnswer(form);
+    return;
+  }
+  const named = retarget === "#notices" ? null : document.querySelector(retarget);
+  const place = named ?? noticesOf(form);
+  const swapStyle = named ? xhr.getResponseHeader("HX-Reswap") : "innerHTML";
+  areaWithFocus = place.contains(document.activeElement) ? place : null;
+  htmx.swap(place, xhr.response, { swapStyle }, { eventInfo: event.detail, contextElement: place });
   reveal(form);
 }
 
@@ -276,11 +300,15 @@ document.addEventListener("htmx:beforeRequest", (event) => {
   if (isSubmission(requestConfig)) {
     const key = keyOf(elt);
     // htmx reports on the form that sent the request, which a live refresh may have removed.
-    // A file that did not arrive is reported at its field.
-    if (!sendsFile(elt)) {
-      xhr.addEventListener("timeout", () => showNoAnswer(elt));
-      xhr.addEventListener("error", () => showNoAnswer(elt));
-    }
+    // A file that did not arrive is reported at its field, while that is there.
+    const reportNoAnswer = () => {
+      if (!sendsFile(elt) || !elt.isConnected) {
+        showNoAnswer(elt);
+      }
+    };
+    xhr.addEventListener("timeout", reportNoAnswer);
+    xhr.addEventListener("error", reportNoAnswer);
+    elt.addEventListener("htmx:beforeOnLoad", showErrorWithoutForm);
     xhr.addEventListener("loadend", () => {
       if (xhr.getResponseHeader("HX-Redirect")) {
         waitForNextPage(elt);

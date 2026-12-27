@@ -140,11 +140,14 @@ async def resume_page(
     }
     errors: dict[str, tuple[str, ...]] = {"resume": (refused.problem,)} if refused else {}
     answered = refused or notice
+    # Named, so that the answer still finds its place when the form that sent it was drawn again.
+    retarget = {"HX-Retarget": f"#{RESUME.key}-form", "HX-Reswap": "outerHTML"}
     return templates.TemplateResponse(
         request,
         FORM_TEMPLATE if replaces_only_the_form else RESUME.template,
         step_context(RESUME, errors, fields, skip_path_for(stored)),
         status_code=answered.status_code if answered else HTTPStatus.OK,
+        headers=retarget if replaces_only_the_form else None,
     )
 
 
