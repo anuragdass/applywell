@@ -139,6 +139,14 @@ class AttemptLimits:
             )
         )
 
+    async def count_password_change(self, account_id: UUID) -> Attempt:
+        own = _Limit(
+            self._key("password-change:account", str(account_id)),
+            self._settings.password_change_max_attempts,
+            self._settings.password_change_window_seconds,
+        )
+        return Attempt(await self._acquire(own), own.key, ())
+
     async def count_test_alert(self, account_id: UUID) -> None:
         await self._acquire(
             _Limit(
