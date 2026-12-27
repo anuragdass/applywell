@@ -48,7 +48,7 @@ class DropReason(StrEnum):
 
 
 class Doubt(StrEnum):
-    """What the text leaves open about a fact. A doubt changes no value."""
+    """What is left open about a fact that was read. A doubt changes no value."""
 
     SEVERAL_DATES = "several_dates"
     DATE_NOT_READ = "date_not_read"
@@ -62,6 +62,8 @@ class Doubt(StrEnum):
     DATES_NOT_AS_COPIED = "dates_not_as_copied"
     MAY_BE_A_LABEL = "may_be_a_label"
     EMPLOYER_MAY_INCLUDE_PLACE = "employer_may_include_place"
+    LIKE_A_CONFIRMED_JOB = "like_a_confirmed_job"
+    LIKE_A_CONFIRMED_COURSE = "like_a_confirmed_course"
 
 
 class Model(BaseModel):

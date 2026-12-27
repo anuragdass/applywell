@@ -20,6 +20,7 @@ from applywell.schemas.career import (
 )
 from applywell.schemas.profile import (
     EVIDENCE_MAX_LENGTH,
+    FactValue,
     ProposableValue,
     ProposedFact,
     ResumeProposals,
@@ -36,7 +37,7 @@ from applywell.schemas.resume_facts import (
     PartialDate,
     PositionFact,
 )
-from applywell.services.fact_repeats import is_known_by_name, repeat_key
+from applywell.services.fact_repeats import is_known_by_name, may_be_the_same, repeat_key
 
 _NAME: TypeAdapter[str] = TypeAdapter(CareerName)
 _SHORT_NAME: TypeAdapter[str] = TypeAdapter(CareerShortName)
@@ -77,9 +78,25 @@ def resume_proposals(resume: CheckedResume) -> ResumeProposals:
 def not_yet_confirmed(
     proposals: Sequence[ProposedFact], settled: Sequence[SettledFact]
 ) -> tuple[ProposedFact, ...]:
+    """What repeats a settled fact is left out, and what may repeat one comes with a doubt."""
     known = [value for fact in settled for value in (fact.value, *fact.former_values)]
     covered = {repeat_key(value) for value in known}
-    return tuple(proposal for proposal in proposals if repeat_key(proposal.value) not in covered)
+    return tuple(
+        _doubted_if_alike(proposal, known)
+        for proposal in proposals
+        if repeat_key(proposal.value) not in covered
+    )
+
+
+def _doubted_if_alike(proposal: ProposedFact, known: Sequence[FactValue]) -> ProposedFact:
+    if not any(may_be_the_same(proposal.value, value) for value in known):
+        return proposal
+    doubt = (
+        Doubt.LIKE_A_CONFIRMED_JOB
+        if isinstance(proposal.value, Job)
+        else Doubt.LIKE_A_CONFIRMED_COURSE
+    )
+    return proposal.model_copy(update={"doubts": (*proposal.doubts, doubt)})
 
 
 def _within_a_resume(proposal: ProposedFact) -> Hashable:

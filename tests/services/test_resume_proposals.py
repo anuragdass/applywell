@@ -14,6 +14,7 @@ from applywell.schemas.career import (
 from applywell.schemas.profile import (
     EVIDENCE_MAX_LENGTH,
     ProposableValue,
+    ProposedFact,
     ResumeProposals,
     SettledFact,
 )
@@ -457,7 +458,152 @@ def test_a_confirmed_job_or_course_covers_only_the_same_whole_value() -> None:
     newer = confirmed(Job(employer="Orchard Works", title="Gardener"))
 
     assert not_yet_confirmed(offered, [confirmed(job.value), confirmed(course.value)]) == ()
-    assert not_yet_confirmed(offered, [newer]) == offered
+    assert [proposal.value for proposal in not_yet_confirmed(offered, [newer])] == [
+        job.value,
+        course.value,
+    ]
+
+
+def job_of(
+    employer: str | None,
+    title: str | None,
+    start: int | None = None,
+    end: int | None = None,
+    **more: str | bool,
+) -> Job:
+    dated = {"start": year(start), "end": year(end)}
+    return Job.model_validate({"employer": employer, "title": title, **dated, **more})
+
+
+def course_of(
+    institution: str | None, degree: str | None, field: str | None, end: int | None = None
+) -> Education:
+    return Education(institution=institution, degree=degree, field=field, end=year(end))
+
+
+def year(number: int | None) -> PartialDate | None:
+    return None if number is None else PartialDate(year=number, month=None)
+
+
+@pytest.mark.parametrize(
+    ("read", "settled", "alike"),
+    [
+        (
+            job_of("Orchard Works", "Gardener", location="Pune"),
+            job_of("ORCHARD  works", "gardener"),
+            True,
+        ),
+        (job_of(None, "Gardener"), job_of("Orchard Works", "Gardener"), True),
+        (job_of("Orchard Works", "Gardener"), job_of(None, "Gardener"), True),
+        (job_of("Orchard Works", None), job_of("Orchard Works", "Gardener"), True),
+        (job_of(None, "Gardener", location="Pune"), job_of(None, "Gardener"), True),
+        (job_of("बाग", "माली", location="Pune"), job_of("बाग", "माली"), True),
+        (job_of("बाग", "मालि"), job_of("बाग", "माली"), False),
+        (job_of("Orchard Works", "Picker"), job_of("Orchard Works", "Gardener"), False),
+        (job_of("Hillside", "Gardener"), job_of("Orchard Works", "Gardener"), False),
+        (job_of("Orchard Works", None), job_of(None, "Gardener"), False),
+        (course_of("Hillside", "BSc", "Botany"), course_of("hillside", "BSc", None), True),
+        (course_of("Hillside", "BSc", "Botany"), course_of("Hillside", "BSc", "Zoology"), True),
+        (course_of("Hillside", "BSc", "Botany"), course_of("Hillside", "MSc", "Botany"), True),
+        (course_of("Hillside", "BSc", None), course_of(None, "BSc", None), True),
+        (course_of("Hillside", None, None), course_of("Hillside", "BSc", "Botany"), True),
+        (course_of("Hillside", "BSc", None), course_of("Hillside", None, "Botany"), True),
+        (course_of("Hillside", "BSc", "Botany"), course_of("Hillside", "MSc", "Zoology"), False),
+        (course_of("Hillside", "BSc", None), course_of("Valley", "BSc", None), False),
+        (course_of("Hillside", None, None), course_of(None, "BSc", None), False),
+        (course_of(None, "BSc", "Botany"), course_of(None, "MSc", "Zoology"), False),
+        (
+            job_of("Orchard Works", "Head Gardener (Roses)", 2019, 2022),
+            job_of("Orchard Works", "Head Gardener", 2019, 2022),
+            True,
+        ),
+        (
+            job_of("Orchard Works, Pune", "Gardener", 2019, 2022),
+            job_of("Orchard Works", "Gardener", 2019, 2022),
+            True,
+        ),
+        (
+            job_of("Orchard Works Pvt. Ltd.", "Gardener", 2019),
+            job_of("Orchard Works Pvt Ltd", "Gardener", 2019),
+            True,
+        ),
+        (
+            job_of("Orchard Works", "Sr. Gardener", current=True, start=2019),
+            job_of("Orchard Works", "Senior Gardener", current=True, start=2019),
+            True,
+        ),
+        (
+            job_of("Orchard Works", "Head Gardener", 2022),
+            job_of("Orchard Works", "Gardener", 2019, 2022),
+            False,
+        ),
+        (
+            job_of("Orchard Works", "Head Gardener", 2019, current=True),
+            job_of("Orchard Works", "Gardener", 2019),
+            False,
+        ),
+        (
+            job_of("Hillside", "Picker", 2019, 2022),
+            job_of("Orchard Works", "Gardener", 2019, 2022),
+            False,
+        ),
+        (
+            course_of("Hillside", "BSc Botany", None, 2015),
+            course_of("Hillside", "BSc", "Botany", 2015),
+            True,
+        ),
+        (
+            course_of("Hillside College, Pune", "BSc", "Botany", 2015),
+            course_of("Hillside College", "BSc", "Botany", 2015),
+            True,
+        ),
+        (
+            course_of("Hillside", "MSc", "Zoology", 2017),
+            course_of("Hillside", "BSc", "Botany", 2015),
+            False,
+        ),
+        (course_of("Hillside", "BSc Botany", None), course_of("Hillside", "BSc", "Botany"), True),
+        (course_of(None, "BSc Botany", None, 2015), course_of(None, "BSc", "Botany", 2015), True),
+        (course_of(None, "BSc Botany", None), course_of("Hillside", "BSc", "Botany"), True),
+        (
+            course_of("Valley", "MSc", "Zoology", 2015),
+            course_of("Hillside", "BSc", "Botany", 2015),
+            False,
+        ),
+    ],
+)
+def test_a_job_or_a_course_that_may_be_a_confirmed_one_is_offered_with_a_doubt(
+    read: Job | Education, settled: Job | Education, alike: bool
+) -> None:
+    offered = (ProposedFact(value=read, evidence="quote", doubts=(Doubt.SEVERAL_DATES,)),)
+    doubt = Doubt.LIKE_A_CONFIRMED_JOB if isinstance(read, Job) else Doubt.LIKE_A_CONFIRMED_COURSE
+
+    [kept] = not_yet_confirmed(offered, [confirmed(settled)])
+
+    assert kept.value == read
+    assert kept.doubts == ((Doubt.SEVERAL_DATES, doubt) if alike else (Doubt.SEVERAL_DATES,))
+
+
+def test_what_a_fact_was_before_covers_and_resembles_like_its_value() -> None:
+    read = job_of(None, "Gardener", location="Pune")
+    corrected = confirmed(job_of("Orchard Works", "Head Gardener"), read)
+    offered = tuple(
+        ProposedFact(value=value, evidence="quote")
+        for value in (read, job_of(None, "Gardener"), job_of("Orchard Works", "Head Gardener"))
+    )
+
+    [kept] = not_yet_confirmed(offered, [corrected, corrected])
+
+    assert kept.value == job_of(None, "Gardener")
+    assert kept.doubts == (Doubt.LIKE_A_CONFIRMED_JOB,)
+
+
+def test_with_nothing_confirmed_the_same_title_at_the_same_employer_twice_has_no_doubt() -> None:
+    twice = employment("Orchard Works", position(start=2018), position(start=2021))
+    offered = resume_proposals(checked(experience=(twice,))).facts
+
+    assert not_yet_confirmed(offered, []) == offered
+    assert [proposal.doubts for proposal in offered] == [(), ()]
 
 
 def test_a_job_keeps_the_points_that_fit_and_counts_the_rest() -> None:
