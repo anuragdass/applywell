@@ -19,7 +19,8 @@ from applywell.schemas.application_answers import (
     QuestionOutcome,
     TextAnswer,
 )
-from applywell.schemas.application_forms import ApplicationForm, Question
+from applywell.schemas.application_forms import ApplicationForm, Question, SectionKind
+from applywell.services.application_answers.about_the_person import asks_about_the_person
 from applywell.services.application_answers.topics import (
     is_for_one_employer,
     topic_for_the_person,
@@ -30,14 +31,16 @@ from applywell.services.application_answers.wording import (
     names_company,
     plain_words,
 )
-from applywell.services.application_answers.work_permission import JobAsked
+from applywell.services.application_answers.work_permission import (
+    JobAsked,
+    asks_about_permission,
+)
 
 # A long text is written for the employer who asks.
 _WRITTEN_KINDS: Final = ("short_text", "number", "location")
 _CHOOSING_KINDS: Final = ("single_choice", "multiple_choice", "yes_no")
-_ONLY_FOR_ONE_JOB: Final[frozenset[NotForTheModel]] = frozenset(
-    ("agreement", "relationship", "document", "plans")
-)
+# Forms ask these of everyone in the words of a law.
+_ABOUT_EVERY_APPLICANT: Final[frozenset[SectionKind]] = frozenset(("compliance", "demographic"))
 _DIFFERS_BY_COUNTRY: Final[frozenset[NotForTheModel]] = frozenset(("work_permission", "pay"))
 _POINTS_AT_THE_JOB: Final = re.compile(
     r"\b(?:us|we|our|ours|this|these|that|here|job|jobs|role|roles|position|positions|opening"
@@ -55,7 +58,13 @@ def question_key(question: Question, job: JobAsked) -> str | None:
         return None
     topic = topic_for_the_person(question, job.company)
     asked = plain_words(f"{question.label} {question.description}")
-    if topic in _ONLY_FOR_ONE_JOB or is_for_one_employer(question):
+    if is_for_one_employer(question):
+        return None
+    if not (
+        asks_about_the_person(asked)
+        or asks_about_permission(asked)
+        or question.section in _ABOUT_EVERY_APPLICANT
+    ):
         return None
     if _points_at_the_job(asked, job.company):
         return None

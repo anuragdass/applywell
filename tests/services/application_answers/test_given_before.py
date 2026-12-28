@@ -66,6 +66,21 @@ def recalled(
         "Are you authorized to work in the country for which you applied?",
         "Will you require Visa sponsorship?",
         "What are your salary expectations?",
+        "Preferred name",
+        "Pronouns",
+        "Do you have a disability?",
+        "Are you a protected veteran?",
+        "Have you ever been convicted of a felony?",
+        "Current CTC (in LPA)",
+        "Expected salary",
+        "Citizenship status",
+        "Please enter your LinkedIn profile URL",
+        "Which languages do you speak?",
+        "Do you speak German?",
+        "Do you have a valid driving licence?",
+        "How many years of Python experience do you have?",
+        "Do you have at least 5 years of experience with Python?",
+        "Are you willing to travel up to 25% of the time?",
     ],
 )
 def test_a_question_about_the_person_is_the_same_everywhere(label: str) -> None:
@@ -110,6 +125,25 @@ def test_a_question_about_the_person_is_the_same_everywhere(label: str) -> None:
         "How did you hear about Acme?",
         "What interests you most?",
         "Do you know anyone at Acme?",
+        "Are you a customer?",
+        "Have you used the product?",
+        "What do you like about the product?",
+        "Do you have experience with the product?",
+        "Have you previously been with the bank?",
+        "Is anyone in your family working in the firm?",
+        "Do you hold shares in the firm?",
+        "Have you been considered before?",
+        "Have you ever been on the payroll?",
+        "What was your salary at the firm?",
+        "What pay did they offer?",
+        "Did you get a bonus before?",
+        "Gender of your manager",
+        "Has a former boss convicted you?",
+        "Anything to add?",
+        "Notes",
+        "Summary",
+        "Source",
+        "Headline",
     ],
 )
 def test_a_question_about_one_job_or_employer_is_not(label: str) -> None:
@@ -117,14 +151,14 @@ def test_a_question_about_one_job_or_employer_is_not(label: str) -> None:
 
 
 def test_the_company_counts_only_where_it_is_the_one_that_asks() -> None:
-    question = asked("Have you studied at Example Orchard?")
+    question = asked("Do you have experience with Example Orchard?")
 
     assert question_key(question, AMERICAN) is None
     assert question_key(question, INDIAN) is not None
 
 
 def test_a_choice_can_be_about_one_employer_too() -> None:
-    question = choosing("Which fits best?", "Former employee", "None of these")
+    question = choosing("Current title", "Former employee", "None of these")
 
     assert question_key(question, AMERICAN) is None
 
@@ -134,7 +168,7 @@ def test_a_choice_can_be_about_one_employer_too() -> None:
     ["Meadow, Inc.", "Meadow Ltd", "Meadow Pvt. Ltd.", "Meadow (P) Ltd.", "Meadow, L.L.C."],
 )
 def test_a_company_is_known_without_its_legal_form(company: str) -> None:
-    question = asked("What have you read about Meadow?")
+    question = asked("Do you have experience with Meadow?")
 
     assert question_key(question, JobAsked(company, "us")) is None
     assert question_key(question, AMERICAN) is not None
@@ -148,14 +182,14 @@ def test_a_company_is_known_without_its_legal_form(company: str) -> None:
     ],
 )
 def test_an_answer_that_names_the_employer_is_not_kept(company: str, answer: str) -> None:
-    question = asked("Headline")
+    question = asked("Current title")
 
     assert answer_to_keep(question, TextAnswer(text=answer), JobAsked(company, "us")) is None
     assert answer_to_keep(question, TextAnswer(text=answer), AMERICAN) is not None
 
 
 def test_a_choice_that_names_the_employer_is_not_kept() -> None:
-    question = choosing("Which gardens do you know?", "Meadow", "Orchard")
+    question = choosing("Current employer", "Meadow", "Orchard")
     chosen = ChoiceAnswer(choice_ids=("2-Meadow",))
 
     assert answer_to_keep(question, chosen, JobAsked("Meadow, Inc.", "us")) is None
@@ -189,10 +223,13 @@ def test_other_answers_count_in_every_country() -> None:
 
 
 def test_a_different_explanation_makes_it_a_different_question() -> None:
-    question = asked("Degree")
-    explained = question.model_copy(update={"description": "Only the highest"})
+    question = asked("Gender").model_copy(update={"section": "demographic"})
+    explained = question.model_copy(update={"description": "As in your passport"})
 
+    assert question_key(explained, AMERICAN)
     assert question_key(question, AMERICAN) != question_key(explained, AMERICAN)
+    narrowed = asked("Degree").model_copy(update={"description": "Only those paid by an employer"})
+    assert question_key(narrowed, AMERICAN) is None
 
 
 @pytest.mark.parametrize("kind", ["file", "consent", "education_history", "hidden"])

@@ -88,6 +88,13 @@ def find_permission(
     return None
 
 
+def asks_about_permission(asked: str) -> bool:
+    """And about nothing else. Of a question in plain words, which names no employer."""
+    return any(
+        _questions(start, "").fullmatch(asked) is not None for start in (_AUTHORIZED, _SPONSORED)
+    )
+
+
 def _may_work(found: re.Match[str], stated: _Stated | None) -> Permission | None:
     if stated is None:
         return None
