@@ -12,6 +12,7 @@ from applywell.db.connection import Database
 from applywell.db.events import publish_event
 from applywell.schemas.career import CareerKind, CareerValue, Education, Job
 from applywell.schemas.events import ProfileChanged
+from applywell.schemas.page_copy import UNREADABLE_WORD
 from applywell.schemas.profile import (
     JOB_PREFERENCES_KIND,
     SETUP_KINDS,
@@ -53,6 +54,13 @@ class RepeatedFactError(Exception):
     def __init__(self, existing_id: UUID) -> None:
         super().__init__("the profile already has this")
         self.existing_id = existing_id
+
+
+class UnreadableWordError(Exception):
+    """An application would say it as it stands, so the person has to put the word in first."""
+
+    def __init__(self) -> None:
+        super().__init__("a word of the fact could not be read and is still missing")
 
 
 class ProfileFullError(Exception):
@@ -212,6 +220,8 @@ async def confirm_fact(
         confirmed = await profile_facts.confirm_fact(
             session, account_id, fact_id, correction, kept_of=values_to_remember
         )
+        if UNREADABLE_WORD in confirmed.value.model_dump_json():
+            raise UnreadableWordError
         await _refuse_repeat(session, account_id, confirmed)
         await publish_event(session, account_id, ProfileChanged())
     return confirmed

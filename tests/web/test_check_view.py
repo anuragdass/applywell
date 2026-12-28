@@ -40,11 +40,17 @@ def fact(value: CareerValue, *doubts: Doubt, confirmed: bool = False) -> Fact:
     )
 
 
-def facts(**groups: tuple[Fact, ...]) -> CareerFacts:
+def facts(*, from_pictures: bool = False, **groups: tuple[Fact, ...]) -> CareerFacts:
     empty: dict[str, tuple[Fact, ...]] = dict.fromkeys(
         ("jobs", "education", "skills", "certifications", "languages", "achievements", "links"), ()
     )
-    return CareerFacts.model_validate(empty | groups | {"resume": None, "unkept": {}, "unused": ()})
+    rest: dict[str, object] = {
+        "resume": None,
+        "unkept": {},
+        "unused": (),
+        "from_pictures": from_pictures,
+    }
+    return CareerFacts.model_validate(empty | groups | rest)
 
 
 def job(

@@ -49,6 +49,7 @@ class CareerFacts(BaseModel):
     resume: ResumeSummary | None
     unkept: dict[FactPart, PositiveInt]
     unused: tuple[UnusedText, ...] = Field(repr=False)
+    from_pictures: bool
 
     @property
     def waiting_count(self) -> int:

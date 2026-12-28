@@ -20,11 +20,13 @@ from applywell.schemas.career import (
 )
 from applywell.schemas.career_facts import CareerFacts, UnusedText
 from applywell.schemas.check_page import NO_RESUME, ShownState
+from applywell.schemas.page_copy import UNREADABLE_WORD
 from applywell.schemas.profile import Fact
 from applywell.schemas.resume_facts import PartialDate
 from applywell.web.check_wording import (
     ADD_WORDS,
     DOUBT_SENTENCES,
+    FROM_PICTURES,
     LINK_KIND_WORDS,
     period_words,
     unkept_sentence,
@@ -45,6 +47,8 @@ class Item:
     address: str | None = field(default=None, repr=False)
     evidence: str | None = field(default=None, repr=False)
     doubts: tuple[str, ...] = ()
+    # A word is missing, so it can only be corrected or removed.
+    incomplete: bool = False
     # When the person stated it: what one form added was stated at the same moment.
     stated_at: datetime | None = None
 
@@ -83,6 +87,7 @@ class CheckPage:
     unkept: str | None
     unused: tuple[UnusedText, ...]
     unused_words: str | None
+    from_pictures: str | None
 
     @property
     def items(self) -> tuple[Item, ...]:
@@ -168,6 +173,7 @@ def check_page(view: CareerFacts) -> CheckPage:
         unkept=unkept_sentence(view.unkept),
         unused=view.unused,
         unused_words=unused_sentence(sum(len(part.lines) for part in view.unused)),
+        from_pictures=FROM_PICTURES if view.from_pictures and view.waiting_count else None,
     )
 
 
@@ -188,6 +194,7 @@ def item_of(fact: Fact) -> Item:
         _shown(fact.id, value, confirmed),
         evidence=fact.evidence,
         doubts=doubts,
+        incomplete=UNREADABLE_WORD in value.model_dump_json(),
         stated_at=fact.created_at if fact.source == "user" else None,
     )
 

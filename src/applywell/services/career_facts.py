@@ -52,6 +52,7 @@ async def read_career_facts(account_id: UUID, *, database: Database) -> CareerFa
         resume=resume,
         unkept={part: unkept[part] for part in FactPart if unkept[part]},
         unused=_unused_text(left_out) if left_out else (),
+        from_pictures=left_out is not None and left_out.from_pictures,
     )
 
 

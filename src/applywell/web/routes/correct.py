@@ -9,8 +9,9 @@ from applywell.db.connection import Database
 from applywell.db.profile_facts import FactNotFoundError
 from applywell.schemas.career import CareerForm, CareerValue
 from applywell.schemas.check_page import Said
+from applywell.schemas.page_copy import UNREADABLE_WORD
 from applywell.services.career_facts import read_career_facts
-from applywell.services.profile import RepeatedFactError, confirm_fact
+from applywell.services.profile import RepeatedFactError, UnreadableWordError, confirm_fact
 from applywell.web.career_form import check_career_form, filled_career_form
 from applywell.web.career_page import CHECK_PATH, CareerPage, Existing, career_page, validated_form
 from applywell.web.check_wording import (
@@ -19,6 +20,7 @@ from applywell.web.check_wording import (
     CORRECT_REASON,
     GONE_WHILE_CORRECTING,
     SEE_THE_ONE,
+    TYPE_THE_WORD,
 )
 from applywell.web.dependencies import Context, CurrentSession
 from applywell.web.refused_form import RefusedForm
@@ -62,6 +64,11 @@ def correction_page(
         existing=existing,
         gone_words=GONE_WHILE_CORRECTING if gone else None,
     )
+
+
+def missing_word_errors(form: CareerForm) -> dict[str, tuple[str, ...]]:
+    typed: dict[str, str] = form.model_dump(exclude={"kind"})
+    return {name: (TYPE_THE_WORD,) for name, text in typed.items() if UNREADABLE_WORD in text}
 
 
 def saved_at(fact_id: UUID) -> Response:
@@ -123,4 +130,6 @@ async def save_correction(
             errors={named: (ALREADY_HAS,)},
             existing_id=repeated.existing_id,
         )
+    except UnreadableWordError:
+        return correction_page(request, typed, errors=missing_word_errors(form))
     return saved_at(saved.id)

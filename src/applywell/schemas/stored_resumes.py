@@ -98,6 +98,11 @@ class ResumeSummary(StoredResumeModel):
         return self.state in (ResumeState.WAITING, ResumeState.BEING_READ)
 
     @property
+    def is_scan(self) -> bool:
+        """A file whose words can only be read from pictures of its pages."""
+        return self.failure is ResumeProblem.NO_TEXT and self.format == "pdf"
+
+    @property
     def can_be_read_again(self) -> bool:
         """Not when the file itself cannot be read: another file is needed then."""
         return self.state is ResumeState.READ or isinstance(self.failure, ReadingFailure)
@@ -127,6 +132,7 @@ class LeftOutOfReading(StoredResumeModel):
     text: str = Field(repr=False)
     dropped: tuple[DroppedFact, ...]
     unused_lines: tuple[UnusedLines, ...]
+    from_pictures: bool
 
 
 class ReadingWait(StoredResumeModel):

@@ -66,6 +66,7 @@ class Doubt(StrEnum):
     EMPLOYER_MAY_INCLUDE_PLACE = "employer_may_include_place"
     LIKE_A_CONFIRMED_JOB = "like_a_confirmed_job"
     LIKE_A_CONFIRMED_COURSE = "like_a_confirmed_course"
+    UNREADABLE_WORD = "unreadable_word"
 
 
 class Model(BaseModel):
@@ -176,6 +177,8 @@ class CheckedResume(Model):
     instructions_found: bool
     dropped: tuple[DroppedFact, ...]
     unused_lines: tuple[UnusedLines, ...] = ()
+    # The text itself was copied by a model then, and only the person can say if it is right.
+    from_pictures: bool = False
 
     @property
     def has_facts(self) -> bool:

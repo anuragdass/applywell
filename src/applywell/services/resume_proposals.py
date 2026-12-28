@@ -19,6 +19,7 @@ from applywell.schemas.career import (
     Link,
     Skill,
 )
+from applywell.schemas.page_copy import UNREADABLE_WORD
 from applywell.schemas.profile import (
     EVIDENCE_MAX_LENGTH,
     FactValue,
@@ -150,7 +151,10 @@ class _Offered:
         doubts: tuple[Doubt, ...] = (),
     ) -> None:
         try:
-            proposed = ProposedFact(value=value(), evidence=evidence, doubts=doubts)
+            offered = value()
+            if UNREADABLE_WORD in offered.model_dump_json():
+                doubts = (*doubts, Doubt.UNREADABLE_WORD)
+            proposed = ProposedFact(value=offered, evidence=evidence, doubts=doubts)
         except ValidationError:
             self._drop(part)
             return
