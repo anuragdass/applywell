@@ -25,6 +25,7 @@ from applywell.web.cookies import (
 from applywell.web.templating import templates
 
 SETTINGS_PATH: Final = "/settings"
+EMAIL_PATH: Final = f"{SETTINGS_PATH}/email"
 AUTOPILOT_PATH: Final = f"{SETTINGS_PATH}/autopilot"
 SCANS_PATH: Final = f"{SETTINGS_PATH}/scans"
 SCANS_OFF_PATH: Final = f"{SCANS_PATH}/off"
@@ -51,6 +52,7 @@ class Done(StrEnum):
     SENT = "sent"
     OFF = "off"
     PASSWORD = "password"  # noqa: S105
+    EMAIL = "email"
     SIGNED_OUT = "signed-out"
     SCANS_ALLOWED = "scans-allowed"
     SCANS_FORBIDDEN = "scans-forbidden"
@@ -67,6 +69,9 @@ DONE_NOTICES = {
     Done.PASSWORD: SettingsNotice(
         "Your password is changed. You are still signed in here, and signed out everywhere else.",
         tone="info",
+    ),
+    Done.EMAIL: SettingsNotice(
+        "Your email address is changed. Sign in with the new one from now on.", tone="info"
     ),
     Done.SIGNED_OUT: SettingsNotice(
         "You are signed out everywhere else. You are still signed in here.", tone="info"
@@ -136,6 +141,7 @@ async def settings_page(
             "local_mode": context.settings.debug,
             "notice": notice,
             "email": user.account.email,
+            "email_path": EMAIL_PATH,
             "password_errors": password_errors,
             "min_password_length": MIN_NEW_PASSWORD_LENGTH,
         },

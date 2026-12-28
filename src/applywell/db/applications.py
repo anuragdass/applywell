@@ -17,7 +17,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import aggregate_order_by, insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import InstrumentedAttribute
+from sqlalchemy.orm import InstrumentedAttribute, aliased
 
 from applywell.db.clock import from_now, lease_until
 from applywell.db.events import publish_event
@@ -420,7 +420,8 @@ def is_due(basis_key: ColumnElement[str] | str) -> ColumnElement[bool]:
 
 
 def basis_key(account_id: InstrumentedAttribute[UUID]) -> ColumnElement[str]:
-    """Changes with every confirmed fact, every answer given for all jobs, and the resume."""
+    """Changes with every confirmed fact, every answer given for all jobs, the resume and the email
+    address."""
     fact = func.concat(cast(ProfileFactRecord.id, Text), cast(ProfileFactRecord.value, Text))
     facts = (
         select(func.string_agg(fact, aggregate_order_by(literal("\n"), ProfileFactRecord.id)))
@@ -445,4 +446,11 @@ def basis_key(account_id: InstrumentedAttribute[UUID]) -> ColumnElement[str]:
         .correlate_except(GivenAnswerRecord)
         .scalar_subquery()
     )
-    return func.md5(func.concat(facts, "\n", given, "\n", resume), type_=Text)
+    account = aliased(AccountRecord)
+    email = (
+        select(account.email)
+        .where(account.id == account_id)
+        .correlate_except(account)
+        .scalar_subquery()
+    )
+    return func.md5(func.concat(facts, "\n", given, "\n", resume, "\n", email), type_=Text)

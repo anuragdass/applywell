@@ -33,6 +33,7 @@ from applywell.web.routes import (
     applications,
     auth,
     autopilot,
+    change_email,
     check,
     companies,
     correct,
@@ -144,6 +145,7 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
     for module in (
         auth,
         account_links,
+        change_email,
         overview,
         profile,
         companies,

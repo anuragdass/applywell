@@ -18,7 +18,12 @@ from applywell.db.account_emails import (
 )
 from applywell.db.account_links import create_link
 from applywell.db.connection import Database
-from applywell.schemas.account_emails import AccountEmailClaim, AccountEmailKind, LinkPurpose
+from applywell.schemas.account_emails import (
+    AccountEmailClaim,
+    AccountEmailKind,
+    LinkPurpose,
+    NewLink,
+)
 from applywell.schemas.mail import OutgoingMessage
 from applywell.services.account_paths import FORGOTTEN_PATH, LINK_PATHS, LOGIN_PATH
 from applywell.services.secret_tokens import new_secret_token
@@ -43,8 +48,23 @@ Open this link to choose it:
 The link works once, for {lifetime}. If it was not you, you can ignore this email. Your password
 stays as it is.
 """
+CHANGE = """\
+Someone asked to use this email address for their {product} account.
+
+Open this link and enter your password to confirm it:
+
+{link}
+
+The link works once, for {lifetime}. If it was not you, you can ignore this email.
+"""
+CHANGED = """\
+Your {product} account has a new email address. You sign in with that one now, and emails no longer
+come here.
+
+If it was not you, someone knows your password. Tell whoever runs {product} at once.
+"""
 ALREADY_REGISTERED = """\
-Someone tried to sign up for {product} with this email address. It already has an account.
+Someone tried to use this email address for a {product} account. It already has one.
 
 Sign in: {sign_in}
 If you forgot your password: {forgotten}
@@ -55,22 +75,38 @@ If it was not you, you can ignore this email. Nothing has changed.
 SUBJECTS: dict[AccountEmailKind, str] = {
     "confirm_address": f"Confirm your email address for {PRODUCT_NAME}",
     "reset_password": f"Choose a new {PRODUCT_NAME} password",
+    "change_address": f"Confirm your new email address for {PRODUCT_NAME}",
+    "address_changed": f"Your {PRODUCT_NAME} email address was changed",
     "already_registered": f"You already have an account on {PRODUCT_NAME}",
 }
 LINK_EMAILS: dict[LinkPurpose, str] = {
     "confirm_address": CONFIRMATION,
     "reset_password": RESET,
+    "change_address": CHANGE,
 }
 
 logger = logging.getLogger(__name__)
 
 
 async def new_link(
-    session: AsyncSession, account_id: UUID, purpose: LinkPurpose, settings: Settings
+    session: AsyncSession,
+    account_id: UUID,
+    purpose: LinkPurpose,
+    settings: Settings,
+    new_email: str | None = None,
 ) -> str:
     token = new_secret_token()
     lifetime = timedelta(seconds=_lifetime_seconds(purpose, settings))
-    await create_link(session, account_id, purpose, token.token_hash, lifetime)
+    await create_link(
+        session,
+        NewLink(
+            account_id=account_id,
+            purpose=purpose,
+            token_hash=token.token_hash,
+            lifetime=lifetime,
+            new_email=new_email,
+        ),
+    )
     return f"{settings.public_url}{LINK_PATHS[purpose]}?link={token.token.get_secret_value()}"
 
 
@@ -111,17 +147,20 @@ async def _message(
             sign_in=f"{settings.public_url}{LOGIN_PATH}",
             forgotten=f"{settings.public_url}{FORGOTTEN_PATH}",
         )
+    elif claim.kind == "address_changed":
+        text = CHANGED.format(product=PRODUCT_NAME)
     else:
+        new_email = claim.recipient if claim.kind == "change_address" else None
         text = LINK_EMAILS[claim.kind].format(
             product=PRODUCT_NAME,
-            link=await new_link(session, claim.account_id, claim.kind, settings),
+            link=await new_link(session, claim.account_id, claim.kind, settings, new_email),
             lifetime=wait_in_words(_lifetime_seconds(claim.kind, settings)),
         )
     return OutgoingMessage(recipient=claim.recipient, subject=SUBJECTS[claim.kind], text=text)
 
 
 def _lifetime_seconds(purpose: LinkPurpose, settings: Settings) -> int:
-    if purpose == "confirm_address":
+    if purpose != "reset_password":
         return settings.confirm_link_lifetime_seconds
     return settings.reset_link_lifetime_seconds
 

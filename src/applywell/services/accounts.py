@@ -161,6 +161,16 @@ class AccountService:
             if browser:
                 await delete_subscription(session, browser)
 
+    async def check_own_password(self, signed_in: LiveSession, password: SecretStr) -> SecretStr:
+        """The stored hash that the password belongs to."""
+        try:
+            verified = await self.verify(
+                Credentials(email=signed_in.account.email, password=password)
+            )
+        except InvalidCredentialsError:
+            raise WrongCurrentPasswordError from None
+        return verified.password_hash
+
     async def change_password(
         self,
         signed_in: LiveSession,
@@ -184,7 +194,7 @@ class AccountService:
         """Ends them together with the alerts of every other browser."""
         async with self._database.unit_of_work() as session:
             await lock_out_sign_ins(session, signed_in.account.id)
-            await self._require_live_session(session, signed_in)
+            await self.require_live_session(session, signed_in)
             await self._end_others(session, signed_in, browser)
 
     def _may_enter(self, account: Account) -> bool:
@@ -230,7 +240,7 @@ class AccountService:
         self, signed_in: LiveSession, current_password: SecretStr, new_password: SecretStr
     ) -> SecretStr:
         async with self._database.unit_of_work() as session:
-            await self._require_live_session(session, signed_in)
+            await self.require_live_session(session, signed_in)
             found = await find_password_account(
                 session, AccountEmail(email=signed_in.account.email)
             )
@@ -261,11 +271,11 @@ class AccountService:
                 session, account_id, verified_hash=verified_hash, new_hash=new_hash
             ):
                 return False
-            await self._require_live_session(session, signed_in)
+            await self.require_live_session(session, signed_in)
             await self._end_others(session, signed_in, browser)
         return True
 
-    async def _require_live_session(self, session: AsyncSession, signed_in: LiveSession) -> None:
+    async def require_live_session(self, session: AsyncSession, signed_in: LiveSession) -> None:
         if not await is_live_session(session, signed_in.session):
             raise SessionEndedError
 

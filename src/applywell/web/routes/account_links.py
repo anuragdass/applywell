@@ -6,12 +6,11 @@ from functools import partial
 from typing import Annotated
 
 from fastapi import APIRouter, Form, Request
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from starlette.responses import RedirectResponse, Response
 
 from applywell import PRODUCT_NAME
 from applywell.schemas.account_emails import LinkPurpose
-from applywell.schemas.accounts import AccountEmail, SignUp
 from applywell.services.account_links import LinkNotUsableError
 from applywell.services.account_paths import FORGOTTEN_PATH, LINK_PATHS, LOGIN_PATH
 from applywell.services.passwords import PasswordHashingUnavailableError
@@ -23,6 +22,7 @@ from applywell.web.access_forms import (
     Notice,
     client_host,
     form_page,
+    read_address,
     too_many_attempts,
 )
 from applywell.web.check_email import (
@@ -35,13 +35,13 @@ from applywell.web.context import AppContext
 from applywell.web.cookies import SESSION_COOKIE, clear_cookie
 from applywell.web.dependencies import Context
 from applywell.web.entering import PASSWORD_NOT_CHECKED, Entry, count_attempt, enter
+from applywell.web.link_pages import OLD_PAGE, PasswordForm, ended_link_page
 from applywell.web.middleware.access import NEW_CONFIRMATION_PATH
 from applywell.web.new_password import new_password_errors
 from applywell.web.templating import templates
 
 CONFIRM_PATH = LINK_PATHS["confirm_address"]
 RESET_PATH = LINK_PATHS["reset_password"]
-OLD_PAGE = Notice("That page was too old to use. Try again.")
 EMAIL_NOT_SENT = Notice(
     "No email was sent. Try again in a moment.", tone="danger", title=f"{PRODUCT_NAME} is busy"
 )
@@ -63,26 +63,6 @@ class AddressForm(BaseModel):
     model_config = ConfigDict(frozen=True, hide_input_in_errors=True)
 
     email: str = Field(default="", repr=False)
-
-
-class PasswordForm(BaseModel):
-    model_config = ConfigDict(frozen=True, hide_input_in_errors=True)
-
-    password: SecretStr = SecretStr("")
-
-
-def read_address(typed: str) -> AccountEmail | None:
-    try:
-        return SignUp(email=typed, password=SecretStr(""))
-    except ValidationError:
-        return None
-
-
-def ended_link_page(request: Request, purpose: LinkPurpose, status_code: int = 200) -> Response:
-    again = NEW_CONFIRMATION_PATH if purpose == "confirm_address" else FORGOTTEN_PATH
-    return templates.TemplateResponse(
-        request, "link_ended.html", {"again_path": again}, status_code=status_code
-    )
 
 
 async def send_link(

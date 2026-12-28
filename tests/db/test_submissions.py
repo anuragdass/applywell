@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import delete, func, select, update
 
 from applywell.config import Settings
+from applywell.db.accounts import change_address
 from applywell.db.agent_state import set_paused
 from applywell.db.applications import list_wanted
 from applywell.db.connection import Database
@@ -494,6 +495,23 @@ async def test_a_changed_profile_withdraws_the_approval_and_prepares_again(
     await prepare(database, settings, approved, with_model=False)
     assert await records(database) == []
     assert not await begin(database, claimed)
+
+
+async def test_a_changed_email_address_reaches_what_is_not_sent_yet(
+    database: Database, settings: Settings, approved: WantedJob
+) -> None:
+    claimed = await claim(database, approved)
+    async with database.unit_of_work() as session:
+        await change_address(session, approved.account_id, "new@example.com", confirmed=True)
+
+    assert not await begin(database, claimed)
+    await prepare(database, settings, approved, with_model=False)
+    assert await records(database) == []
+    assert await approve_as_shown(database, approved)
+    async with database.unit_of_work() as session:
+        loaded = await load_submission(session, await claim(database, approved))
+    assert loaded is not None
+    assert "new@example.com" in "".join(one.model_dump_json() for one in loaded.settled)
 
 
 async def test_nothing_is_prepared_again_once_it_was_sent(

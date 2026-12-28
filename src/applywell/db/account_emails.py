@@ -16,16 +16,30 @@ _EMAIL = AccountEmailRecord
 
 
 async def plan_account_email(
-    session: AsyncSession, account_id: UUID, kind: AccountEmailKind
+    session: AsyncSession,
+    account_id: UUID,
+    kind: AccountEmailKind,
+    recipient: str | None = None,
 ) -> None:
-    """One that is just being sent stands for this one too."""
-    statement = insert(_EMAIL).values(account_id=account_id, kind=kind, due_at=from_now(0))
+    """One that is just being sent stands for this one too. Without a recipient it goes to the
+    address that the account has when it is sent."""
+    statement = insert(_EMAIL).values(
+        account_id=account_id, kind=kind, recipient=recipient, due_at=from_now(0)
+    )
     await session.execute(
         statement.on_conflict_do_update(
-            index_elements=[_EMAIL.account_id, _EMAIL.kind],
+            index_elements=[_EMAIL.account_id, _EMAIL.kind, _EMAIL.recipient],
             set_={"due_at": statement.excluded.due_at, "attempts": 0},
             where=_is_free(),
         )
+    )
+
+
+async def drop_account_emails(
+    session: AsyncSession, account_id: UUID, kind: AccountEmailKind
+) -> None:
+    await session.execute(
+        delete(_EMAIL).where(_EMAIL.account_id == account_id, _EMAIL.kind == kind)
     )
 
 
@@ -46,7 +60,7 @@ async def claim_account_email(
         .returning(
             _EMAIL.id,
             _EMAIL.account_id,
-            AccountRecord.email.label("recipient"),
+            func.coalesce(_EMAIL.recipient, AccountRecord.email).label("recipient"),
             _EMAIL.kind,
             _EMAIL.leased_until,
             _EMAIL.attempts.label("attempt"),
