@@ -10,6 +10,7 @@ from starlette.responses import RedirectResponse, Response
 from applywell import PRODUCT_NAME
 from applywell.db.connection import DATABASE_UNAVAILABLE
 from applywell.schemas.accounts import LiveSession
+from applywell.schemas.scans import RECIPIENT_MAX_LENGTH
 from applywell.services.accounts import (
     SessionEndedError,
     UnchangedPasswordError,
@@ -23,12 +24,19 @@ from applywell.services.rate_limit import (
     AttemptLimitsUnavailableError,
     TooManyAttemptsError,
 )
+from applywell.services.scan_permissions import (
+    OtherRecipientError,
+    allow_scans,
+    forbid_scans,
+)
 from applywell.web.context import AppContext
 from applywell.web.cookies import alerts_browser
 from applywell.web.dependencies import Context, CurrentSession
 from applywell.web.middleware.access import sign_in_required
 from applywell.web.new_password import new_password_errors
 from applywell.web.settings_page import (
+    SCANS_OFF_PATH,
+    SCANS_PATH,
     SETTINGS_PATH,
     Done,
     PasswordErrors,
@@ -162,8 +170,31 @@ async def sign_out_elsewhere(request: Request, context: Context, user: CurrentSe
     return RedirectResponse(path_after(Done.SIGNED_OUT), status_code=303)
 
 
+@router.post(SCANS_PATH)
+async def allow_scanned_resumes(
+    context: Context,
+    user: CurrentSession,
+    recipient: Annotated[str, Form(max_length=RECIPIENT_MAX_LENGTH)],
+) -> Response:
+    try:
+        await allow_scans(
+            user.account.id, recipient, database=context.database, settings=context.settings
+        )
+    except OtherRecipientError:
+        return RedirectResponse(path_after(Done.SCANS_UNCHANGED), status_code=303)
+    return RedirectResponse(path_after(Done.SCANS_ALLOWED), status_code=303)
+
+
+@router.post(SCANS_OFF_PATH)
+async def forbid_scanned_resumes(context: Context, user: CurrentSession) -> Response:
+    await forbid_scans(user.account.id, database=context.database)
+    return RedirectResponse(path_after(Done.SCANS_FORBIDDEN), status_code=303)
+
+
 # A failed press leaves its address in the bar, and opening it again has to lead somewhere.
 @router.get(PASSWORD_PATH)
 @router.get(OTHER_SESSIONS_PATH)
+@router.get(SCANS_PATH)
+@router.get(SCANS_OFF_PATH)
 async def back_to_settings() -> Response:
     return RedirectResponse(SETTINGS_PATH, status_code=303)

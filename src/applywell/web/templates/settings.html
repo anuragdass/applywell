@@ -74,6 +74,23 @@
   </div>
   {% endif %}
 </section>
+{% if scan %}
+<section class="panel stack" aria-labelledby="scans-heading">
+  <h2 id="scans-heading">Scanned resumes</h2>
+  {% if scan.allowed %}
+  <p>If your resume is a scan or a photo, pictures of its pages go to {{ scan.recipient }} to be read. You allowed this.</p>
+  {% call forms.form("scans-off", scans_off_path, session_csrf_token) %}
+    {{ ui.button("Stop sending pictures", variant="secondary", busy_label="Saving") }}
+  {% endcall %}
+  {% else %}
+  <p>A resume that is a scan or a photo can only be read from pictures of its pages. They would go to {{ scan.recipient }}, the AI service set up for this, and show everything on the page, also a photo, your address or your date of birth. Nothing is sent unless you allow it.</p>
+  {% call forms.form("scans-on", scans_path, session_csrf_token) %}
+    {{ forms.hidden_field("recipient", scan.recipient) }}
+    {{ ui.button("Allow pictures", variant="secondary", busy_label="Saving") }}
+  {% endcall %}
+  {% endif %}
+</section>
+{% endif %}
 <section class="panel stack" aria-labelledby="password-heading">
   <h2 id="password-heading">Password</h2>
   <p>Changing your password signs you out everywhere else and turns off alerts in your other browsers.</p>
