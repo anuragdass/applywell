@@ -1,0 +1,26 @@
+{% extends "app.html" %}
+{% block title %}{% if email_errors or password_errors %}Check your details{% else %}Change your email address{% endif %}{% endblock %}
+{% block head %}
+{{ super() }}
+<script src="/static/js/fields.js" defer></script>
+{% endblock %}
+{% block heading %}<h1>Change your email address</h1>{% endblock %}
+{% block content %}
+{% if notice %}{{ ui.notice(notice.message, tone=notice.tone, title=notice.title, announce=true) }}{% endif %}
+{% if emails_fail %}{{ ui.notice("The last email " ~ product_name ~ " tried to send did not go out. If yours does not arrive, whoever runs " ~ product_name ~ " needs to check the mail settings.", tone="warning") }}{% endif %}
+{% set several = email_errors and password_errors %}
+{% if several %}{{ forms.error_summary({"new_email": email_errors, "current_password": password_errors}, "Change email address", "Your email address has not been changed.") }}{% endif %}
+<section class="panel stack" aria-labelledby="present-heading">
+  <h2 id="present-heading">Your address now</h2>
+  <p class="exact"><bdi>{{ email }}</bdi></p>
+  <p class="muted">You sign in with it, and {{ product_name }} gives it to employers. Applications that are ready but not sent are prepared again with the new one, and wait for your approval again.</p>
+</section>
+{% call forms.form("email-form", action, session_csrf_token, class="panel form", attributes={"novalidate": ""}) %}
+  {{ forms.email_field("new_email", "New email address", value=new_email, errors=email_errors, autocomplete="email", hint="We send a link to it. Nothing changes until you open it." if confirms else none, autofocus=email_errors and not several) }}
+  {{ forms.password_field("current_password", "Current password", "current-password", errors=password_errors, autofocus=password_errors and not several) }}
+  {% call ui.button_row() %}
+    {{ ui.button("Change email address", busy_label="Saving") }}
+    {{ ui.button("Back to Settings", variant="secondary", href="/settings") }}
+  {% endcall %}
+{% endcall %}
+{% endblock %}

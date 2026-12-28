@@ -13,6 +13,7 @@ from applywell.db.listener import Listener
 from applywell.schemas.accounts import LiveSession
 from applywell.services.account_links import AccountLinks
 from applywell.services.accounts import AccountService
+from applywell.services.address_change import AddressChange
 from applywell.services.csrf import CsrfSigner
 from applywell.services.known_devices import KnownDevices
 from applywell.services.push_alerts import PushAlerts
@@ -32,6 +33,7 @@ class AppContext:
     database: Database
     accounts: AccountService
     links: AccountLinks
+    address_change: AddressChange
     csrf: CsrfSigner
     known_devices: KnownDevices
     redis: Redis
@@ -65,6 +67,9 @@ def build_context(settings: Settings) -> AppContext:
         database=database,
         accounts=accounts,
         links=AccountLinks(database, accounts),
+        address_change=AddressChange(
+            database, accounts, confirmed_addresses_only=settings.confirms_addresses
+        ),
         csrf=CsrfSigner(settings.secret_key),
         known_devices=KnownDevices(settings.secret_key),
         redis=redis,

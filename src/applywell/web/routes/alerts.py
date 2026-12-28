@@ -11,6 +11,7 @@ from applywell import PRODUCT_NAME
 from applywell.clients.web_push import PushError, PushGoneError, PushLaterError
 from applywell.schemas.accounts import LiveSession
 from applywell.schemas.push import PushSubscription, VapidKeys
+from applywell.services.account_paths import SETTINGS_PATH
 from applywell.services.accounts import SessionEndedError
 from applywell.services.push_alerts import AlertsNotOnError, OtherKeysError
 from applywell.services.rate_limit import AttemptLimitsUnavailableError, TooManyAttemptsError
@@ -21,7 +22,6 @@ from applywell.web.dependencies import Context, CurrentSession
 from applywell.web.middleware.access import SERVICE_WORKER_PATH, sign_in_required
 from applywell.web.settings_page import (
     SET_UP_AGAIN,
-    SETTINGS_PATH,
     Done,
     SettingsNotice,
     path_after,
@@ -173,10 +173,26 @@ async def turn_alerts_off(request: Request, context: Context) -> Response:
     return RedirectResponse(path_after(Done.OFF), status_code=303)
 
 
+@router.post(f"{ALERTS_PATH}/email")
+async def turn_email_alerts_on(context: Context, user: CurrentSession) -> Response:
+    if not context.settings.confirms_addresses:
+        raise HTTPException(status_code=404)
+    await context.alerts.email_too(user.account.id)
+    return RedirectResponse(path_after(Done.BY_EMAIL), status_code=303)
+
+
+@router.post(f"{ALERTS_PATH}/email/off")
+async def turn_email_alerts_off(context: Context, user: CurrentSession) -> Response:
+    await context.alerts.email_no_more(user.account.id)
+    return RedirectResponse(path_after(Done.NOT_BY_EMAIL), status_code=303)
+
+
 # A failed press leaves its address in the bar, and opening it again has to lead somewhere.
 @router.get(ALERTS_PATH)
 @router.get(f"{ALERTS_PATH}/test")
 @router.get(f"{ALERTS_PATH}/off")
+@router.get(f"{ALERTS_PATH}/email")
+@router.get(f"{ALERTS_PATH}/email/off")
 async def back_to_settings() -> Response:
     return RedirectResponse(SETTINGS_PATH, status_code=303)
 

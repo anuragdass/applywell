@@ -14,6 +14,7 @@ from applywell.db.agent_state import get_agent_state
 from applywell.db.autopilot import read_autopilot, turn_on
 from applywell.db.connection import Database
 from applywell.db.models import AccountLinkRecord, AccountSessionRecord
+from applywell.schemas.account_emails import NewLink
 from applywell.schemas.autopilot import AutopilotRules
 from applywell.secure_restored_data import secure
 from tests.conftest import add_account
@@ -69,7 +70,15 @@ async def test_nobody_gets_in_by_what_had_ended_after_the_backup(
 ) -> None:
     async with database.unit_of_work() as session:
         await create_session(session, account_id, TOKEN_HASH, HOUR)
-        await create_link(session, account_id, "reset_password", TOKEN_HASH, HOUR)
+        await create_link(
+            session,
+            NewLink(
+                account_id=account_id,
+                purpose="reset_password",
+                token_hash=TOKEN_HASH,
+                lifetime=HOUR,
+            ),
+        )
 
     assert await run() == (0, "")
 

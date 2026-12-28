@@ -3,6 +3,7 @@ from uuid import UUID
 from pydantic import SecretStr
 from sqlalchemy import Function, func, literal_column, select, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.db.models import AccountRecord, PasswordCredentialRecord
@@ -154,6 +155,27 @@ async def set_password_hash(session: AsyncSession, account_id: UUID, new_hash: S
         .where(PasswordCredentialRecord.account_id == account_id)
         .values(password_hash=new_hash.get_secret_value(), updated_at=func.now())
     )
+
+
+async def change_address(
+    session: AsyncSession, account_id: UUID, new_email: str, *, confirmed: bool
+) -> Account:
+    try:
+        async with session.begin_nested():
+            changed = await session.scalar(
+                update(AccountRecord)
+                .where(AccountRecord.id == account_id)
+                .values(
+                    email=_stored_form(new_email),
+                    email_verified_at=func.now() if confirmed else None,
+                )
+                .returning(AccountRecord)
+            )
+    except IntegrityError:
+        raise AccountExistsError("an account with this email address already exists") from None
+    if changed is None:
+        raise AccountNotFoundError("the account no longer exists")
+    return Account.model_validate(changed)
 
 
 async def confirm_address(session: AsyncSession, account_id: UUID) -> Account:

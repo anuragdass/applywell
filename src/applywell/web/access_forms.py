@@ -6,9 +6,11 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+from pydantic import SecretStr, ValidationError
 from starlette.requests import Request
 from starlette.responses import Response
 
+from applywell.schemas.accounts import AccountEmail, SignUp
 from applywell.services.password_rules import MIN_NEW_PASSWORD_LENGTH
 from applywell.services.time_in_words import wait_in_words
 from applywell.web.context import AppContext
@@ -81,6 +83,13 @@ def too_many_attempts(
     response = refused(state, 429)
     response.headers["Retry-After"] = str(math.ceil(retry_after))
     return response
+
+
+def read_address(typed: str) -> AccountEmail | None:
+    try:
+        return SignUp(email=typed, password=SecretStr(""))
+    except ValidationError:
+        return None
 
 
 def client_host(request: Request) -> str | None:

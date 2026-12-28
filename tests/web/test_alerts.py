@@ -549,7 +549,7 @@ async def test_production_without_keys_offers_no_alerts(
             token = app.context.csrf.token(str(session.session.id))
             refused = await press(client, token, "test")
 
-    assert "Alerts are not available" in page.text
-    assert "alerts-on" not in page.text
+    assert "Browser alerts are not available" in page.text
+    assert 'id="alerts-on"' not in page.text
     assert refused.status_code == 404
     assert await kept_keys(database) == []

@@ -56,6 +56,14 @@ from applywell.schemas.stored_resumes import FILE_NAME_MAX_LENGTH, RESUME_FAILUR
 from applywell.schemas.submission_states import SENT_OUT_STATES, SUBMISSION_STATES
 
 
+def _known(name: str, known: Sequence[str]) -> CheckConstraint:
+    # Autogenerate compares names only, so the name has to change when the known values do.
+    return CheckConstraint(
+        column(name).in_(known),
+        name=f"known_{name}_{crc32(' '.join(sorted(known)).encode()):08x}",
+    )
+
+
 class AccountRecord(Base):
     __tablename__ = "accounts"
     __table_args__ = (
@@ -97,13 +105,18 @@ class AccountLinkRecord(Base):
     __tablename__ = "account_links"
     __table_args__ = (
         CheckConstraint("octet_length(token_hash) = 32", name="token_hash_sha256"),
-        CheckConstraint(column("purpose").in_(LINK_PURPOSES), name="known_purpose"),
+        _known("purpose", LINK_PURPOSES),
+        CheckConstraint(
+            "(new_email IS NOT NULL) = (purpose = 'change_address')", name="new_email_to_change_to"
+        ),
         Index(None, "account_id", "purpose"),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, server_default=func.uuidv7())
     account_id: Mapped[UUID] = mapped_column(ForeignKey(AccountRecord.id, ondelete="CASCADE"))
     purpose: Mapped[str] = mapped_column(Text)
+    new_email: Mapped[str | None] = mapped_column(String(EMAIL_MAX_LENGTH))
+    """The address the account gets when the link is used."""
     token_hash: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
@@ -113,15 +126,21 @@ class AccountEmailRecord(Base):
 
     __tablename__ = "account_emails"
     __table_args__ = (
-        CheckConstraint(column("kind").in_(ACCOUNT_EMAIL_KINDS), name="known_kind"),
+        _known("kind", ACCOUNT_EMAIL_KINDS),
         CheckConstraint("attempts >= 0", name="attempts_counted"),
         CheckConstraint("due_at IS NOT NULL OR failed_at IS NOT NULL", name="due_or_failed"),
-        UniqueConstraint("account_id", "kind"),
+        CheckConstraint(
+            "(recipient IS NOT NULL) = (kind IN ('change_address', 'address_changed'))",
+            name="recipient_that_is_not_the_account",
+        ),
+        UniqueConstraint("account_id", "kind", "recipient", postgresql_nulls_not_distinct=True),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, server_default=func.uuidv7())
     account_id: Mapped[UUID] = mapped_column(ForeignKey(AccountRecord.id, ondelete="CASCADE"))
     kind: Mapped[str] = mapped_column(Text)
+    recipient: Mapped[str | None] = mapped_column(String(EMAIL_MAX_LENGTH))
+    """Nothing when it goes to the address of the account."""
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     """Nothing once it is given up."""
     leased_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -231,13 +250,7 @@ class ProfileFactRecord(Base):
 
 class SkippedQuestionRecord(Base):
     __tablename__ = "skipped_questions"
-    __table_args__ = (
-        # Autogenerate compares names only, so the name has to change when the kinds do.
-        CheckConstraint(
-            column("kind").in_(SKIPPABLE_KINDS),
-            name=f"known_kind_{crc32(' '.join(sorted(SKIPPABLE_KINDS)).encode()):08x}",
-        ),
-    )
+    __table_args__ = (_known("kind", SKIPPABLE_KINDS),)
 
     account_id: Mapped[UUID] = mapped_column(
         ForeignKey(AccountRecord.id, ondelete="CASCADE"), primary_key=True
@@ -271,11 +284,7 @@ class ResumeRecord(Base):
             name="whole_result",
         ),
         CheckConstraint("jsonb_typeof(facts) = 'object'", name="facts_object"),
-        # Autogenerate compares names only, so the name has to change when the reasons do.
-        CheckConstraint(
-            column("failure").in_([failure.value for failure in RESUME_FAILURES]),
-            name=f"known_failure_{crc32(' '.join(sorted(RESUME_FAILURES)).encode()):08x}",
-        ),
+        _known("failure", [failure.value for failure in RESUME_FAILURES]),
         Index(None, "next_reading_at", postgresql_where=text("next_reading_at IS NOT NULL")),
     )
 
@@ -367,11 +376,7 @@ class JobPostingRecord(Base):
         _only_known("markets", MARKETS),
         _only_known("stated_levels", LEVELS),
         _only_known("stated_workplaces", WORKPLACES),
-        CheckConstraint(
-            column("experience_state").in_(_STORED_EXPERIENCE_STATES),
-            name="known_experience_state_"
-            f"{crc32(' '.join(sorted(_STORED_EXPERIENCE_STATES)).encode()):08x}",
-        ),
+        _known("experience_state", _STORED_EXPERIENCE_STATES),
         CheckConstraint(
             "(experience_state = 'decided') = (experience_minimum_years IS NOT NULL)",
             name="experience_years_when_decided",
@@ -489,11 +494,7 @@ class PostingReadingRecord(Base):
         ),
         CheckConstraint("(read_at IS NULL) = (requirements IS NULL)", name="whole_result"),
         CheckConstraint("jsonb_typeof(requirements) = 'object'", name="requirements_object"),
-        # Autogenerate compares names only, so the name has to change when the reasons do.
-        CheckConstraint(
-            column("failure").in_([failure.value for failure in POSTING_READING_FAILURES]),
-            name=f"known_failure_{crc32(' '.join(sorted(POSTING_READING_FAILURES)).encode()):08x}",
-        ),
+        _known("failure", [failure.value for failure in POSTING_READING_FAILURES]),
         Index(None, "started_at"),
     )
 
@@ -569,11 +570,7 @@ class ApplicationRecord(Base):
             ondelete="CASCADE",
         ),
         UniqueConstraint("account_id", "posting_id"),
-        # Autogenerate compares names only, so the name has to change when the states do.
-        CheckConstraint(
-            column("state").in_(APPLICATION_STATES),
-            name=f"known_state_{crc32(' '.join(sorted(APPLICATION_STATES)).encode()):08x}",
-        ),
+        _known("state", APPLICATION_STATES),
         CheckConstraint(
             "(next_step_at IS NOT NULL) = (state = 'preparing')", name="due_while_preparing"
         ),
@@ -622,11 +619,7 @@ class SubmissionRecord(Base):
     __tablename__ = "submissions"
     __table_args__ = (
         UniqueConstraint("account_id", "posting_id"),
-        # Autogenerate compares names only, so the name has to change when the states do.
-        CheckConstraint(
-            column("state").in_(SUBMISSION_STATES),
-            name=f"known_state_{crc32(' '.join(sorted(SUBMISSION_STATES)).encode()):08x}",
-        ),
+        _known("state", SUBMISSION_STATES),
         CheckConstraint("(next_step_at IS NOT NULL) = (state = 'approved')", name="due_until_sent"),
         CheckConstraint(
             "leased_until IS NULL OR "
@@ -780,6 +773,18 @@ class WaitingAlertRecord(Base):
     due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     leased_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     unfinished_claims: Mapped[int] = mapped_column(server_default=text("0"))
+
+
+class AlertMailboxRecord(Base):
+    """An account that wants to hear by email, too, that applications wait."""
+
+    __tablename__ = "alert_mailboxes"
+
+    account_id: Mapped[UUID] = mapped_column(
+        ForeignKey(AccountRecord.id, ondelete="CASCADE"), primary_key=True
+    )
+    alerted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """When it was last told by email."""
 
 
 class PushKeyRecord(Base):

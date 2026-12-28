@@ -158,6 +158,8 @@ To make a key:
 docker compose run --rm --build --no-deps preflight python -m applywell.new_push_keys
 ```
 
+In production, each person can also turn on alerts by email under Settings. They use the same `SMTP_` settings as the other emails.
+
 Timeouts, connection pools and limits are listed in [`.env.example`](.env.example) with their defaults.
 
 **AI model**

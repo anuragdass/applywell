@@ -24,7 +24,7 @@
   {% if local_mode %}
   {{ ui.notice(product_name ~ " is still preparing alerts. Reload this page in a moment.", title="Alerts are not ready yet") }}
   {% else %}
-  {{ ui.notice("Whoever runs " ~ product_name ~ " has not set alerts up yet, so there is nothing to turn on.", title="Alerts are not available") }}
+  {{ ui.notice("Whoever runs " ~ product_name ~ " has not set alerts up yet, so there is nothing to turn on.", title="Browser alerts are not available") }}
   {% endif %}
   {% else %}
   <noscript>
@@ -74,6 +74,22 @@
   </div>
   {% endif %}
 </section>
+{% if email_alerts_offered %}
+<section class="panel stack" aria-labelledby="email-alerts-heading">
+  <h2 id="email-alerts-heading">Alerts by email</h2>
+  {% if email_alerts_on %}
+  <p>You get an email at <strong class="exact"><bdi>{{ email }}</bdi></strong> when an application needs you.</p>
+  {% call forms.form("email-alerts-off", "/settings/alerts/email/off", session_csrf_token) %}
+    {{ ui.button("Stop emailing me", variant="secondary", busy_label="Saving") }}
+  {% endcall %}
+  {% else %}
+  <p>Get an email at <strong class="exact"><bdi>{{ email }}</bdi></strong> when an application needs you. It never shows your answers or names the company.</p>
+  {% call forms.form("email-alerts-on", "/settings/alerts/email", session_csrf_token) %}
+    {{ ui.button("Email me", variant="secondary", busy_label="Saving") }}
+  {% endcall %}
+  {% endif %}
+</section>
+{% endif %}
 {% if scan %}
 <section class="panel stack" aria-labelledby="scans-heading">
   <h2 id="scans-heading">Scanned resumes</h2>
@@ -91,6 +107,11 @@
   {% endif %}
 </section>
 {% endif %}
+<section class="panel stack" aria-labelledby="email-heading">
+  <h2 id="email-heading">Email address</h2>
+  <p>You sign in with <strong class="exact"><bdi>{{ email }}</bdi></strong>, and employers get it as your address.</p>
+  <p>{{ ui.link("Change your email address", email_path, icon_name="arrow-right") }}</p>
+</section>
 <section class="panel stack" aria-labelledby="password-heading">
   <h2 id="password-heading">Password</h2>
   <p>Changing your password signs you out everywhere else and turns off alerts in your other browsers.</p>

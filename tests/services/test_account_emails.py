@@ -106,8 +106,35 @@ async def test_an_email_says_what_it_is_for_and_leaves_nothing_waiting(
     assert await waiting(mailroom.database) == []
 
 
+async def test_a_change_of_address_writes_to_the_new_and_then_to_the_former_one(
+    account_mailroom: tuple[Mailroom, UUID],
+) -> None:
+    mailroom, account_id = account_mailroom
+    async with mailroom.database.unit_of_work() as session:
+        await plan_account_email(session, account_id, "change_address", "new@example.com")
+        await plan_account_email(session, account_id, "address_changed", "former@example.com")
+
+    arrived = {message["To"]: message for message in await mailroom.deliver()}
+
+    asked, told = arrived["new@example.com"], arrived["former@example.com"]
+    assert asked["Subject"] == "Confirm your new email address for Applywell"
+    assert "/confirm-new-email?link=" in words(asked)
+    assert "24 hours" in words(asked)
+    assert told["Subject"] == "Your Applywell email address was changed"
+    assert "http" not in words(told)
+    assert "{" not in words(asked) + words(told)
+    assert await waiting(mailroom.database) == []
+
+
 def test_every_kind_of_email_is_tried_above() -> None:
-    assert set(ACCOUNT_EMAIL_KINDS) == {"confirm_address", "reset_password", "already_registered"}
+    assert set(ACCOUNT_EMAIL_KINDS) == {
+        "confirm_address",
+        "reset_password",
+        "change_address",
+        "address_changed",
+        "already_registered",
+        "applications_wait",
+    }
 
 
 async def test_only_a_hash_of_the_link_is_kept(

@@ -1,5 +1,4 @@
 import logging
-from collections.abc import Awaitable
 from typing import Annotated, Final
 from uuid import UUID
 
@@ -8,9 +7,9 @@ from pydantic import BaseModel, SecretStr
 from starlette.responses import RedirectResponse, Response
 
 from applywell import PRODUCT_NAME
-from applywell.db.connection import DATABASE_UNAVAILABLE
 from applywell.schemas.accounts import LiveSession
 from applywell.schemas.scans import RECIPIENT_MAX_LENGTH
+from applywell.services.account_paths import SETTINGS_PATH
 from applywell.services.accounts import (
     SessionEndedError,
     UnchangedPasswordError,
@@ -35,10 +34,10 @@ from applywell.web.cookies import alerts_browser
 from applywell.web.dependencies import Context, CurrentSession
 from applywell.web.middleware.access import sign_in_required
 from applywell.web.new_password import new_password_errors
+from applywell.web.own_password import counting_own_password
 from applywell.web.settings_page import (
     SCANS_OFF_PATH,
     SCANS_PATH,
-    SETTINGS_PATH,
     Done,
     PasswordErrors,
     SettingsNotice,
@@ -63,8 +62,6 @@ UNREADABLE = SettingsNotice(
     f"be read. Whoever runs {PRODUCT_NAME} needs to repair them.",
     status_code=500,
 )
-
-_NOT_DECIDED: tuple[type[Exception], ...] = (SessionEndedError, *DATABASE_UNAVAILABLE)
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -96,41 +93,24 @@ def too_many_attempts(retry_after_seconds: float) -> SettingsNotice:
     )
 
 
-async def release(releasing: Awaitable[None]) -> None:
-    try:
-        await releasing
-    except AttemptLimitsUnavailableError as error:
-        # What was asked for is settled by now, and a count that stays only limits sooner.
-        logger.warning("A password change stays counted (%s)", error)
-
-
 async def problem_changing(
     context: AppContext, user: LiveSession, form: PasswordForm, browser: UUID | None
 ) -> PasswordErrors | SettingsNotice | None:
-    """Only a wrong current password stays counted."""
-    limits = context.attempt_limits
-    attempt = await limits.count_password_change(user.account.id)
     try:
-        await context.accounts.change_password(
-            user, form.current_password, form.new_password, browser=browser
-        )
+        async with counting_own_password(context, user.account.id):
+            await context.accounts.change_password(
+                user, form.current_password, form.new_password, browser=browser
+            )
     except WrongCurrentPasswordError:
         return WRONG_CURRENT
     except UnchangedPasswordError:
-        await release(limits.forgive(attempt))
         return UNCHANGED
     except UnreadablePasswordHashError:
         logger.error("A password was not changed: the stored hash is not readable")
-        await release(limits.withdraw(attempt))
         return UNREADABLE
     except PasswordHashingUnavailableError:
         logger.warning("A password was not changed: it could not be hashed")
-        await release(limits.withdraw(attempt))
         return NOT_CHANGED
-    except _NOT_DECIDED:
-        await release(limits.withdraw(attempt))
-        raise
-    await release(limits.forgive(attempt))
     return None
 
 
