@@ -63,6 +63,7 @@ COPY migrations ./migrations
 COPY typings ./typings
 COPY tests ./tests
 COPY docs/logo.svg ./docs/
+COPY README.md ./
 ENV PATH=/app/.venv/bin:$PATH RUFF_CACHE_DIR=/tmp/ruff MYPY_CACHE_DIR=/tmp/mypy PYTEST_ADDOPTS="-p no:cacheprovider"
 USER app
 

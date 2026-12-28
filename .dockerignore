@@ -2,6 +2,7 @@
 !pyproject.toml
 !uv.lock
 !LICENSE
+!README.md
 !alembic.ini
 !.env.example
 !src

@@ -6,18 +6,21 @@ Applywell applies for jobs on company career pages for you. You give it your res
 
 It runs in Docker, on your own machine or on a server.
 
-> **Status: early development.** The foundation is in place: dashboard, sign-in, live updates, background jobs and database. It does not find or apply for jobs yet. Anything marked *planned* below is designed but not built.
+> **Status:** everything described here is built and tested against practice copies of the application forms, and against real forms with sending blocked. It has not yet sent an application to a real employer. Workday is not supported yet.
 
-## What it does and doesn't do
+## What it does
 
-- **It doesn't guess.** Every answer has to come from your resume or from something you told it. Questions about visas, work authorization, salary and diversity are only ever answered by you. *(planned)*
-- **It asks first.** You choose which jobs to go for, and you check the first ten applications before they are sent. After that you can turn on autopilot, within a daily limit. *(planned)*
-- **It doesn't get around CAPTCHAs.** If a site shows one, you solve it in a live view of the browser and the agent carries on. *(planned)*
-- **It doesn't automate LinkedIn.** LinkedIn's rules prohibit it. Applywell uses the companies' own career pages, starting with those hosted on Greenhouse, Ashby and Lever.
+- **Finds jobs that fit.** It reads the openings of companies in the US and India on Greenhouse, Ashby and Lever, and compares what each one asks for with your skills and experience. You see why a job fits, and which ones were left out and why. You can add any company that uses one of the three.
+- **Fills in and sends applications**, once you have read and approved them. After ten that were sent with your approval, you can turn on autopilot, with a daily limit.
+- **Prepares the rest.** It can put your resume in the best order for one job, get you ready for an interview, write a short email to the recruiter from your own mailbox, and show which skills your best jobs ask for.
+
+## What it doesn't do
+
+- **It doesn't guess.** Every answer comes from your resume or from something you told it. Questions about visas, work permission, pay and diversity are only ever answered by you.
+- **It doesn't get around CAPTCHAs.** If a site shows one, you finish that application yourself in a live view of the browser.
+- **It doesn't automate LinkedIn.** LinkedIn's rules prohibit it. Applywell uses the companies' own career pages.
 
 ## How an application works
-
-*Planned. This is the flow the current foundation is being built for.*
 
 ```mermaid
 flowchart LR
@@ -27,7 +30,8 @@ flowchart LR
     C -- no --> X[Skipped]
     D -- fact missing --> E[Ask you]
     E --> D
-    D --> F[Fill in the form]
+    D --> R{You approve?}
+    R -- yes --> F[Fill in the form]
     F --> G[Send]
     G --> H[Confirm it<br>was received]
 ```
@@ -218,6 +222,37 @@ Only `web` is reachable from outside Docker, and only from your own machine.
 
 **Background jobs.** Celery can deliver a job twice after a crash, so tasks are safe to repeat. Postgres, not Redis, holds the state of the work.
 
+**Preparing an application** is a LangGraph graph. It starts from the beginning each time and keeps nothing itself: waiting for an answer is a state in Postgres. The diagram is what `PREPARATION.get_graph().draw_mermaid()` prints, and a test keeps the two the same.
+
+```mermaid
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	load(load)
+	settle_by_code(settle_by_code)
+	settle_by_model(settle_by_model)
+	fit_resume(fit_resume)
+	keep(keep)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> load;
+	fit_resume --> keep;
+	load -.-> __end__;
+	load -.-> settle_by_code;
+	settle_by_code -.-> fit_resume;
+	settle_by_code -.-> keep;
+	settle_by_code -.-> settle_by_model;
+	settle_by_model -.-> fit_resume;
+	settle_by_model -.-> keep;
+	keep --> __end__;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc
+```
+
 ## Project structure
 
 ```
@@ -226,8 +261,9 @@ src/applywell/
   schemas/        data models for anything that crosses a boundary
   prompts/        prompt templates
   chains/         prompt, model and structured answer put together
-  clients/        connections to external systems, such as the mail server and the AI model
-  services/       accounts, passwords, rate limiting and the AI model check
+  graphs/         the LangGraph workflow that prepares an application
+  clients/        connections to external systems, such as job boards, the browser and the AI model
+  services/       the rules: matching, answering, sending, accounts
   db/             tables, connections, events and the notification listener
   web/            dashboard
     routes/       pages and endpoints
@@ -261,14 +297,9 @@ HOST_UID=$(id -u) HOST_GID=$(id -g) \
   docker compose -f compose.test.yaml run --rm --build revision "add saved jobs"
 ```
 
-## Roadmap
+## Contributing
 
-1. Accounts, local and production modes, deployment with HTTPS
-2. Resume reading and a guided profile setup
-3. Job feeds from Greenhouse, Ashby and Lever for the US and India, with match scores
-4. Answering application questions, with sources
-5. Filling in and sending applications, live view, autopilot
-6. Workday
+See [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md) for reporting a weakness.
 
 ## License
 
