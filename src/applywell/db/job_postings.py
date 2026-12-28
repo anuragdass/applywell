@@ -1,15 +1,18 @@
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from itertools import batched
 from types import MappingProxyType
 from uuid import UUID
 
 from sqlalchemy import (
+    ColumnElement,
     Float,
     RowMapping,
     String,
     Uuid,
     all_,
+    and_,
     any_,
     case,
     column,
@@ -25,12 +28,11 @@ from sqlalchemy.dialects.postgresql import ARRAY, distinct_on, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.db.clock import from_now
-from applywell.db.models import JobBoardRecord, JobPostingRecord
+from applywell.db.models import AddedCompanyRecord, JobBoardRecord, JobPostingRecord
 from applywell.schemas.job_boards import (
     BoardClaim,
     BoardRead,
     JobBoard,
-    JobBoardAddress,
     ReadListing,
     ReadPosting,
     RefreshSummary,
@@ -56,39 +58,10 @@ _TRAITS = (
     JobPostingRecord.stated_workplaces,
     JobPostingRecord.stated_cities,
 )
-_ALREADY_STORED = "this job board is already stored"
-
-
-class JobBoardExistsError(Exception):
-    pass
 
 
 class JobBoardNotFoundError(Exception):
     pass
-
-
-async def require_unstored_job_board(session: AsyncSession, address: JobBoardAddress) -> None:
-    stored = await session.scalar(
-        select(JobBoardRecord.id).where(
-            JobBoardRecord.platform == address.platform,
-            JobBoardRecord.region.is_not_distinct_from(address.region),
-            JobBoardRecord.name == address.name,
-        )
-    )
-    if stored is not None:
-        raise JobBoardExistsError(_ALREADY_STORED)
-
-
-async def add_job_board(session: AsyncSession, address: JobBoardAddress) -> JobBoard:
-    record = await session.scalar(
-        insert(JobBoardRecord)
-        .values(address.model_dump())
-        .on_conflict_do_nothing()
-        .returning(JobBoardRecord)
-    )
-    if record is None:
-        raise JobBoardExistsError(_ALREADY_STORED)
-    return JobBoard.model_validate(record)
 
 
 async def store_starter_boards(session: AsyncSession, companies: Sequence[StarterCompany]) -> int:
@@ -109,6 +82,7 @@ async def store_starter_boards(session: AsyncSession, companies: Sequence[Starte
                 JobBoardRecord.region.is_not_distinct_from(listed.c.region),
                 JobBoardRecord.name == listed.c.name,
                 JobBoardRecord.company.is_not(None),
+                JobBoardRecord.watched,
             )
         )
         .order_by(listed.c.platform, listed.c.region, listed.c.name)
@@ -117,18 +91,28 @@ async def store_starter_boards(session: AsyncSession, companies: Sequence[Starte
     written = await session.scalars(
         upsert.on_conflict_do_update(
             index_elements=identity,
-            set_={JobBoardRecord.company.key: upsert.excluded.company},
-            where=JobBoardRecord.company.is_(None),
+            set_={
+                JobBoardRecord.company.key: func.coalesce(
+                    JobBoardRecord.company, upsert.excluded.company
+                ),
+                JobBoardRecord.watched.key: True,
+            },
+            where=or_(JobBoardRecord.company.is_(None), ~JobBoardRecord.watched),
         ).returning(JobBoardRecord.id)
     )
     return len(written.all())
 
 
 async def due_board_ids(session: AsyncSession, limit: int) -> Sequence[UUID]:
+    someone_waits = and_(
+        JobBoardRecord.last_checked_at.is_(None),
+        exists().where(AddedCompanyRecord.board_id == JobBoardRecord.id),
+    )
     due = await session.scalars(
         select(JobBoardRecord.id)
-        .where(JobBoardRecord.next_refresh_at <= func.now())
-        .order_by(JobBoardRecord.next_refresh_at, JobBoardRecord.id)
+        .where(JobBoardRecord.watched, JobBoardRecord.next_refresh_at <= func.now())
+        # Someone waits for a company they have just added.
+        .order_by(someone_waits.desc(), JobBoardRecord.next_refresh_at, JobBoardRecord.id)
         .limit(limit)
     )
     return due.all()
@@ -141,6 +125,7 @@ async def claim_board_refresh(
         update(JobBoardRecord)
         .where(
             JobBoardRecord.id == board_id,
+            JobBoardRecord.watched,
             JobBoardRecord.next_refresh_at <= func.clock_timestamp(),
         )
         .values(
@@ -273,7 +258,10 @@ async def save_listing(
     """`same_jobs` holds, by external id, the ids that are to differ from the stored ones."""
     board = await lock_job_board(session, read.board.id)
     rejected = len(listing.rejected)
-    if board.last_succeeded_at is not None and read.started_at <= board.last_succeeded_at:
+    stored_is_newer = (
+        board.last_succeeded_at is not None and read.started_at <= board.last_succeeded_at
+    )
+    if stored_is_newer or not board.watched:
         return RefreshSummary(rejected=rejected, superseded=True)
     new = changed = reopened = 0
     for postings in batched(listing.postings, _BATCH_SIZE, strict=False):
@@ -493,13 +481,32 @@ async def _close_missing(
             JobPostingRecord.external_id != all_(literal(rejected_ids, ARRAY(String))),
         )
     )
-    posting_ids = missing.all()
+    return await _close(session, missing.all(), literal(read.started_at))
+
+
+async def stop_watching(session: AsyncSession, board: JobBoardRecord) -> bool:
+    """Closes what a locked board has open. Says whether that was anything."""
+    if board.last_succeeded_at is None:
+        await session.delete(board)
+        return False
+    board.watched = False
+    still_open = await session.scalars(
+        select(JobPostingRecord.id).where(
+            JobPostingRecord.board_id == board.id, JobPostingRecord.closed_at.is_(None)
+        )
+    )
+    return await _close(session, still_open.all(), func.clock_timestamp()) > 0
+
+
+async def _close(
+    session: AsyncSession, posting_ids: Sequence[UUID], closed_at: ColumnElement[datetime]
+) -> int:
     # Postgres keeps every closed row in memory until the statement ends.
     for batch in batched(posting_ids, _BATCH_SIZE, strict=False):
         await session.execute(
             update(JobPostingRecord)
             .where(JobPostingRecord.id == any_(literal(list(batch), ARRAY(Uuid))))
-            .values(closed_at=read.started_at)
+            .values(closed_at=closed_at)
             .execution_options(synchronize_session=False)
         )
     return len(posting_ids)

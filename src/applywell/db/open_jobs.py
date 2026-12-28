@@ -157,7 +157,7 @@ async def read_copies(
         .outerjoin(JobDecisionRecord, chosen)
         .where(
             JobPostingRecord.same_job_id == any_(literal(list(same_job_ids), ARRAY(Uuid))),
-            *_open_in(markets),
+            *open_in(markets),
         )
         .order_by(JobPostingRecord.listed_at.desc(), JobPostingRecord.id.desc())
     )
@@ -407,7 +407,7 @@ def _city_accepted(accepted: AcceptedTraits) -> ColumnElement[bool]:
 
 def _open_and_undecided(account_id: UUID, job_filter: JobFilter) -> tuple[ColumnElement[bool], ...]:
     conditions = [
-        *_open_in(job_filter.markets),
+        *open_in(job_filter.markets),
         JobPostingRecord.same_job_id.not_in(decided_jobs(account_id)),
         JobPostingRecord.same_job_id.not_in(jobs_applied_to(account_id)),
     ]
@@ -416,7 +416,7 @@ def _open_and_undecided(account_id: UUID, job_filter: JobFilter) -> tuple[Column
     return tuple(conditions)
 
 
-def _open_in(markets: Sequence[Market]) -> tuple[ColumnElement[bool], ...]:
+def open_in(markets: Sequence[Market]) -> tuple[ColumnElement[bool], ...]:
     return (
         JobPostingRecord.closed_at.is_(None),
         or_(_in_any_of(markets), JobPostingRecord.has_unplaced_text),

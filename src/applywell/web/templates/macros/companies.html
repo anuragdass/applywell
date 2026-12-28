@@ -1,0 +1,10 @@
+{% import "macros/ui.html" as ui %}
+{% macro status(company, out_of_band=false) %}
+<div id="{{ company.element_id }}-status"{% if out_of_band %} hx-swap-oob="true"{% endif %}>
+  {% if company.is_problem %}
+  <p class="fact__doubt">{{ ui.icon("circle-alert", size="sm") }}<span>{{ company.status }}</span></p>
+  {% else %}
+  <p class="fact__line">{{ company.status }}</p>
+  {% endif %}
+</div>
+{% endmacro %}

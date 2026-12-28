@@ -21,7 +21,7 @@ from applywell.db.job_decisions import (
     record_decision,
     undo_decision,
 )
-from applywell.db.job_postings import add_job_board, save_listing, start_board_read
+from applywell.db.job_postings import save_listing, start_board_read
 from applywell.db.models import AccountRecord, JobDecisionRecord, JobPostingRecord
 from applywell.schemas.job_boards import JobBoardAddress
 from applywell.schemas.job_decisions import DecisionAction, JobState
@@ -29,6 +29,7 @@ from applywell.schemas.jobs import BoardListing, JobPosting
 from applywell.services.job_decisions import decide_on_job
 from applywell.services.listing_reading import read_listing_details
 from tests.conftest import add_account, delete_account, eventually, is_blocked_on_a_lock
+from tests.job_boards import add_job_board
 
 
 def listing(*external_ids: str, title: str = "Gardener") -> BoardListing:

@@ -14,11 +14,8 @@ from sqlalchemy.orm import InstrumentedAttribute
 from applywell.db import job_postings
 from applywell.db.connection import Database
 from applywell.db.job_postings import (
-    JobBoardExistsError,
-    add_job_board,
     claim_board_refresh,
     due_board_ids,
-    require_unstored_job_board,
     save_listing,
     start_board_read,
     store_starter_boards,
@@ -38,16 +35,12 @@ from applywell.schemas.job_traits import JobTraits
 from applywell.schemas.jobs import JobPosting
 from applywell.schemas.starter_companies import StarterCompany
 from tests.conftest import count_blocked_on_a_lock, eventually, is_blocked_on_a_lock
+from tests.job_boards import add_job_board
 
 
 async def add(database: Database, address: JobBoardAddress) -> JobBoard:
     async with database.unit_of_work() as session:
         return await add_job_board(session, address)
-
-
-async def require_unstored(database: Database, address: JobBoardAddress) -> None:
-    async with database.unit_of_work() as session:
-        await require_unstored_job_board(session, address)
 
 
 async def start(database: Database, board: JobBoard) -> BoardRead:
@@ -110,9 +103,7 @@ ORCHARD = JobBoardAddress(platform="greenhouse", name="example-orchard")
 async def test_a_board_is_stored_once(database: Database, address: JobBoardAddress) -> None:
     await add(database, address)
 
-    with pytest.raises(JobBoardExistsError):
-        await require_unstored(database, address)
-    with pytest.raises(JobBoardExistsError):
+    with pytest.raises(IntegrityError):
         await add(database, address)
 
 
@@ -126,7 +117,6 @@ async def test_platform_region_and_name_together_tell_boards_apart(database: Dat
 
     boards = []
     for address in addresses:
-        await require_unstored(database, address)
         boards.append(await add(database, address))
 
     assert len({board.id for board in boards}) == len(addresses)

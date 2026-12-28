@@ -27,7 +27,7 @@ from applywell.web.job_cards import (
     ListWords,
     OtherPlace,
 )
-from applywell.web.job_paths import JOBS_PATH, decision_path, job_path
+from applywell.web.job_paths import COMPANIES_PATH, JOBS_PATH, decision_path, job_path
 from applywell.web.job_reasons import reasons_against, reasons_for
 from applywell.web.journey import SETUP_PATH, Journey
 from applywell.web.reading_words import reads_postings, unread_sentence
@@ -156,6 +156,7 @@ async def show_jobs(
             "unfit_path": list_path("unfit"),
             "all_jobs_path": list_path("all"),
             "skills_path": SKILLS_PATH,
+            "companies_path": COMPANIES_PATH,
             "unread_words": await _unread_words(context, user, page.jobs),
             "unknown_cities_words": listed([f"“{city}”" for city in page.unknown_cities], "or")
             if page.unknown_cities

@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.config import Settings
 from applywell.db.connection import Database
-from applywell.db.job_postings import add_job_board, save_listing
+from applywell.db.job_postings import save_listing
 from applywell.db.models import JobPostingRecord
 from applywell.schemas.job_boards import (
     BoardRead,
@@ -21,6 +21,7 @@ from applywell.schemas.job_boards import (
 from applywell.services import job_boards
 from applywell.services.job_boards import refresh_job_board
 from tests.conftest import eventually, is_blocked_on_a_lock
+from tests.job_boards import add_job_board
 from tests.job_feeds import greenhouse_job
 from tests.services.test_same_job import text
 

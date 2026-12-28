@@ -9,10 +9,10 @@ from sqlalchemy import func, select
 from applywell.clients import greenhouse
 from applywell.config import Settings
 from applywell.db.connection import Database
-from applywell.db.job_postings import add_job_board
 from applywell.db.models import JobBoardRecord, JobPostingRecord
 from applywell.schemas.job_boards import JobBoardAddress
 from applywell.services.job_boards import refresh_job_board
+from tests.job_boards import add_job_board
 from tests.job_feeds import greenhouse_job
 
 

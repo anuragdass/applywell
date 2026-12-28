@@ -28,7 +28,7 @@ from applywell.schemas.profile import ProposedFact
 from applywell.schemas.skills import AccountSkills, SkillMatchingClaim
 from applywell.services import skill_matching
 from applywell.services.career_facts import confirm_certain_facts
-from applywell.services.job_boards import add_job_board_from_link, refresh_job_board
+from applywell.services.job_boards import refresh_job_board
 from applywell.services.profile import add_facts, confirm_fact, remove_fact, save_user_fact
 from applywell.services.skill_matching import (
     find_skill_matches,
@@ -48,7 +48,6 @@ from tests.services.test_skill_search import post
 
 LEASE_SECONDS = 60
 GATHER = timedelta(seconds=300)
-LINK = "https://job-boards.greenhouse.io/example-orchard"
 FIRST = greenhouse_job(1, content="Python scripts.")
 SECOND = greenhouse_job(2, content="Espalier pruning.")
 
@@ -329,19 +328,6 @@ async def test_each_kind_of_board_change_makes_the_account_due(
     assert await due_at(database, account_id) is None
 
     assert await refresh(database, settings, board_id, change.later) == change.summary
-
-    assert await due_at(database, account_id) is not None
-
-
-async def test_a_board_added_from_a_link_makes_the_account_due(
-    database: Database, settings: Settings, account_id: UUID
-) -> None:
-    await add_skills(database, account_id, "Python")
-    await run_due(database, settings)
-    assert await due_at(database, account_id) is None
-
-    async with serving([FIRST]) as http:
-        await add_job_board_from_link(LINK, database=database, http=http, settings=settings)
 
     assert await due_at(database, account_id) is not None
 
