@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 
 import httpx2
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.clients.browser import BrowserSessions
 from applywell.clients.greenhouse import GreenhouseClient
@@ -22,6 +23,7 @@ from applywell.db.submissions import (
 from applywell.schemas.application_answers import Answered
 from applywell.schemas.submission_states import Stop
 from applywell.schemas.submissions import SentAnswers, SubmissionBasis, SubmissionClaim
+from applywell.services.alert_planning import plan_alert
 from applywell.services.application_answers.entries import entries_for, problems_that_matter
 
 
@@ -59,7 +61,7 @@ async def record_failed_attempt(
     """Changes nothing once the application may have left: that is no longer an attempt."""
     async with database.unit_of_work() as session:
         if claim.attempt >= settings.submission_max_attempts:
-            await stop_submission(session, claim, Stop(reason="page_failed"))
+            await _record_stop(session, claim, Stop(reason="page_failed"), settings)
         else:
             await put_back_submission(session, claim, settings.submission_retry_seconds)
 
@@ -71,7 +73,7 @@ async def stop_after_too_many_attempts(
     if claim.attempt <= settings.submission_max_attempts:
         return False
     async with database.unit_of_work() as session:
-        await stop_submission(session, claim, Stop(reason="page_failed"))
+        await _record_stop(session, claim, Stop(reason="page_failed"), settings)
     return True
 
 
@@ -124,13 +126,21 @@ async def _send(
     async with tools.database.unit_of_work() as session:
         if isinstance(outcome, Stop):
             # Of these two, the one that fits how far it came changes something.
-            await stop_submission(session, claim, outcome)
-        await end_sending(session, claim, outcome)
+            await _record_stop(session, claim, outcome, tools.settings)
+        if await end_sending(session, claim, outcome) and outcome != "sent":
+            await plan_alert(session, claim.account_id, tools.settings)
 
 
 async def _stop(claim: SubmissionClaim, stop: Stop, tools: SendingTools) -> None:
     async with tools.database.unit_of_work() as session:
-        await stop_submission(session, claim, stop)
+        await _record_stop(session, claim, stop, tools.settings)
+
+
+async def _record_stop(
+    session: AsyncSession, claim: SubmissionClaim, stop: Stop, settings: Settings
+) -> None:
+    if await stop_submission(session, claim, stop):
+        await plan_alert(session, claim.account_id, settings)
 
 
 def _what_is_sent(basis: SubmissionBasis) -> SentAnswers:

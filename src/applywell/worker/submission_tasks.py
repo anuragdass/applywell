@@ -4,6 +4,7 @@ from celery import shared_task
 
 from applywell.db.connection import DATABASE_UNAVAILABLE
 from applywell.db.submissions import end_interrupted_sendings, submissions_to_send
+from applywell.services.alert_planning import plan_alert
 from applywell.worker.queues import BROWSER_QUEUE, SEND_APPLICATION_TASK, waiting_messages
 from applywell.worker.runtime import WorkerRuntime, run_in_worker
 
@@ -15,7 +16,10 @@ logger = logging.getLogger(__name__)
 async def _queue_approved_applications(runtime: WorkerRuntime) -> None:
     settings = runtime.settings
     async with runtime.database.unit_of_work() as session:
-        await end_interrupted_sendings(session, settings.submission_lease_seconds)
+        for account_id in await end_interrupted_sendings(
+            session, settings.submission_lease_seconds
+        ):
+            await plan_alert(session, account_id, settings)
     if waiting_messages(sweep_submissions.app, BROWSER_QUEUE):
         return
     async with runtime.database.unit_of_work() as session:

@@ -32,6 +32,7 @@ from applywell.schemas.profile import (
 )
 from applywell.schemas.submission_states import BEGUN_STATES, SENT_OUT_STATES
 from applywell.services.application_answers import asks_for_the_resume
+from applywell.services.application_standing import Standing, standing_of
 from applywell.services.applications import ApplicationView, SettledView
 from applywell.services.countries import country_names
 from applywell.web.application_form import (
@@ -43,9 +44,7 @@ from applywell.web.application_form import (
 from applywell.web.application_standing import (
     GROUPS,
     GroupWords,
-    Standing,
     Surroundings,
-    standing_of,
 )
 from applywell.web.career_page import CHECK_PATH
 from applywell.web.hidden_characters import clean_text

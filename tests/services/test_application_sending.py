@@ -1,13 +1,13 @@
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx2
 import pytest
 from playwright.async_api import Browser, BrowserContext
 from pydantic import JsonValue
-from sqlalchemy import func, update
+from sqlalchemy import func, select, update
 
 from applywell.clients.browser import BrowserSessions
 from applywell.clients.greenhouse import GreenhouseClient
@@ -16,7 +16,7 @@ from applywell.config import Settings
 from applywell.db.agent_state import set_paused
 from applywell.db.application_forms import find_form
 from applywell.db.connection import Database
-from applywell.db.models import ApplicationFormRecord, SubmissionRecord
+from applywell.db.models import ApplicationFormRecord, SubmissionRecord, WaitingAlertRecord
 from applywell.schemas.applications import WantedJob
 from applywell.schemas.form_entries import EntryProblem
 from applywell.schemas.profile import FullName
@@ -32,6 +32,7 @@ from applywell.services.application_sending import (
 from tests.clients.test_greenhouse_form import application, question
 from tests.clients.test_greenhouse_form import field as form_field
 from tests.db.test_connection import checked_out
+from tests.db.test_push_subscriptions import save
 from tests.db.test_submissions import (
     approve_as_shown,
     claim,
@@ -43,6 +44,7 @@ from tests.db.test_submissions import (
 )
 from tests.graphs.test_application import due, prepare, state
 from tests.practice_form import Answer, PracticeForm
+from tests.push_service import Browser as AlertedBrowser
 from tests.services.test_open_jobs import Job, add_board, add_job, decide
 
 pytestmark = pytest.mark.timeout(60)
@@ -60,6 +62,10 @@ EXTRA: dict[str, JsonValue] = {
     "label": "Favourite tree?",
     "required": True,
 }
+
+REFUSAL = Answer(422, {"code": "captcha-failed"})
+
+type Told = Callable[[], Awaitable[bool]]
 
 
 class PracticeBrowser(BrowserSessions):
@@ -197,12 +203,13 @@ async def test_a_form_that_asks_something_else_now_is_prepared_anew_and_not_open
     await attempt(tools, approved)
 
     assert never_opened(tools)
-    assert await records(database) == []
     assert await due(database) == [approved]
     async with database.unit_of_work() as session:
         form = await find_form(session, approved.posting_id)
     assert form is not None
     assert [one.id for one in form.questions] == ["first_name", "question_7"]
+    await prepare(database, tools.settings, approved, with_model=False)
+    assert await records(database) == []
 
 
 async def test_what_the_page_asks_besides_stops_it_before_anything_is_sent(
@@ -246,7 +253,7 @@ async def test_a_page_without_its_form_stops_it(
 async def test_a_refusal_by_the_employer_is_kept_and_can_be_tried_again(
     database: Database, tools: SendingTools, approved: WantedJob, employer: Employer
 ) -> None:
-    employer.practice.answer = Answer(422, {"code": "captcha-failed"})
+    employer.practice.answer = REFUSAL
     await attempt(tools, approved)
     assert (await shown(database, approved)).stop == Stop(reason="captcha")
 
@@ -352,3 +359,40 @@ async def test_a_failure_after_the_click_changes_nothing(
     await record_failed_attempt(claimed, database=database, settings=tools.settings)
 
     assert (await only(database)).state == "sent"
+
+
+@pytest.fixture
+async def told(database: Database, account_id: UUID) -> Told:
+    await save(database, account_id, AlertedBrowser(), uuid4())
+
+    async def is_planned() -> bool:
+        async with database.unit_of_work() as session:
+            return await session.scalar(select(WaitingAlertRecord.subscription_id)) is not None
+
+    return is_planned
+
+
+@pytest.mark.parametrize("reply", [(404, Answer()), (200, REFUSAL), (200, None)], ids=str)
+async def test_the_person_is_told_what_became_of_an_application_that_did_not_arrive(
+    tools: SendingTools,
+    approved: WantedJob,
+    employer: Employer,
+    told: Told,
+    reply: tuple[int, Answer | None],
+) -> None:
+    employer.status, employer.practice.answer = reply
+    await attempt(tools, approved)
+
+    assert await told()
+
+
+async def test_an_attempt_that_is_repeated_and_what_arrived_are_not_told(
+    database: Database, tools: SendingTools, approved: WantedJob, told: Told
+) -> None:
+    claimed = await claim(database, approved)
+    await record_failed_attempt(claimed, database=database, settings=tools.settings)
+    await end_lease_of_approved(database)
+    await attempt(tools, approved)
+
+    assert (await only(database)).state == "sent"
+    assert not await told()

@@ -475,7 +475,7 @@ async def test_an_answer_cannot_be_changed_once_it_was_sent(
 
 
 async def test_a_changed_profile_withdraws_the_approval_and_prepares_again(
-    database: Database, approved: WantedJob
+    database: Database, settings: Settings, approved: WantedJob
 ) -> None:
     claimed = await claim(database, approved)
     await state(FullName(name="Someone Else"), database, approved)
@@ -483,8 +483,9 @@ async def test_a_changed_profile_withdraws_the_approval_and_prepares_again(
     assert not await is_loaded(database, claimed)
     assert not await begin(database, claimed)
     assert await due(database) == [approved]
-    assert await try_claim(database, approved) is not None
+    await prepare(database, settings, approved, with_model=False)
     assert await records(database) == []
+    assert not await begin(database, claimed)
 
 
 async def test_nothing_is_prepared_again_once_it_was_sent(

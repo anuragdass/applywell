@@ -13,14 +13,17 @@ from applywell.db.connection import Database
 from applywell.db.models import JobPostingRecord, PushSubscriptionRecord, WaitingAlertRecord
 from applywell.db.waiting_alerts import due_alerts
 from applywell.schemas.application_forms import Question
-from applywell.schemas.applications import WantedJob
+from applywell.schemas.applications import WantedApplication, WantedJob
+from applywell.schemas.profile import FullName
 from applywell.schemas.push import PushMessage, new_vapid_private_key
 from applywell.services.job_decisions import decide_on_job
+from applywell.services.profile import save_user_fact
 from applywell.services.push_alerts import PushAlerts
-from applywell.services.question_alerts import question_alert, send_question_alert
+from applywell.services.waiting_alerts import send_waiting_alert, waiting_alert
 from tests.conftest import add_account, database_time
 from tests.db.test_connection import checked_out
 from tests.db.test_push_subscriptions import save
+from tests.db.test_submissions import approve_as_shown
 from tests.graphs.test_application import EMAIL, ai, ask_in_form, board_id, job, prepare
 from tests.push_service import Browser, PushService
 from tests.services.application_answers.asking import asked
@@ -59,6 +62,10 @@ class Alerting:
     async def prepare(self, job: WantedJob) -> None:
         await prepare(self.database, self.settings, job)
 
+    async def change_the_profile(self, name: str) -> None:
+        await save_user_fact(self.job.account_id, FullName(name=name), database=self.database)
+        await self.prepare(self.job)
+
     async def waiting(self) -> list[WaitingAlertRecord]:
         async with self.database.unit_of_work() as session:
             return list(await session.scalars(select(WaitingAlertRecord)))
@@ -71,7 +78,7 @@ class Alerting:
         async with self.database.unit_of_work() as session:
             due = await due_alerts(session, 10)
         for subscription_id in due:
-            await send_question_alert(
+            await send_waiting_alert(
                 subscription_id,
                 alerts=self.alerts,
                 database=self.database,
@@ -128,13 +135,31 @@ async def test_an_application_with_a_question_leads_to_one_alert_after_a_while(
     assert await world.waiting() == []
 
 
-@pytest.mark.usefixtures("browser")
-async def test_an_application_that_asks_nothing_leads_to_no_alert(
-    world: Alerting,
+async def test_an_application_that_is_ready_asks_for_the_approval(
+    world: Alerting, browser: Browser
 ) -> None:
     await world.ask(world.job, EMAIL)
 
+    await world.after_the_wait()
+
+    [message] = read(browser, world.service.received)
+    assert message.title == "An application waits for your approval"
+    assert message.path == f"/applications/{world.job.posting_id}"
+
+
+async def test_a_changed_profile_asks_again_only_for_what_was_approved(
+    world: Alerting, browser: Browser
+) -> None:
+    await world.ask(world.job, EMAIL)
+    await world.after_the_wait()
+    await world.change_the_profile("Robin Example")
     assert await world.waiting() == []
+
+    assert await approve_as_shown(world.database, world.job)
+    await world.change_the_profile("Robin Sample")
+    await world.after_the_wait()
+
+    assert len(read(browser, world.service.received)) == 2
 
 
 async def test_several_applications_make_one_alert_in_every_browser_of_the_person(
@@ -159,15 +184,16 @@ async def test_several_applications_make_one_alert_in_every_browser_of_the_perso
 
 
 @pytest.mark.usefixtures("browser")
-@pytest.mark.parametrize("ending", ["answered", "undone", "closed"])
+@pytest.mark.parametrize("ending", ["approved", "undone", "closed"])
 async def test_an_alert_is_dropped_when_nothing_waits_any_more(
     world: Alerting,
     ending: str,
 ) -> None:
     await world.ask(world.job, PRONOUNS)
     match ending:
-        case "answered":
+        case "approved":
             await answer(world.database, world.job, question_pronouns="they/them")
+            assert await approve_as_shown(world.database, world.job)
         case "undone":
             await decide_on_job(
                 world.job.account_id, world.job.posting_id, "undo", database=world.database
@@ -329,6 +355,39 @@ async def test_turning_alerts_on_again_keeps_what_waits(
     assert alert.subscription_id == known_as
 
 
-def test_an_alert_never_says_more_than_a_number() -> None:
-    assert question_alert([uuid4()]).body == "Press to see its questions."
-    assert question_alert([uuid4()] * 12).title == "12 applications need your answers"
+BASE = WantedApplication(
+    posting_id=uuid4(),
+    title="Gardener",
+    company="Example Orchard",
+    places=(),
+    url="https://example.com/job",
+    platform="greenhouse",
+    still_open=True,
+    state="ready",
+    open_questions=0,
+)
+QUESTIONS = BASE.model_copy(update={"state": "needs_you"})
+STOPPED = BASE.model_copy(update={"submission": "stopped"})
+UNCONFIRMED = BASE.model_copy(update={"submission": "unconfirmed", "still_open": False})
+APPROVED = BASE.model_copy(update={"submission": "approved"})
+SENT = BASE.model_copy(update={"submission": "sent"})
+
+
+@pytest.mark.parametrize(
+    ("applications", "title"),
+    [
+        ([BASE, UNCONFIRMED, STOPPED, QUESTIONS], "An application needs your answers"),
+        ([BASE, UNCONFIRMED, STOPPED, STOPPED], "2 applications could not be sent"),
+        ([BASE, UNCONFIRMED, SENT], "An application may not have arrived"),
+        ([BASE] * 12, "12 applications wait for your approval"),
+    ],
+)
+def test_the_most_pressing_thing_is_told(applications: list[WantedApplication], title: str) -> None:
+    message = waiting_alert(applications)
+
+    assert message is not None
+    assert message.title == title
+
+
+def test_what_goes_on_by_itself_is_not_told() -> None:
+    assert waiting_alert([APPROVED, SENT]) is None

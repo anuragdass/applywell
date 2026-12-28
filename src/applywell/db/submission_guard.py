@@ -49,12 +49,16 @@ async def has_applied(session: AsyncSession, account_id: UUID, job_id: UUID) -> 
 
 async def withdraw_unsent(
     session: AsyncSession, account_id: UUID, posting_ids: Sequence[UUID] | Select[UUID]
-) -> None:
-    """Waits for a sending that is just beginning, and then leaves it alone."""
-    await session.execute(
-        delete(SubmissionRecord).where(
+) -> bool:
+    """Waits for a sending that is just beginning, and then leaves it alone. True when something
+    was withdrawn."""
+    withdrawn = await session.scalars(
+        delete(SubmissionRecord)
+        .where(
             SubmissionRecord.account_id == account_id,
             SubmissionRecord.posting_id.in_(posting_ids),
             SubmissionRecord.state.not_in(BEGUN_STATES),
         )
+        .returning(SubmissionRecord.id)
     )
+    return bool(withdrawn.all())

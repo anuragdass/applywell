@@ -111,8 +111,6 @@ async def claim_application(
     row = result.one_or_none()
     if row is None:
         return None
-    # What was approved is about to change.
-    await withdraw_unsent(session, job.account_id, [job.posting_id])
     application_id, leased_until, attempt = row
     return ApplicationClaim(
         application_id=application_id,
@@ -163,16 +161,20 @@ async def finish_preparation(
     settled: Sequence[SettledQuestion],
     state: ApplicationState,
 ) -> bool:
-    """Whether the person is now asked something that they were not asked before."""
+    """Whether the person is now asked for something that they do not know of yet. What was approved
+    before has to be approved again."""
     kept = await _end_claim(
         session, claim, state=state, next_step_at=None, unfinished_claims=0, basis_key=basis_key
     )
     if not kept:
         return False
-    before = _open_questions(await read_answers(session, claim.application_id))
+    withdrawn = await withdraw_unsent(session, claim.account_id, [claim.posting_id])
+    before = await read_answers(session, claim.application_id)
     await _keep_answers(session, claim.application_id, settled)
     await publish_event(session, claim.account_id, ApplicationsChanged())
-    return state == "needs_you" and not _open_questions(settled) <= before
+    if state == "ready":
+        return withdrawn or not before or bool(_open_questions(before))
+    return state == "needs_you" and not _open_questions(settled) <= _open_questions(before)
 
 
 async def put_back_failed_preparation(
@@ -310,7 +312,6 @@ async def prepare_anew(session: AsyncSession, posting_id: UUID) -> None:
         .returning(_APPLICATION.account_id)
     )
     for account_id in again.all():
-        await withdraw_unsent(session, account_id, [posting_id])
         await publish_event(session, account_id, ApplicationsChanged())
 
 

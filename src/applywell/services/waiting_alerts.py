@@ -1,7 +1,9 @@
-"""Tells a person in their browsers that applications wait for their answers."""
+"""Tells a person in their browsers that applications wait for them."""
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Final
 from uuid import UUID
 
 from applywell.clients.web_push import PushError, PushGoneError, PushLaterError
@@ -15,28 +17,57 @@ from applywell.db.waiting_alerts import (
     end_sent_alert,
     put_back_alert,
 )
+from applywell.schemas.applications import WantedApplication
 from applywell.schemas.push import PushMessage
+from applywell.services.application_standing import Standing, standing_of
 from applywell.services.push_alerts import AlertsNotOnError, OtherKeysError, PushAlerts
 
 APPLICATIONS_PATH = "/applications"
 
+
+@dataclass(frozen=True)
+class _Words:
+    one: str
+    many: str
+    body: str
+
+
+_WORDS: Final[Mapping[Standing, _Words]] = {
+    Standing.NEEDS_YOU: _Words(
+        "An application needs your answers",
+        "applications need your answers",
+        "Press to see the questions.",
+    ),
+    Standing.STOPPED: _Words(
+        "An application could not be sent",
+        "applications could not be sent",
+        "Press to see what happened.",
+    ),
+    Standing.UNCONFIRMED: _Words(
+        "An application may not have arrived",
+        "applications may not have arrived",
+        "Press to see what to look for.",
+    ),
+    Standing.READY: _Words(
+        "An application waits for your approval",
+        "applications wait for your approval",
+        "Nothing is sent before you approve it.",
+    ),
+}
+
 logger = logging.getLogger(__name__)
 
 
-async def send_question_alert(
+async def send_waiting_alert(
     subscription_id: UUID, *, alerts: PushAlerts, database: Database, settings: Settings
 ) -> None:
     async with database.unit_of_work() as session:
         claim = await claim_alert(session, subscription_id, settings.alert_lease_seconds)
         if claim is None:
             return
-        waiting = [
-            one.posting_id
-            for one in await list_wanted(session, claim.account_id)
-            if one.still_open and one.state == "needs_you"
-        ]
+        message = waiting_alert(await list_wanted(session, claim.account_id))
     keys = await alerts.keys()
-    if not waiting or keys is None or _is_tried_too_often(claim, settings):
+    if message is None or keys is None or _is_tried_too_often(claim, settings):
         await _end(claim, database)
         return
     try:
@@ -44,7 +75,7 @@ async def send_question_alert(
             claim.account_id,
             keys,
             subscription_id,
-            question_alert(waiting),
+            message,
             lifetime_seconds=settings.alert_lifetime_seconds,
         )
     except AlertsNotOnError, OtherKeysError, PushGoneError:
@@ -56,21 +87,19 @@ async def send_question_alert(
             await end_sent_alert(session, claim, spacing_seconds=settings.alert_spacing_seconds)
 
 
-def question_alert(waiting: Sequence[UUID]) -> PushMessage:
-    """Names no employer: whoever stands beside the screen can read it."""
-    if len(waiting) == 1:
-        return PushMessage(
-            title="An application needs your answers",
-            body="Press to see its questions.",
-            topic="questions",
-            path=f"{APPLICATIONS_PATH}/{waiting[0]}",
-        )
-    return PushMessage(
-        title=f"{len(waiting)} applications need your answers",
-        body="Press to see their questions.",
-        topic="questions",
-        path=APPLICATIONS_PATH,
-    )
+def waiting_alert(applications: Sequence[WantedApplication]) -> PushMessage | None:
+    """The most pressing thing. Names no employer: whoever stands beside the screen can read it."""
+    for standing, words in _WORDS.items():
+        waiting = [one for one in applications if standing_of(one) is standing]
+        if len(waiting) == 1:
+            path = f"{APPLICATIONS_PATH}/{waiting[0].posting_id}"
+            return PushMessage(title=words.one, body=words.body, topic="applications", path=path)
+        if waiting:
+            title = f"{len(waiting)} {words.many}"
+            return PushMessage(
+                title=title, body=words.body, topic="applications", path=APPLICATIONS_PATH
+            )
+    return None
 
 
 def _is_tried_too_often(claim: AlertClaim, settings: Settings) -> bool:

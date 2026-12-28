@@ -95,7 +95,7 @@ class PushMessage(BaseModel):
 
     title: str = Field(min_length=1, max_length=TITLE_MAX_LENGTH)
     body: str = Field(min_length=1, max_length=BODY_MAX_LENGTH)
-    topic: Literal["test", "questions"]
+    topic: Literal["test", "applications"]
     """A newer alert on the same topic takes the place of one that is still shown."""
     path: str = Field(pattern=APP_PATH_PATTERN, max_length=ENDPOINT_MAX_LENGTH)
 

@@ -10,9 +10,10 @@ from applywell import PRODUCT_NAME
 from applywell.schemas.applications import WantedApplication
 from applywell.schemas.form_entries import EntryObstacle, EntryProblem
 from applywell.schemas.submission_states import Stop, StopReason
+from applywell.services.application_standing import Standing
 from applywell.services.applications import ApplicationView, SettledView
 from applywell.web.application_form import can_be_entered, question_words
-from applywell.web.application_standing import Standing, Surroundings
+from applywell.web.application_standing import Surroundings
 from applywell.web.days import ShownDay
 from applywell.web.hidden_characters import clean_text
 from applywell.web.journey import Journey

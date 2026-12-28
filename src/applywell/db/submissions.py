@@ -266,7 +266,8 @@ async def begin_sending(
 
 async def end_sending(
     session: AsyncSession, claim: SubmissionClaim, outcome: SendingOutcome | Stop
-) -> None:
+) -> bool:
+    """False when it had not begun, or has ended already."""
     stop = outcome if isinstance(outcome, Stop) else None
     ended = await session.scalar(
         update(_SUBMISSION)
@@ -278,12 +279,14 @@ async def end_sending(
         )
         .returning(_SUBMISSION.id)
     )
-    if ended is not None:
-        await publish_event(session, claim.account_id, ApplicationsChanged())
+    if ended is None:
+        return False
+    await publish_event(session, claim.account_id, ApplicationsChanged())
+    return True
 
 
-async def stop_submission(session: AsyncSession, claim: SubmissionClaim, stop: Stop) -> None:
-    """Before anything was sent."""
+async def stop_submission(session: AsyncSession, claim: SubmissionClaim, stop: Stop) -> bool:
+    """Before anything was sent. False when this claim no longer holds."""
     stopped = await session.scalar(
         update(_SUBMISSION)
         .where(_is_held(claim))
@@ -297,8 +300,10 @@ async def stop_submission(session: AsyncSession, claim: SubmissionClaim, stop: S
         )
         .returning(_SUBMISSION.id)
     )
-    if stopped is not None:
-        await publish_event(session, claim.account_id, ApplicationsChanged())
+    if stopped is None:
+        return False
+    await publish_event(session, claim.account_id, ApplicationsChanged())
+    return True
 
 
 async def put_back_submission(
@@ -317,16 +322,19 @@ async def put_back_submission(
     )
 
 
-async def end_interrupted_sendings(session: AsyncSession, after_seconds: float) -> None:
-    """Whether the employer got them is not known, so they are never sent again."""
+async def end_interrupted_sendings(session: AsyncSession, after_seconds: float) -> set[UUID]:
+    """Whether the employer got them is not known, so they are never sent again. The accounts whose
+    applications they are."""
     ended = await session.scalars(
         update(_SUBMISSION)
         .where(_SUBMISSION.state == "sending", _SUBMISSION.begun_at <= from_now(-after_seconds))
         .values(state="unconfirmed", ended_at=func.now())
         .returning(_SUBMISSION.account_id)
     )
-    for account_id in set(ended):
+    accounts = set(ended)
+    for account_id in accounts:
         await publish_event(session, account_id, ApplicationsChanged())
+    return accounts
 
 
 def _is_held(claim: SubmissionClaim) -> ColumnElement[bool]:
