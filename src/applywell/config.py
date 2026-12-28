@@ -91,6 +91,9 @@ class Settings(BaseSettings):
     redis_pool_size: int = Field(default=10, ge=1, le=100)
 
     secret_key: SecretStr = Field(min_length=MIN_SECRET_KEY_LENGTH)
+    encryption_keys: Annotated[tuple[SecretStr, ...], NoDecode] = Field(
+        default=(), validate_default=True
+    )
 
     allowed_hosts: Annotated[tuple[str, ...], NoDecode] = Field(default=(), validate_default=True)
     trusted_proxies: Annotated[tuple[IPv4Network | IPv6Network, ...], NoDecode] = ()
@@ -360,6 +363,29 @@ class Settings(BaseSettings):
         ):
             raise ValueError("its host name must be one of ALLOWED_HOSTS")
         return bare
+
+    @field_validator("encryption_keys", mode="before")
+    @classmethod
+    def split_keys(cls, value: object) -> object:
+        return tuple(key.strip() for key in value.split(",")) if isinstance(value, str) else value
+
+    @field_validator("encryption_keys")
+    @classmethod
+    def require_usable_keys(
+        cls, keys: tuple[SecretStr, ...], info: ValidationInfo
+    ) -> tuple[SecretStr, ...]:
+        if not keys and info.data.get("debug") is False:
+            raise ValueError("production encrypts what people entrust to it; set your own key")
+        values = [key.get_secret_value() for key in keys]
+        if any(len(value) < MIN_SECRET_KEY_LENGTH for value in values):
+            raise ValueError(
+                f"write keys of at least {MIN_SECRET_KEY_LENGTH} characters with a comma between"
+            )
+        if any(
+            value.lower().startswith((PLACEHOLDER_PREFIX, LOCAL_ONLY_PREFIX)) for value in values
+        ):
+            raise ValueError("replace the placeholder with your own value")
+        return keys
 
     @field_validator("smtp_host")
     @classmethod

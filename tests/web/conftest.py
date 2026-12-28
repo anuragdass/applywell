@@ -240,6 +240,7 @@ def production_settings(monkeypatch: pytest.MonkeyPatch) -> Settings:
     monkeypatch.setenv("PUBLIC_URL", "https://127.0.0.1")
     monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
     monkeypatch.setenv("SMTP_FROM", "jobs@example.com")
+    monkeypatch.setenv("ENCRYPTION_KEYS", "an-encryption-key-for-production-tests")
     monkeypatch.delenv("SESSION_COOKIE_SECURE", raising=False)
     return Settings()
 

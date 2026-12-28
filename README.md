@@ -63,6 +63,7 @@ ALLOWED_HOSTS=jobs.example.com
 POSTGRES_PASSWORD='...'
 REDIS_PASSWORD='...'
 SECRET_KEY='...'
+ENCRYPTION_KEYS='...'
 SMTP_HOST=smtp.example.com
 SMTP_USERNAME='...'
 SMTP_PASSWORD='...'
@@ -95,7 +96,7 @@ Restoring first saves the present data, then replaces it. Applications sent afte
 
 All settings are environment variables, read from `.env`. The app refuses to start if one is missing or invalid, and names the variable.
 
-`DEBUG=true` is local mode. Unset or `false` is production mode, which also refuses `local-only-` secrets, refuses `SESSION_COOKIE_SECURE=false`, and needs `ALLOWED_HOSTS`, `PUBLIC_URL`, `SMTP_HOST` and `SMTP_FROM`. New accounts there confirm their email address first, and the first one also needs the setup code that `docker compose exec web python -m applywell.show_setup_code` prints. Production mode needs HTTPS in front of the dashboard: see [On a server](#on-a-server).
+`DEBUG=true` is local mode. Unset or `false` is production mode, which also refuses `local-only-` secrets, refuses `SESSION_COOKIE_SECURE=false`, and needs `ENCRYPTION_KEYS`, `ALLOWED_HOSTS`, `PUBLIC_URL`, `SMTP_HOST` and `SMTP_FROM`. New accounts there confirm their email address first, and the first one also needs the setup code that `docker compose exec web python -m applywell.show_setup_code` prints. Production mode needs HTTPS in front of the dashboard: see [On a server](#on-a-server).
 
 **Required**, with your own values in production
 
@@ -104,6 +105,7 @@ All settings are environment variables, read from `.env`. The app refuses to sta
 | `POSTGRES_PASSWORD` | Database password, at least 12 characters |
 | `REDIS_PASSWORD` | Message broker password, at least 12 letters, digits or `. _ ~ -` |
 | `SECRET_KEY` | Protects the dashboard's forms, at least 32 characters. Generate one with `openssl rand -hex 32` |
+| `ENCRYPTION_KEYS` | Encrypts stored mailbox passwords, at least 32 characters. Optional in local mode, where no mailbox can be connected without it. Keep it with your backups: without it, mailboxes have to be connected again |
 
 `POSTGRES_USER` and `POSTGRES_DB` are also required, and `.env.example` already sets them to `applywell`.
 

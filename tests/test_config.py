@@ -21,7 +21,12 @@ REQUIRED = tuple(VALID)
 SECRETS = ("POSTGRES_PASSWORD", "REDIS_PASSWORD", "SECRET_KEY")
 PUBLIC_HOST = "applywell.example.com"
 MAIL = {"SMTP_HOST": "smtp.example.com", "SMTP_FROM": "Applywell <jobs@example.com>"}
-PRODUCTION = MAIL | {"ALLOWED_HOSTS": PUBLIC_HOST, "PUBLIC_URL": f"https://{PUBLIC_HOST}"}
+ENCRYPTION_KEY = "a-real-encryption-key-of-sufficient-length"
+PRODUCTION = MAIL | {
+    "ALLOWED_HOSTS": PUBLIC_HOST,
+    "PUBLIC_URL": f"https://{PUBLIC_HOST}",
+    "ENCRYPTION_KEYS": ENCRYPTION_KEY,
+}
 COMPOSE_ONLY = {"COMPOSE_FILE", "COMPOSE_PROFILES", "WEB_PORT"}
 NORMAL_ANSWER_SECONDS = 30
 NUMERIC = tuple(
@@ -261,6 +266,46 @@ def test_every_production_problem_is_reported_together(monkeypatch: pytest.Monke
 
     for name in ("ALLOWED_HOSTS", "SESSION_COOKIE_SECURE", "POSTGRES_PASSWORD", "SECRET_KEY"):
         assert f"{name}: " in str(raised.value)
+
+
+@pytest.mark.usefixtures("production")
+def test_production_needs_a_key_to_encrypt_with(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ENCRYPTION_KEYS")
+
+    with pytest.raises(ConfigurationError, match="ENCRYPTION_KEYS: "):
+        load_settings()
+
+
+def test_encryption_keys_are_listed_newest_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert load_settings().encryption_keys == ()
+    newer = ENCRYPTION_KEY.replace("a-real", "a-newer")
+    monkeypatch.setenv("ENCRYPTION_KEYS", f"{newer}, {ENCRYPTION_KEY}")
+
+    settings = load_settings()
+
+    assert [key.get_secret_value() for key in settings.encryption_keys] == [newer, ENCRYPTION_KEY]
+    assert newer not in repr(settings)
+
+
+@pytest.mark.parametrize(
+    "keys",
+    [
+        "short",
+        f"{ENCRYPTION_KEY},",
+        f"{ENCRYPTION_KEY},short",
+        "change-me-encryption-key-of-sufficient-length",
+        "Local-Only-encryption-key-of-sufficient-length",
+    ],
+)
+def test_unusable_encryption_keys_are_refused_without_being_echoed(
+    monkeypatch: pytest.MonkeyPatch, keys: str
+) -> None:
+    monkeypatch.setenv("ENCRYPTION_KEYS", keys)
+
+    with pytest.raises(ConfigurationError, match="ENCRYPTION_KEYS: ") as raised:
+        load_settings()
+
+    assert keys not in str(raised.value)
 
 
 @pytest.mark.parametrize("hosts", ["localhost", "LocalHost,127.0.0.1,[::1]"])
