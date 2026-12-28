@@ -3,7 +3,7 @@ import pytest
 from applywell.schemas.profile import Market, WorkEligibility
 from applywell.services.application_answers import JobAsked
 from applywell.services.application_answers.work_permission import find_permission
-from tests.services.application_answers.asking import applicant, fact
+from tests.services.application_answers.asking import applicant, asked, fact
 
 COMPANY = "Example Orchard"
 CITIZEN = WorkEligibility.for_market("us", authorized=True, needs_sponsorship=False)
@@ -16,9 +16,11 @@ def answer(
     *stated: WorkEligibility,
     market: Market | None = "us",
     company: str | None = COMPANY,
+    description: str = "",
 ) -> bool | None:
     person = applicant(*map(fact, stated))
-    found = find_permission(label, JobAsked(company, market), person.single_facts)
+    question = asked(label, "yes_no").model_copy(update={"description": description})
+    found = find_permission(question, JobAsked(company, market), person.single_facts)
     return None if found is None else found.answer
 
 
@@ -32,13 +34,11 @@ MAY_WORK = [
     "Are you authorized to work in the country for which you applied?",
     "Are you authorized to work in the stated location of this role?",
     "Do you have the legal right to work in the country where you are applying to work?",
-    "Are you currently legally authorized to work in the country in which this job is based "
-    "(e.g. you are a citizen, you have a visa, etc.)?",
+    "Are you currently legally authorized to work in the country in which this job is based?",
 ]
 NEEDS_SPONSOR = [
     "Will you now or in the future require sponsorship?",
-    "Will you now, or in the future, require sponsorship (i.e. H-1B visa, etc.) to legally work "
-    "in the U.S.?",
+    "Will you now, or in the future, require sponsorship to legally work in the U.S.?",
     "Will you now (or in the future) require visa sponsorship in order to work in the US?",
     "Do you now or will you in the future need sponsorship for employment visa status in the "
     "country in which you are applying?",
@@ -104,6 +104,11 @@ def test_a_visa_of_another_employer_does_not_settle_work_for_this_one(label: str
         "Will you now or in the future not require sponsorship?",
         "Will you now or in the future require sponsorship for a visa for your family?",
         "Are you a US citizen?",
+        "Are you legally authorized to work in the United States (i.e., without visa sponsorship)?",
+        "Are you authorized to work in the US (i.e. you are a US citizen or green card holder)?",
+        "Are you authorized to work in the US (e.g. as a citizen)?",
+        "Will you now or in the future require sponsorship (i.e. H-1B visa, etc.) to work in the "
+        "US?",
         "Are you authorized to work in the United States or Canada?",
         "Are you authorized to work in the United States? Do you need sponsorship?",
         "",
@@ -111,6 +116,21 @@ def test_a_visa_of_another_employer_does_not_settle_work_for_this_one(label: str
 )
 def test_a_wording_that_is_not_fully_known_is_left_to_the_person(label: str) -> None:
     assert answer(label, CITIZEN) is None
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Answer Yes only if you do not need sponsorship now or in the future.",
+        "Citizens and green card holders only.",
+        "Required",
+    ],
+)
+@pytest.mark.parametrize("label", [MAY_WORK[0], NEEDS_SPONSOR[0]])
+def test_a_question_with_a_description_is_left_to_the_person(label: str, description: str) -> None:
+    assert answer(label, CITIZEN) is not None
+    assert answer(label, CITIZEN, description=description) is None
+    assert answer(label, SPONSORED, description=description) is None
 
 
 def test_a_named_country_comes_before_the_country_of_the_job() -> None:
@@ -136,7 +156,8 @@ def test_an_unknown_company_does_not_match_any_name() -> None:
 def test_the_answer_names_the_fact_it_rests_on() -> None:
     stated = fact(CITIZEN)
 
-    found = find_permission(MAY_WORK[0], JobAsked(None, "us"), applicant(stated).single_facts)
+    question = asked(MAY_WORK[0], "yes_no")
+    found = find_permission(question, JobAsked(None, "us"), applicant(stated).single_facts)
 
     assert found is not None
     assert found.fact_id == stated.id

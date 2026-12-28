@@ -1,5 +1,8 @@
 import asyncio
+from collections.abc import Awaitable, Callable
 from datetime import timedelta
+from functools import partial
+from uuid import uuid4
 
 import pytest
 from pydantic import SecretStr
@@ -8,7 +11,7 @@ from sqlalchemy import select
 from applywell.clients.personal_mail import MailOutcome
 from applywell.db.agent_state import set_paused
 from applywell.db.email_sending import begin_email, end_interrupted_emails
-from applywell.db.models import EventRecord
+from applywell.db.models import EventRecord, WaitingAlertRecord
 from applywell.schemas.applications import WantedJob
 from applywell.schemas.connected_mailbox import SignInProblem
 from applywell.schemas.profile import FullName
@@ -22,6 +25,8 @@ from applywell.services.recruiter_emails import (
     settle_email,
     take_back_email,
 )
+from tests.db.test_push_subscriptions import save
+from tests.push_service import Browser as AlertedBrowser
 from tests.services.emailing import (
     ADDRESS,
     APP_PASSWORD,
@@ -371,3 +376,44 @@ async def test_open_pages_are_told_of_every_change(approved: Mailing) -> None:
     await approved.send()
 
     assert await events() == before + 2
+
+
+@pytest.mark.parametrize("change", ["switched off", "disconnected", "connected anew"])
+async def test_what_the_agent_may_no_longer_send_comes_back_to_the_person(
+    mailing: Mailing, change: str
+) -> None:
+    changes: dict[str, Callable[[], Awaitable[None]]] = {
+        "switched off": partial(mailing.send_automatically, turned_on=False),
+        "disconnected": mailing.disconnect,
+        "connected anew": mailing.connect,
+    }
+    await save(mailing.database, mailing.job.account_id, AlertedBrowser(), uuid4())
+    await mailing.send_automatically()
+    await mailing.write()
+    mailing.postbox.outcome = "later"
+    mailing.postbox.while_it_leaves = changes[change]
+
+    await mailing.send()
+
+    record = await mailing.record()
+    assert (record.state, record.approved_key, record.by_agent) == ("to_check", None, False)
+    async with mailing.database.unit_of_work() as session:
+        assert await session.scalar(select(WaitingAlertRecord.subscription_id))
+
+
+@pytest.mark.parametrize("anew", [True, False])
+async def test_the_approval_of_the_person_outlives_the_switch_but_not_the_mailbox(
+    approved: Mailing, *, anew: bool
+) -> None:
+    await approved.send_automatically()
+    approved.postbox.outcome = "later"
+    approved.postbox.while_it_leaves = partial(approved.send_automatically, turned_on=False)
+    await approved.send()
+    assert await approved.state() == ("approved", None)
+
+    await approved.end_wait()
+    await approved.let_pass(timedelta(minutes=5))
+    approved.postbox.while_it_leaves = approved.connect if anew else approved.disconnect
+    await approved.send()
+
+    assert await approved.state() == ("to_check", None)

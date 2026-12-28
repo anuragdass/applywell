@@ -25,7 +25,14 @@ type EmailState = Literal[
     "not_wanted",
 ]
 type EmailProblem = Literal[
-    "no_name", "no_resume", "ai_failed", "mailbox", "no_answer", "address_refused", "refused"
+    "no_name",
+    "no_resume",
+    "lookup_failed",
+    "ai_failed",
+    "mailbox",
+    "no_answer",
+    "address_refused",
+    "refused",
 ]
 type MissingPart = Literal["mailbox", "no_name", "no_resume"]
 """What an email cannot be sent without."""

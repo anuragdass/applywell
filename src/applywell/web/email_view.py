@@ -116,8 +116,7 @@ _WITHOUT_TEXT: Final[Mapping[EmailState, _Words]] = {
     ),
     "no_contact": _Words(
         "No address found",
-        "The employer has not made public whom to write to about this job. If you know an address, "
-        "enter it below.",
+        "No public address for this job was found. If you know one, enter it below.",
         (EmailChoice("write", "Look again"), _DECLINE),
     ),
     "not_wanted": _Words(
@@ -132,6 +131,12 @@ _AI_FAILED: Final = _Words(
     (_TRY_AGAIN, _DECLINE),
 )
 _NOT_WRITTEN: Final[Mapping[EmailProblem | None, _Words]] = {
+    "lookup_failed": _Words(
+        "The search for an address did not work",
+        "The service that lists public addresses gave no answer, so it is not known whether there "
+        "is one for this job. You can try again later, or enter an address below.",
+        (_TRY_AGAIN, _DECLINE),
+    ),
     "no_name": replace(_MISSING["no_name"], choices=(_TRY_AGAIN, _DECLINE)),
     "no_resume": replace(_MISSING["no_resume"], choices=(_TRY_AGAIN, _DECLINE)),
 }

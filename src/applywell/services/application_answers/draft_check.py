@@ -1,7 +1,9 @@
 """What code refuses in an answer of the model, before anything else is asked about it."""
 
-from collections.abc import Sequence
+import re
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+from itertools import zip_longest
 from typing import Final
 
 from applywell.schemas.application_answers import AnswerValue, ChoiceAnswer, TextAnswer
@@ -13,7 +15,11 @@ from applywell.services.application_answers.wording import plain_words
 from applywell.services.quoting.word_proof import adds_a_number_or_name
 
 _MOST_CHARACTERS: Final = {"short_text": 200, "long_text": 1500}
-_NO: Final = (["no"], ["not"], ["none"], ["never"])
+_NO: Final = re.compile(
+    r"0|zero|no|non|none|nope|n|na|nil|not|nothing|nobody|never|neither|nor|without|yet|false"
+    r"|(?:ai|are|ca|could|did|do|does|had|has|have|is|was|were|wo|would)nt|cannot|less|fewer"
+    r"|lack|lacks|lacking|unable|unfamiliar"
+)
 _FIRST_PERSON: Final = frozenset(("i", "im", "ive", "id", "ill"))
 
 
@@ -33,20 +39,47 @@ def check_draft(
     if not draft.known or not numbers or not all(1 <= one <= len(known) for one in numbers):
         return None
     facts = tuple(known[number - 1] for number in numbers)
-    if question.kind in CHOOSING:
-        choices = _taken(question, draft)
-        if not choices or _says_no_without_proof(choices, facts):
-            return None
-        value = ChoiceAnswer(choice_ids=tuple(choice.id for choice in choices))
-        return ProposedAnswer(question, value, facts, "; ".join(one.label for one in choices))
+    answer = (
+        _chosen(question, draft, facts)
+        if question.kind in CHOOSING
+        else _written(question, draft, facts)
+    )
+    if answer is None or _says_no_without_proof(answer):
+        return None
+    return answer
+
+
+def _chosen(
+    question: Question, draft: DraftedAnswer, facts: tuple[KnownFact, ...]
+) -> ProposedAnswer | None:
+    choices = _taken(question, draft)
+    if not choices:
+        return None
+    value = ChoiceAnswer(choice_ids=tuple(choice.id for choice in choices))
+    return ProposedAnswer(question, value, facts, "; ".join(one.label for one in choices))
+
+
+def _written(
+    question: Question, draft: DraftedAnswer, facts: tuple[KnownFact, ...]
+) -> ProposedAnswer | None:
     if not _fits(draft.text, question) or not _is_proven_word_for_word(draft.text, facts):
         return None
     return ProposedAnswer(question, TextAnswer(text=draft.text), facts, draft.text)
 
 
-def _says_no_without_proof(choices: Sequence[Choice], facts: Sequence[KnownFact]) -> bool:
-    says_no = any(plain_words(choice.label).split()[:1] in _NO for choice in choices)
-    return says_no and not any(fact.rules_out for fact in facts)
+def _says_no_without_proof(answer: ProposedAnswer) -> bool:
+    asked = set(plain_words(f"{answer.question.label} {answer.question.description}").split())
+    if any(fact.settles & asked for fact in answer.facts):
+        return False
+    stated = {pair for fact in answer.facts for pair in _pairs(fact.whole_text)}
+    denials = {pair for pair in _pairs(answer.words) if _NO.fullmatch(pair[0])}
+    return not denials <= stated
+
+
+def _pairs(text: str) -> Iterator[tuple[str, str]]:
+    """Each word with the next, so that a "no" of the facts proves only what it stands before."""
+    words = plain_words(text).split()
+    return zip_longest(words, words[1:], fillvalue="")
 
 
 def _taken(question: Question, draft: DraftedAnswer) -> tuple[Choice, ...]:

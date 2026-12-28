@@ -47,7 +47,7 @@ def _work_permission(question: Question, applicant: Applicant, job: JobAsked) ->
     # Longer choices can claim more than yes or no, such as "No, I am a citizen".
     if question.kind != "yes_no":
         return None
-    found = find_permission(question.label, job, applicant.single_facts)
+    found = find_permission(question, job, applicant.single_facts)
     if found is None:
         return None
     wanted = "yes" if found.answer else "no"

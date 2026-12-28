@@ -26,6 +26,9 @@ class SiteTraffic:
     is_an_upload: Callable[[Request], bool]
     """What the page sends to those servers while it is filled in."""
 
+    def sends_an_application(self, request: Request) -> bool:
+        return request.method not in _READS and self.is_an_application(request)
+
 
 class SubmissionGate:
     def __init__(self, page: Page, traffic: SiteTraffic) -> None:
@@ -50,7 +53,7 @@ class SubmissionGate:
         request = route.request
         if request.method in _READS:
             await route.fallback()
-        elif self._traffic.is_an_application(request):
+        elif self._traffic.sends_an_application(request):
             if self._expected is None or self._expected.done():
                 await keep_back(route)
             else:

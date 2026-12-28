@@ -142,17 +142,24 @@ async def test_that_nobody_is_known_is_remembered_too(
     assert service.asked == 1
 
 
-async def test_a_lookup_that_is_refused_ends_without_an_address(mailing: Mailing) -> None:
-    service = with_lookup(mailing, LookupService(status=401))
+@pytest.mark.parametrize(
+    "service",
+    [LookupService(status=401), LookupService(status=429), LookupService(answer={"data": 5})],
+    ids=["key", "plan", "unknown answer"],
+)
+async def test_a_lookup_that_is_refused_is_not_taken_for_nobody(
+    mailing: Mailing, service: LookupService
+) -> None:
+    with_lookup(mailing, service)
     await mailing.write(contact=None)
-    assert await mailing.state() == ("no_contact", None)
+    assert await mailing.state() == ("not_written", "lookup_failed")
 
     await mailing.write(contact=None)
 
     assert service.asked == 2
 
 
-async def test_a_lookup_that_fails_is_tried_again_and_then_left_out(mailing: Mailing) -> None:
+async def test_a_lookup_that_fails_is_tried_again_and_then_reported(mailing: Mailing) -> None:
     with_lookup(mailing, LookupService(status=503))
     await mailing.ask(contact=None)
     for _ in range(mailing.settings.application_max_attempts):
@@ -162,7 +169,7 @@ async def test_a_lookup_that_fails_is_tried_again_and_then_left_out(mailing: Mai
         await put_back(mailing, raised.value, claim)
         await mailing.end_wait()
 
-    assert await mailing.state() == ("no_contact", None)
+    assert await mailing.state() == ("not_written", "lookup_failed")
 
 
 async def test_without_an_address_the_person_can_name_one(mailing: Mailing) -> None:

@@ -7,7 +7,7 @@ from langchain_core.messages import AIMessage
 from applywell.clients.chat_model import ModelProviderError
 from applywell.config import Settings
 from applywell.schemas.application_answers import Answered, ChoiceAnswer, TextAnswer
-from applywell.schemas.application_forms import Choice, Question
+from applywell.schemas.application_forms import AnswerKind, Choice, Question
 from applywell.schemas.career import Job
 from applywell.schemas.profile import ConfirmedFact, Residence
 from applywell.services.application_answers.by_model import answer_by_model
@@ -275,13 +275,71 @@ async def test_a_provider_that_fails_is_not_taken_for_an_unknown_answer(
         await ask(settings, asked("What do you do?"))
 
 
-@pytest.mark.parametrize("no", ["No", "No, never", "None of these", "Not yet"])
 @pytest.mark.parametrize(
-    ("facts", "is_kept"), [((WORKED,), False), ((WORKED, PLANTED), False), ((LIVES,), True)]
+    "no",
+    [
+        "No",
+        "No.",
+        "No, I have never used it",
+        "None of these",
+        "Not yet",
+        "I have no experience with this.",
+        "I do not have this",
+        "I don\u2019t have this",
+        "I am without this",
+        "I can't",
+        "N/A",
+        "0 years",
+        "Zero years",
+        "Less than 1 year",
+    ],
 )
-async def test_a_no_never_rests_on_what_the_profile_merely_does_not_list(
-    settings: Settings, use_model: UseModel, no: str, facts: tuple[int, ...], *, is_kept: bool
+@pytest.mark.parametrize(
+    ("question", "facts"),
+    [
+        ("Do you live in Dallas?", (WORKED,)),
+        ("Do you live in Dallas?", (WORKED, PLANTED)),
+        ("Have you used a plough?", (LIVES,)),
+    ],
+)
+async def test_a_no_never_rests_on_what_does_not_settle_the_question(
+    settings: Settings, use_model: UseModel, no: str, question: str, facts: tuple[int, ...]
 ) -> None:
     use_model(drafted(choice(2, facts=facts)), reviewed(True))
+    offered = choosing("Yes", no).model_copy(update={"label": question})
 
-    assert bool(await ask(settings, choosing("Yes", no))) == is_kept
+    assert await ask(settings, offered) == {}
+
+
+@pytest.mark.parametrize("no", ["No", "No, never", "I do not", "None of these"])
+async def test_a_no_can_rest_on_a_fact_that_settles_the_question(
+    settings: Settings, use_model: UseModel, no: str
+) -> None:
+    use_model(drafted(choice(2)), reviewed(True))
+    offered = choosing("Yes", no).model_copy(update={"label": "Do you live in Dallas?"})
+
+    assert list(await ask(settings, offered)) == ["question_1"]
+
+
+@pytest.mark.parametrize("kind", ["short_text", "long_text"])
+@pytest.mark.parametrize(
+    "no", ["No", "no.", "I have no experience", "I have never done this", "I do not", "none", "0"]
+)
+async def test_a_written_no_needs_the_same_proof(
+    settings: Settings, use_model: UseModel, no: str, kind: AnswerKind
+) -> None:
+    use_model(drafted(text(no, WORKED, PLANTED)), reviewed(True))
+
+    assert await ask(settings, asked("Have you used a plough?", kind)) == {}
+
+
+async def test_a_no_that_stands_in_the_facts_can_be_repeated(
+    settings: Settings, use_model: UseModel
+) -> None:
+    work = Job(employer="Example Farm", title="Gardener", highlights=("Moved with no losses",))
+    use_model(
+        drafted(text("Moved with no losses", 4), text("No", 4, question=2)), reviewed(True, True)
+    )
+    questions = (asked("How was the move?"), asked("Any losses?", field="q2"))
+
+    assert list(await ask(settings, *questions, facts=(HOME, fact(work)))) == ["question_1"]

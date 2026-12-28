@@ -1,11 +1,11 @@
 """Shows a page of the browser as it changes, and lets a person act on it as if it were theirs."""
 
 import base64
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from typing import Final
 
-from playwright.async_api import Error, FileChooser, Page, Route, ScreencastFrame
+from playwright.async_api import Error, FileChooser, Page, Request, Route, ScreencastFrame
 
 from applywell.clients.newest import Newest
 from applywell.schemas.live_view import (
@@ -23,15 +23,23 @@ _HEIGHTS: Final = (320, 1000)
 
 
 class LivePage:
-    def __init__(self, page: Page, *, picture_quality: int) -> None:
+    def __init__(
+        self,
+        page: Page,
+        *,
+        picture_quality: int,
+        sends_an_application: Callable[[Request], bool],
+    ) -> None:
         self._page = page
+        self._sends_an_application = sends_an_application
         self._quality = picture_quality
         self._last: PageFrame | None = None
         self.frames: Newest[PageFrame] = Newest()
 
     @asynccontextmanager
     async def shown(self) -> AsyncGenerator[None]:
-        """The person can go nowhere else with it, and nothing opens that they could not see."""
+        """The person can send the application and go nowhere else with it, and nothing opens that
+        they could not see."""
         context = self._page.context
         longest = max(_WIDTHS[1], _HEIGHTS[1])
         await context.route("**/*", self._stay)
@@ -98,7 +106,7 @@ class LivePage:
             # Only a new window asks before it has a frame. It can be closed once it has loaded.
             await route.fulfill(body="")
             return
-        if leaves:
+        if leaves and not self._sends_an_application(request):
             # Any other error would put a page about the error in the place of the form.
             await route.abort("aborted")
         else:
