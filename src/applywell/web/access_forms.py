@@ -32,6 +32,8 @@ class FormState:
     email: str = ""
     email_errors: Sequence[str] = ()
     password_errors: Sequence[str] = ()
+    setup_code: str = ""
+    setup_code_errors: Sequence[str] = ()
     notice: Notice | None = None
     sign_in_offered: bool = False
 
@@ -53,6 +55,7 @@ def form_page(
             "form": state,
             "closed": False,
             "sign_up_offered": context.settings.open_sign_up,
+            "needs_setup_code": context.settings.needs_setup_code,
             "min_password_length": MIN_NEW_PASSWORD_LENGTH,
             **more,
         },

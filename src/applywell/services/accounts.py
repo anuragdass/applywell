@@ -17,6 +17,7 @@ from applywell.db.accounts import (
     AccountExistsError,
     AccountNotFoundError,
     any_account_exists,
+    any_confirmed_account_exists,
     create_account,
     find_account,
     find_password_account,
@@ -109,7 +110,8 @@ class AccountService:
             return await any_account_exists(session)
 
     async def sign_up_open(self) -> bool:
-        return self._open_sign_up or not await self.has_accounts()
+        async with self._database.unit_of_work() as session:
+            return await self._may_sign_up(session)
 
     async def stored_email(self, sought: AccountEmail) -> str:
         async with self._database.unit_of_work() as session:
@@ -197,11 +199,18 @@ class AccountService:
         )
 
     async def _require_open_sign_up(self, session: AsyncSession) -> None:
-        if self._open_sign_up:
-            return
-        await lock_account_creation(session)
-        if await any_account_exists(session):
+        if not self._open_sign_up:
+            await lock_account_creation(session)
+        if not await self._may_sign_up(session):
             raise SignUpClosedError
+
+    async def _may_sign_up(self, session: AsyncSession) -> bool:
+        if self._open_sign_up:
+            return True
+        # Someone who mistyped their address could otherwise never create the only account.
+        if self._confirmed_addresses_only:
+            return not await any_confirmed_account_exists(session)
+        return not await any_account_exists(session)
 
     async def _existing_account(self, session: AsyncSession, sought: AccountEmail) -> Account:
         found = await find_account(session, sought)

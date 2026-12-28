@@ -1,7 +1,7 @@
 {% extends "centered.html" %}
 {% import "macros/ui.html" as ui %}
 {% import "macros/forms.html" as forms %}
-{% block title %}{% if closed %}Sign in instead{% elif form.email_errors or form.password_errors %}Check your details{% else %}Create your account{% endif %}{% endblock %}
+{% block title %}{% if closed %}Sign in instead{% elif form.email_errors or form.password_errors or form.setup_code_errors %}Check your details{% else %}Create your account{% endif %}{% endblock %}
 {% block head %}
 <script src="/static/js/fields.js" defer></script>
 <script src="/static/js/buttons.js" defer></script>
@@ -12,14 +12,18 @@
 <p class="muted">New accounts cannot be created here. If you have one, sign in with it.</p>
 {{ ui.button("Sign in", href="/login") }}
 {% else %}
-{% set several = form.email_errors and form.password_errors %}
+{% set errors = {"email": form.email_errors, "password": form.password_errors, "setup_code": form.setup_code_errors} %}
+{% set several = errors.values()|select|list|length > 1 %}
 <h1>Create your account</h1>
 <p class="muted">You will sign in to {{ product_name }} with this email address and password.</p>
 {% if form.notice %}{{ ui.notice(form.notice.message, tone=form.notice.tone, title=form.notice.title, announce=true) }}{% endif %}
-{% if several %}{{ forms.error_summary({"email": form.email_errors, "password": form.password_errors}, "Create account", "Your account has not been created yet.") }}{% endif %}
+{% if several %}{{ forms.error_summary(errors, "Create account", "Your account has not been created yet.") }}{% endif %}
 {% call forms.form("sign-up-form", "/signup", csrf_token, class="stack") %}
   {{ forms.email_field("email", "Email address", value=form.email, errors=form.email_errors, autocomplete="username", autofocus=not several and (form.email_errors or not form.email)) }}
-  {{ forms.password_field("password", "Password", "new-password", errors=form.password_errors, hint="At least " ~ min_password_length ~ " characters. A few unrelated words work well.", autofocus=not form.email_errors and form.email) }}
+  {{ forms.password_field("password", "Password", "new-password", errors=form.password_errors, hint="At least " ~ min_password_length ~ " characters. A few unrelated words work well.", autofocus=not several and not form.email_errors and not form.setup_code_errors and form.email) }}
+  {% if needs_setup_code %}
+  {{ forms.text_field("setup_code", "Setup code", value=form.setup_code, errors=form.setup_code_errors, hint="It shows that this server is yours. To see it, run on the server: docker compose exec web python -m applywell.show_setup_code", autocomplete="off", autofocus=not several and form.setup_code_errors) }}
+  {% endif %}
   {% call ui.button_row(stacked=true) %}
     {{ ui.button("Create account", busy_label="Creating account") }}
     {% if form.sign_in_offered %}{{ ui.button("Sign in instead", variant="secondary", href="/login") }}{% endif %}

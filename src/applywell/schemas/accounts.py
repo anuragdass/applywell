@@ -63,6 +63,10 @@ class AccessForm(BaseModel):
     password: SecretStr = SecretStr("")
 
 
+class SignUpForm(AccessForm):
+    setup_code: str = Field(default="", repr=False)
+
+
 class NewAccount(AccountEmail):
     password_hash: SecretStr
 
