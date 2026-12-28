@@ -21,6 +21,13 @@ BOARD_PAGES: dict[tuple[Platform, str | None], str] = {
 }
 
 
+def public_link(address: JobBoardAddress) -> str:
+    if address.platform == "workday":
+        tenant, _, site = address.name.partition("/")
+        return f"https://{tenant}.{address.region}.myworkdayjobs.com/{site}"
+    return BOARD_PAGES[address.platform, address.region] + quote(address.name)
+
+
 def entry(
     company: str = "Example Orchard",
     *,
@@ -130,8 +137,9 @@ def test_an_accented_name_sorts_with_its_plain_letter() -> None:
         pytest.param(entry() + '\nwebsite = "a"', "website: Extra inputs", id="unknown field"),
         pytest.param(entry() + "\n[settings]", "Extra inputs", id="unknown table"),
         pytest.param(entry("  "), "at least 1 character", id="blank company name"),
-        pytest.param(entry(platform="workday"), "address.platform", id="unknown platform"),
+        pytest.param(entry(platform="orchard"), "address.platform", id="unknown platform"),
         pytest.param(entry(platform="lever"), "region", id="Lever without a region"),
+        pytest.param(entry(platform="workday"), "region", id="Workday without a region"),
         pytest.param(entry(region="eu"), "region", id="region outside Lever"),
         pytest.param("", "companies", id="empty file"),
         pytest.param("companies = []", "at least 1 item", id="empty list"),
@@ -190,10 +198,7 @@ def test_the_shipped_list_covers_both_markets_and_every_platform() -> None:
 
 @pytest.mark.parametrize("company", starter_companies(), ids=lambda company: company.company)
 def test_each_shipped_board_is_the_one_its_public_link_names(company: StarterCompany) -> None:
-    address = company.address
-    link = BOARD_PAGES[address.platform, address.region] + quote(address.name)
-
-    assert job_board_address(link) == address
+    assert job_board_address(public_link(company.address)) == company.address
 
 
 async def test_every_shipped_address_can_be_stored(database: Database) -> None:

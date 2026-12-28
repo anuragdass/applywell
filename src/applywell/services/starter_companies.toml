@@ -84,6 +84,11 @@ address = { platform = "ashby", name = "bureau" }
 markets = ["india"]
 
 [[companies]]
+company = "Capital One"
+address = { platform = "workday", name = "capitalone/Capital_One", region = "wd12" }
+markets = ["us", "india"]
+
+[[companies]]
 company = "Carta"
 address = { platform = "greenhouse", name = "carta" }
 markets = ["us"]
@@ -221,6 +226,11 @@ markets = ["us", "india"]
 [[companies]]
 company = "Everpure"
 address = { platform = "greenhouse", name = "purestorage" }
+markets = ["us", "india"]
+
+[[companies]]
+company = "Expedia Group"
+address = { platform = "workday", name = "expedia/search", region = "wd108" }
 markets = ["us", "india"]
 
 [[companies]]
@@ -597,6 +607,11 @@ markets = ["us", "india"]
 company = "Rula"
 address = { platform = "ashby", name = "rula" }
 markets = ["us"]
+
+[[companies]]
+company = "Salesforce"
+address = { platform = "workday", name = "salesforce/External_Career_Site", region = "wd12" }
+markets = ["us", "india"]
 
 [[companies]]
 company = "Salesloft"

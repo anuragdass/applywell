@@ -6,11 +6,11 @@ Applywell applies for jobs on company career pages for you. You give it your res
 
 It runs in Docker, on your own machine or on a server.
 
-> **Status:** everything described here is built and tested against practice copies of the application forms, and against real forms with sending blocked. It has not yet sent an application to a real employer. Workday is not supported yet.
+> **Status:** everything described here is built and tested against practice copies of the application forms, and against real forms with sending blocked. It has not yet sent an application to a real employer. On Workday it finds and compares jobs but does not apply: each employer there asks for an account of your own first, so you apply on the company's page.
 
 ## What it does
 
-- **Finds jobs that fit.** It reads the openings of companies in the US and India on Greenhouse, Ashby and Lever, and compares what each one asks for with your skills and experience. You see why a job fits, and which ones were left out and why. You can add any company that uses one of the three.
+- **Finds jobs that fit.** It reads the openings of companies in the US and India on Greenhouse, Ashby, Lever and Workday, and compares what each one asks for with your skills and experience. You see why a job fits, and which ones were left out and why. You can add any company that uses one of the four.
 - **Fills in and sends applications**, once you have read and approved them. After ten that were sent with your approval, you can turn on autopilot, with a daily limit.
 - **Prepares the rest.** It can put your resume in the best order for one job, get you ready for an interview, write a short email to the recruiter from your own mailbox, and show which skills your best jobs ask for.
 
