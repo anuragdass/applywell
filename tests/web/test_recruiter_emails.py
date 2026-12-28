@@ -209,8 +209,10 @@ async def test_the_person_says_what_became_of_an_unclear_sending(
         after = (await client.get(said.headers["location"])).text
 
     assert "Check whether it was sent" in unclear
-    for one in listed:
-        assert "An email to a recruiter waits for you." in one
+    for one, sentence in zip(
+        listed, ("An email to a recruiter waits for you.", "An email needs a look"), strict=True
+    ):
+        assert sentence in one
     assert "Saved: this email was not sent." in after
     assert "Send this email" in after
 

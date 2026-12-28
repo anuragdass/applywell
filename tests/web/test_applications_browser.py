@@ -56,13 +56,13 @@ async def test_the_list_and_the_overview_follow_the_work_by_themselves(
     chromium: Browser, app: RunningApp, database: Database, ai: Settings, job: WantedJob
 ) -> None:
     pages = [await open_signed_in(chromium, app, where) for where in ("/applications", "/")]
-    for page in pages:
-        await expect(page.get_by_text("Being prepared")).to_be_visible()
+    await expect(pages[0].get_by_text("Being prepared")).to_be_visible()
+    await expect(pages[1].get_by_text("Working on it now")).to_be_visible()
 
     await ask(database, ai, job, PRONOUNS)
 
     await expect(pages[0].get_by_role("heading", name="Needs your answers")).to_be_visible()
-    await expect(pages[1].get_by_text("1 application needs your answers.")).to_be_visible()
+    await expect(pages[1].get_by_role("textbox", name="Pronouns")).to_be_visible()
     for page in pages:
         await page.close()
 
