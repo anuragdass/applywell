@@ -185,7 +185,9 @@ async def complete_tls_handshake(
 
 @asynccontextmanager
 async def serve_raw(
-    greeting: bytes = b"", tls: ssl.SSLContext | None = None
+    greeting: bytes = b"",
+    tls: ssl.SSLContext | None = None,
+    greeted: asyncio.Event | None = None,
 ) -> AsyncGenerator[tuple[int, asyncio.Event]]:
     """A server that only ever greets; `tls` is handshaken and then never answered again."""
     hung_up = asyncio.Event()
@@ -194,6 +196,8 @@ async def serve_raw(
         if tls is not None:
             await complete_tls_handshake(tls, reader, writer)
         writer.write(greeting)
+        if greeted is not None:
+            greeted.set()
         while await reader.read(1024):
             pass
         hung_up.set()

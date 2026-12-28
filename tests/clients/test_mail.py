@@ -302,15 +302,13 @@ async def test_the_timeout_covers_the_whole_send(configure: Configure) -> None:
     assert loop.time() - started < 3
 
 
-@pytest.mark.parametrize(
-    ("silent_on", "delayed_commands_fit", "sent"), [(None, False, False), ("QUIT", True, True)]
-)
+@pytest.mark.parametrize(("silent_on", "sent"), [(None, False), ("QUIT", True)])
 async def test_one_deadline_covers_commands_that_each_answer_in_time(
-    configure: Configure, silent_on: str | None, delayed_commands_fit: bool, sent: bool
+    configure: Configure, silent_on: str | None, sent: bool
 ) -> None:
     loop = asyncio.get_running_loop()
     # MAIL, RCPT and DATA each answer well inside the timeout.
-    mail_server = MailServer(reply_delay=0.9 if delayed_commands_fit else 1.5, silent_on=silent_on)
+    mail_server = MailServer(reply_delay=0.9 if sent else 1.5, silent_on=silent_on)
     async with serve(mail_server, "none") as server:
         settings = settings_for(configure, server.port, "none", timeout_seconds=3.6)
         started = loop.time()
@@ -339,11 +337,13 @@ async def test_plaintext_injected_after_the_starttls_reply_is_ignored(
 async def test_a_frozen_tls_server_is_hung_up_on_at_once(
     configure: Configure, authority: trustme.CA, cancel: bool
 ) -> None:
-    async with serve_raw(tls=server_tls_context(authority)) as (port, hung_up):
-        settings = settings_for(configure, port, "tls", timeout_seconds=30 if cancel else 1)
+    greeted = asyncio.Event()
+    tls = server_tls_context(authority)
+    async with serve_raw(tls=tls, greeted=greeted) as (port, hung_up):
+        settings = settings_for(configure, port, "tls", timeout_seconds=20 if cancel else 1)
         sending = asyncio.create_task(MailClient(settings).send(MESSAGE))
         if cancel:
-            await asyncio.sleep(1)
+            await asyncio.wait_for(greeted.wait(), 20)
             sending.cancel()
 
         with pytest.raises(asyncio.CancelledError if cancel else MailTemporaryError):
