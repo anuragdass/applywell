@@ -50,7 +50,7 @@ from applywell.schemas.profile import (
 )
 from applywell.schemas.requirements import POSTING_READING_FAILURES
 from applywell.schemas.stored_resumes import FILE_NAME_MAX_LENGTH, RESUME_FAILURES
-from applywell.schemas.submission_states import BEGUN_STATES, SUBMISSION_STATES
+from applywell.schemas.submission_states import SENT_OUT_STATES, SUBMISSION_STATES
 
 
 class AccountRecord(Base):
@@ -548,7 +548,7 @@ class SubmissionRecord(Base):
         CheckConstraint("(stop IS NOT NULL) = (state = 'stopped')", name="stopped_for_a_reason"),
         CheckConstraint(
             or_(
-                column("state").not_in(BEGUN_STATES),
+                column("state").not_in(SENT_OUT_STATES),
                 column("begun_at").is_not(None) & column("sent").is_not(None),
             ),
             name="begun_with_what_was_sent",

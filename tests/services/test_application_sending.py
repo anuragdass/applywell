@@ -29,11 +29,18 @@ from applywell.services.application_sending import (
     send_application,
     stop_after_too_many_attempts,
 )
-from applywell.services.applications import approve_application
 from tests.clients.test_greenhouse_form import application, question
 from tests.clients.test_greenhouse_form import field as form_field
 from tests.db.test_connection import checked_out
-from tests.db.test_submissions import claim, end_lease_of_approved, only, records, shown, to_send
+from tests.db.test_submissions import (
+    approve_as_shown,
+    claim,
+    end_lease_of_approved,
+    only,
+    records,
+    shown,
+    to_send,
+)
 from tests.graphs.test_application import due, prepare, state
 from tests.practice_form import Answer, PracticeForm
 from tests.services.test_open_jobs import Job, add_board, add_job, decide
@@ -121,7 +128,7 @@ async def approved(database: Database, tools: SendingTools, account_id: UUID) ->
     await state(FullName(name="Asha Testwell"), database, wanted)
     await decide(database, account_id, posting_id, "apply")
     await prepare(database, tools.settings, wanted, with_model=False)
-    assert await approve_application(wanted, database=database)
+    assert await approve_as_shown(database, wanted)
     return wanted
 
 
@@ -244,7 +251,7 @@ async def test_a_refusal_by_the_employer_is_kept_and_can_be_tried_again(
     assert (await shown(database, approved)).stop == Stop(reason="captcha")
 
     employer.practice.answer = Answer()
-    assert await approve_application(approved, database=database)
+    assert await approve_as_shown(database, approved)
     await attempt(tools, approved)
     assert (await shown(database, approved)).submission == "sent"
 

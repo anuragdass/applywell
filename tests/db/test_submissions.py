@@ -36,9 +36,15 @@ from applywell.schemas.profile import FullName
 from applywell.schemas.submission_states import SendingOutcome, Stop
 from applywell.schemas.submissions import SentAnswers, SubmissionClaim
 from applywell.services.applications import (
+    ApplicationNotFoundError,
     ApplicationSentError,
     answer_questions,
     approve_application,
+    forget_applied_by_hand,
+    read_application,
+    record_applied_by_hand,
+    settle_unconfirmed,
+    withdraw_approval,
 )
 from applywell.services.job_decisions import decide_on_job
 from tests.conftest import add_account
@@ -86,8 +92,16 @@ def ready(
 @pytest.fixture
 async def approved(database: Database, ready: Ready) -> WantedJob:
     wanted = await ready("Gardener")
-    assert await approve_application(wanted, database=database)
+    assert await approve_as_shown(database, wanted)
     return wanted
+
+
+async def approve_as_shown(database: Database, wanted: WantedJob) -> bool:
+    try:
+        view = await read_application(wanted.account_id, wanted.posting_id, database=database)
+    except ApplicationNotFoundError:
+        return False
+    return await approve_application(wanted, seen=view.version, database=database)
 
 
 async def to_send(database: Database, *, limit: int = 10, per_day: int = PER_DAY) -> list[UUID]:
@@ -197,9 +211,9 @@ async def test_nothing_is_sent_without_an_approval(database: Database, ready: Re
 async def test_an_application_that_is_not_ready_cannot_be_approved(
     database: Database, job: WantedJob
 ) -> None:
-    assert not await approve_application(job, database=database)
+    assert not await approve_as_shown(database, job)
     assert await try_claim(database, job) is not None
-    assert not await approve_application(job, database=database)
+    assert not await approve_as_shown(database, job)
     assert await records(database) == []
 
 
@@ -209,7 +223,7 @@ async def test_an_application_older_than_the_profile_cannot_be_approved(
     wanted = await ready("Gardener")
     await state(FullName(name="Someone Else"), database, wanted)
 
-    assert not await approve_application(wanted, database=database)
+    assert not await approve_as_shown(database, wanted)
 
 
 async def test_nobody_approves_for_another_person(database: Database, ready: Ready) -> None:
@@ -218,13 +232,13 @@ async def test_nobody_approves_for_another_person(database: Database, ready: Rea
 
     foreign = WantedJob(account_id=stranger, posting_id=wanted.posting_id)
 
-    assert not await approve_application(foreign, database=database)
+    assert not await approve_as_shown(database, foreign)
 
 
 async def test_a_second_approval_changes_nothing(database: Database, approved: WantedJob) -> None:
     claimed = await claim(database, approved)
 
-    assert not await approve_application(approved, database=database)
+    assert not await approve_as_shown(database, approved)
     assert (await only(database)).leased_until == claimed.leased_until
 
 
@@ -232,7 +246,7 @@ async def test_approving_is_told_to_open_pages(database: Database, ready: Ready)
     wanted = await ready("Gardener")
     async with database.unit_of_work() as session:
         before = await session.scalar(select(func.count()).select_from(EventRecord))
-    await approve_application(wanted, database=database)
+    await approve_as_shown(database, wanted)
 
     async with database.unit_of_work() as session:
         kinds = list(await session.scalars(select(EventRecord.kind).order_by(EventRecord.id)))
@@ -287,7 +301,7 @@ async def test_what_was_sent_is_never_sent_again(
     assert await begin(database, claimed)
     await end(database, claimed, outcome)
 
-    assert not await approve_application(approved, database=database)
+    assert not await approve_as_shown(database, approved)
     assert await to_send(database) == []
     assert await try_submission(database, claimed.submission_id) is None
     assert not await begin(database, claimed)
@@ -333,13 +347,13 @@ async def test_a_refusal_before_or_after_the_click_can_be_approved_again(
     )
     assert await to_send(database) == []
 
-    assert await approve_application(approved, database=database)
+    assert await approve_as_shown(database, approved)
     second = await claim(database, approved)
     assert second.attempt == 1
     assert await begin(database, second)
     await end(database, second, CAPTCHA)
     assert (await shown(database, approved)).stop == CAPTCHA
-    assert await approve_application(approved, database=database)
+    assert await approve_as_shown(database, approved)
     assert (await shown(database, approved)).stop is None
 
 
@@ -443,7 +457,7 @@ async def test_a_changed_answer_has_to_be_approved_again(
 
     assert await records(database) == []
     assert not await begin(database, claimed)
-    assert await approve_application(approved, database=database)
+    assert await approve_as_shown(database, approved)
 
 
 async def test_an_answer_cannot_be_changed_once_it_was_sent(
@@ -486,7 +500,7 @@ async def test_nothing_is_prepared_again_once_it_was_sent(
 async def test_no_second_copy_of_a_job_is_applied_to(database: Database, ready: Ready) -> None:
     first, second = await ready("Gardener"), await ready("Gardener, evenings")
     for one in (first, second):
-        assert await approve_application(one, database=database)
+        assert await approve_as_shown(database, one)
     claims = [await claim(database, one) for one in (first, second)]
     async with database.unit_of_work() as session:
         await session.execute(update(JobPostingRecord).values(same_job_id=first.posting_id))
@@ -499,7 +513,7 @@ async def test_no_second_copy_of_a_job_is_applied_to(database: Database, ready: 
 async def test_the_limit_of_a_day_holds_for_each_person(database: Database, ready: Ready) -> None:
     jobs = [await ready(title) for title in ("Gardener", "Florist", "Forester")]
     for one in jobs:
-        assert await approve_application(one, database=database)
+        assert await approve_as_shown(database, one)
     assert len(await to_send(database, limit=2)) == 2
     first, second, third = [await claim(database, one) for one in jobs]
 
@@ -541,4 +555,102 @@ async def test_what_was_sent_goes_with_the_account(database: Database, approved:
     async with database.unit_of_work() as session:
         await session.execute(delete(AccountRecord))
 
+    assert await records(database) == []
+
+
+async def test_only_what_the_person_saw_is_approved(database: Database, ready: Ready) -> None:
+    wanted = await ready("Gardener")
+    seen = (await read_application(wanted.account_id, wanted.posting_id, database=database)).version
+    await answer_questions(
+        wanted, {"email": TextAnswer(text="new@example.com")}, for_all_jobs=set(), database=database
+    )
+
+    assert not await approve_application(wanted, seen=seen, database=database)
+    assert await records(database) == []
+    assert await approve_as_shown(database, wanted)
+
+
+async def test_an_approval_is_withdrawn_until_the_sending_begins(
+    database: Database, approved: WantedJob
+) -> None:
+    claimed = await claim(database, approved)
+
+    assert await withdraw_approval(approved, database=database)
+    assert not await begin(database, claimed)
+    assert await records(database) == []
+
+    assert await approve_as_shown(database, approved)
+    assert await begin(database, await claim(database, approved))
+    assert not await withdraw_approval(approved, database=database)
+    assert (await only(database)).state == "sending"
+
+
+async def test_withdrawing_keeps_the_reason_of_a_stop(
+    database: Database, approved: WantedJob
+) -> None:
+    async with database.unit_of_work() as session:
+        await stop_submission(session, await claim(database, approved), CAPTCHA)
+
+    assert not await withdraw_approval(approved, database=database)
+    assert (await shown(database, approved)).stop == CAPTCHA
+
+
+async def test_the_person_says_what_became_of_an_unconfirmed_application(
+    database: Database, ready: Ready
+) -> None:
+    jobs = [await ready(title) for title in ("Gardener", "Baker")]
+    for wanted, arrived in zip(jobs, (True, False), strict=True):
+        assert await approve_as_shown(database, wanted)
+        claimed = await claim(database, wanted)
+        assert await begin(database, claimed)
+        assert not await settle_unconfirmed(wanted, arrived=arrived, database=database)
+        await end(database, claimed, "unconfirmed")
+        assert await settle_unconfirmed(wanted, arrived=arrived, database=database)
+        assert not await settle_unconfirmed(wanted, arrived=not arrived, database=database)
+    arrived_one, lost = [await shown(database, wanted) for wanted in jobs]
+
+    assert arrived_one.submission == "sent"
+    assert lost.stop == Stop(reason="not_arrived")
+    assert not await approve_as_shown(database, jobs[0])
+    assert await approve_as_shown(database, jobs[1])
+    assert await begin(database, await claim(database, jobs[1]))
+
+
+async def test_a_job_applied_for_by_hand_is_not_applied_for_again(
+    database: Database, ready: Ready
+) -> None:
+    wanted = await ready("Gardener")
+
+    assert await record_applied_by_hand(wanted, database=database)
+    assert not await record_applied_by_hand(wanted, database=database)
+    assert not await approve_as_shown(database, wanted)
+    assert await to_send(database) == []
+    assert (await shown(database, wanted)).submission == "by_hand"
+
+    assert await forget_applied_by_hand(wanted, database=database)
+    assert not await forget_applied_by_hand(wanted, database=database)
+    assert await approve_as_shown(database, wanted)
+    assert not await record_applied_by_hand(wanted, database=database)
+
+
+async def test_an_application_by_hand_takes_nothing_from_the_daily_limit(
+    database: Database, ready: Ready
+) -> None:
+    by_hand, wanted = [await ready(title) for title in ("Gardener", "Baker")]
+    assert await record_applied_by_hand(by_hand, database=database)
+    assert await approve_as_shown(database, wanted)
+
+    assert len(await to_send(database, per_day=1)) == 1
+
+
+async def test_nobody_records_an_application_for_another_person(
+    database: Database, ready: Ready
+) -> None:
+    wanted = await ready("Gardener")
+    stranger = await add_account(database, "stranger@example.com")
+
+    with pytest.raises(ApplicationNotFoundError):
+        await record_applied_by_hand(
+            WantedJob(account_id=stranger, posting_id=wanted.posting_id), database=database
+        )
     assert await records(database) == []

@@ -1,7 +1,8 @@
 from datetime import timedelta
+from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, exists, func, select, true, update
+from sqlalchemy import ColumnElement, and_, delete, exists, func, select, true, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, aliased
@@ -23,7 +24,12 @@ from applywell.db.models import (
 from applywell.db.profile_facts import list_confirmed_facts
 from applywell.schemas.applications import WantedJob
 from applywell.schemas.events import ApplicationsChanged
-from applywell.schemas.submission_states import BEGUN_STATES, SendingOutcome, Stop
+from applywell.schemas.submission_states import (
+    BEGUN_STATES,
+    SENT_OUT_STATES,
+    SendingOutcome,
+    Stop,
+)
 from applywell.schemas.submissions import SentAnswers, SubmissionBasis, SubmissionClaim
 
 _SUBMISSION = SubmissionRecord
@@ -63,6 +69,75 @@ async def approve(session: AsyncSession, job: WantedJob) -> bool:
         return False
     await publish_event(session, job.account_id, ApplicationsChanged())
     return True
+
+
+async def take_back(
+    session: AsyncSession, job: WantedJob, state: Literal["approved", "by_hand"]
+) -> bool:
+    """An approval only until the sending has begun, which then goes on."""
+    removed = await session.scalar(
+        delete(_SUBMISSION)
+        .where(
+            _SUBMISSION.account_id == job.account_id,
+            _SUBMISSION.posting_id == job.posting_id,
+            _SUBMISSION.state == state,
+        )
+        .returning(_SUBMISSION.id)
+    )
+    if removed is None:
+        return False
+    await publish_event(session, job.account_id, ApplicationsChanged())
+    return True
+
+
+async def settle_unconfirmed(session: AsyncSession, job: WantedJob, *, arrived: bool) -> bool:
+    """Only the person can find out what became of it."""
+    stop = None if arrived else Stop(reason="not_arrived").model_dump(mode="json")
+    settled = await session.scalar(
+        update(_SUBMISSION)
+        .where(
+            _SUBMISSION.account_id == job.account_id,
+            _SUBMISSION.posting_id == job.posting_id,
+            _SUBMISSION.state == "unconfirmed",
+        )
+        .values(state="sent" if arrived else "stopped", stop=stop)
+        .returning(_SUBMISSION.id)
+    )
+    if settled is None:
+        return False
+    await publish_event(session, job.account_id, ApplicationsChanged())
+    return True
+
+
+async def record_applied_by_hand(session: AsyncSession, job: WantedJob) -> bool:
+    """From then on it counts as applied to, so that no second application is sent."""
+    await require_account(session, job.account_id, one_at_a_time=True)
+    done = {"state": "by_hand", "stop": None, "ended_at": func.now()}
+    recorded = await session.scalar(
+        insert(_SUBMISSION)
+        .values(account_id=job.account_id, posting_id=job.posting_id, **done)
+        .on_conflict_do_update(
+            index_elements=[_SUBMISSION.account_id, _SUBMISSION.posting_id],
+            set_=done,
+            where=_SUBMISSION.state == "stopped",
+        )
+        .returning(_SUBMISSION.id)
+    )
+    if recorded is None:
+        return False
+    await publish_event(session, job.account_id, ApplicationsChanged())
+    return True
+
+
+async def find_what_was_sent(session: AsyncSession, job: WantedJob) -> SentAnswers | None:
+    sent = await session.scalar(
+        select(_SUBMISSION.sent).where(
+            _SUBMISSION.account_id == job.account_id,
+            _SUBMISSION.posting_id == job.posting_id,
+            _SUBMISSION.state.in_(SENT_OUT_STATES),
+        )
+    )
+    return None if sent is None else SentAnswers.model_validate(sent)
 
 
 async def submissions_to_send(

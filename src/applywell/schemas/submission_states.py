@@ -5,7 +5,7 @@ from typing import Final, Literal, get_args
 from applywell.schemas.application_forms import FormModel
 from applywell.schemas.form_entries import EntryProblem
 
-type SubmissionState = Literal["approved", "stopped", "sending", "sent", "unconfirmed"]
+type SubmissionState = Literal["approved", "stopped", "sending", "sent", "unconfirmed", "by_hand"]
 type SendingOutcome = Literal["sent", "unconfirmed"]
 type StopReason = Literal[
     "page_differs",
@@ -16,11 +16,14 @@ type StopReason = Literal[
     "answers_refused",
     "file_refused",
     "refused",
+    "not_arrived",
 ]
 
 SUBMISSION_STATES: Final[tuple[SubmissionState, ...]] = get_args(SubmissionState.__value__)
-# From the click on, for good, unless the page itself says that it took nothing.
-BEGUN_STATES: Final[tuple[SubmissionState, ...]] = ("sending", "sent", "unconfirmed")
+# From the click on, for good, unless the page itself or the person says that nothing arrived.
+SENT_OUT_STATES: Final[tuple[SubmissionState, ...]] = ("sending", "sent", "unconfirmed")
+# The person can also have applied without this application.
+BEGUN_STATES: Final[tuple[SubmissionState, ...]] = (*SENT_OUT_STATES, "by_hand")
 
 
 class Stop(FormModel):

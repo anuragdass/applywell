@@ -1,8 +1,8 @@
 """keep what is approved and sent
 
-Revision ID: bf6fe3265644
+Revision ID: 227c3243cf14
 Revises: 345e129ee517
-Create Date: 2026-12-28 01:18:22.830563
+Create Date: 2026-12-28 01:47:55.306206
 """
 
 from collections.abc import Sequence
@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "bf6fe3265644"
+revision: str = "227c3243cf14"
 down_revision: str | None = "345e129ee517"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -61,8 +61,8 @@ def upgrade() -> None:
             "jsonb_typeof(stop) = 'object'", name=op.f("ck_submissions_stop_object")
         ),
         sa.CheckConstraint(
-            "state IN ('approved', 'stopped', 'sending', 'sent', 'unconfirmed')",
-            name=op.f("ck_submissions_known_state_a0b9ee81"),
+            "state IN ('approved', 'stopped', 'sending', 'sent', 'unconfirmed', 'by_hand')",
+            name=op.f("ck_submissions_known_state_f2f74170"),
         ),
         sa.CheckConstraint(
             "leased_until IS NULL OR (leased_until IS NOT DISTINCT FROM next_step_at AND unfinished_claims > 0)",
