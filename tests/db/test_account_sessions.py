@@ -20,7 +20,7 @@ from applywell.db.accounts import create_account
 from applywell.db.connection import Database
 from applywell.db.models import AccountSessionRecord
 from applywell.schemas.accounts import Account, AccountSession, NewAccount
-from applywell.services.session_tokens import new_session_token
+from applywell.services.secret_tokens import new_secret_token
 from tests.conftest import eventually, is_blocked_on_a_lock
 
 HOUR = timedelta(hours=1)
@@ -36,7 +36,7 @@ async def register(database: Database, email: str = "person@example.com") -> Acc
 async def sign_in(
     database: Database, account: Account, lifetime: timedelta = HOUR
 ) -> tuple[SecretBytes, AccountSession]:
-    token_hash = new_session_token().token_hash
+    token_hash = new_secret_token().token_hash
     async with database.unit_of_work() as session:
         return token_hash, await create_session(session, account.id, token_hash, lifetime)
 
@@ -78,7 +78,7 @@ async def test_a_repeated_token_hash_is_refused_without_naming_it(database: Data
 async def test_an_unknown_token_finds_nothing(database: Database) -> None:
     await sign_in(database, await register(database))
 
-    assert not await is_live(database, new_session_token().token_hash)
+    assert not await is_live(database, new_secret_token().token_hash)
 
 
 async def test_an_expired_session_is_never_returned(database: Database) -> None:

@@ -33,6 +33,7 @@ MIN_SECRET_KEY_LENGTH = 32
 MAX_HOST_LABEL_LENGTH = 63
 REDIS_PASSWORD_PATTERN = re.compile(r"[A-Za-z0-9._~-]+")
 HOST_NAME_PATTERN = re.compile(r"[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*")
+PUBLIC_AUTHORITY_PATTERN = re.compile(r"([A-Za-z0-9._-]+|\[[0-9A-Fa-f:]+\])(:[0-9]{1,5})?")
 NUMERIC_LABEL_PATTERN = re.compile(r"[0-9]+|0[xX][0-9A-Fa-f]*")
 
 type SignUpPolicy = Literal["first_account", "open"]
@@ -105,6 +106,18 @@ class Settings(BaseSettings):
     smtp_from: Annotated[Mailbox | None, NoDecode] = None
     smtp_security: SmtpSecurity = "starttls"
     smtp_timeout_seconds: float = Field(default=15, ge=0.1, le=120)
+
+    public_url: str = Field(default="http://localhost:8080", validate_default=True)
+    confirm_link_lifetime_seconds: int = Field(default=86_400, ge=60, le=2_592_000)
+    reset_link_lifetime_seconds: int = Field(default=3600, ge=60, le=86_400)
+    account_email_max_requests: int = Field(default=5, ge=1, le=100)
+    account_email_address_max_requests: int = Field(default=20, ge=1, le=1000)
+    account_email_window_seconds: int = Field(default=3600, ge=1, le=86_400)
+    account_email_sweep_interval_seconds: float = Field(default=5, ge=1, le=3600)
+    account_email_sweep_limit: int = Field(default=50, ge=1, le=1000)
+    account_email_lease_seconds: int = Field(default=60, ge=2, le=86_400)
+    account_email_max_attempts: int = Field(default=5, ge=1, le=20)
+    account_email_retry_seconds: int = Field(default=60, ge=1, le=86_400)
 
     vapid_private_key: SecretStr | None = None
     vapid_contact_email: EmailAddress | None = None
@@ -306,17 +319,25 @@ class Settings(BaseSettings):
             raise ValueError("remove it or set it to true; only DEBUG=true allows false")
         return secure
 
-    @field_validator("sign_up")
+    @field_validator("public_url")
     @classmethod
-    def require_closed_sign_up_in_production(
-        cls, policy: SignUpPolicy | None, info: ValidationInfo
-    ) -> SignUpPolicy | None:
-        if policy == "open" and info.data.get("debug") is False:
+    def require_a_bare_public_address(cls, url: str, info: ValidationInfo) -> str:
+        bare = url.removesuffix("/")
+        scheme, _, authority = bare.partition("://")
+        schemes = ("https",) if info.data.get("debug") is False else ("http", "https")
+        if scheme not in schemes or not PUBLIC_AUTHORITY_PATTERN.fullmatch(authority):
             raise ValueError(
-                "accounts in production need a confirmed email address, which is not built "
-                "yet; remove it or use first_account"
+                "set it to the address people open the dashboard at, such as "
+                "https://applywell.example.com, without a path; production needs https"
             )
-        return policy
+        hosts = info.data.get("allowed_hosts", ())
+        if (
+            hosts
+            and info.data.get("debug") is False
+            and _host(authority).lower() not in {host.lower() for host in hosts}
+        ):
+            raise ValueError("its host name must be one of ALLOWED_HOSTS")
+        return bare
 
     @field_validator("smtp_host")
     @classmethod
@@ -579,6 +600,10 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def require_complete_mail_settings(self) -> Self:
         if not any(name.startswith("smtp_") for name in self.model_fields_set):
+            if self.confirms_addresses:
+                raise ValueError(
+                    "accounts are confirmed by email in production: set SMTP_HOST and SMTP_FROM"
+                )
             return self
         required: dict[str, object] = {"SMTP_HOST": self.smtp_host, "SMTP_FROM": self.smtp_from}
         if self.smtp_username is not None or self.smtp_password is not None:
@@ -592,6 +617,14 @@ class Settings(BaseSettings):
                 f"email is partly set up: also set {', '.join(missing)}, "
                 "or remove every SMTP_ variable"
             )
+        return self
+
+    @model_validator(mode="after")
+    def require_time_for_an_account_email(self) -> Self:
+        if self.smtp_host and self.smtp_timeout_seconds >= self.task_deadline_seconds:
+            raise ValueError("SMTP_TIMEOUT_SECONDS must be below TASK_DEADLINE_SECONDS")
+        if self.account_email_lease_seconds <= self.task_time_limit_seconds:
+            raise ValueError("ACCOUNT_EMAIL_LEASE_SECONDS must exceed TASK_TIME_LIMIT_SECONDS")
         return self
 
     @model_validator(mode="after")
@@ -663,6 +696,10 @@ class Settings(BaseSettings):
         return self.sign_up == "open"
 
     @property
+    def confirms_addresses(self) -> bool:
+        return not self.debug
+
+    @property
     def secure_cookies(self) -> bool:
         if self.session_cookie_secure is None:
             return not self.debug
@@ -677,6 +714,10 @@ def describe_problem(problem: ErrorDetails) -> str:
             return f"use at least {problem.get('ctx', {}).get('min_length')} characters"
         case _:
             return problem["msg"].removeprefix("Value error, ")
+
+
+def _host(authority: str) -> str:
+    return re.sub(r":[0-9]+$", "", authority)
 
 
 def _model_choice(

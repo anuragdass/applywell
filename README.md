@@ -55,7 +55,7 @@ This is local mode (`DEBUG=true`): the passwords in `.env.example` are public, a
 
 All settings are environment variables, read from `.env`. The app refuses to start if one is missing or invalid, and names the variable.
 
-`DEBUG=true` is local mode. Unset or `false` is production mode, which also refuses `local-only-` secrets, refuses `SESSION_COOKIE_SECURE=false` and `SIGN_UP=open`, and needs `ALLOWED_HOSTS`. Production mode expects HTTPS in front of the dashboard, which the Compose file does not provide yet.
+`DEBUG=true` is local mode. Unset or `false` is production mode, which also refuses `local-only-` secrets, refuses `SESSION_COOKIE_SECURE=false`, and needs `ALLOWED_HOSTS`, `PUBLIC_URL`, `SMTP_HOST` and `SMTP_FROM`. New accounts there confirm their email address first. Production mode expects HTTPS in front of the dashboard, which the Compose file does not provide yet.
 
 **Required**, with your own values in production
 
@@ -76,11 +76,12 @@ All settings are environment variables, read from `.env`. The app refuses to sta
 | `ALLOWED_HOSTS` | `localhost,127.0.0.1` in local mode, none in production | Host names the dashboard answers to. Local mode allows only `localhost`, `127.0.0.1` and `[::1]` |
 | `SESSION_COOKIE_SECURE` | `false` in local mode, `true` in production | Cookies are sent over HTTPS only |
 | `SESSION_LIFETIME_SECONDS` | `43200` | How long a sign-in lasts (12 hours) |
-| `SIGN_UP` | `open` in local mode, `first_account` in production | Who can create an account: `first_account` or `open`. Production refuses `open` |
+| `SIGN_UP` | `open` in local mode, `first_account` in production | Who can create an account: `first_account` or `open` |
+| `PUBLIC_URL` | `http://localhost:8080` in local mode, none in production | The address people open the dashboard at, used in emails. Production needs `https://` |
 | `WORKER_CONCURRENCY` | `2` | Background tasks that run at the same time |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
 
-**Email**, optional for now. Set none of these, or at least `SMTP_HOST` and `SMTP_FROM`.
+**Email**, for confirming addresses and choosing a new password. Production needs `SMTP_HOST` and `SMTP_FROM`; local mode needs none of these.
 
 | Variable | Default | What it is |
 |---|---|---|
@@ -95,6 +96,12 @@ To check the mail settings, send yourself a test email. It prints whether the se
 
 ```sh
 docker compose run --rm --build --no-deps preflight python -m applywell.send_test_email you@example.com
+```
+
+In local mode, or when email does not work, this prints a link to choose a new password:
+
+```sh
+docker compose exec web python -m applywell.new_password_link you@example.com
 ```
 
 **Browser alerts**, turned on per browser under Settings. Local mode needs nothing. Production offers them only with both of these, and over HTTPS.

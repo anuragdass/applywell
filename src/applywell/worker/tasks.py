@@ -6,6 +6,7 @@ from celery import shared_task
 from celery.exceptions import SoftTimeLimitExceeded
 
 from applywell.clients.job_feed import JobFeedError
+from applywell.db.account_links import delete_expired_links
 from applywell.db.account_sessions import delete_expired_sessions
 from applywell.db.connection import DATABASE_UNAVAILABLE
 from applywell.db.events import prune_events as delete_old_events
@@ -50,6 +51,8 @@ async def _prune_events(runtime: WorkerRuntime) -> None:
 async def _prune_sessions(runtime: WorkerRuntime) -> None:
     async with runtime.database.unit_of_work() as session:
         await delete_expired_sessions(session)
+    async with runtime.database.unit_of_work() as session:
+        await delete_expired_links(session)
 
 
 async def _claim_board(board_id: UUID, runtime: WorkerRuntime) -> BoardClaim | None:

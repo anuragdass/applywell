@@ -129,6 +129,22 @@ class AttemptLimits:
             )
         )
 
+    async def count_account_email(self, email: str, host: str | None) -> None:
+        """Counted for every address alike, so that a refusal does not say which has an account."""
+        window = self._settings.account_email_window_seconds
+        await self._acquire(
+            _Limit(
+                self._key("account-email:account", email),
+                self._settings.account_email_max_requests,
+                window,
+            ),
+            _Limit(
+                self._key("account-email:address", client_network(host)),
+                self._settings.account_email_address_max_requests,
+                window,
+            ),
+        )
+
     async def count_resume_reading(self, account_id: UUID) -> None:
         """An upload and a request to read again: each can cost a reading by the model."""
         await self._acquire(
