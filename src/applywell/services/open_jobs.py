@@ -18,9 +18,13 @@ from applywell.schemas.open_jobs import (
     AccountJob,
     FitRule,
     JobCopy,
+    JobFilter,
     JobSummary,
     JobView,
+    ListMoment,
     ListName,
+    ListNews,
+    NewsView,
     OpenJobsPage,
     OpenJobsPosition,
     ShownJob,
@@ -113,15 +117,15 @@ async def read_open_jobs(
     after = None if cursor is None else _position_in(cursor)
     async with database.consistent_reads() as session:
         person = await _read_person(session, account_id, today)
-        shown_view: JobView = view if person.can_be_matched else "all"
+        shown_view = _view_for(person, view)
         if after is not None and after.list_name != _LIST_OF_VIEW[shown_view]:
             raise InvalidCursorError
-        rule = await _fit_rule_of(session, person) if shown_view != "all" else None
-        job_filter = await job_filter_for(session, person.markets, person.preferences, fit=rule)
+        job_filter = await _filter_of(session, person, shown_view)
+        moment = await open_jobs.read_moment(session, person.matches.matched_at)
         listing = await open_jobs.read_listing(
             session,
             account_id,
-            job_filter.model_copy(update={"left_out": shown_view == "unfit"}),
+            job_filter,
             after=after,
             limit=OPEN_JOBS_PAGE_SIZE + 1,
         )
@@ -146,10 +150,37 @@ async def read_open_jobs(
         view=shown_view,
         preferences_saved=person.preferences is not None,
         by_skills=bool(person.skill_names),
-        skill_search=_skill_search(person.confirmed, person.matches) if rule else "up_to_date",
+        skill_search=_search_in(person, shown_view),
+        moment=moment,
         companies_avoided=bool(job_filter.avoided_companies),
         unknown_cities=unknown_cities(person.preferences),
     )
+
+
+async def read_list_news(
+    account_id: UUID, *, view: NewsView, since: ListMoment, today: date, database: Database
+) -> ListNews:
+    """What a list that was read before would show besides."""
+    async with database.consistent_reads() as session:
+        person = await _read_person(session, account_id, today)
+        shown_view = _view_for(person, view)
+        job_filter = await _filter_of(session, person, shown_view)
+        new_jobs = await open_jobs.count_new_jobs(session, account_id, job_filter, since)
+    return ListNews(new_jobs=new_jobs, skill_search=_search_in(person, shown_view))
+
+
+def _view_for(person: _Person, view: JobView) -> JobView:
+    return view if person.can_be_matched else "all"
+
+
+async def _filter_of(session: AsyncSession, person: _Person, view: JobView) -> JobFilter:
+    rule = await _fit_rule_of(session, person) if view != "all" else None
+    job_filter = await job_filter_for(session, person.markets, person.preferences, fit=rule)
+    return job_filter.model_copy(update={"left_out": view == "unfit"})
+
+
+def _search_in(person: _Person, view: JobView) -> SkillSearchState:
+    return "up_to_date" if view == "all" else _skill_search(person.confirmed, person.matches)
 
 
 async def read_best_jobs(
@@ -178,8 +209,7 @@ async def _best_jobs(
 ) -> tuple[JobSummary, ...]:
     if not person.can_be_matched:
         return ()
-    rule = await _fit_rule_of(session, person)
-    job_filter = await job_filter_for(session, person.markets, person.preferences, fit=rule)
+    job_filter = await _filter_of(session, person, "matching")
     listing = await open_jobs.read_listing(session, account_id, job_filter, after=None, limit=limit)
     return tuple(item.job for item in listing.jobs)
 

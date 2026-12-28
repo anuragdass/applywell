@@ -285,8 +285,7 @@ def test_an_empty_list_says_what_happens_next() -> None:
     page = words(render("job_list(list, token)", list=LISTS["none"]))
 
     assert "No jobs are waiting for your choice" in page
-    assert "Look again later." in page
-    assert "by themselves yet" in page
+    assert "This page tells you when there are any." in page
 
 
 def test_an_unclear_place_is_said_while_the_job_is_open() -> None:

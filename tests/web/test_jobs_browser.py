@@ -209,7 +209,8 @@ async def test_another_place_of_a_job_is_opened_and_chosen_with_the_keyboard(
 
 
 @pytest.mark.parametrize(
-    ("width", "text_size"), [(320, "100%"), (768, "100%"), (1440, "100%"), (320, "200%")]
+    ("width", "text_size"),
+    [(320, "100%"), (768, "100%"), (1440, "100%"), (320, "200%")],
 )
 async def test_the_other_places_fit_every_width(
     chromium: Browser, quiet_app: RunningApp, database: Database, width: int, text_size: str

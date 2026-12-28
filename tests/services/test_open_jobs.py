@@ -22,6 +22,7 @@ from applywell.schemas.open_jobs import (
     AccountJob,
     JobFilter,
     JobSummary,
+    ListMoment,
     OpenJobsPage,
     OpenJobsPosition,
     OpenListing,
@@ -175,6 +176,7 @@ async def test_a_listed_job_carries_what_a_card_shows(
         preferences_saved=False,
         by_skills=False,
         skill_search="up_to_date",
+        moment=page.moment,
         companies_avoided=False,
     )
 
@@ -192,7 +194,7 @@ async def test_the_company_is_the_boards_then_the_postings_then_unknown(
     assert [shown.job.company for shown in page.jobs] == ["Example Orchard", "Said", None]
 
 
-def nothing_to_show() -> OpenJobsPage:
+def nothing_to_show(moment: ListMoment) -> OpenJobsPage:
     return OpenJobsPage(
         jobs=(),
         total=0,
@@ -202,12 +204,15 @@ def nothing_to_show() -> OpenJobsPage:
         preferences_saved=False,
         by_skills=False,
         skill_search="up_to_date",
+        moment=moment,
         companies_avoided=False,
     )
 
 
 async def test_no_jobs_is_an_empty_page(database: Database, american: UUID) -> None:
-    assert await read(database, american) == nothing_to_show()
+    page = await read(database, american)
+
+    assert page == nothing_to_show(page.moment)
 
 
 @pytest.mark.parametrize(
@@ -401,7 +406,8 @@ async def test_a_page_after_everything_is_gone_is_empty(
     for job_id in jobs:
         await decide(database, american, job_id, "skip")
 
-    assert await read(database, american, first.next_cursor) == nothing_to_show()
+    emptied = await read(database, american, first.next_cursor)
+    assert emptied == nothing_to_show(emptied.moment)
 
 
 def encoded(**content: object) -> str:
@@ -469,7 +475,8 @@ async def test_a_cursor_longer_than_the_limit_is_refused_whatever_it_holds(
     longest, too_long = padded_cursor(200), padded_cursor(204)
 
     assert (len(longest), len(too_long)) == (200, 204)
-    assert await read(database, american, longest) == nothing_to_show()
+    page = await read(database, american, longest)
+    assert page == nothing_to_show(page.moment)
     with pytest.raises(InvalidCursorError):
         await read(database, american, too_long)
 
