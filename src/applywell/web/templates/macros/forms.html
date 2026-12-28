@@ -68,17 +68,17 @@
 {{ _choices("checkbox", name, legend, options, selected, **kwargs) }}
 {% endmacro %}
 
-{% macro checkbox(name, label, value="yes", checked=false, errors=(), attributes={}) %}
+{% macro checkbox(name, label, value="yes", checked=false, errors=(), hint=none, attributes={}) %}
 {% if not label or not label|trim %}{{ reject("A checkbox needs a label") }}{% endif %}
 <div class="field">
-  {{ _notes(name, errors, none, none) }}
+  {{ _notes(name, errors, hint, none) }}
   {{ _choice("checkbox", label, dict({
       "id": name,
       "name": name,
       "value": value,
       "checked": "" if checked else none,
       "aria-invalid": "true" if errors else none,
-      "aria-describedby": _described_by(name, errors, none, none)|trim or none,
+      "aria-describedby": _described_by(name, errors, hint, none)|trim or none,
     }, **attributes)) }}
 </div>
 {% endmacro %}
