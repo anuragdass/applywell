@@ -393,7 +393,7 @@ async def test_keys_that_are_missing_for_a_while_do_not_part_a_browser_from_its_
     with monkeypatch.context() as without_keys:
         unkeyed = app.settings.model_copy(update={"debug": False})
         without_keys.setattr(app.context.alerts, "_settings", unkeyed)
-        assert "Alerts are not available" in (await client.get("/settings")).text
+        assert "Alerts are not ready yet" in (await client.get("/settings")).text
 
     await client.post("/logout", data={"csrf_token": token})
 
