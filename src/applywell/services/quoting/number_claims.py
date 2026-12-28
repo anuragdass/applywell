@@ -149,8 +149,14 @@ def _goes_the_same_way(claim: _Claim, one: _Claim) -> bool:
 
 
 def _is_turned_round(claim: _Claim, one: _Claim) -> bool:
-    """Whether a word near the claim says the opposite, as in "Met 3 of 10" for "Missed 3"."""
+    """Whether the words near the claim say the opposite, as in "Met 3 of 10" for "Missed 3 of 10",
+    or more, as in "Won 5 grants" for "Applied to 5 grants"."""
     if bool(claim.near & _KNOWN.denials) != bool(one.near & _KNOWN.denials):
+        return True
+    if (
+        one.near & _KNOWN.modest
+        and not (claim.near | claim.all_before).union(claim.after) & _KNOWN.modest
+    ):
         return True
     return any(
         claim.near & side and one.near & other and not one.near & side

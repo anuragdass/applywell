@@ -42,20 +42,28 @@ measures = [
     "euro", "pound", "rupee",
 ]
 
+# Of what was done. "Without" and "no" deny something beside it, as in "with no incidents".
 denials = [
-    "not", "no", "never", "without", "none", "neither", "nor", "cannot", "can't", "couldn't",
-    "didn't", "doesn't", "don't", "hadn't", "hasn't", "haven't", "isn't", "wasn't", "weren't",
-    "won't", "wouldn't", "failed", "failing",
+    "not", "never", "cannot", "can't", "couldn't", "didn't", "doesn't", "don't", "hadn't",
+    "hasn't", "haven't", "isn't", "wasn't", "weren't", "won't", "wouldn't", "failed", "failing",
+]
+
+# Whoever helped, tried or asked has not done it alone, or not yet.
+modest = [
+    "applied", "applying", "assist", "assisted", "assisting", "attempted", "contributed",
+    "contributing", "help", "helped", "helping", "joined", "nominated", "observed", "observing",
+    "participated", "participating", "planned", "planning", "proposed", "shadowed", "shadowing",
+    "tried", "trying",
 ]
 
 # Beside one of these an amount is the size of the change, unless it says "to" or "from".
 rises = [
     "raise", "raised", "raising", "increase", "increased", "increasing", "grew", "grow", "growing",
-    "grown", "boosted", "boosting", "improved", "expanded", "expanding", "rose",
+    "grown", "boosted", "boosting", "expanded", "expanding", "rose",
 ]
 falls = [
     "cut", "cutting", "reduce", "reduced", "reducing", "decrease", "decreased", "decreasing",
-    "lowered", "lowering", "shrank", "shrinking", "dropped", "dropping", "fell", "worsened",
+    "lowered", "lowering", "shrank", "shrinking", "dropped", "dropping", "fell",
     "slashed", "slashing", "trimmed", "trimming", "saved", "saving",
 ]
 
@@ -68,7 +76,12 @@ opposites = [
         ],
         ["miss", "missed", "missing"],
     ],
-    [["won", "win", "winning"], ["lost", "lose", "losing"]],
+    [["won", "win", "winning", "kept", "keeping"], ["lost", "lose", "losing"]],
+    [["improved", "improving"], ["worsened", "worsening"]],
+    [
+        ["sped", "speeding", "accelerated", "accelerating"],
+        ["slowed", "slowing", "delayed", "delaying"],
+    ],
     [
         ["gained", "gaining", "retained", "retaining", "acquired", "saved", "saving", "earned"],
         ["lost", "lose", "losing", "wasted", "wasting", "spent", "spending"],
@@ -81,7 +94,13 @@ opposites = [
     [["added", "adding"], ["removed", "removing", "deleted"]],
     [["before", "early"], ["after", "late"]],
     [["under", "below"], ["over", "above"]],
-    [["fixed", "fixing", "solved", "resolved", "handled", "handling"], ["caused", "causing"]],
+    [
+        [
+            "fixed", "fixing", "solved", "resolved", "handled", "handling", "repaired", "built",
+            "building", "restored",
+        ],
+        ["caused", "causing", "broke", "broken", "breaking"],
+    ],
     [["prevented", "preventing", "avoided", "avoiding"], ["caused", "causing", "had"]],
 ]
 
