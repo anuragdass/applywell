@@ -18,6 +18,7 @@ from applywell.schemas.profile import ConfirmedFact, FullName, Phone, Residence
 from applywell.schemas.resume_facts import LinkKind
 from applywell.services.application_answers.applicant import Applicant
 from applywell.services.application_answers.wording import plain_words
+from applywell.services.countries import country_names
 from applywell.services.places import place_words
 
 _NAMES_OF_LINKS: Final[Mapping[LinkKind, tuple[str, ...]]] = {
@@ -32,6 +33,8 @@ _LINK_LABELS: Final[Mapping[str, LinkKind]] = {
     for ending in ("", " profile", " url", " link", " profile url", " profile link")
 }
 _LINKS_OF_LEVER: Final = "urls["
+_RESUME: Final = ("resume", "_systemfield_resume")
+_PHONE_LABELS: Final = ("phone", "phone number", "mobile number")
 _FIRST_AND_LAST: Final = 2
 
 
@@ -50,7 +53,7 @@ def copy_answer(question: Question, applicant: Applicant) -> Answered | None:
 
 
 def asks_for_the_resume(question: Question) -> bool:
-    return question.kind == "file" and question.id == "resume"
+    return question.kind == "file" and question.id in _RESUME
 
 
 def takes_text_instead(question: Question) -> bool:
@@ -62,12 +65,13 @@ def is_only_copied(question: Question) -> bool:
     return (
         question.id in _STANDARD_FIELDS
         or question.id.startswith(_LINKS_OF_LEVER)
-        or plain_words(question.label) in _LINK_LABELS
+        or plain_words(question.label) in (*_LINK_LABELS, *_PHONE_LABELS)
     )
 
 
 def _written(question: Question, applicant: Applicant) -> Answered | None:
-    copy = _STANDARD_FIELDS.get(question.id, _link)
+    asks_for_phone = plain_words(question.label) in _PHONE_LABELS
+    copy = _STANDARD_FIELDS.get(question.id, _phone if asks_for_phone else _link)
     return copy(question, applicant)
 
 
@@ -112,7 +116,9 @@ def _residence(question: Question, applicant: Applicant) -> Answered | None:
     fact = applicant.single("residence")
     if fact is None or not isinstance(fact.value, Residence):
         return None
-    return _from_fact(question, fact, place_words(fact.value))
+    home = fact.value
+    written = country_names()[home.country] if question.only_country else place_words(home)
+    return _from_fact(question, fact, written)
 
 
 def _present_employer(question: Question, applicant: Applicant) -> Answered | None:
@@ -182,4 +188,7 @@ _STANDARD_FIELDS: Final[Mapping[str, Callable[[Question, Applicant], Answered | 
     "location": _residence,
     "org": _present_employer,
     "comments": _not_in_the_profile,
+    "_systemfield_name": _whole_name,
+    "_systemfield_email": _email,
+    "_systemfield_location": _residence,
 }

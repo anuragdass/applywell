@@ -6,6 +6,10 @@
 <div class="question">
   {% if field.way == "line" %}
   {{ forms.text_field(field.name, field.label, value=field.text, **shared) }}
+  {% elif field.way == "number" %}
+  {{ forms.number_field(field.name, field.label, value=field.text, **shared) }}
+  {% elif field.way == "date" %}
+  {{ forms.date_field(field.name, field.label, value=field.text, **shared) }}
   {% elif field.way == "text" %}
   {{ forms.long_text(field.name, field.label, value=field.text, **shared) }}
   {% elif field.way == "list" %}

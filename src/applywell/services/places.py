@@ -27,7 +27,8 @@ def place_spellings(place: str) -> tuple[tuple[str, ...], ...]:
     """The parts of a place, from the city to the country, each with its other names and codes."""
     city, *others = [part for part in map(str.strip, place.split(",")) if part] or [place]
     if not others:
-        return ((city,),)
+        alone = _countries_by_name().get(folded_place_name(city))
+        return (_with(city, _names_of_countries()[alone] if alone else ()),)
     *regions, last = others
     country = _countries_by_name().get(folded_place_name(last))
     if country is None:

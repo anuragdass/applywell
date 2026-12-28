@@ -21,10 +21,10 @@ from applywell.schemas.application_answers import (
 )
 from applywell.schemas.application_forms import ApplicationForm, Question
 from applywell.services.application_answers.topics import topic_for_the_person
-from applywell.services.application_answers.wording import names_company, plain_words
+from applywell.services.application_answers.wording import is_a_number, names_company, plain_words
 from applywell.services.application_answers.work_permission import JobAsked
 
-_WRITTEN_KINDS: Final = ("short_text", "long_text", "location")
+_WRITTEN_KINDS: Final = ("short_text", "long_text", "number", "location")
 _CHOOSING_KINDS: Final = ("single_choice", "multiple_choice", "yes_no")
 _ONLY_FOR_ONE_JOB: Final[frozenset[NotForTheModel]] = frozenset(
     ("agreement", "relationship", "document", "plans")
@@ -94,7 +94,8 @@ def _recalled(
 def _fitting(question: Question, value: GivenValue) -> PersonAnswer | None:
     match value:
         case GivenText(text=text):
-            return TextAnswer(text=text) if question.kind in _WRITTEN_KINDS else None
+            fits = question.kind != "number" or is_a_number(text)
+            return TextAnswer(text=text) if question.kind in _WRITTEN_KINDS and fits else None
         case GivenChoices(labels=labels):
             return _same_choices(question, labels)
 

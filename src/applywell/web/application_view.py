@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Final
 from urllib.parse import urlencode
 
@@ -56,6 +57,7 @@ from applywell.web.application_standing import (
     Surroundings,
 )
 from applywell.web.career_page import CHECK_PATH
+from applywell.web.days import date_in_words
 from applywell.web.hidden_characters import clean_text
 from applywell.web.job_paths import decision_path
 from applywell.web.journey import Journey
@@ -356,6 +358,8 @@ def _answer_lines(
     view: SettledView, answered: Answered, sent_resume: str | None
 ) -> tuple[str, ...]:
     match answered.value:
+        case TextAnswer(text=text) if view.question.kind == "date":
+            return (date_in_words(date.fromisoformat(text)),)
         case TextAnswer(text=text):
             return tuple(filter(None, map(clean_text, text.splitlines())))
         case ChoiceAnswer(choice_ids=chosen, free_text=beside):

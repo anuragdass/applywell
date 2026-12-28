@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Iterator, Mapping, Sequence
+from datetime import date
 from typing import Final
 from uuid import UUID
 
@@ -18,6 +19,7 @@ from applywell.schemas.application_forms import ApplicationForm, Question
 from applywell.schemas.career import Education, Job
 from applywell.schemas.form_entries import (
     ChoiceEntry,
+    DateEntry,
     EntryProblem,
     FileEntry,
     FormEntry,
@@ -116,6 +118,8 @@ def _written(question: Question, text: str) -> FormEntry:
     match question.kind:
         case "file":
             return TextForFileEntry(question_id=question.id, text=text)
+        case "date":
+            return DateEntry(question_id=question.id, day=date.fromisoformat(text))
         case "location":
             return PlaceEntry(question_id=question.id, parts=place_spellings(text))
         case _ if question.id == "phone" and _WHOLE_NUMBER.fullmatch(

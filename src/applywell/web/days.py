@@ -23,7 +23,7 @@ class ShownDay(BaseModel):
         age = (now.date() - day).days
         return cls(
             day=day,
-            date_words=_date_in_words(day, now.year),
+            date_words=date_in_words(day) if day.year != now.year else f"{day.day} {day:%B}",
             age_words=_age_in_words(age) if age >= 0 else None,
         )
 
@@ -36,9 +36,8 @@ def _day_seen_from(now: datetime, moment: datetime) -> date:
         return moment.date()
 
 
-def _date_in_words(day: date, this_year: int) -> str:
-    words = f"{day.day} {day:%B}"
-    return words if day.year == this_year else f"{words} {day.year}"
+def date_in_words(day: date) -> str:
+    return f"{day.day} {day:%B} {day.year}"
 
 
 def _age_in_words(days: int) -> str:

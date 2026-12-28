@@ -4,6 +4,12 @@ from applywell.schemas.profile import Residence
 from applywell.services.places import place_spellings, place_words
 
 
+def test_a_country_alone_has_other_names_too() -> None:
+    [names] = place_spellings("India")
+
+    assert {"India", "IND"} <= set(names)
+
+
 def test_a_place_is_written_from_the_city_to_the_country() -> None:
     assert place_words(Residence(city="Pune", country="IN")) == "Pune, India"
     assert (

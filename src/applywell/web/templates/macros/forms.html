@@ -20,6 +20,14 @@
 {{ _line(name, label, {"type": "text", "dir": "auto"}, **kwargs) }}
 {% endmacro %}
 
+{% macro number_field(name, label) %}
+{{ _line(name, label, {"type": "text", "inputmode": "decimal"}, **kwargs) }}
+{% endmacro %}
+
+{% macro date_field(name, label) %}
+{{ _line(name, label, {"type": "date"}, **kwargs) }}
+{% endmacro %}
+
 {% macro name_field(name, label) %}
 {{ _line(name, label, {"type": "text", "autocapitalize": "words", "spellcheck": "false"}, **kwargs) }}
 {% endmacro %}

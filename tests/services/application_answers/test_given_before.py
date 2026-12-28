@@ -194,3 +194,17 @@ def test_only_what_is_open_is_recalled() -> None:
         form(question), [ForTheModel(question_id="question_1")], [given], AMERICAN
     )
     assert isinstance(opened, Answered)
+
+
+@pytest.mark.parametrize(("text", "fits"), [("4", True), ("4.5", True), ("about 4", False)])
+def test_only_a_number_comes_back_for_a_number(text: str, *, fits: bool) -> None:
+    years = asked("Years of experience")
+    given = kept(years, TextAnswer(text=text))
+
+    outcome = recalled(years.model_copy(update={"kind": "number"}), given)
+
+    assert isinstance(outcome, Answered) is fits
+
+
+def test_a_day_is_asked_each_time() -> None:
+    assert question_key(asked("Your birthday", "date"), AMERICAN) is None

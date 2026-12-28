@@ -1,5 +1,6 @@
 """What is typed, chosen and attached on the page of an application, and what could not be."""
 
+from datetime import date
 from typing import Annotated, Literal
 
 from pydantic import Field
@@ -21,6 +22,12 @@ class TextForFileEntry(FormModel):
     kind: Literal["text_for_file"] = "text_for_file"
     question_id: ExternalId
     text: str = Field(min_length=1, repr=False)
+
+
+class DateEntry(FormModel):
+    kind: Literal["date"] = "date"
+    question_id: ExternalId
+    day: date = Field(repr=False)
 
 
 class PhoneEntry(FormModel):
@@ -93,6 +100,7 @@ class StudiesEntry(FormModel):
 type FormEntry = Annotated[
     TextEntry
     | TextForFileEntry
+    | DateEntry
     | PhoneEntry
     | PlaceEntry
     | ChoiceEntry

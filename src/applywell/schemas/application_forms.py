@@ -15,6 +15,8 @@ from applywell.schemas.jobs import (
 type AnswerKind = Literal[
     "short_text",
     "long_text",
+    "number",
+    "date",
     "single_choice",
     "multiple_choice",
     "yes_no",
@@ -61,6 +63,8 @@ class AnswerField(FormModel):
     choices: tuple[Choice, ...] = ()
     accepted_file_types: tuple[FeedText, ...] = ()
     raw_type: FeedText | None = None
+    only_country: bool = False
+    """Of a place, nothing but the country is asked."""
 
     @model_validator(mode="after")
     def require_what_the_kind_needs(self) -> Self:

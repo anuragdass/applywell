@@ -21,6 +21,7 @@ from applywell.clients.lever import application_address
 from applywell.clients.submission_gate import SiteTraffic
 from applywell.schemas.form_entries import (
     ChoiceEntry,
+    DateEntry,
     EntryProblem,
     FileEntry,
     FormEntry,
@@ -121,7 +122,7 @@ class LeverPage(ApplicationPage):
                 await (await self._present(entry.question_id)).check()
             case FileEntry():
                 await self._attach(entry)
-            case TextForFileEntry() | JobsEntry() | StudiesEntry():
+            case TextForFileEntry() | JobsEntry() | StudiesEntry() | DateEntry():
                 raise ObstacleError("not_on_page")
 
     async def _write_phone(self, entry: PhoneEntry) -> None:
