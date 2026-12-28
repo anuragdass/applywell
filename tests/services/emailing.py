@@ -62,6 +62,7 @@ class Postbox(PersonalMail):
         self.outcome: MailOutcome = "sent"
         self.problem: SignInProblem | None = None
         self.before_it_begins: Callable[[], Awaitable[object]] | None = None
+        self.while_it_leaves: Callable[[], Awaitable[object]] | None = None
         self.signed_in: list[MailboxSignIn] = []
         self.taken: list[OutgoingMessage] = []
         self.senders: list[str] = []
@@ -85,6 +86,8 @@ class Postbox(PersonalMail):
             return "not_begun"
         self.senders.append(sender_name)
         self.taken.append(message)
+        if self.while_it_leaves:
+            await self.while_it_leaves()
         return self.outcome
 
 

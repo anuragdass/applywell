@@ -161,8 +161,8 @@ async def _record(outcome: MailOutcome, claim: EmailClaim, key: str, tools: Emai
                 )
                 return
             case "later" if claim.attempt < settings.recruiter_email_max_attempts:
-                await reopen_email(session, claim, key, _retry_seconds(claim, tools))
-                return
+                if await reopen_email(session, claim, key, _retry_seconds(claim, tools)):
+                    return
             case "unconfirmed":
                 await end_email(session, claim, outcome)
             case "address_refused":

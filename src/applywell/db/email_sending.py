@@ -88,8 +88,12 @@ async def end_refused_email(
 
 async def reopen_email(
     session: AsyncSession, claim: EmailClaim, key: str, delay_seconds: float
-) -> None:
-    """After the mail server refused it for the moment."""
+) -> bool:
+    """After the mail server refused it for the moment. False when it waits for the person instead,
+    since the mailbox or the agent's leave to send was taken away meanwhile."""
+    if not await _may_go_on(session, claim):
+        await _end(session, claim, {"state": "to_check", "by_agent": False})
+        return False
     again = {
         "state": "approved",
         "approved_key": key,
@@ -97,6 +101,23 @@ async def reopen_email(
         "unfinished_claims": claim.attempt,
     }
     await _end(session, claim, again)
+    return True
+
+
+async def _may_go_on(session: AsyncSession, claim: EmailClaim) -> bool:
+    """Held until the end of the transaction, so that taking it away sees what is approved."""
+    allowed = await session.scalar(
+        select(_MAILBOX.account_id)
+        .join(_EMAIL, _EMAIL.account_id == _MAILBOX.account_id)
+        .where(
+            _EMAIL.account_id == claim.account_id,
+            _EMAIL.posting_id == claim.posting_id,
+            _MAILBOX.connected_at <= _EMAIL.begun_at,
+            or_(~_EMAIL.by_agent, _MAILBOX.sends_automatically),
+        )
+        .with_for_update(of=_MAILBOX)
+    )
+    return allowed is not None
 
 
 async def stop_approved_emails(
