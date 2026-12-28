@@ -9,6 +9,7 @@ from starlette.responses import RedirectResponse, Response
 from applywell import PRODUCT_NAME
 from applywell.schemas.accounts import LiveSession
 from applywell.schemas.scans import RECIPIENT_MAX_LENGTH
+from applywell.services.account_paths import SETTINGS_PATH
 from applywell.services.accounts import (
     SessionEndedError,
     UnchangedPasswordError,
@@ -37,7 +38,6 @@ from applywell.web.own_password import counting_own_password
 from applywell.web.settings_page import (
     SCANS_OFF_PATH,
     SCANS_PATH,
-    SETTINGS_PATH,
     Done,
     PasswordErrors,
     SettingsNotice,

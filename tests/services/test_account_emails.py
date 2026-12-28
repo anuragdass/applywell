@@ -133,6 +133,7 @@ def test_every_kind_of_email_is_tried_above() -> None:
         "change_address",
         "address_changed",
         "already_registered",
+        "applications_wait",
     }
 
 

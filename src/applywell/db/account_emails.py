@@ -62,6 +62,7 @@ async def claim_account_email(
             _EMAIL.account_id,
             func.coalesce(_EMAIL.recipient, AccountRecord.email).label("recipient"),
             _EMAIL.kind,
+            _EMAIL.due_at,
             _EMAIL.leased_until,
             _EMAIL.attempts.label("attempt"),
         )
@@ -70,9 +71,20 @@ async def claim_account_email(
     return AccountEmailClaim.model_validate(row) if row else None
 
 
+async def end_email(session: AsyncSession, claim: AccountEmailClaim) -> None:
+    """What was planned while it was sent keeps an email waiting for it."""
+    ended = await session.scalar(
+        delete(_EMAIL).where(is_held(claim), _EMAIL.due_at == claim.due_at).returning(_EMAIL.id)
+    )
+    if ended is None:
+        await session.execute(
+            update(_EMAIL).where(is_held(claim)).values(leased_until=None, attempts=0)
+        )
+
+
 async def end_sent_email(session: AsyncSession, claim: AccountEmailClaim) -> None:
     """Emails go out again, so those given up before no longer say that they do not."""
-    await session.execute(delete(_EMAIL).where(_is_held(claim)))
+    await end_email(session, claim)
     given_up = select(_EMAIL.id).where(_EMAIL.due_at.is_(None)).with_for_update(skip_locked=True)
     await session.execute(delete_backlog(_EMAIL).where(_EMAIL.id.in_(given_up)))
 
@@ -82,7 +94,7 @@ async def put_back_email(
 ) -> None:
     await session.execute(
         update(_EMAIL)
-        .where(_is_held(claim))
+        .where(is_held(claim))
         .values(due_at=from_now(delay_seconds), leased_until=None, failed_at=from_now(0))
     )
 
@@ -90,7 +102,7 @@ async def put_back_email(
 async def give_up_email(session: AsyncSession, claim: AccountEmailClaim) -> None:
     await session.execute(
         update(_EMAIL)
-        .where(_is_held(claim))
+        .where(is_held(claim))
         .values(due_at=None, leased_until=None, failed_at=from_now(0))
     )
 
@@ -112,5 +124,5 @@ def _is_due() -> ColumnElement[bool]:
     return and_(_EMAIL.due_at <= func.clock_timestamp(), _is_free())
 
 
-def _is_held(claim: AccountEmailClaim) -> ColumnElement[bool]:
+def is_held(claim: AccountEmailClaim) -> ColumnElement[bool]:
     return and_(_EMAIL.id == claim.id, _EMAIL.leased_until == claim.leased_until)

@@ -13,6 +13,11 @@ from applywell.clients.web_push import (
     send_push,
 )
 from applywell.config import Settings
+from applywell.db.alert_mailboxes import (
+    has_alert_emails,
+    turn_off_alert_emails,
+    turn_on_alert_emails,
+)
 from applywell.db.connection import DATABASE_UNAVAILABLE, Database
 from applywell.db.push_subscriptions import (
     StoredSubscription,
@@ -137,6 +142,18 @@ class PushAlerts:
         async with self._database.unit_of_work() as session:
             stored = StoredSubscription(subscription=subscription, server_key=keys.server_key)
             await renew_subscription(session, account_id, browser, stored)
+
+    async def are_emailed(self, account_id: UUID) -> bool:
+        async with self._database.unit_of_work() as session:
+            return await has_alert_emails(session, account_id)
+
+    async def email_too(self, account_id: UUID) -> None:
+        async with self._database.unit_of_work() as session:
+            await turn_on_alert_emails(session, account_id)
+
+    async def email_no_more(self, account_id: UUID) -> None:
+        async with self._database.unit_of_work() as session:
+            await turn_off_alert_emails(session, account_id)
 
     async def forget_browser(self, browser: UUID) -> None:
         async with self._database.unit_of_work() as session:

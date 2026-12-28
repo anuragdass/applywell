@@ -12,11 +12,14 @@ from applywell.clients.mail import MailClient, MailError, MailTemporaryError
 from applywell.config import Settings
 from applywell.db.account_emails import (
     claim_account_email,
+    end_email,
     end_sent_email,
     give_up_email,
     put_back_email,
 )
 from applywell.db.account_links import create_link
+from applywell.db.alert_mailboxes import record_alert_email
+from applywell.db.applications import list_wanted
 from applywell.db.connection import Database
 from applywell.schemas.account_emails import (
     AccountEmailClaim,
@@ -25,9 +28,15 @@ from applywell.schemas.account_emails import (
     NewLink,
 )
 from applywell.schemas.mail import OutgoingMessage
-from applywell.services.account_paths import FORGOTTEN_PATH, LINK_PATHS, LOGIN_PATH
+from applywell.services.account_paths import (
+    FORGOTTEN_PATH,
+    LINK_PATHS,
+    LOGIN_PATH,
+    SETTINGS_PATH,
+)
 from applywell.services.secret_tokens import new_secret_token
 from applywell.services.time_in_words import wait_in_words
+from applywell.services.waiting_alerts import waiting_alert
 
 CONFIRMATION = """\
 Welcome to {product}.
@@ -70,6 +79,13 @@ Sign in: {sign_in}
 If you forgot your password: {forgotten}
 
 If it was not you, you can ignore this email. Nothing has changed.
+"""
+APPLICATIONS_WAIT = """\
+{title}.
+
+Open it here: {link}
+
+You get this email because you asked for alerts by email. Turn them off here: {settings}
 """
 
 SUBJECTS: dict[AccountEmailKind, str] = {
@@ -124,6 +140,9 @@ async def send_account_email(
             return
         try:
             message = await _message(session, claim, settings)
+            if message is None:
+                await end_email(session, claim)
+                return
         except ValidationError:
             logger.warning("An account email was not sent: its address cannot receive email")
             await give_up_email(session, claim)
@@ -135,12 +154,19 @@ async def send_account_email(
         await _after(error, claim, database, settings)
     else:
         async with database.unit_of_work() as session:
+            if claim.kind == "applications_wait":
+                await record_alert_email(
+                    session, claim, spacing_seconds=settings.alert_spacing_seconds
+                )
             await end_sent_email(session, claim)
 
 
 async def _message(
     session: AsyncSession, claim: AccountEmailClaim, settings: Settings
-) -> OutgoingMessage:
+) -> OutgoingMessage | None:
+    """None when nothing waits any more for the person who would be told so."""
+    if claim.kind == "applications_wait":
+        return await _applications_wait(session, claim, settings)
     if claim.kind == "already_registered":
         text = ALREADY_REGISTERED.format(
             product=PRODUCT_NAME,
@@ -157,6 +183,20 @@ async def _message(
             lifetime=wait_in_words(_lifetime_seconds(claim.kind, settings)),
         )
     return OutgoingMessage(recipient=claim.recipient, subject=SUBJECTS[claim.kind], text=text)
+
+
+async def _applications_wait(
+    session: AsyncSession, claim: AccountEmailClaim, settings: Settings
+) -> OutgoingMessage | None:
+    alert = waiting_alert(await list_wanted(session, claim.account_id))
+    if alert is None:
+        return None
+    text = APPLICATIONS_WAIT.format(
+        title=alert.title,
+        link=f"{settings.public_url}{alert.path}",
+        settings=f"{settings.public_url}{SETTINGS_PATH}",
+    )
+    return OutgoingMessage(recipient=claim.recipient, subject=alert.title, text=text)
 
 
 def _lifetime_seconds(purpose: LinkPurpose, settings: Settings) -> int:

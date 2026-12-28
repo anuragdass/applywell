@@ -775,6 +775,18 @@ class WaitingAlertRecord(Base):
     unfinished_claims: Mapped[int] = mapped_column(server_default=text("0"))
 
 
+class AlertMailboxRecord(Base):
+    """An account that wants to hear by email, too, that applications wait."""
+
+    __tablename__ = "alert_mailboxes"
+
+    account_id: Mapped[UUID] = mapped_column(
+        ForeignKey(AccountRecord.id, ondelete="CASCADE"), primary_key=True
+    )
+    alerted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """When it was last told by email."""
+
+
 class PushKeyRecord(Base):
     """The key pair that local mode makes for itself."""
 

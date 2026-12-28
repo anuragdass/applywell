@@ -8,7 +8,12 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, SecretBytes
 
 type LinkPurpose = Literal["confirm_address", "reset_password", "change_address"]
 type AccountEmailKind = Literal[
-    "confirm_address", "reset_password", "change_address", "address_changed", "already_registered"
+    "confirm_address",
+    "reset_password",
+    "change_address",
+    "address_changed",
+    "already_registered",
+    "applications_wait",
 ]
 
 LINK_PURPOSES: Final[tuple[LinkPurpose, ...]] = get_args(LinkPurpose.__value__)
@@ -32,5 +37,6 @@ class AccountEmailClaim(BaseModel):
     account_id: UUID
     recipient: str = Field(repr=False)
     kind: AccountEmailKind
+    due_at: AwareDatetime
     leased_until: AwareDatetime
     attempt: int = Field(ge=1)

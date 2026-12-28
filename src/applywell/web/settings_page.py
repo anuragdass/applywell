@@ -10,6 +10,7 @@ from starlette.responses import Response
 
 from applywell import PRODUCT_NAME
 from applywell.schemas.accounts import LiveSession
+from applywell.services.account_paths import SETTINGS_PATH
 from applywell.services.autopilot import read_autopilot_state
 from applywell.services.password_rules import MIN_NEW_PASSWORD_LENGTH
 from applywell.services.push_alerts import BrowserAlerts
@@ -24,7 +25,6 @@ from applywell.web.cookies import (
 )
 from applywell.web.templating import templates
 
-SETTINGS_PATH: Final = "/settings"
 EMAIL_PATH: Final = f"{SETTINGS_PATH}/email"
 AUTOPILOT_PATH: Final = f"{SETTINGS_PATH}/autopilot"
 SCANS_PATH: Final = f"{SETTINGS_PATH}/scans"
@@ -51,6 +51,8 @@ class PasswordErrors:
 class Done(StrEnum):
     SENT = "sent"
     OFF = "off"
+    BY_EMAIL = "by-email"
+    NOT_BY_EMAIL = "not-by-email"
     PASSWORD = "password"  # noqa: S105
     EMAIL = "email"
     SIGNED_OUT = "signed-out"
@@ -66,6 +68,10 @@ DONE_NOTICES = {
         tone="info",
     ),
     Done.OFF: SettingsNotice("Alerts are now off in this browser.", tone="info"),
+    Done.BY_EMAIL: SettingsNotice(
+        "You now get an email when an application needs you.", tone="info"
+    ),
+    Done.NOT_BY_EMAIL: SettingsNotice("You get no more alerts by email.", tone="info"),
     Done.PASSWORD: SettingsNotice(
         "Your password is changed. You are still signed in here, and signed out everywhere else.",
         tone="info",
@@ -138,6 +144,8 @@ async def settings_page(
             ),
             "scans_path": SCANS_PATH,
             "scans_off_path": SCANS_OFF_PATH,
+            "email_alerts_offered": context.settings.confirms_addresses,
+            "email_alerts_on": await context.alerts.are_emailed(user.account.id),
             "local_mode": context.settings.debug,
             "notice": notice,
             "email": user.account.email,
