@@ -36,12 +36,24 @@ class ResumeLimits(BaseModel):
     timeout_seconds: float = Field(default=15, gt=0)
 
 
+class UnclearPage(BaseModel):
+    """A page whose stored order and whose order by place differ, both read in full."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+    # Where the stored reading stands in the text of the resume.
+    start: int = Field(ge=0)
+    stored: str = Field(repr=False, min_length=1)
+    by_place: str = Field(repr=False, min_length=1)
+
+
 class ResumeText(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
     format: ResumeFormat
     text: str = Field(repr=False, min_length=1)
     page_count: int | None = Field(ge=1)
+    unclear_pages: tuple[UnclearPage, ...] = ()
 
 
 class ResumeRejection(BaseModel):
