@@ -1,9 +1,9 @@
 """Fits a resume to a job without changing what it says.
 
 The model puts first what the job asks for and may reword points. Code refuses a rewording that
-adds or loses a number, adds a name, claims a larger role or takes over a word of what the job asks
-for. A second call then has to find that it claims nothing new. What fails either check keeps the
-person's own words.
+changes a number or what it counts, adds a name, claims a larger role or takes over a word of what
+the job asks for. A second call then has to find that it claims nothing new. What fails either
+check keeps the person's own words.
 """
 
 import secrets
@@ -22,7 +22,8 @@ from applywell.schemas.tailoring_draft import TailoringDraft
 from applywell.services.career_dates import latest_first
 from applywell.services.claimed_role import claims_a_larger_role
 from applywell.services.quoting.instructions import POSTING_ORDERS, find_orders
-from applywell.services.quoting.word_proof import adds_a_number_or_name, numbers_of, words_of
+from applywell.services.quoting.number_claims import keeps_all_numbers
+from applywell.services.quoting.word_proof import adds_a_number_or_name, words_of
 from applywell.services.written_requirement import written_requirement
 
 _MOST_GROWTH: Final = 1.3
@@ -106,7 +107,7 @@ def _keeps_to(original: str, text: str, wanted: Sequence[Requirement]) -> bool:
     longest = min(HIGHLIGHT_MAX_LENGTH, round(len(original) * _MOST_GROWTH))
     if not text or text == original or len(text) > longest:
         return False
-    if adds_a_number_or_name(text, original) or numbers_of(text) != numbers_of(original):
+    if adds_a_number_or_name(text, original) or not keeps_all_numbers(text, original):
         return False
     if claims_a_larger_role(text, original):
         return False

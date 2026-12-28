@@ -1,0 +1,133 @@
+# How numbers are written and limited in English, and the words around them that tell nothing.
+
+scales = [
+    "hundred", "thousand", "million", "billion", "trillion", "lakh", "crore", "dozen", "hundreds",
+    "thousands", "millions", "billions", "trillions", "lakhs", "crores", "dozens",
+]
+
+# Each stands for itself: it says how much or which one, but is no amount to reckon with.
+amounts = [
+    "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth",
+    "half", "halves", "halved", "halving", "quarter", "quarters", "once", "twice", "thrice",
+    "double", "doubled", "doubling", "triple", "tripled", "tripling", "quadruple", "quadrupled",
+    "couple",
+]
+
+directions = [
+    "from", "to", "by",
+]
+
+currencies = [
+    "usd", "inr", "eur", "gbp", "aed", "cad", "aud", "sgd", "rs",
+]
+
+for_each = [
+    "per", "a", "an", "each", "every",
+]
+
+links = [
+    "a", "an", "the", "this", "that", "these", "those", "there", "and", "or", "but", "nor", "of",
+    "to", "from", "by", "for", "in", "on", "at", "with", "into", "onto", "over", "under", "above",
+    "below", "across", "through", "throughout", "during", "since", "until", "till", "than", "as",
+    "via", "per", "each", "every", "all", "both", "while", "when", "where", "which", "who", "whose",
+    "after", "before", "about", "around", "between", "within", "also", "then", "today", "i", "im",
+    "ive", "id", "ill", "me", "my", "we", "our", "us", "it", "its", "he", "she", "they", "their",
+    "is", "are", "was", "were", "be", "been", "being", "am", "have", "has", "had", "do", "does",
+    "did", "up", "out", "off", "so", "more", "less", "fewer", "least", "most", "only",
+]
+
+[digits]
+zero = "0"
+one = "1"
+two = "2"
+three = "3"
+four = "4"
+five = "5"
+six = "6"
+seven = "7"
+eight = "8"
+nine = "9"
+ten = "10"
+eleven = "11"
+twelve = "12"
+thirteen = "13"
+fourteen = "14"
+fifteen = "15"
+sixteen = "16"
+seventeen = "17"
+eighteen = "18"
+nineteen = "19"
+twenty = "20"
+thirty = "30"
+forty = "40"
+fifty = "50"
+sixty = "60"
+seventy = "70"
+eighty = "80"
+ninety = "90"
+
+# Words of the same limit mean the same before a number.
+[limits]
+more = "above"
+greater = "above"
+over = "above"
+above = "above"
+exceeding = "above"
+beyond = "above"
+less = "below"
+fewer = "below"
+under = "below"
+below = "below"
+least = "at least"
+minimum = "at least"
+most = "at most"
+maximum = "at most"
+up = "at most"
+nearly = "nearly"
+almost = "nearly"
+about = "about"
+around = "about"
+approximately = "about"
+roughly = "about"
+another = "in addition"
+additional = "in addition"
+extra = "in addition"
+only = "only"
+top = "top"
+last = "last"
+within = "within"
+between = "between"
+
+[how_often]
+hourly = "hour"
+daily = "day"
+weekly = "week"
+monthly = "month"
+quarterly = "quarter"
+yearly = "year"
+annually = "year"
+
+[months]
+january = "jan"
+jan = "jan"
+february = "feb"
+feb = "feb"
+march = "mar"
+mar = "mar"
+april = "apr"
+apr = "apr"
+may = "may"
+june = "jun"
+jun = "jun"
+july = "jul"
+jul = "jul"
+august = "aug"
+aug = "aug"
+september = "sep"
+sep = "sep"
+october = "oct"
+oct = "oct"
+november = "nov"
+nov = "nov"
+december = "dec"
+dec = "dec"
