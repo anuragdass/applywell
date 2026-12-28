@@ -10,7 +10,7 @@ from applywell.schemas.application_answers import Answered, ChoiceAnswer, TextAn
 from applywell.schemas.application_forms import Choice, Question
 from applywell.schemas.career import Job
 from applywell.schemas.profile import ConfirmedFact, Residence
-from applywell.services.application_answers import answer_by_model
+from applywell.services.application_answers.by_model import answer_by_model
 from tests.services.application_answers.asking import asked, fact
 from tests.services.resume_facts.fake_model import FakeModel, UseModel, reply
 
