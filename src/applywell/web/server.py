@@ -20,7 +20,8 @@ class LiveAwareServer(uvicorn.Server):
                 port=port,
                 log_config=None,
                 server_header=False,
-                proxy_headers=False,
+                proxy_headers=bool(settings.trusted_proxies),
+                forwarded_allow_ips=[str(network) for network in settings.trusted_proxies],
                 ws="none",
                 timeout_graceful_shutdown=settings.shutdown_timeout_seconds,
             )
