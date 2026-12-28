@@ -8,7 +8,7 @@ from applywell.clients.chat_model import ModelProviderError
 from applywell.config import Settings
 from applywell.schemas.application_answers import Answered, ChoiceAnswer, TextAnswer
 from applywell.schemas.application_forms import AnswerKind, Choice, Question
-from applywell.schemas.career import Job
+from applywell.schemas.career import Job, Skill
 from applywell.schemas.profile import ConfirmedFact, JobPreferences, Residence
 from applywell.schemas.resume_facts import PartialDate
 from applywell.services.application_answers.by_model import answer_by_model
@@ -409,6 +409,8 @@ ACCEPTS, MOVES, TOTAL = 4, 5, 6
         ("Have you moved data between databases?", MOVES, False),
         ("Are you willing to relocate?", ACCEPTS, False),
         ("Do you have 5 years of experience with Kubernetes?", TOTAL, False),
+        ("Do you have 5 years of full time experience?", TOTAL, False),
+        ("Are you open to moving to management?", MOVES, False),
         ("How many years of Python experience do you have?", TOTAL, False),
     ],
 )
@@ -419,5 +421,32 @@ async def test_what_a_person_looks_for_and_worked_settles_only_that(
     offered = choosing("5 years", "0 years, no").model_copy(update={"label": question})
 
     found = await ask(settings, offered, facts=(HOME, WISHES, TEN_YEARS))
+
+    assert bool(found) is passes
+
+
+async def test_a_yes_that_the_years_rule_out_is_refused(
+    settings: Settings, use_model: UseModel
+) -> None:
+    use_model(drafted(choice(1, facts=(TOTAL,))), reviewed(True))
+    offered = choosing("Yes", "No").model_copy(
+        update={"label": "Do you have 15 years of experience?"}
+    )
+
+    assert await ask(settings, offered, facts=(HOME, WISHES, TEN_YEARS)) == {}
+
+
+@pytest.mark.parametrize("level", ["Basic", "Elementary", "Little", "Limited", "Poor", "Fluent"])
+@pytest.mark.parametrize(
+    ("skill", "passes"),
+    [("Excel", False), ("Excel at {level} level", False), ("German, {level}", True)],
+)
+async def test_a_level_needs_a_fact_about_that_very_skill(
+    settings: Settings, use_model: UseModel, level: str, skill: str, *, passes: bool
+) -> None:
+    use_model(drafted(text(level, 2)), reviewed(True))
+    known = fact(Skill(name=skill.format(level=level.lower())))
+
+    found = await ask(settings, asked("What is your German level?"), facts=(known,))
 
     assert bool(found) is passes
