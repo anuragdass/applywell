@@ -11,7 +11,7 @@ from applywell.schemas.application_forms import Choice, Question
 from applywell.schemas.form_draft import DraftedAnswer
 from applywell.services.application_answers.form_text import CHOOSING, lists_its_choices
 from applywell.services.application_answers.known_facts import KnownFact
-from applywell.services.application_answers.settled_questions import asks_only_about
+from applywell.services.application_answers.settled_questions import verdict_on
 from applywell.services.application_answers.wording import plain_words
 from applywell.services.quoting.word_proof import adds_a_number_or_name
 
@@ -39,6 +39,17 @@ _SAYS_YES: Final = frozenset(
 _FIRST_PERSON: Final = frozenset(("i", "im", "ive", "id", "ill"))
 
 
+_SAYS_NOTHING: Final = frozenset(("level", "levels", "skill", "skills", "what", "is", "your"))
+_LEVELS: Final = frozenset(
+    (
+        *("advanced", "basic", "basics", "beginner", "competent", "conversational", "elementary"),
+        *("excellent", "expert", "extensive", "fair", "familiar", "fluent", "good", "intermediate"),
+        *("knowledgeable", "limited", "little", "moderate", "novice", "poor", "proficient"),
+        *("skilled", "solid", "some", "somewhat", "strong", "weak", "well"),
+    )
+)
+
+
 @dataclass(frozen=True, slots=True)
 class ProposedAnswer:
     question: Question
@@ -60,7 +71,7 @@ def check_draft(
         if question.kind in CHOOSING
         else _written(question, draft, facts)
     )
-    if answer is None or _says_no_without_proof(answer):
+    if answer is None or _is_unproven(answer):
         return None
     return answer
 
@@ -83,18 +94,33 @@ def _written(
     return ProposedAnswer(question, TextAnswer(text=draft.text), facts, draft.text)
 
 
-def _says_no_without_proof(answer: ProposedAnswer) -> bool:
-    if any(
-        fact.settles and asks_only_about(fact.settles, answer.question) for fact in answer.facts
-    ):
-        return False
-    stated = " ".join(fact.whole_text for fact in answer.facts)
-    denials = {pair for pair in _pairs(answer.words) if _NO.fullmatch(pair[0])}
-    if denials - {pair for fact in answer.facts for pair in _pairs(fact.whole_text)}:
-        return True
-    return _asks_for_yes_or_no(answer.question) and not _words(answer.words) <= (
-        _words(stated) | _words(answer.question.label) | _SAYS_YES
+def _is_unproven(answer: ProposedAnswer) -> bool:
+    says_no = any(_NO.fullmatch(word) for word in plain_words(answer.words).split())
+    for fact in answer.facts:
+        if fact.settles and (verdict := verdict_on(answer.question, fact.settles)):
+            return verdict != "open" and says_no != (verdict == "no")
+    return (
+        _says_a_no_of_its_own(answer)
+        or _names_a_level_of_its_own(answer)
+        or (_asks_for_yes_or_no(answer.question) and _adds_a_word(answer))
     )
+
+
+def _says_a_no_of_its_own(answer: ProposedAnswer) -> bool:
+    denials = {pair for pair in _pairs(answer.words) if _NO.fullmatch(pair[0])}
+    return not denials <= {pair for fact in answer.facts for pair in _pairs(fact.whole_text)}
+
+
+def _names_a_level_of_its_own(answer: ProposedAnswer) -> bool:
+    """How good someone is has to stand in a fact about the very thing that is asked."""
+    asked = _words(answer.question.label) - _SAYS_YES - _LEVELS - _SAYS_NOTHING
+    about_it = (words for fact in answer.facts if (words := _words(fact.whole_text)) & asked)
+    return not _words(answer.words) & _LEVELS <= frozenset[str]().union(*about_it)
+
+
+def _adds_a_word(answer: ProposedAnswer) -> bool:
+    known = (_words(answer.question.label), *(_words(fact.whole_text) for fact in answer.facts))
+    return not _words(answer.words) <= _SAYS_YES.union(*known)
 
 
 def _asks_for_yes_or_no(question: Question) -> bool:

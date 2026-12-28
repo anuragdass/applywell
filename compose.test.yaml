@@ -65,8 +65,8 @@ services:
   test:
     <<: *database-checks
     # Running out of memory then ends this run alone, not another program on the machine.
-    mem_limit: 10g
-    command: ["pytest", "-n", "${TEST_WORKERS:-6}"]
+    mem_limit: 11g
+    command: ["pytest", "-n", "${TEST_WORKERS:-8}"]
 
   # The browser as compose.yaml runs it, tried against pages on a network with public addresses, so
   # that the rules that close private addresses stay exactly as they are.

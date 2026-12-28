@@ -18,6 +18,7 @@ class NumberWords(BaseModel):
     takes_away: frozenset[str]
     measures: frozenset[str]
     denials: frozenset[str]
+    modest: frozenset[str]
     rises: frozenset[str]
     falls: frozenset[str]
     links: frozenset[str]
