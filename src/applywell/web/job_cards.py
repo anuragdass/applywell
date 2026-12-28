@@ -1,4 +1,3 @@
-from datetime import date, datetime
 from typing import Annotated, Final, Literal, Self
 from uuid import UUID
 from zlib import crc32
@@ -13,6 +12,7 @@ from pydantic import (
 
 from applywell.schemas.job_decisions import JobState
 from applywell.schemas.jobs import HttpsUrl, Workplace
+from applywell.web.days import ShownDay
 from applywell.web.hidden_characters import OutsideLabel, OutsideLines
 from applywell.web.reason import Reason
 
@@ -24,30 +24,9 @@ WORKPLACE_WORDS: Final[dict[Workplace, str]] = {
     "hybrid": "Some days in the office",
     "onsite": "In the office",
 }
-DAYS_IN_A_WEEK = 7
-DAYS_IN_A_MONTH = 30
-DAYS_IN_A_YEAR = 365
 
 
 AppPath = Annotated[str, StringConstraints(pattern=r"^/([^/\\]|$)")]
-
-
-class PublishedDay(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    day: date
-    date_words: str = Field(min_length=1)
-    age_words: str | None
-
-    @classmethod
-    def seen_from(cls, now: datetime, published_at: datetime) -> Self:
-        day = _day_seen_from(now, published_at)
-        age = (now.date() - day).days
-        return cls(
-            day=day,
-            date_words=_date_in_words(day, now.year),
-            age_words=_age_in_words(age) if age >= 0 else None,
-        )
 
 
 class OtherPlace(BaseModel):
@@ -70,7 +49,7 @@ class JobCard(BaseModel):
     other_places: tuple[OtherPlace, ...] = ()
     place_unclear: bool
     workplace: Workplace | None
-    published: PublishedDay | None
+    published: ShownDay | None
     url: HttpsUrl
     reasons_for: tuple[Reason, ...]
     reasons_against: tuple[Reason, ...]
@@ -166,30 +145,3 @@ def company_initial(company: str) -> str | None:
 
 def company_colour(company: str) -> CompanyColour:
     return COMPANY_COLOURS[crc32(company.casefold().encode()) % len(COMPANY_COLOURS)]
-
-
-def _day_seen_from(now: datetime, moment: datetime) -> date:
-    try:
-        return moment.astimezone(now.tzinfo).date()
-    except OverflowError:
-        # The last day Python knows has no next day in a zone further east.
-        return moment.date()
-
-
-def _date_in_words(day: date, this_year: int) -> str:
-    words = f"{day.day} {day:%B}"
-    return words if day.year == this_year else f"{words} {day.year}"
-
-
-def _age_in_words(days: int) -> str:
-    if days == 0:
-        return "today"
-    if days == 1:
-        return "yesterday"
-    if days < 2 * DAYS_IN_A_WEEK:
-        return f"{days} days ago"
-    if days < 2 * DAYS_IN_A_MONTH:
-        return f"{days // DAYS_IN_A_WEEK} weeks ago"
-    if days < 2 * DAYS_IN_A_YEAR:
-        return f"{days // DAYS_IN_A_MONTH} months ago"
-    return f"{days // DAYS_IN_A_YEAR} years ago"

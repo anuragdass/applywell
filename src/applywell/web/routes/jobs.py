@@ -14,6 +14,7 @@ from applywell.schemas.open_jobs import AccountJob, JobView, OpenJobsPage, Shown
 from applywell.services.job_decisions import decide_on_job
 from applywell.services.open_jobs import InvalidCursorError, read_job, read_open_jobs
 from applywell.web.context import AppContext
+from applywell.web.days import ShownDay
 from applywell.web.dependencies import Context, CurrentSession
 from applywell.web.errors import error_response
 from applywell.web.job_cards import (
@@ -25,7 +26,6 @@ from applywell.web.job_cards import (
     JobList,
     ListWords,
     OtherPlace,
-    PublishedDay,
 )
 from applywell.web.job_reasons import reasons_against, reasons_for
 from applywell.web.journey import SETUP_PATH, Journey
@@ -58,7 +58,7 @@ def job_card(shown: ShownJob | AccountJob, state: JobState, now: datetime) -> Jo
         ),
         place_unclear=job.place_unclear,
         workplace=job.workplace,
-        published=PublishedDay.seen_from(now, published) if published else None,
+        published=ShownDay.seen_from(now, published) if published else None,
         url=job.url,
         reasons_for=reasons_for(shown.fit),
         reasons_against=reasons_against(shown.fit),
