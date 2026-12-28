@@ -19,10 +19,11 @@ from applywell.worker.comparison_tasks import SWEEP_COMPARISONS_TASK
 from applywell.worker.factory import create_celery
 from applywell.worker.form_tasks import READ_FORM_TASK, SWEEP_FORMS_TASK
 from applywell.worker.posting_tasks import READ_POSTING_TASK, SWEEP_POSTINGS_TASK
-from applywell.worker.queues import CHECK_BROWSER_TASK
+from applywell.worker.queues import CHECK_BROWSER_TASK, SEND_APPLICATION_TASK
 from applywell.worker.resume_tasks import READ_RESUME_TASK, SWEEP_RESUMES_TASK
 from applywell.worker.runtime import WorkerRuntime
 from applywell.worker.skill_tasks import MATCH_SKILLS_TASK, SWEEP_SKILL_MATCHES_TASK
+from applywell.worker.submission_tasks import SWEEP_SUBMISSIONS_TASK
 from applywell.worker.tasks import (
     HEARTBEAT_TASK,
     PRUNE_EVENTS_TASK,
@@ -84,6 +85,7 @@ def test_beat_schedules_each_task_at_its_interval_and_lets_it_expire(settings: S
             "posting_comparison_sweep_interval_seconds": 6,
             "application_form_sweep_interval_seconds": 4,
             "application_sweep_interval_seconds": 3,
+            "submission_sweep_interval_seconds": 8,
         }
     )
 
@@ -101,6 +103,7 @@ def test_beat_schedules_each_task_at_its_interval_and_lets_it_expire(settings: S
         SWEEP_COMPARISONS_TASK: (timedelta(seconds=6), {"expires": 6}),
         SWEEP_FORMS_TASK: (timedelta(seconds=4), {"expires": 4}),
         SWEEP_APPLICATIONS_TASK: (timedelta(seconds=3), {"expires": 3}),
+        SWEEP_SUBMISSIONS_TASK: (timedelta(seconds=8), {"expires": 8}),
         SWEEP_ALERTS_TASK: (timedelta(seconds=15), {"expires": 15}),
     }
 
@@ -151,6 +154,7 @@ def test_browser_work_has_its_own_queue(settings: Settings) -> None:
     app = create_celery(settings)
 
     assert app.amqp.router.route({}, CHECK_BROWSER_TASK)["queue"].name == "browser"
+    assert app.amqp.router.route({}, SEND_APPLICATION_TASK)["queue"].name == "browser"
 
 
 async def imported(script: str, **environment: str) -> str:
@@ -190,7 +194,7 @@ from applywell.worker.browser_app import app
 app.loader.import_default_modules()
 conf = app.conf
 print(conf.worker_concurrency, conf.task_soft_time_limit, conf.task_time_limit,
-      "applywell.check_browser" in app.tasks)
+      "applywell.check_browser" in app.tasks, "applywell.send_application" in app.tasks)
 """
 
     printed = await imported(
@@ -198,9 +202,10 @@ print(conf.worker_concurrency, conf.task_soft_time_limit, conf.task_time_limit,
         BROWSER_SESSIONS_AT_ONCE="3",
         BROWSER_TASK_SOFT_TIME_LIMIT_SECONDS="800",
         BROWSER_TASK_TIME_LIMIT_SECONDS="900",
+        SUBMISSION_LEASE_SECONDS="960",
     )
 
-    assert printed == "3 800 900 True"
+    assert printed == "3 800 900 True True"
 
 
 def test_a_worker_process_keeps_one_http_client_until_it_closes(settings: Settings) -> None:

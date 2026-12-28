@@ -1,8 +1,9 @@
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Callable
 from pathlib import Path
 
 import pytest
 import trustme
+from playwright.async_api import Browser, BrowserContext, Page
 
 from applywell.config import Settings
 from tests.smtp_server import trust
@@ -28,3 +29,16 @@ def configure(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, authority: trustm
         return Settings()
 
     return build
+
+
+@pytest.fixture(scope="module")
+async def context(offline_browser: Browser) -> BrowserContext:
+    return await offline_browser.new_context()
+
+
+@pytest.fixture
+async def page(context: BrowserContext) -> AsyncGenerator[Page]:
+    opened = await context.new_page()
+    yield opened
+    await opened.close()
+    await context.unroute_all()

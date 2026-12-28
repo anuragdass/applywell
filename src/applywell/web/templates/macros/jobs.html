@@ -42,7 +42,7 @@
 {% endmacro %}
 
 {% macro job_card(job, csrf_token, level=3, saving=none) %}
-{% set possible = {"undecided": ("apply", "skip"), "will_apply": ("undo",), "skipped": ("undo",), "closed": ()}[job.state] %}
+{% set possible = {"undecided": ("apply", "skip"), "will_apply": ("undo",), "skipped": ("undo",), "closed": (), "applied": ()}[job.state] %}
 {% if saving is not none and saving not in possible %}{{ reject("A job that is " ~ job.state ~ " cannot be saving: " ~ saving) }}{% endif %}
 <li class="job job--{{ job.state|replace("_", "-") }}" id="{{ job.element_id }}">
   <div class="job__head">
@@ -70,7 +70,9 @@
   {% endif %}
   <div class="job__decision">
     {% if job.state == "closed" %}
-    {{ _closed(job) }}
+    {{ _settled(job, "circle-slash", "No longer open") }}
+    {% elif job.state == "applied" %}
+    {{ _settled(job, "check", "Your application is on its way or sent") }}
     {% else %}
     <div class="job__notices" id="{{ job.element_id }}-notices" role="alert"></div>
     {% call forms.form(job.element_id ~ "-form", job.decision_path, csrf_token, attributes={
@@ -168,10 +170,10 @@
 {% endmacro %}
 
 {# It answers to the ids of both buttons, so that htmx finds a place for the focus whichever was pressed. #}
-{% macro _closed(job) %}
+{% macro _settled(job, icon_name, words) %}
 <div class="job__outcome">
-  {{ ui.icon("circle-slash") }}
-  <p class="job__outcome-words" id="{{ job.element_id }}-apply" tabindex="-1"><span id="{{ job.element_id }}-skip" tabindex="-1">No longer open</span></p>
+  {{ ui.icon(icon_name) }}
+  <p class="job__outcome-words" id="{{ job.element_id }}-apply" tabindex="-1"><span id="{{ job.element_id }}-skip" tabindex="-1">{{ words }}</span></p>
 </div>
 {% endmacro %}
 

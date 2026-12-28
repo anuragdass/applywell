@@ -3,7 +3,8 @@ from functools import partial
 from typing import Final
 from uuid import NAMESPACE_URL, uuid5
 
-from applywell.web.job_cards import JobCard, JobList, PublishedDay
+from applywell.web.days import ShownDay
+from applywell.web.job_cards import JobCard, JobList
 from applywell.web.reason import Reason, ReasonLink
 
 NOW: Final = datetime(2026, 12, 25, 12, tzinfo=UTC)
@@ -47,7 +48,7 @@ def _job(theme: str, name: str, **changes: object) -> JobCard:
             "places": ("Berlin",),
             "place_unclear": False,
             "workplace": "remote",
-            "published": PublishedDay.seen_from(NOW, NOW - timedelta(days=3)),
+            "published": ShownDay.seen_from(NOW, NOW - timedelta(days=3)),
             "url": "https://jobs.example.com/backend-engineer",
             "reasons_for": said(*FITS),
             "reasons_against": (YEARS_SHORT,),
@@ -68,7 +69,7 @@ def job_list_samples(theme: str) -> dict[str, JobList]:
             company="Osprey Health",
             places=("New York",),
             workplace="hybrid",
-            published=PublishedDay.seen_from(NOW, NOW - timedelta(days=1)),
+            published=ShownDay.seen_from(NOW, NOW - timedelta(days=1)),
             reasons_for=said(
                 "Designing interfaces at scale matches your last role",
             ),
@@ -82,7 +83,7 @@ def job_list_samples(theme: str) -> dict[str, JobList]:
             company="Tidewell",
             places=("Hyderabad", "Pune"),
             workplace=None,
-            published=PublishedDay.seen_from(NOW, NOW - timedelta(days=20)),
+            published=ShownDay.seen_from(NOW, NOW - timedelta(days=20)),
             reasons_for=said("Airflow and Python match", "Accepts a 60-day notice period"),
             reasons_against=(),
         ),
@@ -143,6 +144,7 @@ def job_card_samples(theme: str) -> dict[str, JobCard]:
         "skipped": job("skipped", state="skipped"),
         "saving_undo": job("saving_undo", state="skipped"),
         "closed": job("closed", state="closed"),
+        "applied": job("applied", state="applied"),
         "no_company": job("no_company", company=None),
         "many_places": job("many_places", company="Brambleworks", places=MANY_PLACES),
         "no_place": job("no_place", company="Tidewell", places=(), workplace=None),
@@ -155,7 +157,7 @@ def job_card_samples(theme: str) -> dict[str, JobCard]:
             company="Rechtsschutzversicherungsgesellschaften and Partners International Holding",
             places=("Frankfurt am Main, Hesse, Germany, or anywhere in the European Union",),
             workplace="hybrid",
-            published=PublishedDay.seen_from(NOW, NOW - timedelta(days=400)),
+            published=ShownDay.seen_from(NOW, NOW - timedelta(days=400)),
             reasons_for=said(
                 "You led the move of a payments system from one database to several without "
                 "stopping it, which is the first thing this employer asks for",

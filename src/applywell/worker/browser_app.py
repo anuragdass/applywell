@@ -13,7 +13,11 @@ app.conf.worker_concurrency = settings.browser_sessions_at_once
 # Defaults and not entries by name: no browser task can then fall back to the limits of quick work.
 app.conf.task_soft_time_limit = settings.browser_task_soft_time_limit_seconds
 app.conf.task_time_limit = settings.browser_task_time_limit_seconds
-app.conf.include = [*app.conf.include, "applywell.worker.browser_tasks"]
+app.conf.include = [
+    *app.conf.include,
+    "applywell.worker.browser_tasks",
+    "applywell.worker.sending_tasks",
+]
 connect_process_signals(settings, BrowserWorkerRuntime)
 
 

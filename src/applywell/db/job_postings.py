@@ -485,16 +485,21 @@ async def _close_missing(
     rejected_ids = [posting.external_id for posting in rejected if posting.external_id is not None]
     if len(rejected_ids) < len(rejected):
         return 0
-    closed = await session.scalars(
-        update(JobPostingRecord)
-        .where(
+    missing = await session.scalars(
+        select(JobPostingRecord.id).where(
             JobPostingRecord.board_id == read.board.id,
             JobPostingRecord.closed_at.is_(None),
             JobPostingRecord.last_seen_at < read.started_at,
             JobPostingRecord.external_id != all_(literal(rejected_ids, ARRAY(String))),
         )
-        .values(closed_at=read.started_at)
-        .returning(JobPostingRecord.id)
-        .execution_options(synchronize_session=False)
     )
-    return len(closed.all())
+    posting_ids = missing.all()
+    # Postgres keeps every closed row in memory until the statement ends.
+    for batch in batched(posting_ids, _BATCH_SIZE, strict=False):
+        await session.execute(
+            update(JobPostingRecord)
+            .where(JobPostingRecord.id == any_(literal(list(batch), ARRAY(Uuid))))
+            .values(closed_at=read.started_at)
+            .execution_options(synchronize_session=False)
+        )
+    return len(posting_ids)

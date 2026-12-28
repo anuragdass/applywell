@@ -47,7 +47,11 @@ async def remote(playwright: Playwright) -> AsyncGenerator[Remote]:
 
 @asynccontextmanager
 async def browser_worker(
-    celery_app: Celery, log: Path, port: int, **environment: str
+    celery_app: Celery,
+    log: Path,
+    port: int,
+    probe: str = "tests.worker.browser_probe_tasks",
+    **environment: str,
 ) -> AsyncGenerator[asyncio.subprocess.Process]:
     async with celery_process(
         log,
@@ -55,7 +59,7 @@ async def browser_worker(
         "--queues",
         BROWSER_QUEUE,
         "--include",
-        "tests.worker.browser_probe_tasks",
+        probe,
         "--hostname",
         NODE,
         application="applywell.worker.browser_app",
@@ -209,6 +213,8 @@ async def test_the_soft_limit_ends_a_session_and_the_next_task_runs(
         remote.port,
         BROWSER_SESSIONS_AT_ONCE="1",
         BROWSER_SESSION_SECONDS="1",
+        APPLICATION_PAGE_LOAD_SECONDS="0.1",
+        APPLICATION_PAGE_STEP_SECONDS="0.1",
         BROWSER_TASK_DEADLINE_SECONDS="11",
         BROWSER_TASK_SOFT_TIME_LIMIT_SECONDS="12",
         BROWSER_TASK_TIME_LIMIT_SECONDS="40",

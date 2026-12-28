@@ -1,5 +1,5 @@
 import re
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 import pytest
@@ -7,11 +7,11 @@ from jinja2 import TemplateRuntimeError
 from pydantic import ValidationError
 
 from applywell.schemas.jobs import JobPosting
+from applywell.web.days import ShownDay
 from applywell.web.job_cards import (
     COMPANY_COLOURS,
     JobCard,
     JobList,
-    PublishedDay,
     company_colour,
     company_initial,
 )
@@ -25,7 +25,6 @@ LISTS = job_list_samples("test")
 BOTH = SAMPLES["both"]
 CARD_ID = UUID("0198f0a0-0000-7000-8000-000000000001")
 NOW = datetime(2026, 12, 25, 1, tzinfo=timezone(timedelta(hours=5, minutes=30)))
-WEST = datetime(2026, 12, 24, 22, tzinfo=timezone(timedelta(hours=-8)))
 TAG = re.compile(r"<[^>]+>")
 
 
@@ -46,53 +45,11 @@ def words(page: str) -> str:
     return " ".join(TAG.sub(" ", page).split())
 
 
-@pytest.mark.parametrize(
-    ("published", "day", "age", "date_words"),
-    [
-        (NOW, "2026-12-25", "today", "25 December"),
-        (datetime(2026, 12, 24, 19, tzinfo=UTC), "2026-12-25", "today", "25 December"),
-        (datetime(2026, 12, 24, 18, tzinfo=UTC), "2026-12-24", "yesterday", "24 December"),
-        (NOW - timedelta(days=13), "2026-12-12", "13 days ago", "12 December"),
-        (NOW - timedelta(days=14), "2026-12-11", "2 weeks ago", "11 December"),
-        (NOW - timedelta(days=59), "2026-10-27", "8 weeks ago", "27 October"),
-        (NOW - timedelta(days=60), "2026-10-26", "2 months ago", "26 October"),
-        (NOW - timedelta(days=729), "2024-12-26", "24 months ago", "26 December 2024"),
-        (NOW - timedelta(days=730), "2024-12-25", "2 years ago", "25 December 2024"),
-        (NOW + timedelta(days=30), "2027-01-24", None, "24 January 2027"),
-        (datetime.max.replace(tzinfo=UTC), "9999-12-31", None, "31 December 9999"),
-    ],
-)
-def test_a_date_is_given_in_words_and_exactly(
-    published: datetime, day: str, age: str | None, date_words: str
-) -> None:
-    shown = PublishedDay.seen_from(NOW, published)
-
-    assert (shown.day.isoformat(), shown.age_words, shown.date_words) == (day, age, date_words)
-
-
-@pytest.mark.parametrize(
-    ("now", "ahead", "day", "age"),
-    [
-        (NOW, timedelta(minutes=1), "2026-12-25", "today"),
-        (NOW, timedelta(minutes=30), "2026-12-25", "today"),
-        (NOW, timedelta(hours=23), "2026-12-26", None),
-        (WEST, timedelta(minutes=10), "2026-12-24", "today"),
-        (WEST, timedelta(hours=2), "2026-12-25", None),
-    ],
-)
-def test_a_moment_just_ahead_falls_on_the_day_of_the_person(
-    now: datetime, ahead: timedelta, day: str, age: str | None
-) -> None:
-    shown = PublishedDay.seen_from(now, (now + ahead).astimezone(UTC))
-
-    assert (shown.day.isoformat(), shown.age_words) == (day, age)
-
-
 def test_the_card_shows_the_age_and_a_date_a_machine_can_read() -> None:
     assert "Published 3 days ago, 22 December" in words(card(BOTH))
     assert '<time datetime="2026-12-22">22 December</time>' in card(BOTH)
 
-    ahead = PublishedDay.seen_from(NOW, NOW + timedelta(days=30))
+    ahead = ShownDay.seen_from(NOW, NOW + timedelta(days=30))
     assert "Published on 24 January 2027" in words(card(changed(published=ahead)))
     assert "Published" not in card(changed(published=None))
 
@@ -160,6 +117,13 @@ def test_a_closed_job_has_nothing_to_press() -> None:
 
     assert "No longer open" in words(page)
     assert {item.tag for item in elements(page)}.isdisjoint({"a", "button", "form"})
+
+
+def test_a_job_that_was_applied_to_has_nothing_to_choose() -> None:
+    page = card(SAMPLES["applied"])
+
+    assert "Your application is on its way or sent" in words(page)
+    assert {item.tag for item in elements(page)}.isdisjoint({"button", "form"})
 
 
 def test_the_place_is_told_in_as_few_words_as_possible() -> None:

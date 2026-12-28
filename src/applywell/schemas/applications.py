@@ -8,6 +8,7 @@ from applywell.schemas.application_forms import ApplicationForm, FormModel
 from applywell.schemas.jobs import Platform
 from applywell.schemas.profile import ConfirmedFact
 from applywell.schemas.resumes import ResumeFormat
+from applywell.schemas.submission_states import Stop, SubmissionState
 
 type ApplicationState = Literal["preparing", "needs_you", "ready", "cannot_continue"]
 
@@ -70,3 +71,7 @@ class WantedApplication(FormModel):
     state: ApplicationState | None
     """None until its form is read."""
     open_questions: int = Field(ge=0)
+    submission: SubmissionState | None = None
+    """None until the person approves the application."""
+    stop: Stop | None = None
+    ended_at: AwareDatetime | None = None

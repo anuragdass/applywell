@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import event, update
+from sqlalchemy import event, func, update
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,7 +15,7 @@ from applywell.db import open_jobs as db_open_jobs
 from applywell.db.accounts import AccountNotFoundError
 from applywell.db.connection import Database
 from applywell.db.job_decisions import JobNotFoundError
-from applywell.db.models import JobBoardRecord, JobPostingRecord
+from applywell.db.models import JobBoardRecord, JobPostingRecord, SubmissionRecord
 from applywell.schemas.job_decisions import Decision
 from applywell.schemas.jobs import Workplace
 from applywell.schemas.open_jobs import (
@@ -285,6 +285,25 @@ async def test_a_decided_job_leaves_only_that_accounts_list(
     theirs = await read(database, other)
     assert (titles(mine), mine.total) == (["kept"], 1)
     assert (titles(theirs), theirs.total) == (["apply", "skip", "kept"], 3)
+
+
+async def test_a_job_applied_to_stays_away_even_when_it_opens_again(
+    database: Database, american: UUID, board_id: UUID
+) -> None:
+    job_id, stopped = [await add_job(database, board_id, title) for title in ("sent", "stopped")]
+    await decide(database, american, job_id, "apply")
+    async with database.unit_of_work() as session:
+        session.add(
+            SubmissionRecord(
+                account_id=american, posting_id=job_id, state="sent", begun_at=func.now(), sent={}
+            )
+        )
+        session.add(
+            SubmissionRecord(account_id=american, posting_id=stopped, state="stopped", stop={})
+        )
+        await session.execute(update(JobPostingRecord).values(reopened_at=func.now()))
+
+    assert titles(await read(database, american)) == ["stopped"]
 
 
 async def test_newest_first_by_publication_or_else_first_sight(

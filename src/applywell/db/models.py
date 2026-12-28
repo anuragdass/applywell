@@ -50,6 +50,7 @@ from applywell.schemas.profile import (
 )
 from applywell.schemas.requirements import POSTING_READING_FAILURES
 from applywell.schemas.stored_resumes import FILE_NAME_MAX_LENGTH, RESUME_FAILURES
+from applywell.schemas.submission_states import SENT_OUT_STATES, SUBMISSION_STATES
 
 
 class AccountRecord(Base):
@@ -524,6 +525,55 @@ class ApplicationAnswerRecord(Base):
     outcome: Mapped[dict[str, object]] = mapped_column(JSONB)
     facts_key: Mapped[str] = mapped_column(String(64))
     """Another one than that of the same facts today means that they were corrected since."""
+
+
+class SubmissionRecord(Base):
+    """One per account and job, so that nothing is ever sent twice. It outlives the application."""
+
+    __tablename__ = "submissions"
+    __table_args__ = (
+        UniqueConstraint("account_id", "posting_id"),
+        # Autogenerate compares names only, so the name has to change when the states do.
+        CheckConstraint(
+            column("state").in_(SUBMISSION_STATES),
+            name=f"known_state_{crc32(' '.join(sorted(SUBMISSION_STATES)).encode()):08x}",
+        ),
+        CheckConstraint("(next_step_at IS NOT NULL) = (state = 'approved')", name="due_until_sent"),
+        CheckConstraint(
+            "leased_until IS NULL OR "
+            "(leased_until IS NOT DISTINCT FROM next_step_at AND unfinished_claims > 0)",
+            name="lease_of_a_claim",
+        ),
+        CheckConstraint("unfinished_claims >= 0", name="claims_counted"),
+        CheckConstraint("(stop IS NOT NULL) = (state = 'stopped')", name="stopped_for_a_reason"),
+        CheckConstraint(
+            or_(
+                column("state").not_in(SENT_OUT_STATES),
+                column("begun_at").is_not(None) & column("sent").is_not(None),
+            ),
+            name="begun_with_what_was_sent",
+        ),
+        CheckConstraint("jsonb_typeof(stop) = 'object'", name="stop_object"),
+        CheckConstraint("jsonb_typeof(sent) = 'object'", name="sent_object"),
+        Index(None, "next_step_at", postgresql_where=text("next_step_at IS NOT NULL")),
+        Index(None, "begun_at", postgresql_where=text("state = 'sending'")),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, server_default=func.uuidv7())
+    account_id: Mapped[UUID] = mapped_column(ForeignKey(AccountRecord.id, ondelete="CASCADE"))
+    posting_id: Mapped[UUID] = mapped_column(ForeignKey(JobPostingRecord.id), index=True)
+    state: Mapped[str] = mapped_column(String(16))
+    next_step_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    leased_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    unfinished_claims: Mapped[int] = mapped_column(server_default=text("0"))
+    stop: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
+    approved_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    begun_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """When the form was last about to be sent."""
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sent: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
 
 
 class GivenAnswerRecord(Base):

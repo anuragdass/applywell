@@ -166,6 +166,14 @@ class Settings(BaseSettings):
     application_form_retry_seconds: int = Field(default=900, ge=1, le=604_800)
     application_form_sweep_interval_seconds: float = Field(default=5, ge=1, le=3600)
     application_form_sweep_limit: int = Field(default=20, ge=1, le=1000)
+    applications_per_day: int = Field(default=10, ge=1, le=100)
+    submission_sweep_interval_seconds: float = Field(default=5, ge=1, le=3600)
+    submission_sweep_limit: int = Field(default=10, ge=1, le=1000)
+    submission_lease_seconds: int = Field(default=840, ge=2, le=86_400)
+    submission_max_attempts: int = Field(default=3, ge=1, le=20)
+    submission_retry_seconds: int = Field(default=300, ge=1, le=86_400)
+    application_page_step_seconds: float = Field(default=15, ge=0.1, le=300)
+    application_page_load_seconds: float = Field(default=60, ge=0.1, le=600)
     board_retry_interval_seconds: int = Field(default=900, ge=1, le=86_400)
     board_refresh_lease_seconds: int = Field(default=300, ge=2, le=86_400)
     starter_companies: bool = True
@@ -502,6 +510,17 @@ class Settings(BaseSettings):
             raise ValueError(
                 "BROWSER_TASK_DEADLINE_SECONDS must exceed BROWSER_SESSION_SECONDS plus three "
                 "times BROWSER_CONNECT_TIMEOUT_SECONDS"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def require_a_submission_to_outlast_its_task(self) -> Self:
+        if self.submission_lease_seconds <= self.browser_task_time_limit_seconds:
+            raise ValueError("SUBMISSION_LEASE_SECONDS must exceed BROWSER_TASK_TIME_LIMIT_SECONDS")
+        # The page, its form, the resume, the button and the answer each may take that long.
+        if 5 * self.application_page_load_seconds >= self.browser_session_seconds:
+            raise ValueError(
+                "BROWSER_SESSION_SECONDS must exceed five times APPLICATION_PAGE_LOAD_SECONDS"
             )
         return self
 

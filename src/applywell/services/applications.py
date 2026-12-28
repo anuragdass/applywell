@@ -1,11 +1,14 @@
 """The applications of a person: where each stands, and what the person answers themselves."""
 
-from collections.abc import Mapping
+import hashlib
+from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from uuid import UUID
 
-from applywell.db import applications
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from applywell.db import applications, submissions
 from applywell.db.connection import Database
 from applywell.db.given_answers import (
     forget_given_answer,
@@ -13,6 +16,7 @@ from applywell.db.given_answers import (
     list_given_answers,
 )
 from applywell.db.profile_facts import list_confirmed_facts
+from applywell.db.submission_guard import has_begun
 from applywell.schemas.application_answers import (
     Answered,
     GivenAnswer,
@@ -20,8 +24,8 @@ from applywell.schemas.application_answers import (
     PersonAnswer,
     QuestionOutcome,
 )
-from applywell.schemas.application_forms import Question
-from applywell.schemas.applications import StoredApplication, WantedApplication, WantedJob
+from applywell.schemas.application_forms import ApplicationForm, Question
+from applywell.schemas.applications import SettledQuestion, WantedApplication, WantedJob
 from applywell.schemas.profile import ConfirmedFact
 from applywell.services.application_answers import (
     JobAsked,
@@ -33,6 +37,10 @@ from applywell.services.application_answers import (
 
 
 class ApplicationNotFoundError(Exception):
+    pass
+
+
+class ApplicationSentError(Exception):
     pass
 
 
@@ -51,6 +59,16 @@ class ApplicationView:
     questions: tuple[SettledView, ...] = field(repr=False)
     unreadable: tuple[str | None, ...] = ()
     """The labels of needed questions that cannot be read."""
+    sent_resume: str | None = field(default=None, repr=False)
+
+    @property
+    def version(self) -> str:
+        """Another one as soon as anything that was shown is out of date."""
+        said = [
+            self.wanted.model_dump_json(),
+            *(one.outcome.model_dump_json() for one in self.questions),
+        ]
+        return hashlib.sha256("\n".join(said).encode()).hexdigest()[:32]
 
 
 async def list_applications(
@@ -64,20 +82,7 @@ async def read_application(
     account_id: UUID, posting_id: UUID, *, database: Database
 ) -> ApplicationView:
     async with database.consistent_reads() as session:
-        wanted = await applications.list_wanted(session, account_id, only=posting_id)
-        if not wanted:
-            raise ApplicationNotFoundError
-        stored = await applications.find_application(
-            session, WantedJob(account_id=account_id, posting_id=posting_id)
-        )
-        facts = await list_confirmed_facts(session, account_id)
-    if stored is None:
-        return ApplicationView(wanted[0], ())
-    return ApplicationView(
-        wanted[0],
-        _views(stored, facts),
-        tuple(one.label for one in stored.form.unreadable if one.required is not False),
-    )
+        return await _view(session, WantedJob(account_id=account_id, posting_id=posting_id))
 
 
 async def answer_questions(
@@ -92,6 +97,8 @@ async def answer_questions(
         stored = await applications.find_application(session, job, to_change=True)
         if stored is None:
             raise ApplicationNotFoundError
+        if await has_begun(session, job.account_id, job.posting_id):
+            raise ApplicationSentError
         given = {
             question.id: _said(question, answers[question.id])
             for question in stored.form.questions
@@ -102,7 +109,7 @@ async def answer_questions(
         state = "preparing" if stored.state == "preparing" else state_of(stored.form, outcomes)
         await applications.change_answers(
             session,
-            job.account_id,
+            job,
             stored.application_id,
             with_facts_keys(tuple(given.values()), ()),
             state,
@@ -114,6 +121,35 @@ async def answer_questions(
                 continue
             if kept := answer_to_keep(question, answer, asked):
                 await keep_given_answer(session, job.account_id, kept)
+
+
+async def approve_application(job: WantedJob, *, seen: str, database: Database) -> bool:
+    """False when it is not what the person saw any more, or cannot be sent as it stands."""
+    async with database.unit_of_work() as session:
+        view = await _view(session, job, to_change=True)
+        return view.version == seen and await submissions.approve(session, job)
+
+
+async def withdraw_approval(job: WantedJob, *, database: Database) -> bool:
+    async with database.unit_of_work() as session:
+        return await submissions.take_back(session, job, "approved")
+
+
+async def settle_unconfirmed(job: WantedJob, *, arrived: bool, database: Database) -> bool:
+    async with database.unit_of_work() as session:
+        return await submissions.settle_unconfirmed(session, job, arrived=arrived)
+
+
+async def record_applied_by_hand(job: WantedJob, *, database: Database) -> bool:
+    async with database.unit_of_work() as session:
+        if not await applications.list_wanted(session, job.account_id, only=job.posting_id):
+            raise ApplicationNotFoundError
+        return await submissions.record_applied_by_hand(session, job)
+
+
+async def forget_applied_by_hand(job: WantedJob, *, database: Database) -> bool:
+    async with database.unit_of_work() as session:
+        return await submissions.take_back(session, job, "by_hand")
 
 
 async def list_answers_for_all_jobs(
@@ -128,23 +164,52 @@ async def forget_answer_for_all_jobs(account_id: UUID, key: str, *, database: Da
         await forget_given_answer(session, account_id, key)
 
 
+async def _view(
+    session: AsyncSession, job: WantedJob, *, to_change: bool = False
+) -> ApplicationView:
+    stored = await applications.find_application(session, job, to_change=to_change)
+    wanted = await applications.list_wanted(session, job.account_id, only=job.posting_id)
+    if not wanted:
+        raise ApplicationNotFoundError
+    if sent := await submissions.find_what_was_sent(session, job):
+        return ApplicationView(
+            wanted[0],
+            _views(sent.form, sent.settled, sent.facts),
+            sent_resume=sent.resume_name,
+        )
+    if stored is None:
+        return ApplicationView(wanted[0], ())
+    asked = JobAsked.at(stored.company, stored.locations)
+    facts = await list_confirmed_facts(session, job.account_id)
+    return ApplicationView(
+        wanted[0],
+        _views(stored.form, stored.settled, facts, asked),
+        tuple(one.label for one in stored.form.unreadable if one.required is not False),
+    )
+
+
 def _said(question: Question, answer: PersonAnswer | None) -> Answered | LeftEmpty:
     if answer is None:
         return LeftEmpty(question_id=question.id, by_the_person=True)
     return Answered(question_id=question.id, value=answer, origin="person")
 
 
-def _views(stored: StoredApplication, facts: tuple[ConfirmedFact, ...]) -> tuple[SettledView, ...]:
-    outcomes = {one.outcome.question_id: one.outcome for one in stored.settled}
-    asked = JobAsked.at(stored.company, stored.locations)
+def _views(
+    form: ApplicationForm,
+    settled: Sequence[SettledQuestion],
+    facts: tuple[ConfirmedFact, ...],
+    asked: JobAsked | None = None,
+) -> tuple[SettledView, ...]:
+    """Without the job that asked, no answer is for another one: it can no longer be changed."""
+    outcomes = {one.outcome.question_id: one.outcome for one in settled}
     return tuple(
         SettledView(
             question=question,
             outcome=outcome,
             facts=_used(outcome, facts),
-            counts_elsewhere=question_key(question, asked) is not None,
+            counts_elsewhere=asked is not None and question_key(question, asked) is not None,
         )
-        for question in stored.form.questions
+        for question in form.questions
         if question.kind != "hidden" and (outcome := outcomes.get(question.id))
     )
 

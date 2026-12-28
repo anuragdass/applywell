@@ -9,8 +9,9 @@ POSTING_QUEUE = "postings"
 APPLICATION_QUEUE = "applications"
 # Served by a worker of its own, the only one that can open the browser.
 BROWSER_QUEUE = "browser"
-# Named here, because its module needs the browser client, which only that worker has.
+# Named here, because their module needs the browser client, which only that worker has.
 CHECK_BROWSER_TASK = "applywell.check_browser"
+SEND_APPLICATION_TASK = "applywell.send_application"
 _MESSAGE_COUNT: TypeAdapter[int] = TypeAdapter(NonNegativeInt)
 
 

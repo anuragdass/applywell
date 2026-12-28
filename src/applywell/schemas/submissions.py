@@ -1,0 +1,40 @@
+"""An application from the person's approval to what the employer's page said about it."""
+
+from uuid import UUID
+
+from pydantic import AwareDatetime, Field
+
+from applywell.schemas.application_forms import ApplicationForm, FormModel
+from applywell.schemas.applications import SettledQuestion
+from applywell.schemas.jobs import BoardName, ExternalId
+from applywell.schemas.profile import ConfirmedFact
+from applywell.schemas.stored_resumes import ResumeFile
+
+
+class SubmissionClaim(FormModel):
+    submission_id: UUID
+    account_id: UUID
+    posting_id: UUID
+    leased_until: AwareDatetime
+    attempt: int = Field(ge=1)
+
+
+class SubmissionBasis(FormModel):
+    """All that goes into the page, as it was approved."""
+
+    board: BoardName
+    job_id: ExternalId
+    form: ApplicationForm
+    settled: tuple[SettledQuestion, ...] = Field(repr=False)
+    facts: tuple[ConfirmedFact, ...] = Field(repr=False)
+    resume: ResumeFile | None = Field(repr=False)
+
+
+class SentAnswers(FormModel):
+    """What the employer was asked to take, whatever becomes of the profile later."""
+
+    form: ApplicationForm
+    settled: tuple[SettledQuestion, ...] = Field(repr=False)
+    facts: tuple[ConfirmedFact, ...] = Field(repr=False)
+    """Those that the answers rest on, as they were."""
+    resume_name: str | None = Field(repr=False)

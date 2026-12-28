@@ -48,7 +48,7 @@ async def test_open_questions_are_answered_with_the_keyboard_alone(
     await page.keyboard.press("Enter")
 
     await expect(page.get_by_text("Your answers are saved.")).to_be_visible()
-    await expect(page.get_by_role("heading", name="Ready")).to_be_visible()
+    await expect(page.get_by_role("heading", name="Waiting for your approval")).to_be_visible()
     await page.close()
 
 

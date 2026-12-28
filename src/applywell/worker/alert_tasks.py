@@ -6,7 +6,7 @@ from celery import shared_task
 
 from applywell.db.connection import DATABASE_UNAVAILABLE
 from applywell.db.waiting_alerts import due_alerts
-from applywell.services.question_alerts import send_question_alert
+from applywell.services.waiting_alerts import send_waiting_alert
 from applywell.worker.runtime import WorkerRuntime, run_in_worker
 
 SWEEP_ALERTS_TASK = "applywell.sweep_alerts"
@@ -25,7 +25,7 @@ async def _queue_due_alerts(runtime: WorkerRuntime) -> None:
 
 
 async def _send(subscription_id: UUID, runtime: WorkerRuntime) -> None:
-    await send_question_alert(
+    await send_waiting_alert(
         subscription_id,
         alerts=runtime.alerts,
         database=runtime.database,

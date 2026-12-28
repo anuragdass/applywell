@@ -17,10 +17,12 @@ from applywell.worker.queues import (
     CHECK_BROWSER_TASK,
     POSTING_QUEUE,
     RESUME_QUEUE,
+    SEND_APPLICATION_TASK,
     SLOW_QUEUE,
 )
 from applywell.worker.resume_tasks import READ_RESUME_TASK, SWEEP_RESUMES_TASK
 from applywell.worker.skill_tasks import SWEEP_SKILL_MATCHES_TASK
+from applywell.worker.submission_tasks import SWEEP_SUBMISSIONS_TASK
 from applywell.worker.tasks import (
     HEARTBEAT_TASK,
     PRUNE_EVENTS_TASK,
@@ -48,6 +50,7 @@ def create_celery(settings: Settings) -> Celery:
             "applywell.worker.form_tasks",
             "applywell.worker.application_tasks",
             "applywell.worker.alert_tasks",
+            "applywell.worker.submission_tasks",
         ],
         set_as_current=True,
     )
@@ -82,6 +85,7 @@ def create_celery(settings: Settings) -> Celery:
             READ_POSTING_TASK: {"queue": POSTING_QUEUE},
             PREPARE_APPLICATION_TASK: {"queue": APPLICATION_QUEUE},
             CHECK_BROWSER_TASK: {"queue": BROWSER_QUEUE},
+            SEND_APPLICATION_TASK: {"queue": BROWSER_QUEUE},
         },
         task_serializer="json",
         accept_content=["json"],
@@ -118,6 +122,9 @@ def create_celery(settings: Settings) -> Celery:
             ),
             "sweep-applications": periodic(
                 SWEEP_APPLICATIONS_TASK, settings.application_sweep_interval_seconds
+            ),
+            "sweep-submissions": periodic(
+                SWEEP_SUBMISSIONS_TASK, settings.submission_sweep_interval_seconds
             ),
             "sweep-alerts": periodic(SWEEP_ALERTS_TASK, settings.alert_sweep_interval_seconds),
             "prune-events": periodic(PRUNE_EVENTS_TASK, settings.events_prune_interval_seconds),

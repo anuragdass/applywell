@@ -1,10 +1,8 @@
 from collections.abc import Sequence
-from datetime import timedelta
 from uuid import UUID
 
 from sqlalchemy import (
     ColumnElement,
-    DateTime,
     Text,
     and_,
     cast,
@@ -19,7 +17,7 @@ from sqlalchemy.dialects.postgresql import aggregate_order_by, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
-from applywell.db.clock import from_now
+from applywell.db.clock import from_now, lease_until
 from applywell.db.events import publish_event
 from applywell.db.given_answers import list_given_answers
 from applywell.db.job_decisions import decision_counts, wants_to_apply
@@ -34,8 +32,10 @@ from applywell.db.models import (
     JobPostingRecord,
     ProfileFactRecord,
     ResumeRecord,
+    SubmissionRecord,
 )
 from applywell.db.profile_facts import list_confirmed_facts
+from applywell.db.submission_guard import begun_for, withdraw_unsent
 from applywell.schemas.application_answers import ForThePerson
 from applywell.schemas.applications import (
     ApplicationBasis,
@@ -67,8 +67,9 @@ async def applications_to_prepare(session: AsyncSession, limit: int) -> tuple[Wa
         )
         .where(
             wants_to_apply(),
+            ~begun_for(JobDecisionRecord.account_id, JobDecisionRecord.posting_id),
             ApplicationFormRecord.read_at.is_not(None),
-            or_(_APPLICATION.id.is_(None), _is_due(_basis_key(JobDecisionRecord.account_id))),
+            or_(_APPLICATION.id.is_(None), is_due(basis_key(JobDecisionRecord.account_id))),
         )
         .order_by(JobDecisionRecord.decided_at, JobDecisionRecord.posting_id)
         .limit(limit)
@@ -80,20 +81,20 @@ async def claim_application(
     session: AsyncSession, job: WantedJob, lease_seconds: float
 ) -> ApplicationClaim | None:
     wanted = await session.scalar(
-        select(_basis_key(JobDecisionRecord.account_id))
+        select(basis_key(JobDecisionRecord.account_id))
         .select_from(JobDecisionRecord)
         .join(JobPostingRecord, JobPostingRecord.id == JobDecisionRecord.posting_id)
         .where(
             JobDecisionRecord.account_id == job.account_id,
             JobDecisionRecord.posting_id == job.posting_id,
             wants_to_apply(),
+            ~begun_for(JobDecisionRecord.account_id, JobDecisionRecord.posting_id),
         )
         .with_for_update(read=True, key_share=True, of=JobDecisionRecord)
     )
     if wanted is None:
         return None
-    # now() and not clock_timestamp(): both columns have to get the very same time.
-    lease_end = func.now(type_=DateTime(timezone=True)) + timedelta(seconds=lease_seconds)
+    lease_end = lease_until(lease_seconds)
     claimed = {"state": "preparing", "next_step_at": lease_end, "leased_until": lease_end}
     result = await session.execute(
         insert(_APPLICATION)
@@ -103,7 +104,7 @@ async def claim_application(
         .on_conflict_do_update(
             index_elements=[_APPLICATION.account_id, _APPLICATION.posting_id],
             set_=claimed | {"unfinished_claims": _APPLICATION.unfinished_claims + 1},
-            where=_is_due(wanted),
+            where=is_due(wanted),
         )
         .returning(_APPLICATION.id, _APPLICATION.leased_until, _APPLICATION.unfinished_claims)
     )
@@ -124,7 +125,7 @@ async def load_basis(session: AsyncSession, claim: ApplicationClaim) -> Applicat
     """None when the application was withdrawn meanwhile."""
     found = await session.execute(
         select(
-            _basis_key(AccountRecord.id).label("basis_key"),
+            basis_key(AccountRecord.id).label("basis_key"),
             ApplicationFormRecord.form,
             func.coalesce(JobBoardRecord.company, JobPostingRecord.company).label("company"),
             JobPostingRecord.locations,
@@ -142,7 +143,7 @@ async def load_basis(session: AsyncSession, claim: ApplicationClaim) -> Applicat
     row = found.mappings().one_or_none()
     if row is None:
         return None
-    settled = await _read_answers(session, claim.application_id)
+    settled = await read_answers(session, claim.application_id)
     return ApplicationBasis.model_validate(
         {
             **row,
@@ -160,16 +161,20 @@ async def finish_preparation(
     settled: Sequence[SettledQuestion],
     state: ApplicationState,
 ) -> bool:
-    """Whether the person is now asked something that they were not asked before."""
+    """Whether the person is now asked for something that they do not know of yet. What was approved
+    before has to be approved again."""
     kept = await _end_claim(
         session, claim, state=state, next_step_at=None, unfinished_claims=0, basis_key=basis_key
     )
     if not kept:
         return False
-    before = _open_questions(await _read_answers(session, claim.application_id))
+    withdrawn = await withdraw_unsent(session, claim.account_id, [claim.posting_id])
+    before = await read_answers(session, claim.application_id)
     await _keep_answers(session, claim.application_id, settled)
     await publish_event(session, claim.account_id, ApplicationsChanged())
-    return state == "needs_you" and not _open_questions(settled) <= before
+    if state == "ready":
+        return withdrawn or not before or bool(_open_questions(before))
+    return state == "needs_you" and not _open_questions(settled) <= _open_questions(before)
 
 
 async def put_back_failed_preparation(
@@ -214,6 +219,9 @@ async def list_wanted(
             decision_counts().label("still_open"),
             _APPLICATION.state,
             open_questions.label("open_questions"),
+            SubmissionRecord.state.label("submission"),
+            SubmissionRecord.stop,
+            SubmissionRecord.ended_at,
         )
         .select_from(JobDecisionRecord)
         .join(JobPostingRecord, JobPostingRecord.id == JobDecisionRecord.posting_id)
@@ -223,6 +231,13 @@ async def list_wanted(
             and_(
                 _APPLICATION.account_id == JobDecisionRecord.account_id,
                 _APPLICATION.posting_id == JobDecisionRecord.posting_id,
+            ),
+        )
+        .outerjoin(
+            SubmissionRecord,
+            and_(
+                SubmissionRecord.account_id == JobDecisionRecord.account_id,
+                SubmissionRecord.posting_id == JobDecisionRecord.posting_id,
             ),
         )
         .where(JobDecisionRecord.account_id == account_id, JobDecisionRecord.decision == "apply")
@@ -256,18 +271,20 @@ async def find_application(
     row = (await session.execute(query)).mappings().one_or_none()
     if row is None:
         return None
-    settled = await _read_answers(session, row["application_id"])
+    settled = await read_answers(session, row["application_id"])
     return StoredApplication.model_validate({**row, "settled": settled})
 
 
 async def change_answers(
     session: AsyncSession,
-    account_id: UUID,
+    job: WantedJob,
     application_id: UUID,
     changed: Sequence[SettledQuestion],
     state: ApplicationState,
 ) -> None:
-    """A preparation that is under way is started again, since it has not seen these answers."""
+    """A preparation that is under way is started again, since it has not seen these answers. What
+    was approved before has to be approved again."""
+    await withdraw_unsent(session, job.account_id, [job.posting_id])
     await session.execute(
         update(_APPLICATION)
         .where(_APPLICATION.id == application_id)
@@ -280,14 +297,29 @@ async def change_answers(
         )
     )
     await _write_answers(session, application_id, changed)
-    await publish_event(session, account_id, ApplicationsChanged())
+    await publish_event(session, job.account_id, ApplicationsChanged())
+
+
+async def prepare_anew(session: AsyncSession, posting_id: UUID) -> None:
+    """For everybody who has not applied yet, since the form asks something else now."""
+    again = await session.scalars(
+        update(_APPLICATION)
+        .where(
+            _APPLICATION.posting_id == posting_id,
+            ~begun_for(_APPLICATION.account_id, _APPLICATION.posting_id),
+        )
+        .values(state="preparing", next_step_at=func.now(), leased_until=None, unfinished_claims=0)
+        .returning(_APPLICATION.account_id)
+    )
+    for account_id in again.all():
+        await publish_event(session, account_id, ApplicationsChanged())
 
 
 def _open_questions(settled: Sequence[SettledQuestion]) -> set[str]:
     return {one.outcome.question_id for one in settled if isinstance(one.outcome, ForThePerson)}
 
 
-async def _read_answers(session: AsyncSession, application_id: UUID) -> tuple[SettledQuestion, ...]:
+async def read_answers(session: AsyncSession, application_id: UUID) -> tuple[SettledQuestion, ...]:
     answers = await session.execute(
         select(_ANSWER.outcome, _ANSWER.facts_key).where(_ANSWER.application_id == application_id)
     )
@@ -347,7 +379,7 @@ async def _write_answers(
     )
 
 
-def _is_due(basis_key: ColumnElement[str] | str) -> ColumnElement[bool]:
+def is_due(basis_key: ColumnElement[str] | str) -> ColumnElement[bool]:
     return or_(
         _APPLICATION.next_step_at <= func.clock_timestamp(),
         and_(
@@ -356,7 +388,7 @@ def _is_due(basis_key: ColumnElement[str] | str) -> ColumnElement[bool]:
     )
 
 
-def _basis_key(account_id: InstrumentedAttribute[UUID]) -> ColumnElement[str]:
+def basis_key(account_id: InstrumentedAttribute[UUID]) -> ColumnElement[str]:
     """Changes with every confirmed fact, every answer given for all jobs, and the resume."""
     fact = func.concat(cast(ProfileFactRecord.id, Text), cast(ProfileFactRecord.value, Text))
     facts = (
