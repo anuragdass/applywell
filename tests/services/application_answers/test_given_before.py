@@ -92,6 +92,12 @@ def recalled(
         "Do you have a bachelor's degree?",
         "Do you have a PMP certification?",
         "Do you have experience with Kubernetes and Docker?",
+        "How many years of nursing experience do you have?",
+        "Do you have experience with React?",
+        "Do you have experience in accounting?",
+        "Which state do you live in?",
+        "What languages are you fluent in?",
+        "Are you proficient in Excel?",
     ],
 )
 def test_a_question_about_the_person_is_the_same_everywhere(label: str) -> None:
@@ -127,6 +133,8 @@ def test_a_question_about_the_person_is_the_same_everywhere(label: str) -> None:
         "Do you have a required certification?",
         "Do you have a related degree?",
         "Do you have experience with C++?",
+        "Do you have management experience?",
+        "How many years of industry specific experience do you have?",
         "Do you speak the required language?",
         "Location",
         "Title",
