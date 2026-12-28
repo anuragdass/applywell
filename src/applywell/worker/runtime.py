@@ -5,9 +5,11 @@ from collections.abc import Callable, Coroutine
 import httpx2
 
 from applywell.clients.mail import MailClient
+from applywell.clients.personal_mail import PersonalMail
 from applywell.config import Settings
 from applywell.db.connection import Database
 from applywell.services.push_alerts import PushAlerts
+from applywell.services.secret_storage import SecretStorage
 
 WORKER_APPLICATION_NAME = "applywell-worker"
 
@@ -23,6 +25,8 @@ class WorkerRuntime:
         )
         self.alerts = PushAlerts(self.database, httpx2.AsyncHTTPTransport(), settings)
         self.mail = MailClient(settings)
+        self.personal_mail = PersonalMail(settings.smtp_timeout_seconds)
+        self.secrets = SecretStorage(settings.encryption_keys)
         self._loop = asyncio.new_event_loop()
         self.http = self.run(open_http_client(), settings.task_deadline_seconds)
 
