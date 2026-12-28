@@ -1,0 +1,29 @@
+# The words of questions and answers that prove nothing by themselves.
+
+# Beside the words of the facts, a short answer may hold only these.
+adds_nothing = [
+    "a", "also", "am", "an", "and", "are", "as", "at", "based", "by", "current", "currently", "did",
+    "do", "experience", "for", "from", "had", "have", "i", "im", "in", "is", "it", "ive", "job",
+    "live", "located", "my", "now", "of", "on", "position", "role", "since", "that", "the", "there",
+    "these", "this", "title", "to", "until", "used", "was", "where", "which", "with", "work",
+    "worked", "working", "yes",
+]
+
+# What a question is built from beside those. The words that are left are what it asks about.
+only_asks = [
+    "already", "any", "been", "before", "being", "can", "comfortable", "could", "does", "enter",
+    "ever", "familiar", "full", "hands", "has", "how", "if", "knowledge", "least", "level", "long",
+    "many", "more", "much", "number", "or", "over", "overall", "please", "previous", "previously",
+    "prior", "professional", "skill", "speak", "than", "time", "total", "use", "using", "what",
+    "when", "who", "will", "would", "you", "your",
+]
+
+# How good someone is. Each has to stand in a fact about the very thing.
+levels = [
+    "advanced", "basic", "beginner", "competent", "conversational", "elementary", "excellent",
+    "expert", "extensive", "fair", "familiar", "fluent", "good", "intermediate", "knowledgeable",
+    "limited", "little", "moderate", "novice", "poor", "proficient", "skilled", "solid", "some",
+    "somewhat", "strong", "weak", "well",
+]
+# These say it only where they stand alone: "high" is no level in "high school".
+levels_alone = ["average", "high", "low", "medium", "native", "professional", "very"]

@@ -1,7 +1,7 @@
 """The second pass over a form: the model answers from confirmed facts, and is checked twice.
 
-Code first refuses what names no fact, takes a choice that is not offered or writes a name or
-number that the facts do not hold. A second call then sees each answer with its facts alone and
+Code first refuses what names no fact, takes a choice that is not offered or is not proven by the
+facts it names. A second call then sees each answer with its facts alone and
 has to find it proven. What fails either check is left to the person.
 """
 
@@ -15,7 +15,8 @@ from applywell.config import Settings
 from applywell.schemas.application_answers import Answered
 from applywell.schemas.application_forms import Question
 from applywell.schemas.profile import ConfirmedFact
-from applywell.services.application_answers.draft_check import ProposedAnswer, check_draft
+from applywell.services.application_answers.answer_proof import ProposedAnswer
+from applywell.services.application_answers.draft_check import check_draft
 from applywell.services.application_answers.form_text import batches, written_question
 from applywell.services.application_answers.known_facts import KnownFact, known_facts
 from applywell.services.quoting.instructions import POSTING_ORDERS, find_orders
