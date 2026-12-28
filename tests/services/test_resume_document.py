@@ -13,7 +13,11 @@ from applywell.schemas.profile import FactValue, FullName, Phone, Residence
 from applywell.schemas.resume_document import ResumeDocument
 from applywell.schemas.resume_facts import PartialDate
 from applywell.services.resume_document import NoNameError, resume_document
-from applywell.services.resume_pdf import ResumeNotWritableError, write_resume_pdf
+from applywell.services.resume_pdf import (
+    ResumeNotWritableError,
+    prove_resume_pdf,
+    write_resume_pdf,
+)
 from applywell.services.resume_text import read_resume
 from tests.services.application_answers.asking import fact
 
@@ -41,7 +45,9 @@ def document(*values: FactValue) -> ResumeDocument:
 
 
 async def pages(*values: FactValue) -> tuple[str, int | None]:
-    read = await read_resume(await write_resume_pdf(document(*values)))
+    written = document(*values)
+    await prove_resume_pdf(written)
+    read = await read_resume(await write_resume_pdf(written))
     return read.text, read.page_count
 
 
@@ -159,7 +165,7 @@ async def test_names_of_many_alphabets_can_be_written(name: str) -> None:
 @pytest.mark.parametrize("name", ["山田太郎", "محمد"])
 async def test_a_script_without_a_font_is_refused_and_never_left_out(name: str) -> None:
     with pytest.raises(ResumeNotWritableError):
-        await write_resume_pdf(document(Skill(name=name)))
+        await prove_resume_pdf(document(Skill(name=name)))
 
 
 def test_a_resume_needs_a_name() -> None:

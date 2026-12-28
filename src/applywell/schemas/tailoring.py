@@ -14,6 +14,8 @@ class Rewording(_Part):
     """The confirmed job that the point belongs to."""
     original: str = Field(repr=False, min_length=1)
     text: str = Field(repr=False, min_length=1)
+    wanted: bool = True
+    """False when the person prefers their own words."""
 
 
 class Tailoring(_Part):

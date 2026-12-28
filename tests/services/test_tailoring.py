@@ -12,7 +12,8 @@ from applywell.schemas.requirements import (
 )
 from applywell.schemas.resume_facts import PartialDate
 from applywell.schemas.tailoring import Rewording, Tailoring
-from applywell.services.tailoring import tailor, tailored
+from applywell.services.fitted_resume import tailored
+from applywell.services.tailoring import tailor
 from tests.services.application_answers.asking import fact
 from tests.services.posting_requirements.conftest import settings
 from tests.services.resume_facts.fake_model import UseModel, reply

@@ -44,14 +44,17 @@ class ResumeNotWritableError(Exception):
 
 
 async def write_resume_pdf(document: ResumeDocument) -> bytes:
-    content = await asyncio.to_thread(_written, document)
+    """Of words that `prove_resume_pdf` has found writable before."""
+    return await asyncio.to_thread(_written, document)
+
+
+async def prove_resume_pdf(document: ResumeDocument) -> None:
     try:
-        read = await read_resume(content)
+        read = await read_resume(await write_resume_pdf(document))
     except ResumeTextError as error:
         raise ResumeNotWritableError from error
     if not _says_everything(read.text, document):
         raise ResumeNotWritableError
-    return content
 
 
 def _says_everything(read: str, document: ResumeDocument) -> bool:

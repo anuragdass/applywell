@@ -66,24 +66,6 @@ async def tailor(
     )
 
 
-def tailored(facts: Sequence[ConfirmedFact], tailoring: Tailoring) -> tuple[ConfirmedFact, ...]:
-    """The same facts, none left out, as the fitted resume shows them."""
-    places = {fact_id: place for place, fact_id in enumerate(tailoring.first_skills)}
-    in_order = sorted(facts, key=lambda fact: places.get(fact.id, len(places)))
-    return tuple(_with_its_points(fact, tailoring) for fact in in_order)
-
-
-def _with_its_points(fact: ConfirmedFact, tailoring: Tailoring) -> ConfirmedFact:
-    if not isinstance(fact.value, Job):
-        return fact
-    first = [text for job_id, text in tailoring.first_points if job_id == fact.id]
-    places = {text: place for place, text in enumerate(first)}
-    in_order = sorted(fact.value.highlights, key=lambda text: places.get(text, len(places)))
-    reworded = {one.original: one.text for one in tailoring.rewordings if one.job_id == fact.id}
-    points = tuple(reworded.get(text, text) for text in in_order)
-    return fact.model_copy(update={"value": fact.value.model_copy(update={"highlights": points})})
-
-
 def _points(facts: Sequence[ConfirmedFact], *, max_bytes: int) -> tuple[_Point, ...]:
     """Those of the latest jobs, as far as there is room."""
     chosen: list[_Point] = []

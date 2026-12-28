@@ -21,6 +21,7 @@ from sqlalchemy.orm import InstrumentedAttribute, aliased
 
 from applywell.db.clock import from_now, lease_until
 from applywell.db.events import publish_event
+from applywell.db.fitted_resumes import find_fitted_resume
 from applywell.db.given_answers import list_given_answers
 from applywell.db.job_decisions import decision_counts, wants_to_apply
 from applywell.db.models import (
@@ -36,6 +37,7 @@ from applywell.db.models import (
     ResumeRecord,
     SubmissionRecord,
 )
+from applywell.db.posting_readings import read_requirements
 from applywell.db.profile_facts import list_confirmed_facts
 from applywell.db.submission_guard import begun_for, withdraw_unsent
 from applywell.schemas.application_answers import ForThePerson
@@ -131,6 +133,7 @@ async def load_basis(session: AsyncSession, claim: ApplicationClaim) -> Applicat
             ApplicationFormRecord.form,
             func.coalesce(JobBoardRecord.company, JobPostingRecord.company).label("company"),
             JobPostingRecord.locations,
+            JobPostingRecord.title,
             AccountRecord.email,
             ResumeRecord.format.label("resume_format"),
         )
@@ -146,12 +149,15 @@ async def load_basis(session: AsyncSession, claim: ApplicationClaim) -> Applicat
     if row is None:
         return None
     settled = await read_answers(session, claim.application_id)
+    asked = await read_requirements(session, [claim.posting_id])
     return ApplicationBasis.model_validate(
         {
             **row,
             "facts": await list_confirmed_facts(session, claim.account_id),
             "settled": settled,
             "given": await list_given_answers(session, claim.account_id),
+            "asked": asked.get(claim.posting_id),
+            "fitted": await find_fitted_resume(session, claim.application_id),
         }
     )
 
@@ -282,7 +288,8 @@ async def find_application(
     if row is None:
         return None
     settled = await read_answers(session, row["application_id"])
-    return StoredApplication.model_validate({**row, "settled": settled})
+    fitted = await find_fitted_resume(session, row["application_id"])
+    return StoredApplication.model_validate({**row, "settled": settled, "fitted": fitted})
 
 
 async def change_answers(
