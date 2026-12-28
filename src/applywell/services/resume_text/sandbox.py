@@ -4,16 +4,28 @@ import math
 import resource
 import signal
 import sys
+from collections.abc import Callable, Mapping
+from typing import Final
 
 from applywell.schemas.resumes import (
     ResumeFault,
     ResumeLimits,
+    ResumePictures,
     ResumeProblem,
     ResumeRejection,
     ResumeText,
 )
 from applywell.services.resume_text.errors import ResumeTextError
 from applywell.services.resume_text.extraction import extract_resume
+from applywell.services.resume_text.jobs import SandboxJob
+from applywell.services.resume_text.pictures import take_pictures
+
+type Result = ResumeText | ResumePictures
+
+JOBS: Final[Mapping[SandboxJob, Callable[[bytes, ResumeLimits], Result]]] = {
+    SandboxJob.TEXT: extract_resume,
+    SandboxJob.PICTURES: take_pictures,
+}
 
 
 def confine(limits: ResumeLimits) -> None:
@@ -26,9 +38,11 @@ def confine(limits: ResumeLimits) -> None:
     signal.alarm(math.ceil(limits.timeout_seconds) + 1)
 
 
-def reply_to(data: bytes, limits: ResumeLimits) -> ResumeText | ResumeRejection | ResumeFault:
+def reply_to(
+    job: SandboxJob, data: bytes, limits: ResumeLimits
+) -> Result | ResumeRejection | ResumeFault:
     try:
-        return extract_resume(data, limits)
+        return JOBS[job](data, limits)
     except ResumeTextError as error:
         return ResumeRejection(problem=error.problem)
     except MemoryError:
@@ -39,9 +53,10 @@ def reply_to(data: bytes, limits: ResumeLimits) -> ResumeText | ResumeRejection 
 
 
 def main() -> None:
-    limits = ResumeLimits.model_validate_json(sys.argv[1])
+    job = SandboxJob(sys.argv[1])
+    limits = ResumeLimits.model_validate_json(sys.argv[2])
     confine(limits)
-    sys.stdout.write(reply_to(sys.stdin.buffer.read(), limits).model_dump_json())
+    sys.stdout.write(reply_to(job, sys.stdin.buffer.read(), limits).model_dump_json())
 
 
 if __name__ == "__main__":

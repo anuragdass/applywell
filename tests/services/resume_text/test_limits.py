@@ -23,6 +23,7 @@ from applywell.schemas.resumes import (
 )
 from applywell.services.resume_text import ResumeReaderError, ResumeTextError, read_resume, sandbox
 from applywell.services.resume_text import reader as reader_module
+from applywell.services.resume_text.jobs import SandboxJob
 from applywell.worker.factory import create_celery
 from tests.conftest import eventually
 from tests.services.resume_text.checks import assert_refused
@@ -249,6 +250,7 @@ async def test_the_parser_process_ends_itself_if_nothing_stops_it() -> None:
         sys.executable,
         "-m",
         reader_module.SANDBOX_MODULE,
+        SandboxJob.TEXT,
         ResumeLimits(timeout_seconds=1).model_dump_json(),
         stdin=asyncio.subprocess.PIPE,
     )
@@ -284,9 +286,9 @@ def test_a_fault_in_the_reader_is_passed_on_by_its_type_alone(
     def broken(data: bytes, limits: ResumeLimits) -> ResumeText:
         raise fault("Asha Testperson")
 
-    monkeypatch.setattr(sandbox, "extract_resume", broken)
+    monkeypatch.setattr(sandbox, "JOBS", {SandboxJob.TEXT: broken})
 
-    reply = sandbox.reply_to(SMALL, ResumeLimits())
+    reply = sandbox.reply_to(SandboxJob.TEXT, SMALL, ResumeLimits())
 
     assert reply == ResumeFault(error_type=fault.__name__)
 
@@ -297,12 +299,13 @@ def test_a_fault_in_the_reader_is_passed_on_by_its_type_alone(
         (ResumeFault(error_type="AttributeError").model_dump_json(), "AttributeError"),
         ('{"format":"pdf","text":"Asha Testperson","page_count":0}', "invalid reply"),
         ('{"format":"pdf","text":"Asha Testperson', "invalid reply"),
+        ('{"pages":["QXNoYQ=="]}', "another reply"),
     ],
 )
 async def test_a_failed_reader_is_raised_and_logged_without_resume_text(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, output: str, reason: str
 ) -> None:
-    async def reply(data: bytes, limits: ResumeLimits) -> bytes:
+    async def reply(job: SandboxJob, data: bytes, limits: ResumeLimits) -> bytes:
         return output.encode()
 
     monkeypatch.setattr(reader_module, "_run_sandbox", reply)

@@ -4,6 +4,7 @@ from typing import NamedTuple
 from zipfile import ZIP_DEFLATED, ZipFile
 from zlib import compress
 
+from PIL import Image, ImageDraw
 from pypdf import PdfReader, PdfWriter
 
 WORD_NAMESPACES = (
@@ -233,3 +234,13 @@ def docx(
             **(parts or {}),
         }
     )
+
+
+def scan(*pages: str) -> bytes:
+    """A PDF that holds only a picture on each page, with one line of writing in it."""
+    pictures = [Image.new("L", (850, 1100), 255) for _ in pages]
+    for picture, text in zip(pictures, pages, strict=True):
+        ImageDraw.Draw(picture).text((80, 80), text, fill=0, font_size=28)
+    file = BytesIO()
+    pictures[0].save(file, "PDF", resolution=100, save_all=True, append_images=pictures[1:])
+    return file.getvalue()
