@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 
 import pytest
-from playwright.async_api import Browser, FloatRect, Page, expect
+from playwright.async_api import Browser, FloatRect, Page, Route, expect
 
 from applywell.db.connection import Database
 from applywell.schemas.applications import WantedJob
@@ -250,6 +250,34 @@ async def test_coming_back_to_the_screen_shows_the_page_again(
         await expect(page.get_by_text("not sent until you approve it again")).to_be_visible()
 
     assert await job.state() is None
+    await page.close()
+
+
+async def test_two_pieces_of_news_lead_to_the_next_page_once(
+    chromium: Browser, job: Employment
+) -> None:
+    page = await open_signed_in(chromium, job.app, job.screen)
+    visits: list[str] = []
+
+    async def ended(route: Route) -> None:
+        await route.fulfill(status=204, headers={"HX-Redirect": path(job.wanted)})
+
+    async def arrive_late(route: Route) -> None:
+        visits.append(route.request.url)
+        await asyncio.sleep(1)
+        await route.fallback()
+
+    await page.route("**/live/state", ended)
+    await page.route(f"**{path(job.wanted)}", arrive_late)
+    await page.evaluate(
+        """() => {
+          htmx.trigger("#live-state", "sse:applications");
+          htmx.trigger("#live-state", "sse:applications");
+        }"""
+    )
+    await page.wait_for_url(f"**{path(job.wanted)}")
+
+    assert len(visits) == 1
     await page.close()
 
 

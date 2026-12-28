@@ -96,6 +96,22 @@ document.addEventListener("submit", (event) => {
   }
 });
 
+let leavingFor = null;
+
+// Two pieces of news can lead to the same page, and going there twice breaks off the first visit.
+// A person who presses again wants another try.
+document.addEventListener("htmx:beforeOnLoad", (event) => {
+  const { requestConfig, xhr } = event.detail;
+  const destination = xhr.getResponseHeader("HX-Redirect");
+  if (destination && destination === leavingFor && requestConfig.verb === "get") {
+    event.preventDefault();
+  }
+  leavingFor = destination ?? leavingFor;
+});
+window.addEventListener("pageshow", () => {
+  leavingFor = null;
+});
+
 const connectionNotice = document.getElementById("connection");
 
 if (connectionNotice) {
