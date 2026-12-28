@@ -1,0 +1,65 @@
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: ${{ matrix.check }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [lint, types, schema, browser-tests]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker compose -f compose.test.yaml run --rm --build "$CHECK"
+        env:
+          CHECK: ${{ matrix.check }}
+
+  test:
+    name: tests, part ${{ matrix.part }} of 4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          git ls-files 'tests/**test_*.py' ':!tests/browser_service/' |
+            awk -v part="$PART" 'NR % 4 == part - 1' > part.txt
+          test -s part.txt
+          xargs docker compose -f compose.test.yaml run --rm --build test pytest -n 2 < part.txt
+        env:
+          PART: ${{ matrix.part }}
+
+  secrets:
+    name: no secrets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          image=$(sed -n 's/^gitleaks_image="\(.*\)"$/\1/p' .githooks/pre-commit)
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -v "$PWD:$PWD:ro" -w "$PWD" --entrypoint sh "$image" -c \
+            'git log -1 --oneline && exec gitleaks git --redact --no-banner --verbose'
