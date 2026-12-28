@@ -29,6 +29,7 @@ class FactPart(StrEnum):
     SKILL = "skill"
     CERTIFICATION = "certification"
     LANGUAGE = "language"
+    ACHIEVEMENT = "achievement"
 
 
 class DropReason(StrEnum):
@@ -60,6 +61,7 @@ class Doubt(StrEnum):
     BULLETS_UNDER_A_HEADING = "bullets_under_a_heading"
     UNSURE_BULLET_END = "unsure_bullet_end"
     DATES_NOT_AS_COPIED = "dates_not_as_copied"
+    MAY_NOT_BE_WHOLE = "may_not_be_whole"
     MAY_BE_A_LABEL = "may_be_a_label"
     EMPLOYER_MAY_INCLUDE_PLACE = "employer_may_include_place"
     LIKE_A_CONFIRMED_JOB = "like_a_confirmed_job"
@@ -105,7 +107,7 @@ class Fact(Model):
     evidence: Evidence
 
 
-class SkillFact(Fact):
+class DoubtedFact(Fact):
     doubts: tuple[Doubt, ...] = ()
 
 
@@ -160,9 +162,10 @@ class CheckedResume(Model):
     links: tuple[LinkFact, ...]
     experience: tuple[EmploymentFact, ...]
     education: tuple[EducationFact, ...]
-    skills: tuple[SkillFact, ...]
+    skills: tuple[DoubtedFact, ...]
     certifications: tuple[Fact, ...]
     languages: tuple[Fact, ...]
+    achievements: tuple[DoubtedFact, ...] = ()
     instructions_found: bool
     dropped: tuple[DroppedFact, ...]
 
@@ -180,5 +183,6 @@ class CheckedResume(Model):
                 self.skills,
                 self.certifications,
                 self.languages,
+                self.achievements,
             )
         )

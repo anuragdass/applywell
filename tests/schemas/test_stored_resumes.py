@@ -4,7 +4,7 @@ from uuid import uuid4
 import pytest
 from pydantic import BaseModel, ValidationError
 
-from applywell.schemas.resume_facts import CheckedResume, Evidence, SkillFact
+from applywell.schemas.resume_facts import CheckedResume, DoubtedFact, Evidence
 from applywell.schemas.stored_resumes import (
     FILE_NAME_MAX_LENGTH,
     NewResume,
@@ -68,7 +68,7 @@ def resume_facts(skill: str) -> CheckedResume:
         links=(),
         experience=(),
         education=(),
-        skills=(SkillFact(value=skill, evidence=Evidence(text=skill, start=0, end=len(skill))),),
+        skills=(DoubtedFact(value=skill, evidence=Evidence(text=skill, start=0, end=len(skill))),),
         certifications=(),
         languages=(),
         instructions_found=False,
@@ -156,3 +156,10 @@ def test_a_reading_stored_before_skills_had_doubts_still_loads() -> None:
     del stored["skills"][0]["doubts"]
 
     assert CheckedResume.model_validate(stored).skills[0].doubts == ()
+
+
+def test_a_reading_stored_before_achievements_were_read_still_loads() -> None:
+    stored = resume_facts("Pruning").model_dump(mode="json")
+    del stored["achievements"]
+
+    assert CheckedResume.model_validate(stored).achievements == ()

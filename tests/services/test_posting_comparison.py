@@ -8,11 +8,12 @@ from applywell.config import Settings
 from applywell.db import posting_verdicts
 from applywell.db.connection import Database
 from applywell.db.models import AccountRecord, JobPostingRecord, PostingVerdictRecord
-from applywell.schemas.career import Education, Skill
+from applywell.schemas.career import Achievement, Education, Skill
 from applywell.schemas.career import Job as WorkedJob
 from applywell.schemas.open_jobs import JobView
 from applywell.schemas.resume_facts import PartialDate
 from applywell.services.job_decisions import decide_on_job
+from applywell.services.job_requirements import NEAR_NAME_MAX_LENGTH
 from applywell.services.open_jobs import read_best_jobs, read_job
 from applywell.services.posting_comparison import compare_read_postings
 from applywell.services.profile import confirm_fact, remove_fact, save_user_fact
@@ -327,3 +328,22 @@ async def test_a_card_says_how_each_requirement_stands_at_once(
         for one in found.fit.requirements.compared
     ] == [("Master's degree", "short", ("BSc",)), ("React", "unclear", ("React Native",))]
     assert listed_job.fit == found.fit
+
+
+async def test_an_achievement_that_may_answer_a_requirement_is_named_in_short(
+    person: UUID, board_id: UUID, database: Database
+) -> None:
+    prize = Achievement(name=f"Won the Kubernetes prize for {'very ' * 20}good work")
+    await save_user_fact(person, prize, database=database)
+    posting_id = await add_job(database, board_id, "Gardener")
+    await was_read(database, posting_id, Asks("skill", ("Kubernetes",)))
+
+    found = await read_job(person, posting_id, today=TODAY, database=database)
+
+    assert found.fit.requirements is not None
+    [compared] = found.fit.requirements.compared
+    [near] = compared.near
+    assert compared.answered.standing == "unclear"
+    assert near.startswith("Won the Kubernetes prize for very")
+    assert near.endswith("…")
+    assert len(near) <= NEAR_NAME_MAX_LENGTH

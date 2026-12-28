@@ -3,13 +3,13 @@
 Name, email, phone, links and work permission stay out. Code answers what asks for them.
 """
 
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Final
 from uuid import UUID
 
-from applywell.schemas.career import Certification, Education, Job, Language, Skill
+from applywell.schemas.career import Achievement, Certification, Education, Job, Language, Skill
 from applywell.schemas.profile import ConfirmedFact, JobPreferences, Residence
 from applywell.schemas.resume_facts import PartialDate
 from applywell.services.countries import country_names
@@ -31,6 +31,14 @@ class KnownFact:
     @property
     def whole_text(self) -> str:
         return self.text if self.detail_of is None else f"{self.detail_of} {self.text}"
+
+
+_SAID_AS: Final[Mapping[str, str]] = {
+    "certification": "Certification",
+    "language": "Speaks",
+    "skill": "Skill",
+    "achievement": "Achievement",
+}
 
 
 def known_facts(
@@ -66,12 +74,9 @@ def _most_telling_first(facts: Sequence[ConfirmedFact], today: date) -> Iterator
         match fact.value:
             case Education() as study:
                 yield KnownFact(_study_line(study), (fact.id,))
-            case Certification(name=name):
-                yield KnownFact(f"Certification: {name}.", (fact.id,))
-            case Language(name=name):
-                yield KnownFact(f"Speaks: {name}.", (fact.id,))
-            case Skill(name=name):
-                yield KnownFact(f"Skill: {name}.", (fact.id,))
+            case Certification() | Language() | Skill() | Achievement() as held:
+                said = f"{_SAID_AS[held.kind]}: {held.name.removesuffix('.')}."
+                yield KnownFact(said, (fact.id,))
             case _:
                 pass
     for fact_id, job in jobs:

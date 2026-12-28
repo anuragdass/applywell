@@ -18,7 +18,15 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
-from applywell.schemas.career import Certification, Education, Job, Language, Link, Skill
+from applywell.schemas.career import (
+    Achievement,
+    Certification,
+    Education,
+    Job,
+    Language,
+    Link,
+    Skill,
+)
 from applywell.schemas.jobs import Workplace
 from applywell.schemas.profile_text import (
     INVISIBLE_LETTERS,
@@ -232,6 +240,7 @@ type _ResumeReadable = (
     | Skill
     | Certification
     | Language
+    | Achievement
     | Link
 )
 type ProposableValue = Annotated[_ResumeReadable, Field(discriminator="kind")]

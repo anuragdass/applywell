@@ -43,6 +43,7 @@ CAREER_FACTS_MAX: Final[Mapping[CareerKind, int]] = {
     "skill": 300,
     "certification": 100,
     "language": 30,
+    "achievement": 100,
     "link": 30,
 }
 

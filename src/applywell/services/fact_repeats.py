@@ -3,7 +3,15 @@
 from collections.abc import Hashable, Sequence
 from typing import Final
 
-from applywell.schemas.career import Certification, Education, Job, Language, Link, Skill
+from applywell.schemas.career import (
+    Achievement,
+    Certification,
+    Education,
+    Job,
+    Language,
+    Link,
+    Skill,
+)
 from applywell.schemas.profile import FactValue
 from applywell.services.comparable_text import comparison_key
 from applywell.services.resume_text.cleaning import comparable_link
@@ -14,13 +22,13 @@ FORMER_VALUES_MAX: Final = 10
 
 def is_known_by_name(value: FactValue) -> bool:
     """Its name or address says which thing it is. Two jobs that read alike can be two."""
-    return isinstance(value, Skill | Certification | Language | Link)
+    return isinstance(value, Skill | Certification | Language | Achievement | Link)
 
 
 def repeat_key(value: FactValue) -> Hashable:
     """A name or an address however it is spelled; anything else only as a whole."""
     match value:
-        case Skill() | Certification() | Language():
+        case Skill() | Certification() | Language() | Achievement():
             return value.kind, comparison_key(value.name)
         case Link():
             # A path can tell two addresses apart by letter case alone.

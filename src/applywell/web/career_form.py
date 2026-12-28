@@ -11,10 +11,13 @@ from pydantic import TypeAdapter, ValidationError
 from pydantic_core import ErrorDetails
 
 from applywell.schemas.career import (
+    ACHIEVEMENT_MAX_LENGTH,
     HIGHLIGHT_MAX_LENGTH,
     HIGHLIGHTS_MAX_CHARACTERS,
     HIGHLIGHTS_MAX_COUNT,
     URL_MAX_LENGTH,
+    Achievement,
+    AchievementForm,
     CareerForm,
     CareerRule,
     CareerValue,
@@ -52,7 +55,7 @@ from applywell.web.typed_lines import (
 
 type Side = Literal["start", "end"]
 type Errors = dict[str, tuple[str, ...]]
-type NameForm = SkillForm | CertificationForm | LanguageForm
+type NameForm = SkillForm | CertificationForm | LanguageForm | AchievementForm
 
 
 @dataclass(frozen=True)
@@ -72,7 +75,6 @@ _COMMAS: Final = ",;\u060c"
 # Pasted lists are also parted by a bar, a bullet, a middle dot or a tab.
 _SEPARATORS: Final = _COMMAS + "|\u2022\u00b7\t"
 NAMES_PER_FORM_MAX: Final = 100
-_NAMES_READ_MAX_LENGTH: Final = 2 * NAMES_PER_FORM_MAX * NAME_MAX_LENGTH
 NAME_BOXES: Final[Mapping[str, NameBox]] = {
     "skill": NameBox("Skills", _COMMAS_TOO, "your skills", "skills", _SEPARATORS),
     # The name of a course or certificate often has a comma of its own.
@@ -80,6 +82,12 @@ NAME_BOXES: Final[Mapping[str, NameBox]] = {
         "Courses and certificates", _ONE_ON_EACH_LINE, "your courses", "courses or certificates"
     ),
     "language": NameBox("Languages", _COMMAS_TOO, "your languages", "languages", _SEPARATORS),
+    "achievement": NameBox(
+        "Awards and achievements",
+        f"{_ONE_ON_EACH_LINE} Say what it was and when, such as “Best Teacher Award, 2022”.",
+        "your achievements",
+        "awards or achievements",
+    ),
 }
 # A dash only marks an item when a space follows, and a number when a space or a letter follows
 # its dot or bracket: "-ism", "3D" and "2.5D" are names.
@@ -124,11 +132,26 @@ _LONGEST: Final = {
 }
 _POINTS: TypeAdapter[tuple[str, ...]] = TypeAdapter(Highlights)
 _RULES: TypeAdapter[tuple[CareerRule, ...]] = TypeAdapter(tuple[CareerRule, ...])
-_LONGEST_NAME: Final = {
+_LONGEST_NAME: Final[Mapping[str, int]] = {
     "skill": SHORT_NAME_MAX_LENGTH,
     "certification": NAME_MAX_LENGTH,
     "language": SHORT_NAME_MAX_LENGTH,
+    "achievement": ACHIEVEMENT_MAX_LENGTH,
 }
+
+_NAME_FORMS: Final[Mapping[str, type[NameForm]]] = {
+    "skill": SkillForm,
+    "certification": CertificationForm,
+    "language": LanguageForm,
+    "achievement": AchievementForm,
+}
+_NAMED_VALUES: Final[Mapping[str, type[Skill | Certification | Language | Achievement]]] = {
+    "skill": Skill,
+    "certification": Certification,
+    "language": Language,
+    "achievement": Achievement,
+}
+NAMES_FORM_MAX_LENGTH: Final = NAMES_PER_FORM_MAX * max(_LONGEST_NAME.values())
 
 
 def check_career_form(form: CareerForm) -> CareerValue | RefusedForm:
@@ -148,7 +171,7 @@ def check_career_form(form: CareerForm) -> CareerValue | RefusedForm:
 def check_new_entries(form: CareerForm) -> tuple[CareerValue, ...] | RefusedForm:
     """What a form to add by hand holds: several where its box takes one on each line."""
     match form:
-        case SkillForm() | CertificationForm() | LanguageForm():
+        case SkillForm() | CertificationForm() | LanguageForm() | AchievementForm():
             return _check_names(form)
         case _:
             value = check_career_form(form)
@@ -184,12 +207,8 @@ def filled_career_form(value: CareerValue) -> CareerForm:
                 end_year=end_year,
                 result=value.result or "",
             )
-        case Skill():
-            return SkillForm(name=value.name)
-        case Certification():
-            return CertificationForm(name=value.name)
-        case Language():
-            return LanguageForm(name=value.name)
+        case Skill() | Certification() | Language() | Achievement():
+            return _NAME_FORMS[value.kind](name=value.name)
         case Link():
             return LinkForm(link_kind=value.link_kind, url=value.url)
         case _:
@@ -200,7 +219,7 @@ def _check_names(form: NameForm) -> tuple[CareerValue, ...] | RefusedForm:
     box = NAME_BOXES[form.kind]
     too_many = f"Enter no more than {NAMES_PER_FORM_MAX} {box.plural} at a time."
     # Far more than so many names take, so that no more than this is ever split.
-    if len(form.name) > _NAMES_READ_MAX_LENGTH:
+    if len(form.name) > 2 * NAMES_PER_FORM_MAX * _LONGEST_NAME[form.kind]:
         return _refused_name(too_many)
     lines = filled_lines(form.name, NAMES_PER_FORM_MAX + 1)
     names = tuple(islice(_names_on(lines, box.separators), NAMES_PER_FORM_MAX + 1))
@@ -268,12 +287,8 @@ def _value(form: CareerForm, errors: Errors) -> CareerValue:
                     "result": _optional(form.result),
                 }
             )
-        case SkillForm():
-            return Skill(name=form.name)
-        case CertificationForm():
-            return Certification(name=form.name)
-        case LanguageForm():
-            return Language(name=form.name)
+        case SkillForm() | CertificationForm() | LanguageForm() | AchievementForm():
+            return _NAMED_VALUES[form.kind](name=form.name)
         case LinkForm():
             return Link.model_validate({"link_kind": form.link_kind, "url": form.url})
         case _:
@@ -400,5 +415,8 @@ def _field_message(form: CareerForm, field: str, error: ErrorDetails) -> str:
 def _name_message(form: CareerForm, too_long_typed: bool) -> str:
     if too_long_typed:
         return f"Use no more than {_LONGEST_NAME[form.kind]} characters."
-    typed = isinstance(form, SkillForm | CertificationForm | LanguageForm) and form.name.strip()
+    typed = (
+        isinstance(form, SkillForm | CertificationForm | LanguageForm | AchievementForm)
+        and form.name.strip()
+    )
     return UNUSABLE_NAME if typed else NO_NAME_GIVEN

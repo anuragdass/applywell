@@ -19,7 +19,15 @@ from applywell.schemas.application_answers import (
 )
 from applywell.schemas.application_forms import Question
 from applywell.schemas.applications import WantedApplication
-from applywell.schemas.career import Certification, Education, Job, Language, Link, Skill
+from applywell.schemas.career import (
+    Achievement,
+    Certification,
+    Education,
+    Job,
+    Language,
+    Link,
+    Skill,
+)
 from applywell.schemas.profile import (
     ConfirmedFact,
     FactValue,
@@ -219,7 +227,7 @@ def _choices(sending: SendingPart | None, standing: Standing) -> tuple[SendingCh
 
 def fact_words(value: FactValue) -> str:
     match value:
-        case Job() | Education() | Skill() | Certification() | Language():
+        case Job() | Education() | Skill() | Certification() | Language() | Achievement():
             return _career_words(value)
         case FullName(name=name):
             return name
@@ -233,13 +241,18 @@ def fact_words(value: FactValue) -> str:
             return _WHOLE_PARTS[type(value)]
 
 
-def _career_words(value: Job | Education | Skill | Certification | Language) -> str:
+def _career_words(value: Job | Education | Skill | Certification | Language | Achievement) -> str:
     match value:
         case Job(title=title, employer=employer):
             return " at ".join(filter(None, (title, employer)))
         case Education(degree=degree, field=subject, institution=school):
             return ", ".join(filter(None, (degree, subject, school)))
-        case Skill(name=name) | Certification(name=name) | Language(name=name):
+        case (
+            Skill(name=name)
+            | Certification(name=name)
+            | Language(name=name)
+            | Achievement(name=name)
+        ):
             return name
 
 

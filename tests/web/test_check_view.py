@@ -41,7 +41,7 @@ def fact(value: CareerValue, *doubts: Doubt, confirmed: bool = False) -> Fact:
 
 def facts(**groups: tuple[Fact, ...]) -> CareerFacts:
     empty: dict[str, tuple[Fact, ...]] = dict.fromkeys(
-        ("jobs", "education", "skills", "certifications", "languages", "links"), ()
+        ("jobs", "education", "skills", "certifications", "languages", "achievements", "links"), ()
     )
     return CareerFacts.model_validate(empty | groups | {"resume": None, "unkept": {}})
 
@@ -129,6 +129,7 @@ def test_what_needs_a_look_comes_first_and_only_while_it_waits() -> None:
         ("skills", [certain.id]),
         ("courses", []),
         ("languages", []),
+        ("achievements", []),
         ("links", []),
     ]
     assert page.groups[0].items[0].doubts == ()

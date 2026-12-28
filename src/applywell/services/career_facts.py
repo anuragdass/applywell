@@ -10,6 +10,7 @@ from applywell.db.accounts import require_existing_account
 from applywell.db.connection import Database
 from applywell.db.events import publish_event
 from applywell.schemas.career import (
+    Achievement,
     CareerValue,
     Certification,
     Education,
@@ -45,6 +46,7 @@ async def read_career_facts(account_id: UUID, *, database: Database) -> CareerFa
         skills=_of(facts, Skill),
         certifications=_of(facts, Certification),
         languages=_of(facts, Language),
+        achievements=_of(facts, Achievement),
         links=_of(facts, Link),
         resume=resume,
         unkept={part: unkept[part] for part in FactPart if unkept[part]},

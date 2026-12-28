@@ -27,7 +27,7 @@ from applywell.db.resumes import (
     wait_to_read_resume,
 )
 from applywell.schemas.profile import ProposedFact, SettledFact
-from applywell.schemas.resume_facts import CheckedResume, Doubt, Evidence, SkillFact
+from applywell.schemas.resume_facts import CheckedResume, Doubt, DoubtedFact, Evidence
 from applywell.schemas.resumes import MEBIBYTE, ResumeProblem
 from applywell.schemas.stored_resumes import (
     RESUME_FAILURES,
@@ -51,7 +51,7 @@ from tests.error_text import assert_says_nothing_of
 LEASE_SECONDS = 60
 FIRST = b"%PDF-first made-up resume"
 SECOND = b"%PDF-second made-up resume"
-SKILL = SkillFact(value="Pruning", evidence=Evidence(text="Pruning", start=0, end=7))
+SKILL = DoubtedFact(value="Pruning", evidence=Evidence(text="Pruning", start=0, end=7))
 READING = ResumeReading(
     text="Pruning",
     facts=CheckedResume(
@@ -734,7 +734,7 @@ async def test_facts_that_the_database_refuses_are_not_quoted(
 ) -> None:
     held = await claimed(database, (await keep(database, account_id)).id)
     facts = READING.facts.model_copy(
-        update={"skills": (SkillFact(value="Secretsmith\x00", evidence=SKILL.evidence),)}
+        update={"skills": (DoubtedFact(value="Secretsmith\x00", evidence=SKILL.evidence),)}
     )
     unchecked = ResumeReading.model_construct(text="Secretsmith", facts=facts)
 

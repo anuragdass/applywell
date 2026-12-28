@@ -152,6 +152,12 @@ class ResumeAnswer(Answer):
     languages: Annotated[list[NamedList], Objects, at_most(30)] = Field(
         default_factory=list, description="Spoken languages"
     )
+    achievements: Highlights = Field(
+        default_factory=list,
+        description="Line numbers of every award, honour, scholarship, publication, patent or "
+        "other achievement written outside a job, one list for each, such as [[30], [31, 32]]; "
+        "never its section heading",
+    )
 
     @model_validator(mode="after")
     def _names_are_few_in_all(self) -> Self:
