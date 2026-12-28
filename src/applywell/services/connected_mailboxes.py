@@ -11,6 +11,7 @@ from applywell.db.connected_mailboxes import (
     find_sealed_password,
     forget_connected_mailbox,
     keep_connected_mailbox,
+    send_automatically,
 )
 from applywell.db.connection import Database
 from applywell.schemas.accounts import LiveSession
@@ -76,3 +77,8 @@ class ConnectedMailboxes:
     async def disconnect(self, account_id: UUID) -> None:
         async with self._database.unit_of_work() as session:
             await forget_connected_mailbox(session, account_id)
+
+    async def send_automatically(self, account_id: UUID, *, turned_on: bool) -> bool:
+        """False when no mailbox is connected."""
+        async with self._database.unit_of_work() as session:
+            return await send_automatically(session, account_id, turned_on=turned_on)

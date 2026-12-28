@@ -141,6 +141,7 @@ All settings are environment variables, read from `.env`. The app refuses to sta
 |---|---|---|
 | `CONTACT_LOOKUP_PROVIDER` | none | `hunter` looks up the hiring team of an employer at [hunter.io](https://hunter.io). It is told the employer's name, nothing about you |
 | `CONTACT_LOOKUP_API_KEY` | none | Your key for it |
+| `RECRUITER_EMAILS_PER_DAY` | `20` | The most that leave one mailbox in 24 hours |
 
 To check the mail settings, send yourself a test email. It prints whether the server accepted it, or which variable to check:
 

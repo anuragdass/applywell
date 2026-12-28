@@ -99,6 +99,11 @@ class Settings(BaseSettings):
     contact_lookup_api_key: SecretStr | None = None
     contact_lookup_timeout_seconds: float = Field(default=15, ge=0.1, le=60)
     contact_lookup_days: int = Field(default=30, ge=1, le=365)
+    recruiter_emails_per_day: int = Field(default=20, ge=1, le=200)
+    recruiter_email_gap_seconds: int = Field(default=120, ge=0, le=86_400)
+    recruiter_email_timeout_seconds: float = Field(default=120, ge=0.1, le=1800)
+    recruiter_email_max_attempts: int = Field(default=6, ge=1, le=20)
+    recruiter_email_retry_seconds: int = Field(default=300, ge=1, le=86_400)
 
     allowed_hosts: Annotated[tuple[str, ...], NoDecode] = Field(default=(), validate_default=True)
     trusted_proxies: Annotated[tuple[IPv4Network | IPv6Network, ...], NoDecode] = ()
@@ -566,6 +571,16 @@ class Settings(BaseSettings):
     def require_a_whole_contact_lookup(self) -> Self:
         if (self.contact_lookup_provider is None) != (self.contact_lookup_api_key is None):
             raise ValueError("CONTACT_LOOKUP_PROVIDER and CONTACT_LOOKUP_API_KEY go together")
+        return self
+
+    @model_validator(mode="after")
+    def require_time_for_an_email_to_a_recruiter(self) -> Self:
+        longest = self.recruiter_email_timeout_seconds + 2 * self.smtp_timeout_seconds
+        if self.encryption_keys and longest >= self.slow_task_deadline_seconds:
+            raise ValueError(
+                "SLOW_TASK_DEADLINE_SECONDS must exceed RECRUITER_EMAIL_TIMEOUT_SECONDS plus "
+                "twice SMTP_TIMEOUT_SECONDS"
+            )
         return self
 
     @model_validator(mode="after")

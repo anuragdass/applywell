@@ -8,7 +8,7 @@ from applywell.config import Settings
 from applywell.schemas.profile import ConfirmedFact, FullName, Phone
 from applywell.schemas.recruiter_contact import RecruiterContact
 from applywell.schemas.recruiter_emails import EmailText, LetterBasis
-from applywell.services.recruiter_letter import closing_note, write_letter
+from applywell.services.recruiter_letter import write_letter
 from applywell.services.resume_document import NoNameError
 from tests.services.application_answers.asking import fact
 from tests.services.posting_requirements.conftest import settings
@@ -184,14 +184,3 @@ async def test_an_email_needs_the_name_of_the_person(
 
     with pytest.raises(NoNameError):
         await written(settings, basis(facts=(WORK,)))
-
-
-def test_the_end_says_where_the_address_was_found_and_how_to_say_no() -> None:
-    no = "If you would rather not hear from me again, a short reply is enough."
-
-    typed = RecruiterContact(address="jobs@orchard.example", source="person")
-    listed = RecruiterContact(address="jobs@orchard.example", source="lookup")
-
-    assert closing_note(MEERA) == f"Your address is in the job post. {no}"
-    assert closing_note(listed) == f"Your address is on a public web page. {no}"
-    assert closing_note(typed) == no

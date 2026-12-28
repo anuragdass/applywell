@@ -513,6 +513,17 @@ def test_a_contact_lookup_needs_a_provider_and_its_key(monkeypatch: pytest.Monke
     assert "a-key" not in repr(settings)
 
 
+def test_an_email_with_its_resume_has_to_fit_into_its_task(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ENCRYPTION_KEYS", ENCRYPTION_KEY)
+    monkeypatch.setenv("RECRUITER_EMAIL_TIMEOUT_SECONDS", "330")
+
+    with pytest.raises(ConfigurationError, match="must exceed RECRUITER_EMAIL_TIMEOUT_SECONDS"):
+        load_settings()
+
+    monkeypatch.setenv("RECRUITER_EMAIL_TIMEOUT_SECONDS", "329")
+    assert load_settings().recruiter_email_timeout_seconds == 329
+
+
 @pytest.mark.parametrize("key", ["change-me", "a key\nof two lines", " a-key"])
 def test_an_unusable_lookup_key_is_refused_without_being_echoed(
     monkeypatch: pytest.MonkeyPatch, key: str

@@ -1,12 +1,12 @@
 """Writes the email to a recruiter.
 
-Code writes who the person is, what they applied for and how to say no. The model only adds a few
+Code writes who the person is and what they applied for. The model only adds a few
 sentences about what they have done, each tied to confirmed facts. Code refuses a sentence that
 holds a name, a number or a skill from elsewhere, and a second call has to find it proven.
 """
 
 import secrets
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Final
@@ -15,7 +15,7 @@ from applywell.chains.recruiter_letter import review_letter_chain, write_letter_
 from applywell.config import Settings
 from applywell.schemas.letter_draft import DraftedSentence, LetterDraft
 from applywell.schemas.profile import ConfirmedFact, FullName, Phone
-from applywell.schemas.recruiter_contact import ContactSource, RecruiterContact
+from applywell.schemas.recruiter_contact import RecruiterContact
 from applywell.schemas.recruiter_emails import EmailText, LetterBasis
 from applywell.schemas.requirements import Requirement
 from applywell.services.application_answers.known_facts import KnownFact, facts_about_work
@@ -29,23 +29,12 @@ _MOST_SENTENCES: Final = 3
 _LONGEST_SENTENCE: Final = 300
 _LONGEST_TITLE: Final = 120
 _FIRST_PERSON: Final = frozenset(("i", "ve", "m"))
-_WHERE_FOUND: Final[Mapping[ContactSource, str]] = {
-    "post": "Your address is in the job post. ",
-    "lookup": "Your address is on a public web page. ",
-    "person": "",
-}
-_A_NO_IS_ENOUGH: Final = "If you would rather not hear from me again, a short reply is enough."
 
 
 @dataclass(frozen=True, slots=True)
 class _Told:
     text: str
     facts: tuple[KnownFact, ...]
-
-
-def closing_note(contact: RecruiterContact) -> str:
-    """Stands at the end of every email, whatever the person changes in it."""
-    return f"{_WHERE_FOUND[contact.source]}{_A_NO_IS_ENOUGH}"
 
 
 async def write_letter(
