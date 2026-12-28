@@ -10,9 +10,9 @@ from applywell.schemas.stored_resumes import (
     ResumeState,
     ResumeSummary,
 )
+from applywell.services.time_in_words import wait_in_words
 from applywell.web.file_rules import RESUME_FILE
 from applywell.web.middleware.body_limit import UploadRefusal, UploadRefusedError
-from applywell.web.waiting import wait_in_words
 
 NO_FILE = "Choose a file first."
 ONE_FILE = "Send one file at a time."

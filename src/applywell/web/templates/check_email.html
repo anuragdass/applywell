@@ -1,0 +1,20 @@
+{% extends "centered.html" %}
+{% import "macros/ui.html" as ui %}
+{% import "macros/forms.html" as forms %}
+{% block title %}{{ page.title }}{% endblock %}
+{% block head %}
+<script src="/static/js/buttons.js" defer></script>
+{% endblock %}
+{% block panel %}
+<h1>{{ page.title }}</h1>
+<p>{{ page.before_address }} <strong class="exact"><bdi>{{ form.email }}</bdi></strong>{{ page.after_address }}</p>
+<p class="muted">It can take a few minutes. Look in the spam folder too.</p>
+{% if emails_fail %}{{ ui.notice("The last email " ~ product_name ~ " tried to send did not go out. If yours does not arrive, whoever runs " ~ product_name ~ " needs to check the mail settings.", tone="warning") }}{% endif %}
+{% call forms.form("send-again-form", page.again_path, csrf_token, class="stack") %}
+  {{ forms.hidden_field("email", form.email) }}
+  {% call ui.button_row(stacked=true) %}
+    {{ ui.button(page.again, variant="secondary", busy_label="Sending") }}
+    {{ ui.button("Go to sign in", variant="quiet", href="/login") }}
+  {% endcall %}
+{% endcall %}
+{% endblock %}

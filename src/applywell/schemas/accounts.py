@@ -91,7 +91,7 @@ class LiveSession(AccountModel):
     account: Account
 
 
-class SessionToken(AccountModel):
+class SecretToken(AccountModel):
     token: SecretStr
     token_hash: SecretBytes
 

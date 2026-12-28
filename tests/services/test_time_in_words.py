@@ -1,6 +1,6 @@
 import pytest
 
-from applywell.web.waiting import wait_in_words
+from applywell.services.time_in_words import wait_in_words
 
 
 @pytest.mark.parametrize(

@@ -9,6 +9,10 @@ from kombu.exceptions import OperationalError
 from pydantic import SecretStr
 
 from applywell.config import Settings
+from applywell.worker.account_email_tasks import (
+    SEND_ACCOUNT_EMAIL_TASK,
+    SWEEP_ACCOUNT_EMAILS_TASK,
+)
 from applywell.worker.alert_tasks import SEND_ALERT_TASK, SWEEP_ALERTS_TASK
 from applywell.worker.application_tasks import (
     PREPARE_APPLICATION_TASK,
@@ -88,6 +92,7 @@ def test_beat_schedules_each_task_at_its_interval_and_lets_it_expire(settings: S
             "application_sweep_interval_seconds": 3,
             "submission_sweep_interval_seconds": 8,
             "autopilot_sweep_interval_seconds": 9,
+            "account_email_sweep_interval_seconds": 11,
         }
     )
 
@@ -107,6 +112,7 @@ def test_beat_schedules_each_task_at_its_interval_and_lets_it_expire(settings: S
         SWEEP_APPLICATIONS_TASK: (timedelta(seconds=3), {"expires": 3}),
         SWEEP_SUBMISSIONS_TASK: (timedelta(seconds=8), {"expires": 8}),
         SWEEP_AUTOPILOTS_TASK: (timedelta(seconds=9), {"expires": 9}),
+        SWEEP_ACCOUNT_EMAILS_TASK: (timedelta(seconds=11), {"expires": 11}),
         SWEEP_ALERTS_TASK: (timedelta(seconds=15), {"expires": 15}),
     }
 
@@ -139,6 +145,8 @@ def test_slow_work_has_its_own_queues_and_limits(
         SWEEP_APPLICATIONS_TASK,
         SWEEP_ALERTS_TASK,
         SEND_ALERT_TASK,
+        SWEEP_ACCOUNT_EMAILS_TASK,
+        SEND_ACCOUNT_EMAIL_TASK,
         SWEEP_AUTOPILOTS_TASK,
         CHOOSE_JOBS_TASK,
         PRUNE_EVENTS_TASK,

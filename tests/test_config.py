@@ -19,6 +19,8 @@ VALID = {
 REQUIRED = tuple(VALID)
 SECRETS = ("POSTGRES_PASSWORD", "REDIS_PASSWORD", "SECRET_KEY")
 PUBLIC_HOST = "applywell.example.com"
+MAIL = {"SMTP_HOST": "smtp.example.com", "SMTP_FROM": "Applywell <jobs@example.com>"}
+PRODUCTION = MAIL | {"ALLOWED_HOSTS": PUBLIC_HOST, "PUBLIC_URL": f"https://{PUBLIC_HOST}"}
 COMPOSE_ONLY = {"COMPOSE_PROFILES", "WEB_PORT"}
 NORMAL_ANSWER_SECONDS = 30
 NUMERIC = tuple(
@@ -39,7 +41,7 @@ def environment(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def production(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DEBUG", "false")
-    monkeypatch.setenv("ALLOWED_HOSTS", PUBLIC_HOST)
+    set_all(monkeypatch, PRODUCTION)
 
 
 def example_secrets() -> dict[str, str]:
@@ -126,11 +128,13 @@ def test_debug_off_or_unset_is_production(
         monkeypatch.delenv("DEBUG")
     else:
         monkeypatch.setenv("DEBUG", value)
-    monkeypatch.setenv("ALLOWED_HOSTS", PUBLIC_HOST)
+    set_all(monkeypatch, PRODUCTION)
 
     settings = load_settings()
 
     assert settings.debug is False
+    assert settings.confirms_addresses is True
+    assert settings.public_url == f"https://{PUBLIC_HOST}"
     assert settings.secure_cookies is True
     assert settings.allowed_hosts == (PUBLIC_HOST,)
 
@@ -142,6 +146,8 @@ def test_debug_on_is_local_mode(monkeypatch: pytest.MonkeyPatch, value: str) -> 
     settings = load_settings()
 
     assert settings.debug is True
+    assert settings.confirms_addresses is False
+    assert settings.public_url == "http://localhost:8080"
     assert settings.secure_cookies is False
     assert settings.allowed_hosts == ("localhost", "127.0.0.1")
 
@@ -261,6 +267,7 @@ def test_local_mode_refuses_any_other_name(monkeypatch: pytest.MonkeyPatch, host
         ("true", "first_account", False),
         ("false", None, False),
         ("false", "", False),
+        ("false", "open", True),
         ("false", "first_account", False),
     ],
 )
@@ -268,7 +275,8 @@ def test_who_may_sign_up_follows_the_mode_unless_set(
     monkeypatch: pytest.MonkeyPatch, debug: str, value: str | None, opened: bool
 ) -> None:
     monkeypatch.setenv("DEBUG", debug)
-    monkeypatch.setenv("ALLOWED_HOSTS", "localhost")
+    set_all(monkeypatch, PRODUCTION | {"ALLOWED_HOSTS": "localhost"})
+    monkeypatch.setenv("PUBLIC_URL", "https://localhost")
     if value is not None:
         monkeypatch.setenv("SIGN_UP", value)
 
@@ -276,10 +284,85 @@ def test_who_may_sign_up_follows_the_mode_unless_set(
 
 
 @pytest.mark.usefixtures("production")
-def test_production_refuses_open_sign_up_and_says_why(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("SIGN_UP", "open")
+def test_production_needs_a_mail_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in MAIL:
+        monkeypatch.delenv(name)
 
-    with pytest.raises(ConfigurationError, match=r"SIGN_UP: .*confirmed email address"):
+    with pytest.raises(ConfigurationError, match=r"confirmed by email .* SMTP_HOST and SMTP_FROM"):
+        load_settings()
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        None,
+        f"http://{PUBLIC_HOST}",
+        PUBLIC_HOST,
+        f"https://{PUBLIC_HOST}/jobs",
+        f"https://{PUBLIC_HOST}?a=b",
+        f"https://person@{PUBLIC_HOST}",
+        "https://",
+        "javascript://alert",
+    ],
+)
+@pytest.mark.usefixtures("production")
+def test_production_needs_a_public_https_address(
+    monkeypatch: pytest.MonkeyPatch, url: str | None
+) -> None:
+    monkeypatch.delenv("PUBLIC_URL")
+    if url is not None:
+        monkeypatch.setenv("PUBLIC_URL", url)
+
+    with pytest.raises(ConfigurationError, match=r"PUBLIC_URL: .*production needs https"):
+        load_settings()
+
+
+@pytest.mark.parametrize("url", ["https://other.example.com", "https://[::1]:8443"])
+@pytest.mark.usefixtures("production")
+def test_the_public_address_is_one_the_dashboard_answers_to(
+    monkeypatch: pytest.MonkeyPatch, url: str
+) -> None:
+    monkeypatch.setenv("PUBLIC_URL", url)
+
+    with pytest.raises(ConfigurationError, match=r"PUBLIC_URL: .*one of ALLOWED_HOSTS"):
+        load_settings()
+
+
+@pytest.mark.parametrize(
+    ("url", "kept"),
+    [
+        (f"https://{PUBLIC_HOST}/", f"https://{PUBLIC_HOST}"),
+        (f"https://{PUBLIC_HOST.upper()}:8443", f"https://{PUBLIC_HOST.upper()}:8443"),
+    ],
+)
+@pytest.mark.usefixtures("production")
+def test_the_public_address_may_have_a_port_and_a_final_slash(
+    monkeypatch: pytest.MonkeyPatch, url: str, kept: str
+) -> None:
+    monkeypatch.setenv("PUBLIC_URL", url)
+
+    assert load_settings().public_url == kept
+
+
+@pytest.mark.parametrize(
+    ("variables", "problem"),
+    [
+        (
+            {"SMTP_TIMEOUT_SECONDS": "25"},
+            "SMTP_TIMEOUT_SECONDS must be below TASK_DEADLINE_SECONDS",
+        ),
+        (
+            {"ACCOUNT_EMAIL_LEASE_SECONDS": "45"},
+            "ACCOUNT_EMAIL_LEASE_SECONDS must exceed TASK_TIME_LIMIT_SECONDS",
+        ),
+    ],
+)
+def test_an_account_email_has_time_to_be_sent(
+    monkeypatch: pytest.MonkeyPatch, variables: dict[str, str], problem: str
+) -> None:
+    set_all(monkeypatch, MAIL | variables)
+
+    with pytest.raises(ConfigurationError, match=problem):
         load_settings()
 
 
@@ -353,6 +436,7 @@ def test_example_file_lists_every_setting() -> None:
 @pytest.mark.usefixtures("production")
 def test_allowed_hosts_are_comma_separated(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ALLOWED_HOSTS", "localhost, host.docker.internal")
+    monkeypatch.setenv("PUBLIC_URL", "https://host.docker.internal")
 
     assert load_settings().allowed_hosts == ("localhost", "host.docker.internal")
 
@@ -404,6 +488,7 @@ def test_a_host_that_can_never_match_is_refused(monkeypatch: pytest.MonkeyPatch,
 @pytest.mark.usefixtures("production")
 def test_a_host_name_or_address_is_accepted(monkeypatch: pytest.MonkeyPatch, host: str) -> None:
     monkeypatch.setenv("ALLOWED_HOSTS", host)
+    monkeypatch.setenv("PUBLIC_URL", f"https://{host}")
 
     assert load_settings().allowed_hosts == (host,)
 
@@ -617,7 +702,6 @@ def test_the_example_values_are_in_single_quotes() -> None:
     assert "single quotes" in example
 
 
-MAIL = {"SMTP_HOST": "smtp.example.com", "SMTP_FROM": "Applywell <jobs@example.com>"}
 SIGN_IN = {"SMTP_USERNAME": "jobs@example.com", "SMTP_PASSWORD": "mail pässword $#"}
 
 

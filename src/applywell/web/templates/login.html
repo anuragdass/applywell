@@ -15,6 +15,7 @@
 {% call forms.form("sign-in-form", "/login", csrf_token, class="stack") %}
   {{ forms.email_field("email", "Email address", value=form.email, errors=form.email_errors, autocomplete="username", autofocus=not several and (form.email_errors or not form.email)) }}
   {{ forms.password_field("password", "Password", "current-password", errors=form.password_errors, autofocus=not form.email_errors and form.email) }}
+  {{ ui.link("Forgot your password?", "/forgot-password") }}
   {% call ui.button_row(stacked=true) %}
     {{ ui.button("Sign in", busy_label="Signing in") }}
     {% if sign_up_offered %}{{ ui.button("Create an account", variant="secondary", href="/signup") }}{% endif %}

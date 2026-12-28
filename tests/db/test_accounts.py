@@ -19,7 +19,7 @@ from applywell.db.accounts import (
 from applywell.db.connection import Database
 from applywell.db.models import AccountRecord, AccountSessionRecord, PasswordCredentialRecord
 from applywell.schemas.accounts import Account, AccountEmail, NewAccount
-from applywell.services.session_tokens import new_session_token
+from applywell.services.secret_tokens import new_secret_token
 
 HASH = SecretStr("$argon2id$stored-hash")
 EMAIL = "person@example.com"
@@ -267,9 +267,7 @@ async def test_a_renewal_racing_a_password_change_does_not_restore_the_old_passw
 async def test_deleting_an_account_removes_what_belongs_to_it(database: Database) -> None:
     account = await register(database)
     async with database.unit_of_work() as session:
-        await create_session(
-            session, account.id, new_session_token().token_hash, timedelta(hours=1)
-        )
+        await create_session(session, account.id, new_secret_token().token_hash, timedelta(hours=1))
 
     async with database.unit_of_work() as session:
         await session.execute(text("DELETE FROM accounts"))

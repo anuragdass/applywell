@@ -44,7 +44,7 @@ from applywell.services.passwords import (
     needs_renewal,
     verify_password,
 )
-from applywell.services.session_tokens import new_session_token
+from applywell.services.secret_tokens import new_secret_token
 from tests.account_steps import (
     EMAIL,
     LIFETIME,
@@ -662,7 +662,7 @@ async def test_a_database_that_is_away_is_reported_without_secrets(
 ) -> None:
     link, database = linked
     service = AccountService(database, LIFETIME, open_sign_up=False)
-    token = new_session_token().token
+    token = new_secret_token().token
     link.cut()
 
     for attempt in (

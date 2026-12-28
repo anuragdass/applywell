@@ -32,6 +32,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from applywell.db.base import Base
 from applywell.db.search_words import company_key, search_words, title_words
+from applywell.schemas.account_emails import ACCOUNT_EMAIL_KINDS, LINK_PURPOSES
 from applywell.schemas.accounts import EMAIL_MAX_LENGTH
 from applywell.schemas.applications import APPLICATION_STATES
 from applywell.schemas.experience import (
@@ -88,6 +89,44 @@ class AccountSessionRecord(Base):
     token_hash: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class AccountLinkRecord(Base):
+    """A link from an email. Whoever opens it reads the mail of the account's address."""
+
+    __tablename__ = "account_links"
+    __table_args__ = (
+        CheckConstraint("octet_length(token_hash) = 32", name="token_hash_sha256"),
+        CheckConstraint(column("purpose").in_(LINK_PURPOSES), name="known_purpose"),
+        Index(None, "account_id", "purpose"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, server_default=func.uuidv7())
+    account_id: Mapped[UUID] = mapped_column(ForeignKey(AccountRecord.id, ondelete="CASCADE"))
+    purpose: Mapped[str] = mapped_column(Text)
+    token_hash: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class AccountEmailRecord(Base):
+    """An email that is still to be sent, or could not be. One that went out is deleted."""
+
+    __tablename__ = "account_emails"
+    __table_args__ = (
+        CheckConstraint(column("kind").in_(ACCOUNT_EMAIL_KINDS), name="known_kind"),
+        CheckConstraint("attempts >= 0", name="attempts_counted"),
+        CheckConstraint("due_at IS NOT NULL OR failed_at IS NOT NULL", name="due_or_failed"),
+        UniqueConstraint("account_id", "kind"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, server_default=func.uuidv7())
+    account_id: Mapped[UUID] = mapped_column(ForeignKey(AccountRecord.id, ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(Text)
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    """Nothing once it is given up."""
+    leased_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int] = mapped_column(server_default=text("0"))
+    failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class AgentStateRecord(Base):

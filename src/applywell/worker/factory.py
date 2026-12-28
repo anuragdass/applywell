@@ -5,6 +5,7 @@ from pathlib import Path
 from celery import Celery
 
 from applywell.config import Settings
+from applywell.worker.account_email_tasks import SWEEP_ACCOUNT_EMAILS_TASK
 from applywell.worker.alert_tasks import SWEEP_ALERTS_TASK
 from applywell.worker.application_tasks import PREPARE_APPLICATION_TASK, SWEEP_APPLICATIONS_TASK
 from applywell.worker.autopilot_tasks import SWEEP_AUTOPILOTS_TASK
@@ -50,6 +51,7 @@ def create_celery(settings: Settings) -> Celery:
             "applywell.worker.comparison_tasks",
             "applywell.worker.form_tasks",
             "applywell.worker.application_tasks",
+            "applywell.worker.account_email_tasks",
             "applywell.worker.alert_tasks",
             "applywell.worker.submission_tasks",
             "applywell.worker.autopilot_tasks",
@@ -130,6 +132,9 @@ def create_celery(settings: Settings) -> Celery:
             ),
             "sweep-autopilots": periodic(
                 SWEEP_AUTOPILOTS_TASK, settings.autopilot_sweep_interval_seconds
+            ),
+            "sweep-account-emails": periodic(
+                SWEEP_ACCOUNT_EMAILS_TASK, settings.account_email_sweep_interval_seconds
             ),
             "sweep-alerts": periodic(SWEEP_ALERTS_TASK, settings.alert_sweep_interval_seconds),
             "prune-events": periodic(PRUNE_EVENTS_TASK, settings.events_prune_interval_seconds),

@@ -1,0 +1,11 @@
+{% extends "centered.html" %}
+{% import "macros/ui.html" as ui %}
+{% block title %}This link no longer works{% endblock %}
+{% block panel %}
+<h1>This link no longer works</h1>
+<p class="muted">It was already used, or it is too old. You can get a new one.</p>
+{% call ui.button_row(stacked=true) %}
+  {{ ui.button("Get a new link", href=again_path) }}
+  {{ ui.button("Go to sign in", variant="secondary", href="/login") }}
+{% endcall %}
+{% endblock %}

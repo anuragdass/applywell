@@ -11,6 +11,7 @@ from applywell.db.connection import Database
 from applywell.db.events import EVENTS_CHANNEL, HEARTBEAT_CHANNEL
 from applywell.db.listener import Listener
 from applywell.schemas.accounts import LiveSession
+from applywell.services.account_links import AccountLinks
 from applywell.services.accounts import AccountService
 from applywell.services.csrf import CsrfSigner
 from applywell.services.push_alerts import PushAlerts
@@ -29,6 +30,7 @@ class AppContext:
     settings: Settings
     database: Database
     accounts: AccountService
+    links: AccountLinks
     csrf: CsrfSigner
     redis: Redis
     viewers: Redis
@@ -44,6 +46,12 @@ def build_context(settings: Settings) -> AppContext:
     database = Database(
         settings, WEB_APPLICATION_NAME, settings.db_pool_size, settings.db_max_overflow
     )
+    accounts = AccountService(
+        database,
+        timedelta(seconds=settings.session_lifetime_seconds),
+        open_sign_up=settings.open_sign_up,
+        confirmed_addresses_only=settings.confirms_addresses,
+    )
     redis = create_redis(settings, WEB_APPLICATION_NAME)
     broker = Broker(settings.live_queue_size)
     presence = WorkerPresence(
@@ -53,11 +61,8 @@ def build_context(settings: Settings) -> AppContext:
     return AppContext(
         settings=settings,
         database=database,
-        accounts=AccountService(
-            database,
-            timedelta(seconds=settings.session_lifetime_seconds),
-            open_sign_up=settings.open_sign_up,
-        ),
+        accounts=accounts,
+        links=AccountLinks(database, accounts),
         csrf=CsrfSigner(settings.secret_key),
         redis=redis,
         viewers=create_redis(

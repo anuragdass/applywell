@@ -12,7 +12,7 @@ from playwright.async_api import Browser, BrowserContext, Page, async_playwright
 from pydantic import SecretStr
 
 from applywell.config import Settings
-from applywell.db.accounts import find_password_account
+from applywell.db.accounts import confirm_address, find_password_account
 from applywell.db.connection import Database
 from applywell.schemas.accounts import AccountEmail, Credentials, SignedIn
 from applywell.schemas.profile import (
@@ -152,6 +152,12 @@ class RunningApp:
             found = await find_password_account(session, AccountEmail(email=email))
         if found:
             return found.account.id
+        account_id = await self._add_account(email)
+        async with self.context.database.unit_of_work() as session:
+            await confirm_address(session, account_id)
+        return account_id
+
+    async def _add_account(self, email: str) -> UUID:
         credentials = Credentials(email=email, password=CREDENTIALS.password)
         if await self.context.accounts.sign_up_open():
             return (await self.context.accounts.register(credentials)).account.id
@@ -231,6 +237,9 @@ def app_settings(settings: Settings) -> Callable[..., Settings]:
 def production_settings(monkeypatch: pytest.MonkeyPatch) -> Settings:
     monkeypatch.setenv("DEBUG", "false")
     monkeypatch.setenv("ALLOWED_HOSTS", "127.0.0.1")
+    monkeypatch.setenv("PUBLIC_URL", "https://127.0.0.1")
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
+    monkeypatch.setenv("SMTP_FROM", "jobs@example.com")
     monkeypatch.delenv("SESSION_COOKIE_SECURE", raising=False)
     return Settings()
 
@@ -238,6 +247,20 @@ def production_settings(monkeypatch: pytest.MonkeyPatch) -> Settings:
 @pytest.fixture
 async def app(settings: Settings, database: Database) -> AsyncGenerator[RunningApp]:
     async with running_app(settings) as running:
+        yield running
+
+
+@pytest.fixture
+def confirming_settings(app_settings: Callable[..., Settings]) -> Settings:
+    """Confirms addresses as production does, and still answers plain http."""
+    return app_settings(debug=False, session_cookie_secure=False, sign_up="open")
+
+
+@pytest.fixture
+async def confirming_app(
+    confirming_settings: Settings, database: Database
+) -> AsyncGenerator[RunningApp]:
+    async with running_app(confirming_settings) as running:
         yield running
 
 

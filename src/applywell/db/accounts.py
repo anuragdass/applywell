@@ -55,6 +55,13 @@ async def create_account(session: AsyncSession, new_account: NewAccount) -> Acco
     return Account.model_validate(record)
 
 
+async def find_account(session: AsyncSession, sought: AccountEmail) -> Account | None:
+    record = await session.scalar(
+        select(AccountRecord).where(AccountRecord.email == _stored_form(sought.email))
+    )
+    return None if record is None else Account.model_validate(record)
+
+
 async def find_password_account(
     session: AsyncSession, sought: AccountEmail
 ) -> PasswordAccount | None:
@@ -134,3 +141,23 @@ async def replace_password_hash(
         .returning(PasswordCredentialRecord.account_id)
     )
     return replaced is not None
+
+
+async def set_password_hash(session: AsyncSession, account_id: UUID, new_hash: SecretStr) -> None:
+    await session.execute(
+        update(PasswordCredentialRecord)
+        .where(PasswordCredentialRecord.account_id == account_id)
+        .values(password_hash=new_hash.get_secret_value(), updated_at=func.now())
+    )
+
+
+async def confirm_address(session: AsyncSession, account_id: UUID) -> Account:
+    confirmed = await session.scalar(
+        update(AccountRecord)
+        .where(AccountRecord.id == account_id)
+        .values(email_verified_at=func.coalesce(AccountRecord.email_verified_at, func.now()))
+        .returning(AccountRecord)
+    )
+    if confirmed is None:
+        raise AccountNotFoundError("the account no longer exists")
+    return Account.model_validate(confirmed)

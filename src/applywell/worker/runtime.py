@@ -4,6 +4,7 @@ from collections.abc import Callable, Coroutine
 
 import httpx2
 
+from applywell.clients.mail import MailClient
 from applywell.config import Settings
 from applywell.db.connection import Database
 from applywell.services.push_alerts import PushAlerts
@@ -21,6 +22,7 @@ class WorkerRuntime:
             settings.worker_db_max_overflow,
         )
         self.alerts = PushAlerts(self.database, httpx2.AsyncHTTPTransport(), settings)
+        self.mail = MailClient(settings)
         self._loop = asyncio.new_event_loop()
         self.http = self.run(open_http_client(), settings.task_deadline_seconds)
 

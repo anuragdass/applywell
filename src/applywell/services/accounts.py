@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from applywell.db.account_emails import plan_account_email
 from applywell.db.account_sessions import (
     create_session,
     end_account_sessions,
@@ -13,8 +14,11 @@ from applywell.db.account_sessions import (
     is_live_session,
 )
 from applywell.db.accounts import (
+    AccountExistsError,
+    AccountNotFoundError,
     any_account_exists,
     create_account,
+    find_account,
     find_password_account,
     lock_account,
     lock_account_creation,
@@ -44,7 +48,7 @@ from applywell.services.passwords import (
     spend_verification_time,
     verify_password,
 )
-from applywell.services.session_tokens import hash_session_token, new_session_token
+from applywell.services.secret_tokens import hash_token, new_secret_token
 
 # The second attempt is for a hash that another sign-in renewed after it was verified here.
 VERIFICATION_ATTEMPTS = 2
@@ -59,6 +63,11 @@ logger = logging.getLogger(__name__)
 class InvalidCredentialsError(Exception):
     def __init__(self) -> None:
         super().__init__("the email address or the password is wrong")
+
+
+class AddressNotConfirmedError(Exception):
+    def __init__(self) -> None:
+        super().__init__("the email address of the account is not confirmed")
 
 
 class SignUpClosedError(Exception):
@@ -83,11 +92,17 @@ class SessionEndedError(Exception):
 
 class AccountService:
     def __init__(
-        self, database: Database, session_lifetime: timedelta, *, open_sign_up: bool
+        self,
+        database: Database,
+        session_lifetime: timedelta,
+        *,
+        open_sign_up: bool,
+        confirmed_addresses_only: bool = False,
     ) -> None:
         self._database = database
         self._session_lifetime = session_lifetime
         self._open_sign_up = open_sign_up
+        self._confirmed_addresses_only = confirmed_addresses_only
 
     async def has_accounts(self) -> bool:
         async with self._database.unit_of_work() as session:
@@ -101,23 +116,31 @@ class AccountService:
             return await stored_email(session, sought)
 
     async def register(self, credentials: Credentials) -> SignedIn:
-        if not await self.sign_up_open():
-            raise SignUpClosedError
-        check_new_password(credentials.email, credentials.password)
-        new_account = NewAccount(
-            email=credentials.email, password_hash=await hash_password(credentials.password)
-        )
+        new_account = await self._new_account(credentials)
         async with self._database.unit_of_work() as session:
-            if not self._open_sign_up:
-                await lock_account_creation(session)
-                if await any_account_exists(session):
-                    raise SignUpClosedError
+            await self._require_open_sign_up(session)
             account = await create_account(session, new_account)
-            return await self._start_session(session, account)
+            return await self.start_session(session, account)
+
+    async def register_unconfirmed(self, credentials: Credentials) -> None:
+        """Only the emails it leads to say whether the address already had an account."""
+        new_account = await self._new_account(credentials)
+        async with self._database.unit_of_work() as session:
+            await self._require_open_sign_up(session)
+            try:
+                account = await create_account(session, new_account)
+            except AccountExistsError:
+                account = await self._existing_account(session, credentials)
+            confirmed = account.email_verified_at is not None
+            await plan_account_email(
+                session, account.id, "already_registered" if confirmed else "confirm_address"
+            )
 
     async def authenticate(self, credentials: Credentials) -> SignedIn:
         for _ in range(VERIFICATION_ATTEMPTS):
-            verified = await self._verify(credentials)
+            verified = await self.verify(credentials)
+            if not self._may_enter(verified.account):
+                raise AddressNotConfirmedError
             if signed_in := await self._start_session_if_unchanged(verified):
                 await self._renew_outdated_hash(verified, credentials.password)
                 return signed_in
@@ -125,7 +148,8 @@ class AccountService:
 
     async def find_session(self, token: SecretStr) -> LiveSession | None:
         async with self._database.unit_of_work() as session:
-            return await find_live_session(session, hash_session_token(token))
+            found = await find_live_session(session, hash_token(token))
+        return found if found and self._may_enter(found.account) else None
 
     async def end_session(self, session_id: UUID, browser: UUID | None) -> None:
         """Ends it together with the alerts of the browser that is signing out."""
@@ -160,6 +184,30 @@ class AccountService:
             await lock_out_sign_ins(session, signed_in.account.id)
             await self._require_live_session(session, signed_in)
             await self._end_others(session, signed_in, browser)
+
+    def _may_enter(self, account: Account) -> bool:
+        return account.email_verified_at is not None or not self._confirmed_addresses_only
+
+    async def _new_account(self, credentials: Credentials) -> NewAccount:
+        if not await self.sign_up_open():
+            raise SignUpClosedError
+        check_new_password(credentials.email, credentials.password)
+        return NewAccount(
+            email=credentials.email, password_hash=await hash_password(credentials.password)
+        )
+
+    async def _require_open_sign_up(self, session: AsyncSession) -> None:
+        if self._open_sign_up:
+            return
+        await lock_account_creation(session)
+        if await any_account_exists(session):
+            raise SignUpClosedError
+
+    async def _existing_account(self, session: AsyncSession, sought: AccountEmail) -> Account:
+        found = await find_account(session, sought)
+        if found is None:
+            raise AccountNotFoundError("the account was deleted meanwhile")
+        return found
 
     async def _end_others(
         self, session: AsyncSession, signed_in: LiveSession, browser: UUID | None
@@ -212,7 +260,7 @@ class AccountService:
         if not await is_live_session(session, signed_in.session):
             raise SessionEndedError
 
-    async def _verify(self, credentials: Credentials) -> PasswordAccount:
+    async def verify(self, credentials: Credentials) -> PasswordAccount:
         async with self._database.unit_of_work() as session:
             found = await find_password_account(session, credentials)
         try:
@@ -224,8 +272,8 @@ class AccountService:
             raise InvalidCredentialsError from None
         raise InvalidCredentialsError
 
-    async def _start_session(self, session: AsyncSession, account: Account) -> SignedIn:
-        token = new_session_token()
+    async def start_session(self, session: AsyncSession, account: Account) -> SignedIn:
+        token = new_secret_token()
         started = await create_session(
             session, account.id, token.token_hash, self._session_lifetime
         )
@@ -237,7 +285,7 @@ class AccountService:
                 session, verified.account.id, verified.password_hash
             ):
                 return None
-            return await self._start_session(session, verified.account)
+            return await self.start_session(session, verified.account)
 
     async def _renew_outdated_hash(self, verified: PasswordAccount, password: SecretStr) -> None:
         if not needs_renewal(verified.password_hash):

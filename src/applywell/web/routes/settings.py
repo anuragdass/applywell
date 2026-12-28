@@ -29,6 +29,7 @@ from applywell.services.scan_permissions import (
     allow_scans,
     forbid_scans,
 )
+from applywell.services.time_in_words import wait_in_words
 from applywell.web.context import AppContext
 from applywell.web.cookies import alerts_browser
 from applywell.web.dependencies import Context, CurrentSession
@@ -45,7 +46,6 @@ from applywell.web.settings_page import (
     path_after,
     settings_page,
 )
-from applywell.web.waiting import wait_in_words
 
 PASSWORD_PATH: Final = f"{SETTINGS_PATH}/password"
 OTHER_SESSIONS_PATH: Final = f"{SETTINGS_PATH}/sign-out-elsewhere"
