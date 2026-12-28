@@ -41,6 +41,7 @@ finally:
     heavy = ("sqlalchemy", "applywell.worker.tasks", "applywell.worker.app")
     print([name for name in heavy if name in sys.modules])
 """
+LOG_SHOWN = 4000
 WORKER_ENVIRONMENT = {
     "APPLICATION_FORM_TIMEOUT_SECONDS": "1",
     "PUSH_TIMEOUT_SECONDS": "1",
@@ -59,6 +60,10 @@ class RedisClientInfo(BaseModel):
 
 
 REDIS_CLIENTS = TypeAdapter(list[RedisClientInfo])
+
+
+def end_of(log: Path) -> str:
+    return log.read_text()[-LOG_SHOWN:]
 
 
 @asynccontextmanager
@@ -85,6 +90,9 @@ async def celery_process(
             process.terminate()
         try:
             await asyncio.wait_for(process.wait(), 20)
+        except TimeoutError as error:
+            error.add_note(f"the worker did not stop:\n{end_of(log)}")
+            raise
         finally:
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(process.pid, signal.SIGKILL)
