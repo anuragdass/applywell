@@ -1,6 +1,5 @@
 """What code refuses in an answer of the model, before anything else is asked about it."""
 
-import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final
@@ -11,11 +10,9 @@ from applywell.schemas.form_draft import DraftedAnswer
 from applywell.services.application_answers.form_text import CHOOSING, lists_its_choices
 from applywell.services.application_answers.known_facts import KnownFact
 from applywell.services.application_answers.wording import plain_words
+from applywell.services.quoting.word_proof import adds_a_number_or_name
 
 _MOST_CHARACTERS: Final = {"short_text": 200, "long_text": 1500}
-_NUMBER: Final = re.compile(r"\d+(?:[.,]\d+)*")
-_SENTENCE_START: Final = re.compile(r"(?:^|[.!?:]\s+|\n\s*)[\"'(]*([^\W\d_]+)")
-_NAME: Final = re.compile(r"\w*[A-Z]\w*(?:[+#]+)?")
 _NO: Final = (["no"], ["not"], ["none"], ["never"])
 _FIRST_PERSON: Final = frozenset(("i", "im", "ive", "id", "ill"))
 
@@ -85,12 +82,4 @@ def _fits(text: str, question: Question) -> bool:
 def _is_proven_word_for_word(text: str, facts: Sequence[KnownFact]) -> bool:
     """Every number and every name in the answer stands in the facts it rests on."""
     source = " ".join(fact.whole_text for fact in facts)
-    if not set(_NUMBER.findall(text)) <= set(_NUMBER.findall(source)):
-        return False
-    written = set(plain_words(source).split())
-    starts = {match.start(1) for match in _SENTENCE_START.finditer(text)}
-    return all(
-        set(plain_words(name.group()).split()) <= written | _FIRST_PERSON
-        for name in _NAME.finditer(text)
-        if name.start() not in starts or name.group()[1:].casefold() != name.group()[1:]
-    )
+    return not adds_a_number_or_name(text, source, allowed=_FIRST_PERSON)
