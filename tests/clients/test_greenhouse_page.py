@@ -4,7 +4,8 @@ import pytest
 from playwright.async_api import BrowserContext, Page
 from pydantic import JsonValue
 
-from applywell.clients.greenhouse_page import FormNotThereError, GreenhousePage
+from applywell.clients.application_page import FormNotThereError
+from applywell.clients.greenhouse_page import GreenhousePage
 from applywell.schemas.application_forms import Choice
 from applywell.schemas.form_entries import (
     ChoiceEntry,
@@ -22,7 +23,8 @@ from applywell.schemas.form_entries import (
     TickEntry,
 )
 from applywell.schemas.resume_facts import PartialDate
-from tests.practice_form import PracticeForm
+from applywell.services.places import place_spellings
+from tests.practice_form import ACME, PracticeForm
 
 RESUME = b"%PDF-1.7 an invented resume"
 type Part = Mapping[str, JsonValue]
@@ -33,7 +35,7 @@ async def filled(
 ) -> tuple[EntryProblem, ...]:
     await (practice or PracticeForm(parts)).serve(page.context)
     form = GreenhousePage(page, step_seconds=2, load_seconds=5)
-    await form.open("acme", "42")
+    await form.open(ACME, "42")
     return await form.fill(entries)
 
 
@@ -93,7 +95,11 @@ async def test_text_is_written_once_the_page_takes_it(page: Page) -> None:
             "not_on_page",
         ),
         (text(required=False), PhoneEntry(question_id="phone", number="+91987"), "not_on_page"),
-        (text(required=False), PlaceEntry(question_id="location", place="Kolkata"), "not_on_page"),
+        (
+            text(required=False),
+            PlaceEntry(question_id="location", parts=place_spellings("Kolkata")),
+            "not_on_page",
+        ),
         (
             text(required=False),
             JobsEntry(
@@ -246,7 +252,12 @@ async def test_boxes_are_ticked_by_their_ids(page: Page) -> None:
 async def test_the_one_place_that_fits_is_chosen(page: Page, place: str, expected: str) -> None:
     asked: Part = {"kind": "place", "required": True}
 
-    assert await filled(page, [asked], PlaceEntry(question_id="location", place=place)) == ()
+    assert (
+        await filled(
+            page, [asked], PlaceEntry(question_id="location", parts=place_spellings(place))
+        )
+        == ()
+    )
     assert await shown(page, "candidate-location") == [expected]
 
 
@@ -269,7 +280,9 @@ async def test_a_place_that_is_not_certain_is_left_to_the_person(
 ) -> None:
     asked: Part = {"kind": "place", "required": True}
 
-    problems = await filled(page, [asked], PlaceEntry(question_id="location", place=place))
+    problems = await filled(
+        page, [asked], PlaceEntry(question_id="location", parts=place_spellings(place))
+    )
 
     assert problems == (
         EntryProblem(question_id="location", obstacle="not_offered", offered=offered),
@@ -452,4 +465,4 @@ async def test_a_page_without_a_form_is_no_application(page: Page) -> None:
     await without_form(page.context)
 
     with pytest.raises(FormNotThereError):
-        await GreenhousePage(page, step_seconds=2, load_seconds=5).open("acme", "42")
+        await GreenhousePage(page, step_seconds=2, load_seconds=5).open(ACME, "42")

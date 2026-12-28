@@ -9,6 +9,9 @@ from urllib.parse import parse_qs
 from playwright.async_api import BrowserContext, Route
 from pydantic import JsonValue
 
+from applywell.schemas.job_boards import JobBoardAddress
+
+ACME = JobBoardAddress(platform="greenhouse", name="acme")
 ADDRESS = "https://job-boards.greenhouse.io/embed/job_app?for=acme&token=42"
 SUBMIT_ADDRESS = "https://boards.greenhouse.io/embed/acme/jobs/42"
 CONFIRMATION_ADDRESS = "https://job-boards.greenhouse.io/embed/job_app/confirmation"
