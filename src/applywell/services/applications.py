@@ -73,6 +73,8 @@ class ApplicationView:
     sent_resume: str | None = field(default=None, repr=False)
     finished_by_hand: bool = False
     fitted: FittedResume | None = field(default=None, repr=False)
+    post_was_read: bool = False
+    """Whether it is known what the job asks for."""
     can_fit_the_resume: bool = False
     written_resume: ResumeDocument | None = field(default=None, repr=False)
     """The one that was sent, when it was written for this application."""
@@ -200,6 +202,7 @@ async def view_application(
     wanted = await applications.list_wanted(session, job.account_id, only=job.posting_id)
     if not wanted:
         raise ApplicationNotFoundError
+    post_was_read = bool(await read_requirements(session, [job.posting_id]))
     if sent := await submissions.find_what_was_sent(session, job):
         return ApplicationView(
             wanted[0],
@@ -207,9 +210,10 @@ async def view_application(
             sent_resume=sent.resume_name,
             finished_by_hand=sent.finished_by_hand,
             written_resume=sent.written_resume,
+            post_was_read=post_was_read,
         )
     if stored is None:
-        return ApplicationView(wanted[0], ())
+        return ApplicationView(wanted[0], (), post_was_read=post_was_read)
     asked = JobAsked.at(stored.company, stored.locations)
     facts = await list_confirmed_facts(session, job.account_id)
     return ApplicationView(
@@ -217,8 +221,8 @@ async def view_application(
         _views(stored.form, stored.settled, facts, asked),
         tuple(one.label for one in stored.form.unreadable if one.required is not False),
         fitted=stored.fitted,
-        can_fit_the_resume=_sends_the_resume(stored)
-        and bool(await read_requirements(session, [job.posting_id])),
+        post_was_read=post_was_read,
+        can_fit_the_resume=post_was_read and _sends_the_resume(stored),
     )
 
 
