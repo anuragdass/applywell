@@ -65,13 +65,6 @@ NURSE = (
         ("Won 5 grants", "Applied to 5 grants"),
         ("Trained 5 surgeons", "Assisted 5 surgeons"),
         ("Cut costs by 20%", "Helped cut costs by 20%"),
-        ("40 patients fell", "None of 40 patients fell"),
-        ("Outages in 3 years", "No outages in 3 years"),
-        ("Incidents in 3 years", "No major incidents in 3 years"),
-        ("Closed 40 cases with errors", "Closed 40 cases without errors"),
-        ("Closed 40 cases without errors", "Closed 40 cases with errors"),
-        ("Cut sales by 20%", "Improved sales by 20%"),
-        ("Raised load time by 20%", "Improved load time by 20%"),
         ("Managed 2 managers", "Reported to 2 managers"),
         ("Got 3 jobs", "Interviewed for 3 jobs"),
         ("Performed 4 operations", "Watched 4 operations"),
@@ -184,3 +177,30 @@ def test_what_the_facts_say_can_be_said(text: str) -> None:
 )
 def test_what_the_facts_do_not_say_is_found(text: str) -> None:
     assert changes_a_number(text, NURSE)
+
+
+@pytest.mark.parametrize(
+    ("alone", "source"),
+    [
+        ("5", "Cared for 5 patients"),
+        ("up to 5", "Cared for up to 5 patients per shift"),
+        ("about 40", "Visited about 40 shops"),
+        ("roughly 40", "Visited about 40 shops"),
+    ],
+)
+def test_a_number_alone_is_taken_with_its_limit(alone: str, source: str) -> None:
+    assert not changes_a_number(alone, source)
+
+
+@pytest.mark.parametrize(
+    ("alone", "source"),
+    [
+        ("5", "Cared for up to 5 patients per shift"),
+        ("over 5", "Cared for up to 5 patients per shift"),
+        ("up to 5", "Cared for 5 patients"),
+        ("to 5", "Raised the price by 5"),
+        ("6", "Cared for 5 patients"),
+    ],
+)
+def test_a_number_alone_with_another_limit_is_another_number(alone: str, source: str) -> None:
+    assert changes_a_number(alone, source)

@@ -114,6 +114,7 @@ async def test_what_the_job_asks_for_comes_first_and_nothing_is_lost(
         "Helped to move 12 services into Docker, leading teams",
         "Helped to move 12 services into containers with Docker, for a very happy company",
         "Moved 12 services into Docker containers",
+        "Helped to move 12 services into Docker containers without delay",
         CONTAINERS,
         "",
     ],
@@ -178,11 +179,14 @@ async def test_no_word_is_borrowed_from_the_job(
 async def test_a_rewording_is_written_as_the_point_was(
     settings: Settings, use_model: UseModel
 ) -> None:
-    use_model(drafted((2, f"{BETTER}\u2011hosts.")), reviewed(True))
+    joined = "Helped to move 12 services into Docker\u2011containers."
+    use_model(drafted((2, joined)), reviewed(True))
 
     fitted = await tailor("Engineer", ASKED, FACTS, settings=settings)
 
-    assert [one.text for one in fitted.rewordings] == [f"{BETTER}-hosts"]
+    assert [one.text for one in fitted.rewordings] == [
+        "Helped to move 12 services into Docker-containers"
+    ]
 
 
 async def test_a_point_reworded_twice_keeps_its_words(
