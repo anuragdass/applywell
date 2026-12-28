@@ -52,6 +52,8 @@ class ConnectedMailbox(MailboxModel):
     address: EmailAddress = Field(repr=False)
     server: MailServer
     connected_at: AwareDatetime
+    sends_automatically: bool = False
+    """Whether emails go out without the person having approved each."""
 
 
 GMAIL: Final = MailServer(host="smtp.gmail.com", port=465)

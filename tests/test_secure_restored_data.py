@@ -20,8 +20,9 @@ from applywell.secure_restored_data import secure
 from tests.conftest import add_account
 from tests.db.test_submissions import Ready, approve_as_shown, ready, records, send
 from tests.graphs.test_application import ai, board_id, job
+from tests.services.emailing import Mailing, mailing
 
-__all__ = ["ai", "board_id", "job", "ready"]
+__all__ = ["ai", "board_id", "job", "mailing", "ready"]
 
 HOUR = timedelta(hours=1)
 TOKEN_HASH = SecretBytes(b"t" * 32)
@@ -63,6 +64,21 @@ async def test_nothing_of_a_backup_is_sent_before_a_person_looks_again(
         autopilot = await read_autopilot(session, account_id)
     assert autopilot is not None
     assert not autopilot.turned_on
+
+
+async def test_no_email_of_a_backup_goes_out_before_a_person_looks_again(
+    settings: Settings, mailing: Mailing
+) -> None:
+    await mailing.write()
+    assert await mailing.approve()
+    await mailing.send_automatically()
+
+    await secure(settings)
+
+    assert await mailing.state() == ("to_check", None)
+    mailbox = (await mailing.view()).mailbox
+    assert mailbox
+    assert not mailbox.sends_automatically
 
 
 async def test_nobody_gets_in_by_what_had_ended_after_the_backup(

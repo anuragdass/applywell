@@ -51,6 +51,12 @@ from applywell.schemas.profile import (
     SKIPPABLE_KINDS,
     USER_ONLY_KINDS,
 )
+from applywell.schemas.recruiter_emails import (
+    EMAIL_PROBLEMS,
+    EMAIL_STATES,
+    LEFT_STATES,
+    WRITTEN_STATES,
+)
 from applywell.schemas.requirements import POSTING_READING_FAILURES
 from applywell.schemas.scans import RECIPIENT_MAX_LENGTH
 from applywell.schemas.skill_demand import PLANNED_NAME_MAX_LENGTH
@@ -856,7 +862,85 @@ class ConnectedMailboxRecord(Base):
     port: Mapped[int]
     sealed_password: Mapped[bytes] = mapped_column(LargeBinary)
     """Readable only with one of the encryption keys, and only for this account."""
+    sends_automatically: Mapped[bool] = mapped_column(server_default=false())
+    """Whether the person lets the agent approve the emails it writes from now on."""
     connected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class RecruiterEmailRecord(Base):
+    """One per account and job, so that nobody is written to twice about the same job."""
+
+    __tablename__ = "recruiter_emails"
+    __table_args__ = (
+        _known("state", EMAIL_STATES),
+        _known("problem", EMAIL_PROBLEMS),
+        CheckConstraint(
+            "(next_step_at IS NOT NULL) = (state IN ('preparing', 'approved'))",
+            name="due_for_a_step",
+        ),
+        CheckConstraint(
+            "leased_until IS NULL OR "
+            "(leased_until IS NOT DISTINCT FROM next_step_at AND unfinished_claims > 0)",
+            name="lease_of_a_claim",
+        ),
+        CheckConstraint("unfinished_claims >= 0", name="claims_counted"),
+        CheckConstraint("(subject IS NULL) = (body IS NULL)", name="text_whole"),
+        CheckConstraint(
+            or_(
+                column("state").not_in(WRITTEN_STATES),
+                column("contact").is_not(None) & column("body").is_not(None),
+            ),
+            name="written_to_somebody",
+        ),
+        CheckConstraint("(approved_key IS NOT NULL) = (state = 'approved')", name="approved_text"),
+        CheckConstraint(
+            or_(column("state").not_in(LEFT_STATES), column("begun_at").is_not(None)),
+            name="begun_before_it_left",
+        ),
+        CheckConstraint(
+            "(problem IS NOT NULL) = (state IN ('not_written', 'not_sent'))",
+            name="failed_for_a_reason",
+        ),
+        CheckConstraint("jsonb_typeof(contact) = 'object'", name="contact_object"),
+        Index(None, "next_step_at", postgresql_where=text("next_step_at IS NOT NULL")),
+        Index(None, "begun_at", postgresql_where=text("state = 'sending'")),
+    )
+
+    account_id: Mapped[UUID] = mapped_column(
+        ForeignKey(AccountRecord.id, ondelete="CASCADE"), primary_key=True
+    )
+    posting_id: Mapped[UUID] = mapped_column(
+        ForeignKey(JobPostingRecord.id), primary_key=True, index=True
+    )
+    state: Mapped[str] = mapped_column(String(16))
+    next_step_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    leased_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    unfinished_claims: Mapped[int] = mapped_column(server_default=text("0"))
+    contact: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
+    subject: Mapped[str | None] = mapped_column(Text)
+    body: Mapped[str | None] = mapped_column(Text)
+    by_agent: Mapped[bool] = mapped_column(server_default=false())
+    """Whether it was approved because the person lets the agent send by itself."""
+    approved_key: Mapped[str | None] = mapped_column(String(64))
+    """Of all that the approval was for. With another one it waits for the person again."""
+    problem: Mapped[str | None] = mapped_column(String(24))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    begun_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ContactLookupRecord(Base):
+    """What the lookup service said of an employer, so that it is not asked for every job."""
+
+    __tablename__ = "contact_lookups"
+    __table_args__ = (CheckConstraint("jsonb_typeof(contact) = 'object'", name="contact_object"),)
+
+    company_key: Mapped[str] = mapped_column(Text, primary_key=True)
+    contact: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
+    """None when it knows of nobody who hires there."""
+    looked_up_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
 
 
 class PushKeyRecord(Base):
