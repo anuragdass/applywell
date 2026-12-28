@@ -4,22 +4,30 @@ import httpx2
 
 from applywell.clients.greenhouse import GreenhouseClient
 from applywell.clients.job_feed import BoardUnavailableError, JobFeedError
+from applywell.clients.lever import LeverClient
 from applywell.config import Settings
 from applywell.db.application_forms import keep_form, record_form_failure
 from applywell.db.connection import Database
-from applywell.schemas.application_forms import FormClaim
+from applywell.schemas.application_forms import ApplicationForm, FormClaim
+from applywell.schemas.job_boards import JobBoardAddress
 from applywell.schemas.jobs import FeedFailure
 
 # A restart or deploy can interrupt one reading; a second in a row points at the form itself.
 _READINGS_BEFORE_GIVING_UP = 2
 
 
+async def read_form(
+    board: JobBoardAddress, job_id: str, *, http: httpx2.AsyncClient, settings: Settings
+) -> ApplicationForm:
+    client = LeverClient if board.platform == "lever" else GreenhouseClient
+    return await client(http, settings).read_application_form(board, job_id)
+
+
 async def read_claimed_form(
     claim: FormClaim, *, database: Database, http: httpx2.AsyncClient, settings: Settings
 ) -> None:
-    client = GreenhouseClient(http, settings)
     try:
-        form = await client.read_application_form(claim.board, claim.job_id)
+        form = await read_form(claim.board, claim.job_id, http=http, settings=settings)
     except JobFeedError as error:
         asked_to_wait = error.retry_after_seconds if isinstance(error, BoardUnavailableError) else 0
         wait = max(settings.application_form_retry_seconds, asked_to_wait or 0)

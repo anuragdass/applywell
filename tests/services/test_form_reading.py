@@ -34,6 +34,7 @@ from applywell.services.form_reading import (
 from tests.clients.test_greenhouse_form import application, field, question
 from tests.conftest import add_account, database_time
 from tests.db.test_connection import checked_out
+from tests.practice_lever import JOB_ID, application_page
 from tests.services.test_open_jobs import Job, add_board, add_job, decide
 
 type Respond = Callable[[httpx2.Request], httpx2.Response]
@@ -127,14 +128,38 @@ async def test_only_a_form_someone_wants_is_read(
     assert await due(database) == [posting_id]
 
 
-@pytest.mark.parametrize(("platform", "region"), [("ashby", None), ("lever", "global")])
-async def test_a_platform_that_does_not_publish_its_questions_is_left_out(
-    database: Database, wanted_id: UUID, platform: Platform, region: str | None
-) -> None:
+async def move_to(database: Database, platform: Platform, region: str | None = None) -> None:
     async with database.unit_of_work() as session:
         await session.execute(update(JobBoardRecord).values(platform=platform, region=region))
 
+
+async def test_a_platform_whose_forms_cannot_be_read_is_left_out(
+    database: Database, wanted_id: UUID
+) -> None:
+    await move_to(database, "ashby")
+
     assert await due(database) == []
+
+
+async def test_a_form_of_lever_is_read_from_its_page(
+    database: Database, settings: Settings, wanted_id: UUID
+) -> None:
+    await move_to(database, "lever", "eu")
+    async with database.unit_of_work() as session:
+        await session.execute(update(JobPostingRecord).values(external_id=JOB_ID))
+    requested: list[str] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requested.append(str(request.url))
+        return httpx2.Response(200, text=application_page())
+
+    assert await due(database) == [wanted_id]
+    await read(database, settings, await claim(database, wanted_id), handler)
+
+    form = await stored_form(database, wanted_id)
+    assert form is not None
+    assert (form.platform, form.job_id, len(form.questions)) == ("lever", JOB_ID, 6)
+    assert requested == [f"https://jobs.eu.lever.co/example-orchard/{JOB_ID}/apply"]
 
 
 async def test_nothing_is_read_for_a_paused_account_alone(

@@ -1,8 +1,9 @@
-from typing import Annotated, Literal, Self
+from typing import Annotated, Final, Literal, Self
 from uuid import UUID
 
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
+from applywell.schemas.job_boards import JobBoardAddress
 from applywell.schemas.jobs import (
     REJECTION_REASON_LENGTH,
     BoardName,
@@ -34,6 +35,9 @@ type SectionKind = Literal[
     "demographic",
     "consent",
 ]
+
+PLATFORMS_TO_APPLY_ON: Final[tuple[Platform, ...]] = ("greenhouse", "lever")
+"""Those whose forms can be read and filled in."""
 
 
 def _storable(text: str) -> str:
@@ -105,7 +109,7 @@ class ApplicationForm(FormModel):
 
 class FormClaim(FormModel):
     posting_id: UUID
-    board: BoardName
+    board: JobBoardAddress
     job_id: ExternalId
     leased_until: AwareDatetime
     attempt: int = Field(ge=1)

@@ -1,6 +1,7 @@
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from typing import Protocol
 from uuid import UUID, uuid4
 
 import httpx2
@@ -46,7 +47,7 @@ from tests.db.test_submissions import (
     to_send,
 )
 from tests.graphs.test_application import due, outcomes, prepare, state
-from tests.practice_form import Answer, PracticeForm
+from tests.practice_form import ACME, Answer, PracticeForm
 from tests.push_service import Browser as AlertedBrowser
 from tests.services.test_open_jobs import Job, add_board, add_job, decide
 
@@ -71,8 +72,12 @@ REFUSAL = Answer(422, {"code": "captcha-failed"})
 type Told = Callable[[], Awaitable[bool]]
 
 
+class Practice(Protocol):
+    async def serve(self, context: BrowserContext) -> None: ...
+
+
 class PracticeBrowser(BrowserSessions):
-    def __init__(self, settings: Settings, browser: Browser, practice: PracticeForm) -> None:
+    def __init__(self, settings: Settings, browser: Browser, practice: Practice) -> None:
         super().__init__(settings)
         self.browser = browser
         self._practice = practice
@@ -140,7 +145,7 @@ async def approved(database: Database, tools: SendingTools, account_id: UUID) ->
 async def prepared(database: Database, tools: SendingTools, account_id: UUID) -> WantedJob:
     board_id = await add_board(database, "acme", "Acme")
     posting_id = await add_job(database, board_id, "Gardener", Job(external_id="42"))
-    form = await GreenhouseClient(tools.http, tools.settings).read_application_form("acme", "42")
+    form = await GreenhouseClient(tools.http, tools.settings).read_application_form(ACME, "42")
     async with database.unit_of_work() as session:
         session.add(
             ApplicationFormRecord(

@@ -1,6 +1,6 @@
 """Answers that are copied from the account and the profile as they are."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Final
 from uuid import UUID
 
@@ -18,7 +18,7 @@ from applywell.schemas.profile import ConfirmedFact, FullName, Phone, Residence
 from applywell.schemas.resume_facts import LinkKind
 from applywell.services.application_answers.applicant import Applicant
 from applywell.services.application_answers.wording import plain_words
-from applywell.services.countries import country_names
+from applywell.services.places import place_words
 
 _NAMES_OF_LINKS: Final[Mapping[LinkKind, tuple[str, ...]]] = {
     "linkedin": ("linkedin",),
@@ -31,9 +31,7 @@ _LINK_LABELS: Final[Mapping[str, LinkKind]] = {
     for name in names
     for ending in ("", " profile", " url", " link", " profile url", " profile link")
 }
-_STANDARD_FIELDS: Final = frozenset(
-    ("first_name", "last_name", "preferred_name", "email", "phone", "location")
-)
+_LINKS_OF_LEVER: Final = "urls["
 _FIRST_AND_LAST: Final = 2
 
 
@@ -61,23 +59,27 @@ def takes_text_instead(question: Question) -> bool:
 
 def is_only_copied(question: Question) -> bool:
     """Whether the question asks for something the profile either states or does not."""
-    return question.id in _STANDARD_FIELDS or plain_words(question.label) in _LINK_LABELS
+    return (
+        question.id in _STANDARD_FIELDS
+        or question.id.startswith(_LINKS_OF_LEVER)
+        or plain_words(question.label) in _LINK_LABELS
+    )
 
 
 def _written(question: Question, applicant: Applicant) -> Answered | None:
-    match question.id:
-        case "email":
-            return _answered(question, TextAnswer(text=applicant.email), "account")
-        case "first_name":
-            return _part_of_name(question, applicant, 0)
-        case "last_name":
-            return _part_of_name(question, applicant, 1)
-        case "phone":
-            return _phone(question, applicant)
-        case "location":
-            return _residence(question, applicant)
-        case _:
-            return _link(question, applicant)
+    copy = _STANDARD_FIELDS.get(question.id, _link)
+    return copy(question, applicant)
+
+
+def _email(question: Question, applicant: Applicant) -> Answered | None:
+    return _answered(question, TextAnswer(text=applicant.email), "account")
+
+
+def _whole_name(question: Question, applicant: Applicant) -> Answered | None:
+    fact = applicant.single("full_name")
+    if fact is None or not isinstance(fact.value, FullName):
+        return None
+    return _from_fact(question, fact, fact.value.name)
 
 
 def _part_of_name(question: Question, applicant: Applicant, part: int) -> Answered | None:
@@ -91,6 +93,14 @@ def _part_of_name(question: Question, applicant: Applicant, part: int) -> Answer
     return _from_fact(question, fact, words[part])
 
 
+def _first_name(question: Question, applicant: Applicant) -> Answered | None:
+    return _part_of_name(question, applicant, 0)
+
+
+def _last_name(question: Question, applicant: Applicant) -> Answered | None:
+    return _part_of_name(question, applicant, 1)
+
+
 def _phone(question: Question, applicant: Applicant) -> Answered | None:
     fact = applicant.single("phone")
     if fact is None or not isinstance(fact.value, Phone):
@@ -102,7 +112,19 @@ def _residence(question: Question, applicant: Applicant) -> Answered | None:
     fact = applicant.single("residence")
     if fact is None or not isinstance(fact.value, Residence):
         return None
-    return _from_fact(question, fact, f"{fact.value.city}, {country_names()[fact.value.country]}")
+    return _from_fact(question, fact, place_words(fact.value))
+
+
+def _present_employer(question: Question, applicant: Applicant) -> Answered | None:
+    present = [
+        (fact, fact.value.employer)
+        for fact in applicant.facts
+        if isinstance(fact.value, Job) and fact.value.current and fact.value.employer
+    ]
+    if len(present) != 1:
+        return None
+    [(fact, employer)] = present
+    return _from_fact(question, fact, employer)
 
 
 def _link(question: Question, applicant: Applicant) -> Answered | None:
@@ -144,3 +166,20 @@ def _answered(
     question: Question, value: AnswerValue, origin: AnswerOrigin, fact_ids: tuple[UUID, ...] = ()
 ) -> Answered:
     return Answered(question_id=question.id, value=value, origin=origin, fact_ids=fact_ids)
+
+
+def _not_in_the_profile(_question: Question, _applicant: Applicant) -> None:
+    return None
+
+
+_STANDARD_FIELDS: Final[Mapping[str, Callable[[Question, Applicant], Answered | None]]] = {
+    "name": _whole_name,
+    "first_name": _first_name,
+    "last_name": _last_name,
+    "preferred_name": _not_in_the_profile,
+    "email": _email,
+    "phone": _phone,
+    "location": _residence,
+    "org": _present_employer,
+    "comments": _not_in_the_profile,
+}
