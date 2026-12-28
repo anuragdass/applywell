@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from functools import cache
 from types import MappingProxyType
+from typing import Final
 
 import pycountry
 from pydantic import BaseModel, ConfigDict
@@ -17,6 +18,14 @@ class _Region(BaseModel):
 
     code: str
     name: str
+
+
+# As forms and people write them. The ISO names hold none of these.
+_SHORT_NAMES: Final[Mapping[str, tuple[str, ...]]] = {
+    "AE": ("UAE",),
+    "GB": ("UK",),
+    "US": ("US", "America"),
+}
 
 
 def place_words(home: Residence) -> str:
@@ -60,6 +69,7 @@ def _names_of_countries() -> Mapping[str, tuple[str, ...]]:
                             one.common_name,
                             one.official_name,
                             one.alpha_3,
+                            *_SHORT_NAMES.get(one.alpha_2, ()),
                         ),
                     )
                 )

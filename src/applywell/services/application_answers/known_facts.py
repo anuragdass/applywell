@@ -23,7 +23,9 @@ from applywell.services.application_answers.wording import plain_words
 from applywell.services.places import place_spellings, place_words
 from applywell.services.time_worked import time_worked
 
-FOUND_HERE: Final = "This job was found on the careers page of the employer's own website."
+FOUND_HERE: Final = (
+    "This job was found on the company website, which is the employer's own careers page."
+)
 _MONTHS_IN_YEAR: Final = 12
 
 
@@ -76,6 +78,7 @@ def facts_about_work(
 def _most_telling_first(facts: Sequence[ConfirmedFact], today: date) -> Iterator[KnownFact]:
     yield KnownFact(FOUND_HERE)
     jobs = sorted(_held(facts, Job), key=lambda held: _latest_first(held[1]), reverse=True)
+    country = next((home.country for _, home in _held(facts, Residence)), None)
     for fact in facts:
         match fact.value:
             case Residence() as home:
@@ -83,7 +86,7 @@ def _most_telling_first(facts: Sequence[ConfirmedFact], today: date) -> Iterator
                     f"Lives in {place_words(home)}.", (fact.id,), settles=_lives_in(home)
                 )
             case JobPreferences() as wanted:
-                yield from _preferences(fact.id, wanted)
+                yield from _preferences(fact.id, wanted, country)
             case _:
                 pass
     yield from _time_worked(facts, today)
@@ -113,7 +116,7 @@ def _latest_first(job: Job) -> tuple[bool, int, int]:
     return (job.current, last.year if last else 0, (last.month or 0) if last else 0)
 
 
-def _preferences(fact_id: UUID, wanted: JobPreferences) -> Iterator[KnownFact]:
+def _preferences(fact_id: UUID, wanted: JobPreferences, country: str | None) -> Iterator[KnownFact]:
     yield KnownFact(f"Looks for work as: {', '.join(wanted.roles)}.", (fact_id,))
     names = {"remote": "remote", "hybrid": "partly in an office", "onsite": "fully on site"}
     places = ", ".join(names[one] for one in sorted(wanted.workplaces))
@@ -126,14 +129,14 @@ def _preferences(fact_id: UUID, wanted: JobPreferences) -> Iterator[KnownFact]:
     yield KnownFact(
         f"{moves} willing to move to another city for a job.",
         (fact_id,),
-        settles=WouldMove(wanted.open_to_relocation),
+        settles=WouldMove(wanted.open_to_relocation, country),
     )
 
 
 def _lives_in(home: Residence) -> LivesIn:
     spellings = place_spellings(place_words(home))
     names = {plain_words(name) for part in spellings for name in part}
-    return LivesIn(frozenset({*names, home.country.casefold()}))
+    return LivesIn(frozenset(names), home.country)
 
 
 def _time_worked(facts: Sequence[ConfirmedFact], today: date) -> Iterator[KnownFact]:

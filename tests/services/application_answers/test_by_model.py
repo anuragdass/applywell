@@ -12,6 +12,7 @@ from applywell.schemas.career import Job, Skill
 from applywell.schemas.profile import ConfirmedFact, JobPreferences, Residence
 from applywell.schemas.resume_facts import PartialDate
 from applywell.services.application_answers.by_model import answer_by_model
+from applywell.services.application_answers.known_facts import known_facts
 from tests.services.application_answers.asking import asked, fact
 from tests.services.resume_facts.fake_model import FakeModel, UseModel, reply
 
@@ -158,7 +159,8 @@ async def test_a_question_answered_twice_is_left_to_the_person(
     ("kind", "answer", "taken"),
     [
         ("single_choice", choice(2), ("id-1",)),
-        ("multiple_choice", choice(2, 1, 2), ("id-1", "id-0")),
+        ("multiple_choice", choice(2, 1, 2, facts=(LIVES, WORKED)), ("id-1", "id-0")),
+        ("multiple_choice", choice(2, 1), ()),
         ("single_choice", choice(1, 2), ()),
         ("single_choice", choice(3), ()),
         ("single_choice", choice(0), ()),
@@ -175,7 +177,8 @@ async def test_only_choices_that_are_offered_can_be_taken(
 ) -> None:
     model = use_model(drafted(answer), reviewed(True))
 
-    found = await ask(settings, choosing("Dallas", "Austin", kind=kind))
+    works = fact(Job(employer="Dallas Farm", title="Gardener"))
+    found = await ask(settings, choosing("Dallas", "Austin", kind=kind), facts=(HOME, works))
 
     assert [one.value for one in found.values()] == (
         [ChoiceAnswer(choice_ids=taken)] if taken else []
@@ -448,5 +451,128 @@ async def test_a_level_needs_a_fact_about_that_very_skill(
     known = fact(Skill(name=skill.format(level=level.lower())))
 
     found = await ask(settings, asked("What is your German level?"), facts=(known,))
+
+    assert bool(found) is passes
+
+
+async def takes(settings: Settings, question: str, offered: str, skill: str) -> bool:
+    asking = choosing(offered, "Other").model_copy(update={"label": question})
+    return bool(await ask(settings, asking, facts=(fact(Skill(name=skill)),)))
+
+
+@pytest.mark.parametrize(
+    ("question", "offered"),
+    [
+        ("How many years of Kubernetes experience do you have?", "3-5 years"),
+        ("Do you have 3-5 years with Kubernetes?", "3-5 years"),
+        ("What is your Kubernetes level?", "C1"),
+        ("What is your Kubernetes level?", "Native"),
+        ("Is your Kubernetes level native or fluent?", "Native"),
+        ("How familiar are you with Kubernetes?", "High"),
+        ("How familiar are you with Kubernetes?", "Very high"),
+    ],
+)
+async def test_a_choice_adds_no_length_or_level(
+    settings: Settings, use_model: UseModel, question: str, offered: str
+) -> None:
+    use_model(drafted(choice(1, facts=(2,))), reviewed(True))
+
+    assert not await takes(settings, question, offered, "Kubernetes")
+
+
+@pytest.mark.parametrize(
+    ("question", "offered", "skill"),
+    [
+        ("What is your German level?", "C1", "German (C1)"),
+        ("What is your German level?", "Native", "German, native"),
+        ("Which tools have you used?", "Kubernetes", "Kubernetes"),
+    ],
+)
+async def test_a_choice_in_the_words_of_the_facts_is_taken(
+    settings: Settings, use_model: UseModel, question: str, offered: str, skill: str
+) -> None:
+    use_model(drafted(choice(1, facts=(2,))), reviewed(True))
+
+    assert await takes(settings, question, offered, skill)
+
+
+DEVELOPER = fact(
+    Job(
+        title="Developer",
+        start=PartialDate(year=2016, month=1),
+        end=PartialDate(year=2026, month=2),
+        highlights=("Wrote Python for 4 teams", "Led 12 people", "Used Go for 3 years"),
+    )
+)
+
+
+def said_by(answer: str, *endings: str) -> AIMessage:
+    """The answer with the facts that end in these words."""
+    known = enumerate(known_facts((DEVELOPER,), today=TODAY, max_bytes=5000), 1)
+    cited = [number for number, one in known if one.whole_text.endswith(endings)]
+    assert len(cited) == len(endings)
+    return drafted(text(answer, *cited))
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        ("How many years of Python do you have?", said_by("4", "4 teams")),
+        ("How many years of Python do you have?", said_by("10", "4 teams", "jobs together.")),
+        ("How many years of relevant experience do you have?", said_by("10", "jobs together.")),
+        ("Rate your Python from 1 to 5", said_by("4", "4 teams")),
+        ("Do you have 5 years of Python experience?", said_by("Yes", "4 teams")),
+    ],
+)
+async def test_a_count_of_something_else_proves_nothing(
+    settings: Settings, use_model: UseModel, question: str, answer: AIMessage
+) -> None:
+    use_model(answer, reviewed(True))
+
+    assert await ask(settings, asked(question), facts=(DEVELOPER,)) == {}
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        ("How many years of experience do you have?", said_by("10", "jobs together.")),
+        ("How many years of Go experience do you have?", said_by("3", "3 years")),
+        ("Do you have 3 years of Go experience?", said_by("Yes", "3 years")),
+        ("How many people have you led?", said_by("12", "12 people")),
+    ],
+)
+async def test_a_count_in_a_fact_about_what_is_asked_is_given(
+    settings: Settings, use_model: UseModel, question: str, answer: AIMessage
+) -> None:
+    use_model(answer, reviewed(True))
+
+    assert list(await ask(settings, asked(question), facts=(DEVELOPER,))) == ["question_1"]
+
+
+@pytest.mark.parametrize("found_on", ["Company website", "Careers page", "Company careers page"])
+async def test_how_the_job_was_found_is_known(
+    settings: Settings, use_model: UseModel, found_on: str
+) -> None:
+    use_model(drafted(choice(1, facts=(FOUND,))), reviewed(True))
+    asking = choosing(found_on, "LinkedIn").model_copy(
+        update={"label": "How did you hear about this job?"}
+    )
+
+    assert list(await ask(settings, asking)) == ["question_1"]
+
+
+@pytest.mark.parametrize(
+    ("said", "passes"), [("Yes", True), ("Yes, at my own expense", False), ("No", False)]
+)
+async def test_a_settled_yes_gets_no_condition_of_its_own(
+    settings: Settings, use_model: UseModel, said: str, *, passes: bool
+) -> None:
+    use_model(drafted(choice(1, facts=(5,))), reviewed(True))
+    asking = choosing(said, "Maybe").model_copy(update={"label": "Are you willing to relocate?"})
+    wishes = JobPreferences(
+        roles=("Gardener",), workplaces=frozenset({"remote"}), open_to_relocation=True
+    )
+
+    found = await ask(settings, asking, facts=(HOME, fact(wishes)))
 
     assert bool(found) is passes

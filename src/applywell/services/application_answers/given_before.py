@@ -1,7 +1,6 @@
 """Answers of the person that count again where another form asks the very same."""
 
 import hashlib
-import re
 from collections.abc import Sequence
 from typing import Final
 
@@ -39,37 +38,26 @@ from applywell.services.application_answers.work_permission import (
 # A long text is written for the employer who asks.
 _WRITTEN_KINDS: Final = ("short_text", "number", "location")
 _CHOOSING_KINDS: Final = ("single_choice", "multiple_choice", "yes_no")
-# Forms ask these of everyone in the words of a law.
-_ABOUT_EVERY_APPLICANT: Final[frozenset[SectionKind]] = frozenset(("compliance", "demographic"))
+# Below such a question a form explains the law, which changes nothing about the answer.
+_EXPLAINED_BY_LAW: Final[frozenset[SectionKind]] = frozenset(("compliance", "demographic"))
 _DIFFERS_BY_COUNTRY: Final[frozenset[NotForTheModel]] = frozenset(("work_permission", "pay"))
-_POINTS_AT_THE_JOB: Final = re.compile(
-    r"\b(?:us|we|our|ours|this|these|that|here|job|jobs|role|roles|position|positions|opening"
-    r"|vacancy|office|offices|location|locations|company|organi[sz]ation|team|above|below"
-    r"|previous|relevant|onboarding|attendance|in person|on ?site|hybrid|relocat\w*|commut\w*"
-    r"|if (?:yes|no|so|not|other|applicable|you answered|you selected))\b"
-)
-
-_APPLYING: Final = re.compile(r"\bappl(?:y|ied|ying|ication)\b")
 
 
 def question_key(question: Question, job: JobAsked) -> str | None:
     """The same for the same question on every form. None when its answer is for one job only."""
     if question.kind not in (*_WRITTEN_KINDS, *_CHOOSING_KINDS):
         return None
-    topic = topic_for_the_person(question, job.company)
     asked = plain_words(f"{question.label} {question.description}")
-    if is_for_one_employer(question):
+    if is_for_one_employer(question) or names_company(asked, job.company):
         return None
-    if not (
-        asks_about_the_person(asked)
-        or asks_about_permission(asked)
-        or question.section in _ABOUT_EVERY_APPLICANT
-    ):
+    explained = question.section in _EXPLAINED_BY_LAW
+    itself = plain_words(question.label) if explained else asked
+    about_permission = asks_about_permission(itself)
+    if not (about_permission or asks_about_the_person(itself)):
         return None
-    if _points_at_the_job(asked, job.company):
-        return None
-    by_country = topic in _DIFFERS_BY_COUNTRY
-    if job.market is None if by_country else _APPLYING.search(asked):
+    topic = topic_for_the_person(question, job.company)
+    by_country = about_permission or topic in _DIFFERS_BY_COUNTRY
+    if by_country and job.market is None:
         return None
     market = job.market if by_country else None
     way = "written" if question.kind in _WRITTEN_KINDS else "chosen"
@@ -145,7 +133,3 @@ def _value_to_keep(question: Question, answer: PersonAnswer) -> GivenValue | Non
 def _names_the_employer(value: GivenValue, company: str | None) -> bool:
     written = value.text if isinstance(value, GivenText) else "\n".join(value.labels)
     return may_name_company(written, company)
-
-
-def _points_at_the_job(asked: str, company: str | None) -> bool:
-    return names_company(asked, company) or _POINTS_AT_THE_JOB.search(asked) is not None

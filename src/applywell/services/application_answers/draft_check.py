@@ -11,7 +11,7 @@ from applywell.schemas.application_forms import Choice, Question
 from applywell.schemas.form_draft import DraftedAnswer
 from applywell.services.application_answers.form_text import CHOOSING, lists_its_choices
 from applywell.services.application_answers.known_facts import KnownFact
-from applywell.services.application_answers.settled_questions import verdict_on
+from applywell.services.application_answers.settled_questions import Verdict, verdict_on
 from applywell.services.application_answers.wording import plain_words
 from applywell.services.quoting.word_proof import adds_a_number_or_name
 
@@ -26,27 +26,38 @@ _OPENING: Final = re.compile(
     r"\b(?:what|which|where|when|who|whom|whose|why|how|describe|tell|list|explain"
     r"|(?P<yes_or_no>(?:do|did|have|are|were|can|could|will|would|is|has) (?:you|your|there)))\b"
 )
-# "I would need training" says no without a word for it. So beside the words of the question and of
-# the facts, an answer to a question for a yes or a no may hold only these.
-_SAYS_YES: Final = frozenset(
+_SHORT_WORD: Final = 3
+_DIGIT: Final = re.compile(r"\d")
+# "I would need training" says no without a word for it, and "3-5 years" a length that nobody gave.
+# So beside the words of the question and of the facts, a short answer may hold only these.
+_ADDS_NOTHING: Final = frozenset(
     (
         *("yes", "i", "im", "ive", "my", "am", "was", "have", "had", "did", "do", "it", "there"),
         *("a", "an", "the", "and", "of", "to", "in", "on", "at", "for", "from", "with", "as"),
-        *("by", "since", "until", "where", "which", "that", "this", "also", "currently", "now"),
-        *("work", "worked", "working", "used", "experience"),
+        *("by", "since", "until", "where", "which", "that", "this", "these", "also", "currently"),
+        *("now", "work", "worked", "working", "used", "experience", "year", "is", "are"),
     )
+)
+_ASKS_HOW_MANY: Final = re.compile(r"\b(?:how many|years)\b")
+_SMALL_NUMBER: Final = re.compile(r"\d{1,2}")
+_SAYS_NOT_OF_WHAT: Final = (_ADDS_NOTHING - {"year"}).union(
+    ("how", "many", "what", "you", "your", "number", "total", "overall", "professional"),
+    ("full", "time", "least", "more", "than", "over", "or", "please", "enter"),
 )
 _FIRST_PERSON: Final = frozenset(("i", "im", "ive", "id", "ill"))
 
 
-_SAYS_NOTHING: Final = frozenset(("level", "levels", "skill", "skills", "what", "is", "your"))
+_SAYS_NOTHING: Final = frozenset(("level", "skill", "what", "your"))
 _LEVELS: Final = frozenset(
     (
-        *("advanced", "basic", "basics", "beginner", "competent", "conversational", "elementary"),
+        *("advanced", "basic", "beginner", "competent", "conversational", "elementary"),
         *("excellent", "expert", "extensive", "fair", "familiar", "fluent", "good", "intermediate"),
         *("knowledgeable", "limited", "little", "moderate", "novice", "poor", "proficient"),
         *("skilled", "solid", "some", "somewhat", "strong", "weak", "well"),
     )
+)
+_RATINGS: Final = frozenset(
+    ("average", "high", "low", "medium", "native", "professional", "very", *_LEVELS)
 )
 
 
@@ -95,15 +106,29 @@ def _written(
 
 
 def _is_unproven(answer: ProposedAnswer) -> bool:
+    verdict = _verdict(answer)
+    if verdict == "unknown" or (verdict is None and _says_a_no_of_its_own(answer)):
+        return True
     says_no = any(_NO.fullmatch(word) for word in plain_words(answer.words).split())
-    for fact in answer.facts:
-        if fact.settles and (verdict := verdict_on(answer.question, fact.settles)):
-            return verdict != "open" and says_no != (verdict == "no")
-    return (
-        _says_a_no_of_its_own(answer)
-        or _names_a_level_of_its_own(answer)
-        or (_asks_for_yes_or_no(answer.question) and _adds_a_word(answer))
+    if verdict in ("yes", "no") and says_no != (verdict == "no"):
+        return True
+    if _names_a_level_of_its_own(answer):
+        return True
+    return _is_short(answer.question) and (
+        _adds_a_word(answer, is_settled=verdict is not None)
+        or (verdict is None and _counts_something_else(answer))
     )
+
+
+def _verdict(answer: ProposedAnswer) -> Verdict | None:
+    settling = (fact.settles for fact in answer.facts if fact.settles)
+    verdicts = (verdict_on(answer.question, settles) for settles in settling)
+    return next((verdict for verdict in verdicts if verdict), None)
+
+
+def _is_short(question: Question) -> bool:
+    """Where the facts give the words. A longer text has to tell them as a person would."""
+    return question.kind != "long_text" or _asks_for_yes_or_no(question)
 
 
 def _says_a_no_of_its_own(answer: ProposedAnswer) -> bool:
@@ -113,14 +138,32 @@ def _says_a_no_of_its_own(answer: ProposedAnswer) -> bool:
 
 def _names_a_level_of_its_own(answer: ProposedAnswer) -> bool:
     """How good someone is has to stand in a fact about the very thing that is asked."""
-    asked = _words(answer.question.label) - _SAYS_YES - _LEVELS - _SAYS_NOTHING
+    asked = _words(answer.question.label) - _ADDS_NOTHING - _LEVELS - _SAYS_NOTHING
     about_it = (words for fact in answer.facts if (words := _words(fact.whole_text)) & asked)
-    return not _words(answer.words) & _LEVELS <= frozenset[str]().union(*about_it)
+    said = _words(answer.words)
+    levels = said if said <= _RATINGS else said & _LEVELS
+    return not levels <= frozenset[str]().union(*about_it)
 
 
-def _adds_a_word(answer: ProposedAnswer) -> bool:
-    known = (_words(answer.question.label), *(_words(fact.whole_text) for fact in answer.facts))
-    return not _words(answer.words) <= _SAYS_YES.union(*known)
+def _adds_a_word(answer: ProposedAnswer, *, is_settled: bool) -> bool:
+    """Such as a length, a level or a condition that no fact gives."""
+    asked = _words(answer.question.label)
+    if not is_settled:
+        asked = frozenset(one for one in asked - _RATINGS if not _DIGIT.search(one))
+    known = _ADDS_NOTHING.union(asked, *(_words(fact.whole_text) for fact in answer.facts))
+    added = _words(answer.words) - known
+    return any(not (is_settled and _NO.fullmatch(word)) for word in added)
+
+
+def _counts_something_else(answer: ProposedAnswer) -> bool:
+    """A length or a count has to stand in one fact about the very thing that is asked."""
+    asked = plain_words(answer.question.label)
+    said = _words(answer.words)
+    is_a_small_number = _SMALL_NUMBER.fullmatch(plain_words(answer.words)) is not None
+    if not (is_a_small_number or _ASKS_HOW_MANY.search(asked)):
+        return False
+    wanted = (_words(asked) - _SAYS_NOT_OF_WHAT).union(one for one in said if _DIGIT.search(one))
+    return not any(wanted <= _words(fact.whole_text) for fact in answer.facts)
 
 
 def _asks_for_yes_or_no(question: Question) -> bool:
@@ -129,7 +172,11 @@ def _asks_for_yes_or_no(question: Question) -> bool:
 
 
 def _words(text: str) -> frozenset[str]:
-    return frozenset(plain_words(text).split())
+    """In the singular, as far as a last letter tells."""
+    return frozenset(
+        word.removesuffix("s") if len(word) > _SHORT_WORD else word
+        for word in plain_words(text).split()
+    )
 
 
 def _pairs(text: str) -> Iterator[tuple[str, str]]:

@@ -1,32 +1,37 @@
 """Which questions ask for something that is true of the person whoever asks.
 
 Only these may be answered again from what was written for another employer. A question counts when
-every word of it is known, since "the product" or "a customer" is another one on every form.
+every word of it is known, since "the product" or "related experience" is another one on every form.
+So experience counts only with a skill that is known by name.
 """
 
 import re
+from functools import cache
 from typing import Final
+
+import pycountry
+from pydantic import BaseModel, ConfigDict
+
+from applywell.services.application_answers.wording import plain_words
+from applywell.services.skill_search import skill_spellings
 
 _OPENING: Final = (
     r"(?:(?:please )?(?:enter|provide|state|share|list|select|specify) (?:your )?"
     r"|(?:what is|whats|what are|which is) your |your )?"
 )
 _NOW: Final = r"(?:(?:current|present|most recent|latest) )?"
-_SOMETHING: Final = (
-    r"(?:(?!(?:the|our|ours|your|this|these|that|those|it|its|them|us|we|here|any|another|other"
-    r"|account|membership|similar|such|same|above|below|or|and|if)\b)\w+)"
-)
-_THING: Final = rf"{_SOMETHING}(?: {_SOMETHING}){{0,4}}"
 _NAMED: Final = "|".join(
     (
         r"(?:(?:preferred|legal|full|first|given|middle|last|family|chosen|maiden) )*name"
         r"(?: pronunciation)?",
         r"(?:phonetic|name) (?:spelling|pronunciation)",
-        rf"{_NOW}(?:job )?(?:title|employer|occupation|profession)",
+        rf"{_NOW}(?:employer|occupation|profession)",
+        r"(?:current|present|most recent|latest) (?:(?:job )?title|company|role|position)",
         r"(?:(?:home|current|residential|mailing) )?(?:zip|postal|post) ?code",
         r"(?:zip|postal|post) code",
-        r"(?:(?:home|current) )?(?:city|town|state|province|county|region|country|location"
+        r"(?:(?:home|current) )?(?:city|town|state|province|county|region|country"
         r"|time ?zone)(?: of residence)?",
+        r"(?:home|current) location",
         r"country of residence",
         r"(?:linkedin|github|gitlab|portfolio|personal|twitter|x|stack ?overflow|kaggle|behance"
         r"|dribbble|medium|google scholar)(?: (?:website|site|profile|account|page))?"
@@ -50,10 +55,11 @@ _PRIVATE: Final = "|".join(
         rf"{_OPENING}(?:gender(?: identity)?|sex|sexual orientation|race|ethnicity"
         r"|race (?:and|or) ethnicity|race ethnicity|ethnic (?:background|origin)|age|birthday"
         r"|date of birth|marital status|(?:protected )?veteran status|disability(?: status)?)",
-        r"are you hispanic(?: or)? latino|are you hispanic|are you transgender",
+        r"(?:are you )?hispanic(?:(?: or)? latino)?|are you transgender",
         r"are you a (?:protected |military |u ?s )*veteran",
         rf"(?:do you have|do you live with|are you) {_DISABILITY}",
-        r"are you (?:at least|over) (?:16|18|21)(?: years)?(?: of age| old)?(?: or older)?",
+        r"are you (?:(?:at least|over) )?(?:16|18|21)(?: years)?(?: of age| old)?"
+        r"(?: or (?:older|over))?",
         r"do you identify as (?:transgender|lgbtq?i?a?)",
         r"have you ever been convicted of a(?:ny)?"
         r" (?:crime|felony|misdemeanou?r|criminal offen[cs]e|felony or misdemeanou?r)",
@@ -76,34 +82,76 @@ _PERMISSION: Final = "|".join(
         r"(?:work |h ?1b )?(?:visa|work permit|green card)",
     )
 )
-_ASKED: Final = "|".join(
-    (
+_DEGREE: Final = (
+    r"(?:(?:bachelor|master|associate|doctoral|doctorate|phd|mba|jd|juris doctor(?: jd)?|law"
+    r"|nursing|college|university|high school)s?(?: s)?)"
+)
+_CREDENTIAL: Final = r"(?:pmp|cpa|cfa|cissp|cpr|cdl|rn|osha|scrum master|teaching|nursing|forklift)"
+# In plain words C, C++ and C# are one, so an answer about one would count for the others.
+_SYMBOL: Final = re.compile(r"[+#]|^.$")
+# As people call them, where the ISO name is another one.
+_MORE_LANGUAGES: Final = frozenset(
+    ("cantonese", "farsi", "greek", "khmer", "mandarin", "odia", "punjabi")
+)
+
+
+class _Language(BaseModel):
+    model_config = ConfigDict(from_attributes=True, frozen=True)
+
+    name: str
+    alpha_2: str | None = None
+
+
+def asks_about_the_person(asked: str) -> bool:
+    """Of a question in plain words."""
+    return _about_the_person().fullmatch(asked) is not None
+
+
+@cache
+def _about_the_person() -> re.Pattern[str]:
+    skill = f"(?:{_any_of(_skills())})"
+    skills = rf"{skill}(?: (?:and|or) {skill})?"
+    language = f"(?:{_any_of(_languages())})"
+    asked = (
         rf"{_OPENING}(?:{_NAMED})",
         *(_PRIVATE, _PAY, _PERMISSION),
+        rf"{_OPENING}(?:current )?notice period(?: in (?:days|weeks|months))?",
         r"(?:which|what) languages do you speak(?: fluently)?",
-        rf"(?:do|can) you speak(?: fluent)? {_THING}(?: fluently)?",
+        rf"(?:do|can) you speak(?: fluent)? {language}(?: fluently)?",
+        rf"are you (?:fluent|proficient) in {language}",
         r"where do you(?: currently)? live",
         r"what (?:city|state|country) do you(?: currently)? live in",
         r"where are you(?: currently)? (?:based|located)",
         r"do you (?:have|hold) an?(?: (?:valid|current|full|clean))*"
         r" (?:driving|drivers?|driver s) licen[cs]e",
-        rf"do you (?:have|hold) (?:an? )?{_THING}"
-        r" (?:degree|diploma|licen[cs]e|certificate|certification|qualification)",
-        rf"(?:how many )?(?:total )?years of(?: (?:work|professional))? experience"
-        rf"(?: do you have)?(?: (?:with|in|using) {_THING})?(?: do you have)?",
-        rf"how many years of {_THING} experience do you have",
-        rf"do you have(?: (?:professional|hands on|work))? experience (?:with|in|using) {_THING}",
-        rf"do you have(?: (?:at least|over|more than))? \d+(?: or more)? years of"
-        rf"(?: (?:work|professional))? experience(?: (?:with|in|using) {_THING})?",
+        rf"do you (?:have|hold) (?:an? )?{_DEGREE} (?:degree|diploma)",
+        rf"do you (?:have|hold) (?:an? )?(?:valid |current )?(?:{_CREDENTIAL}|{skill})"
+        r" (?:licen[cs]e|certificate|certification)",
+        r"(?:how many )?(?:total )?years of(?: (?:work|professional))? experience(?: do you have)?",
+        r"(?:how many )?years of(?: (?:work|professional))? experience"
+        rf"(?: do you have)? (?:with|in|using) {skills}(?: do you have)?",
+        rf"how many years of {skills} experience do you have",
+        rf"do you have(?: (?:professional|hands on|work))? experience (?:with|in|using) {skills}",
+        r"do you have(?: (?:at least|over|more than))? \d+(?: or more)? years of"
+        rf"(?: (?:work|professional))? experience(?: (?:with|in|using) {skills})?",
         r"are you(?: willing| able| open)*(?: to)? travel(?:ling)?(?: up to)?(?: \d+)?"
         r"(?: percent)?(?: of the time)?",
         r"are you (?:willing|able|open|available) to work(?: on)?"
         r" (?:nights|weekends|evenings|holidays|shifts|overtime|full time|part time)",
     )
-)
-_ABOUT_THE_PERSON: Final = re.compile(rf"(?:{_ASKED})")
+    return re.compile(f"(?:{'|'.join(asked)})")
 
 
-def asks_about_the_person(asked: str) -> bool:
-    """Of a question in plain words."""
-    return _ABOUT_THE_PERSON.fullmatch(asked) is not None
+def _any_of(names: frozenset[str]) -> str:
+    return "|".join(map(re.escape, sorted(names, key=len, reverse=True)))
+
+
+def _skills() -> frozenset[str]:
+    listed = skill_spellings()
+    spellings = (*listed.known, *(name for group in listed.group for name in group.spellings))
+    return frozenset(plain_words(name) for name in spellings if _SYMBOL.search(name) is None)
+
+
+def _languages() -> frozenset[str]:
+    every = map(_Language.model_validate, pycountry.languages)
+    return _MORE_LANGUAGES.union(plain_words(one.name) for one in every if one.alpha_2)

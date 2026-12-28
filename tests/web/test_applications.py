@@ -10,12 +10,12 @@ from applywell.db.models import JobBoardRecord, JobPostingRecord
 from applywell.schemas.application_answers import Answered, ChoiceAnswer, LeftEmpty, TextAnswer
 from applywell.schemas.application_forms import AnswerField, Choice, Question
 from applywell.schemas.applications import WantedJob
-from applywell.schemas.profile import FullName
+from applywell.schemas.profile import FullName, Residence
 from applywell.services.applications import list_answers_for_all_jobs, read_application
 from applywell.services.job_decisions import decide_on_job
 from applywell.services.profile import save_user_fact
 from applywell.web.application_form import AGREED, LEAVE_EMPTY, field_name
-from tests.graphs.test_application import EMAIL, HOME, LIVES, ai, ask_in_form, prepare
+from tests.graphs.test_application import EMAIL, HOME, LIVES, ai, ask_in_form, prepare, state
 from tests.services.application_answers.asking import asked
 from tests.services.application_answers.test_by_model import drafted, reviewed, text
 from tests.services.resume_facts.fake_model import UseModel
@@ -283,6 +283,7 @@ async def test_an_answer_counts_for_other_applications_only_while_that_is_ticked
 async def test_an_answer_of_the_ai_shows_what_it_rests_on_and_can_be_changed(
     app: RunningApp, database: Database, ai: Settings, job: WantedJob, use_model: UseModel
 ) -> None:
+    await state(Residence(city="Leeds", country="GB"), database, job)
     use_model(drafted(text("Leeds", LIVES)), reviewed(True))
     await ask(database, ai, job, HOME)
     async with app.signed_in_client() as (client, token):
