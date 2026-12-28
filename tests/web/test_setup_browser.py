@@ -96,6 +96,11 @@ async def test_a_new_person_sets_up_on_a_narrow_phone_and_finds_it_saved(app: Ru
         await chromium.close()
 
 
+async def type_and_move_on(page: Page, text: str) -> None:
+    await page.keyboard.type(text)
+    await page.keyboard.press("Tab")
+
+
 async def test_without_javascript_and_by_keyboard_mistakes_are_shown_and_corrected(
     app: RunningApp,
 ) -> None:
@@ -118,16 +123,14 @@ async def test_without_javascript_and_by_keyboard_mistakes_are_shown_and_correct
         await page.keyboard.press("Tab")
         await page.keyboard.press("Enter")
         await expect(page.get_by_label("Full name")).to_be_focused()
-        await page.keyboard.type("आशा शर्मा")
-        await page.keyboard.press("Tab")
-        await page.keyboard.type("India")
-        await page.keyboard.press("Tab")
+        await type_and_move_on(page, "आशा शर्मा")
+        await type_and_move_on(page, "India")
         await expect(page.get_by_label("Country code")).to_have_value("")
         await page.keyboard.press("Tab")
-        await page.keyboard.type("India")
-        await page.keyboard.press("Tab")
-        await page.keyboard.type("98765 43210")
-        await page.keyboard.press("Tab")
+        await expect(page.get_by_label("State or region")).to_be_focused()
+        await type_and_move_on(page, "महाराष्ट्र")
+        await type_and_move_on(page, "India")
+        await type_and_move_on(page, "98765 43210")
         await page.keyboard.press("Space")
         await page.keyboard.press("Tab")
         await page.keyboard.press("Tab")
