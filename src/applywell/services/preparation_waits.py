@@ -24,16 +24,10 @@ def may_ask_the_model(claim: ApplicationClaim, settings: Settings) -> bool:
 async def put_back_after(
     error: PreparationProblem, claim: ApplicationClaim, *, database: Database, settings: Settings
 ) -> None:
-    if _blames_the_application(error):
+    if blames_the_work(error):
         await put_back_broken(claim, database=database, settings=settings)
         return
-    stated = error.wait_seconds if isinstance(error, QuotaUsedUpError) else None
-    # A stated wait can be a few seconds, too short for the limit of a minute to refill.
-    delay = (
-        max(stated, settings.application_retry_seconds)
-        if stated
-        else settings.application_wait_seconds
-    )
+    delay = seconds_until_the_ai_serves(error, settings)
     async with database.unit_of_work() as session:
         await put_back_waiting_preparation(session, claim, delay)
 
@@ -41,14 +35,30 @@ async def put_back_after(
 async def put_back_broken(
     claim: ApplicationClaim, *, database: Database, settings: Settings
 ) -> None:
-    delay = settings.application_wait_seconds
+    delay: float = settings.application_wait_seconds
     if may_ask_the_model(claim, settings):
-        delay = min(delay, settings.application_retry_seconds * 2 ** (claim.attempt - 1))
+        delay = seconds_after_failure(claim.attempt, settings)
     async with database.unit_of_work() as session:
         await put_back_failed_preparation(session, claim, delay)
 
 
-def _blames_the_application(error: PreparationProblem) -> bool:
+def seconds_until_the_ai_serves(error: PreparationProblem, settings: Settings) -> float:
+    stated = error.wait_seconds if isinstance(error, QuotaUsedUpError) else None
+    # A stated wait can be a few seconds, too short for the limit of a minute to refill.
+    return (
+        max(stated, settings.application_retry_seconds)
+        if stated
+        else settings.application_wait_seconds
+    )
+
+
+def seconds_after_failure(attempt: int, settings: Settings) -> float:
+    doubled = settings.application_retry_seconds * 2 ** (attempt - 1)
+    return min(settings.application_wait_seconds, doubled)
+
+
+def blames_the_work(error: PreparationProblem) -> bool:
+    """False when it says something about the AI only, and another try costs nothing."""
     if isinstance(error, ModelProviderError):
         return error.blames_the_call
     return isinstance(error, InvalidModelAnswerError)

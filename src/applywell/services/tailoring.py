@@ -16,20 +16,15 @@ from applywell.chains.tailoring import review_rewordings_chain, tailor_resume_ch
 from applywell.config import Settings
 from applywell.schemas.career import HIGHLIGHT_MAX_LENGTH, Job, Skill
 from applywell.schemas.profile import ConfirmedFact
-from applywell.schemas.requirements import PostingRequirements, Requirement, Strength
+from applywell.schemas.requirements import PostingRequirements, Requirement
 from applywell.schemas.tailoring import Rewording, Tailoring
 from applywell.schemas.tailoring_draft import TailoringDraft
 from applywell.services.career_dates import latest_first
 from applywell.services.claimed_role import claims_a_larger_role
 from applywell.services.quoting.instructions import POSTING_ORDERS, find_orders
 from applywell.services.quoting.word_proof import adds_a_number_or_name, numbers_of, words_of
+from applywell.services.written_requirement import written_requirement
 
-_ASKED_AS: Final[dict[Strength, str]] = {
-    "must": "Required",
-    "unclear": "Asked for",
-    "nice": "Welcome",
-    "used": "Used in the job",
-}
 _MOST_GROWTH: Final = 1.3
 # "Mentored" and "mentoring" begin alike. A shorter word is too often one that means nothing alone.
 _STEM_LETTERS: Final = 5
@@ -46,14 +41,18 @@ async def tailor(
     settings: Settings,
 ) -> Tailoring:
     """Without points or requirements there is nothing to fit, and the model is not asked."""
-    wanted = [one for one in asked.requirements if not find_orders(_line(one), POSTING_ORDERS)]
+    wanted = [
+        one
+        for one in asked.requirements
+        if not find_orders(written_requirement(one), POSTING_ORDERS)
+    ]
     points = _points(facts, max_bytes=settings.application_facts_max_bytes)
     skills = [fact for fact in facts if isinstance(fact.value, Skill)]
     if not wanted or not (points or skills) or find_orders(title, POSTING_ORDERS):
         return Tailoring()
     draft = await tailor_resume_chain(settings).ainvoke(
         {
-            "job": "\n".join((f"Job title: {title}", *map(_line, wanted))),
+            "job": "\n".join((f"Job title: {title}", *map(written_requirement, wanted))),
             "points": _numbered([text for _, text in points]),
             "skills": _numbered([one.value.name for one in skills if isinstance(one.value, Skill)]),
             "nonce": secrets.token_hex(8),
@@ -78,14 +77,6 @@ def _points(facts: Sequence[ConfirmedFact], *, max_bytes: int) -> tuple[_Point, 
                 return tuple(chosen)
             chosen.append((fact.id, text))
     return tuple(chosen)
-
-
-def _line(requirement: Requirement) -> str:
-    names = " or ".join(
-        " ".join(filter(None, (one.name, f"({one.years:g} years)" if one.years else None)))
-        for one in requirement.any_of
-    )
-    return f"{_ASKED_AS[requirement.strength]}: {names}"
 
 
 def _numbered(texts: Sequence[str]) -> str:
