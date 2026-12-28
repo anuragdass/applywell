@@ -265,6 +265,13 @@ def unkept_sentence(unkept: Mapping[FactPart, int]) -> str | None:
     return f"{listed} could not be read. Compare with your resume."
 
 
+def unused_sentence(count: int) -> str | None:
+    if not count:
+        return None
+    counted = "1 line of your resume is" if count == 1 else f"{count} lines of your resume are"
+    return f"{counted} not used here."
+
+
 def _date_words(date: PartialDate) -> str:
     return f"{calendar.month_abbr[date.month]} {date.year}" if date.month else str(date.year)
 

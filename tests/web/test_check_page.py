@@ -13,7 +13,7 @@ from applywell.schemas.career import CAREER_KINDS, Skill
 from applywell.schemas.career_facts import CareerFacts
 from applywell.schemas.check_page import Said
 from applywell.schemas.profile import Fact, ProposedFact
-from applywell.schemas.resume_facts import CheckedResume, Doubt
+from applywell.schemas.resume_facts import CheckedResume, Doubt, UnusedLines
 from applywell.schemas.stored_resumes import ReadingFailure
 from applywell.services.career_facts import read_career_facts
 from applywell.services.profile import (
@@ -672,3 +672,34 @@ async def test_the_notice_goes_when_a_reading_ends_with_nothing_new(
     assert BEING_READ in during.text
     assert after.status_code == 200
     assert notices(after.text) == 0
+
+
+async def test_lines_of_the_resume_that_no_fact_uses_are_shown_as_text(
+    app: RunningApp, database: Database
+) -> None:
+    await app.complete_setup()
+    account_id = await account_of(app)
+    unused = (UnusedLines(heading=1, numbers=(2, 3)),)
+    text = "EXPERIENCE\nCook at <b>Blue Door</b>\n2015 - 2016"
+    resume = RESUME.model_copy(update={"unused_lines": unused})
+    await read(database, account_id, resume, text=text)
+
+    async with app.signed_in_client() as (client, _):
+        page = (await client.get(PATH)).text
+
+    assert "2 lines of your resume are not used here." in page
+    assert 'href="#unused"' in page
+    assert element(page, "unused").tag == "section"
+    assert "<bdi>EXPERIENCE</bdi>" in page
+    assert "Cook at &lt;b&gt;Blue Door&lt;/b&gt;" in page
+
+
+async def test_nothing_is_said_of_unused_lines_when_every_line_is_used(
+    app: RunningApp, database: Database
+) -> None:
+    await a_read_resume(app, database)
+
+    async with app.signed_in_client() as (client, _):
+        page = (await client.get(PATH)).text
+
+    assert "unused" not in page

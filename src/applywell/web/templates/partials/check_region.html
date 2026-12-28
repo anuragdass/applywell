@@ -47,4 +47,5 @@
     {% call ui.button_row() %}{{ ui.button(group.add_words, variant="secondary", href=check_path ~ "/add/" ~ group.kind, id="add-" ~ group.kind) }}{% endcall %}
   </section>
   {% endfor %}
+  {% if page.unused %}{{ facts.unused(page.unused) }}{% endif %}
 </div>

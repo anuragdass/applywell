@@ -844,8 +844,8 @@ def test_a_long_line_of_dates_is_not_read_again_for_every_entry(
 
     check(text, experience=experience, education=education)
 
-    # The line once as a whole, and for each entry only the words around its date.
-    a_check = 2 * len(text) + 2_500 * len(experience + education)
+    # The line twice as a whole, and for each entry only the words around its date.
+    a_check = 3 * len(text) + 2_500 * len(experience + education)
     assert len(text) <= sum(read) < a_check
 
 

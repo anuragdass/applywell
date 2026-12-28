@@ -18,7 +18,7 @@ from applywell.schemas.career import (
     Link,
     Skill,
 )
-from applywell.schemas.career_facts import CareerFacts
+from applywell.schemas.career_facts import CareerFacts, UnusedText
 from applywell.schemas.check_page import NO_RESUME, ShownState
 from applywell.schemas.profile import Fact
 from applywell.schemas.resume_facts import PartialDate
@@ -28,6 +28,7 @@ from applywell.web.check_wording import (
     LINK_KIND_WORDS,
     period_words,
     unkept_sentence,
+    unused_sentence,
 )
 
 
@@ -80,6 +81,8 @@ class CheckPage:
     seen: str
     state: ShownState
     unkept: str | None
+    unused: tuple[UnusedText, ...]
+    unused_words: str | None
 
     @property
     def items(self) -> tuple[Item, ...]:
@@ -163,6 +166,8 @@ def check_page(view: CareerFacts) -> CheckPage:
         seen=digest_of(every),
         state=view.resume.state if view.resume else NO_RESUME,
         unkept=unkept_sentence(view.unkept),
+        unused=view.unused,
+        unused_words=unused_sentence(sum(len(part.lines) for part in view.unused)),
     )
 
 

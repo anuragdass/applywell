@@ -3,8 +3,19 @@ from datetime import datetime, timedelta
 from uuid import UUID
 
 from pydantic import BaseModel, ValidationError
-from sqlalchemy import ColumnElement, DateTime, Interval, case, delete, exists, func, select, update
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import (
+    ColumnElement,
+    DateTime,
+    Interval,
+    case,
+    delete,
+    exists,
+    func,
+    literal,
+    select,
+    update,
+)
+from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.db.accounts import lock_account, require_account
@@ -14,9 +25,8 @@ from applywell.db.models import ResumeRecord
 from applywell.db.profile_facts import discard_unconfirmed_resume_facts, replace_resume_facts
 from applywell.schemas.events import ResumeChanged
 from applywell.schemas.profile import ProposedFact, SettledFact
-from applywell.schemas.resume_facts import DroppedFact
 from applywell.schemas.stored_resumes import (
-    DroppedFromReading,
+    LeftOutOfReading,
     NewResume,
     ReadAgainOutcome,
     ReadingWait,
@@ -128,14 +138,19 @@ async def load_resume_reading(session: AsyncSession, account_id: UUID) -> Resume
     return None if row is None else _stored(ResumeReading, row, account_id)
 
 
-async def load_dropped_facts(session: AsyncSession, account_id: UUID) -> tuple[DroppedFact, ...]:
+async def load_left_out(session: AsyncSession, account_id: UUID) -> LeftOutOfReading | None:
     result = await session.execute(
-        select(ResumeRecord.facts["dropped"].label("dropped")).where(
-            ResumeRecord.account_id == account_id, ResumeRecord.read_at.is_not(None)
-        )
+        select(
+            ResumeRecord.extracted_text.label("text"),
+            ResumeRecord.facts["dropped"].label("dropped"),
+            # A reading kept before unused lines were noted has none to show.
+            func.coalesce(ResumeRecord.facts["unused_lines"], literal([], JSONB)).label(
+                "unused_lines"
+            ),
+        ).where(ResumeRecord.account_id == account_id, ResumeRecord.read_at.is_not(None))
     )
     row = result.one_or_none()
-    return () if row is None else _stored(DroppedFromReading, row, account_id).dropped
+    return None if row is None else _stored(LeftOutOfReading, row, account_id)
 
 
 async def remove_resume(session: AsyncSession, account_id: UUID, resume_id: UUID) -> bool:

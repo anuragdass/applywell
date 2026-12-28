@@ -39,6 +39,7 @@ from applywell.services.resume_facts.headings import Section
 from applywell.services.resume_facts.names import NameChecker, ProvenItems
 from applywell.services.resume_facts.proof import Proof, unique
 from applywell.services.resume_facts.skill_lines import SkillLineFinder
+from applywell.services.resume_facts.unused_lines import find_unused_lines
 from applywell.services.resume_text.cleaning import comparable_link
 
 
@@ -124,7 +125,7 @@ class ResumeCheck:
             if section in headed and not kept:
                 self.proof.drop(part, DropReason.LIST_NOT_READ)
         achievements = self._achievements(certifications)
-        return CheckedResume(
+        checked = CheckedResume(
             full_name=self.full_name,
             email=self.email,
             phone=self.phone,
@@ -139,6 +140,8 @@ class ResumeCheck:
             instructions_found=self.proof.instructions_found,
             dropped=tuple(self.proof.dropped),
         )
+        unused = find_unused_lines(self.proof, checked, self.lines.subheadings)
+        return checked.model_copy(update={"unused_lines": unused})
 
     def _achievements(self, certifications: tuple[Fact, ...]) -> tuple[DoubtedFact, ...]:
         points = (

@@ -20,6 +20,7 @@ from applywell.web.check_wording import (
     said_sentence,
     summary_heading,
     unkept_sentence,
+    unused_sentence,
     waiting_sentence,
 )
 
@@ -43,7 +44,7 @@ def facts(**groups: tuple[Fact, ...]) -> CareerFacts:
     empty: dict[str, tuple[Fact, ...]] = dict.fromkeys(
         ("jobs", "education", "skills", "certifications", "languages", "achievements", "links"), ()
     )
-    return CareerFacts.model_validate(empty | groups | {"resume": None, "unkept": {}})
+    return CareerFacts.model_validate(empty | groups | {"resume": None, "unkept": {}, "unused": ()})
 
 
 def job(
@@ -220,3 +221,9 @@ def test_counts_are_said_in_words_that_agree() -> None:
     assert at_once == "7 confirmed. 2 still need a closer look."
     assert said_sentence(Said.CONFIRMED_AT_ONCE, confirmed=9) == "9 confirmed."
     assert said_sentence(Said.CONFIRMED_AT_ONCE) == "The clear ones are confirmed."
+
+
+def test_how_many_lines_are_not_used_is_said_in_words() -> None:
+    assert unused_sentence(0) is None
+    assert unused_sentence(1) == "1 line of your resume is not used here."
+    assert unused_sentence(12) == "12 lines of your resume are not used here."

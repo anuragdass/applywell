@@ -19,10 +19,11 @@ from applywell.schemas.career import (
     Link,
     Skill,
 )
-from applywell.schemas.career_facts import CareerCounts, CareerFacts
+from applywell.schemas.career_facts import CareerCounts, CareerFacts, UnusedText
 from applywell.schemas.events import ProfileChanged
 from applywell.schemas.profile import Fact
 from applywell.schemas.resume_facts import FactPart
+from applywell.schemas.stored_resumes import LeftOutOfReading
 
 # Far beyond what the longest resume that is read can list.
 CONFIRMED_AT_ONCE_MAX: Final = 2000
@@ -38,8 +39,8 @@ async def read_career_facts(account_id: UUID, *, database: Database) -> CareerFa
         await require_existing_account(session, account_id)
         facts = await profile_facts.list_facts_including_unconfirmed(session, account_id)
         resume = await resumes.find_resume_summary(session, account_id)
-        dropped = await resumes.load_dropped_facts(session, account_id)
-    unkept = Counter(drop.part for drop in dropped)
+        left_out = await resumes.load_left_out(session, account_id)
+    unkept = Counter(drop.part for drop in left_out.dropped) if left_out else Counter[FactPart]()
     return CareerFacts(
         jobs=_of(facts, Job),
         education=_of(facts, Education),
@@ -50,6 +51,7 @@ async def read_career_facts(account_id: UUID, *, database: Database) -> CareerFa
         links=_of(facts, Link),
         resume=resume,
         unkept={part: unkept[part] for part in FactPart if unkept[part]},
+        unused=_unused_text(left_out) if left_out else (),
     )
 
 
@@ -78,3 +80,14 @@ async def confirm_certain_facts(
 
 def _of(facts: Sequence[Fact], kind: type[CareerValue]) -> tuple[Fact, ...]:
     return tuple(fact for fact in facts if isinstance(fact.value, kind))
+
+
+def _unused_text(left_out: LeftOutOfReading) -> tuple[UnusedText, ...]:
+    lines = [" ".join(line.split()) for line in left_out.text.split("\n")]
+    return tuple(
+        UnusedText(
+            heading=lines[part.heading - 1] if part.heading else None,
+            lines=tuple(lines[number - 1] for number in part.numbers),
+        )
+        for part in left_out.unused_lines
+    )
