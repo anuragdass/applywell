@@ -1,6 +1,6 @@
 import re
 from base64 import urlsafe_b64decode, urlsafe_b64encode
-from typing import Annotated
+from typing import Annotated, Literal
 
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import (
@@ -95,6 +95,8 @@ class PushMessage(BaseModel):
 
     title: str = Field(min_length=1, max_length=TITLE_MAX_LENGTH)
     body: str = Field(min_length=1, max_length=BODY_MAX_LENGTH)
+    topic: Literal["test", "questions"]
+    """A newer alert on the same topic takes the place of one that is still shown."""
     path: str = Field(pattern=APP_PATH_PATTERN, max_length=ENDPOINT_MAX_LENGTH)
 
 

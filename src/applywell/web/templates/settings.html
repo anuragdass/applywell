@@ -16,7 +16,11 @@
   <p class="muted">{{ product_name }} runs on your computer, so alerts reach browsers on this computer only.</p>
   {% endif %}
   {% if not server_key %}
+  {% if local_mode %}
+  {{ ui.notice(product_name ~ " is still preparing alerts. Reload this page in a moment.", title="Alerts are not ready yet") }}
+  {% else %}
   {{ ui.notice("Whoever runs " ~ product_name ~ " has not set alerts up yet, so there is nothing to turn on.", title="Alerts are not available") }}
+  {% endif %}
   {% else %}
   <noscript>
     {{ ui.notice("Allow JavaScript for this page in your browser, then reload it.", tone="warning", title="Alerts need JavaScript") }}

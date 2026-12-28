@@ -99,7 +99,7 @@ def test_unusable_browser_keys_are_refused(name: str, value: str) -> None:
 )
 def test_a_message_only_opens_a_path_of_the_app(path: str) -> None:
     with pytest.raises(ValidationError):
-        PushMessage(title="t", body="b", path=path)
+        PushMessage(title="t", body="b", topic="test", path=path)
 
 
 def test_a_new_private_key_is_usable_and_new_each_time() -> None:

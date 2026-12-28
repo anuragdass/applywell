@@ -5,6 +5,7 @@ from pathlib import Path
 from celery import Celery
 
 from applywell.config import Settings
+from applywell.worker.alert_tasks import SWEEP_ALERTS_TASK
 from applywell.worker.application_tasks import PREPARE_APPLICATION_TASK, SWEEP_APPLICATIONS_TASK
 from applywell.worker.broker import broker_transport_options, broker_url
 from applywell.worker.comparison_tasks import SWEEP_COMPARISONS_TASK
@@ -46,6 +47,7 @@ def create_celery(settings: Settings) -> Celery:
             "applywell.worker.comparison_tasks",
             "applywell.worker.form_tasks",
             "applywell.worker.application_tasks",
+            "applywell.worker.alert_tasks",
         ],
         set_as_current=True,
     )
@@ -117,6 +119,7 @@ def create_celery(settings: Settings) -> Celery:
             "sweep-applications": periodic(
                 SWEEP_APPLICATIONS_TASK, settings.application_sweep_interval_seconds
             ),
+            "sweep-alerts": periodic(SWEEP_ALERTS_TASK, settings.alert_sweep_interval_seconds),
             "prune-events": periodic(PRUNE_EVENTS_TASK, settings.events_prune_interval_seconds),
             "prune-sessions": periodic(
                 PRUNE_SESSIONS_TASK, settings.sessions_prune_interval_seconds

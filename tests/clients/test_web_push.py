@@ -6,6 +6,7 @@ import httpx2
 import pytest
 
 from applywell.clients.web_push import (
+    SIGNATURE_SECONDS,
     PushError,
     PushGoneError,
     PushLaterError,
@@ -16,7 +17,9 @@ from applywell.clients.web_push import (
 from applywell.schemas.push import PushMessage, VapidKeys, new_vapid_private_key, vapid_keys
 from tests.push_service import ENDPOINT, Browser, PushService, signed_claims
 
-MESSAGE = PushMessage(title="A title", body="Words with an accent: café", path="/settings")
+MESSAGE = PushMessage(
+    title="A title", body="Words with an accent: café", topic="test", path="/settings"
+)
 
 
 @pytest.fixture
@@ -154,3 +157,30 @@ async def test_a_real_connection_sends_no_address_to_the_log(
         await send(transport, Browser(), keys)
 
     assert "secret-capability" not in caplog.text
+
+
+def authorization(service: PushService) -> list[str]:
+    return [request.headers["authorization"] for request in service.received]
+
+
+async def test_one_signature_is_used_for_an_hour_and_only_for_its_service(
+    keys: VapidKeys, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = 1_800_000_000.0
+    monkeypatch.setattr(time, "time", lambda: now)
+    service, sender = PushService(), PushSender(keys, "owner@example.com", timeout_seconds=5)
+    mozilla = Browser(endpoint="https://updates.push.services.mozilla.com/wpush/v2/one")
+
+    async def send_to(browser: Browser) -> None:
+        await send_push(service, browser.subscription, MESSAGE, sender, ttl_seconds=60)
+
+    await send_to(Browser())
+    await send_to(mozilla)
+    now += SIGNATURE_SECONDS - 1
+    await send_to(Browser())
+    now += 1
+    await send_to(Browser())
+
+    first, other, again, renewed = authorization(service)
+    assert first == again
+    assert len({first, other, renewed}) == 3

@@ -1,5 +1,6 @@
 import asyncio
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 from http import HTTPStatus
 
 import httpx2
@@ -10,6 +11,7 @@ from applywell.clients.retry_after import retry_after_seconds
 from applywell.schemas.push import PushMessage, PushSubscription, VapidKeys
 
 ACCEPTED = frozenset({HTTPStatus.OK, HTTPStatus.CREATED, HTTPStatus.ACCEPTED})
+SIGNATURE_SECONDS = 3600
 GONE = frozenset({HTTPStatus.NOT_FOUND, HTTPStatus.GONE})
 
 
@@ -32,10 +34,33 @@ class PushLaterError(PushError):
 
 
 @dataclass(frozen=True)
+class _Signature:
+    header: str = field(repr=False)
+    made_at: float
+
+
+class PushSignatures:
+    """One signature is used for an hour, since Apple refuses senders that sign more often."""
+
+    def __init__(self) -> None:
+        self._kept: dict[tuple[str, str, str], _Signature] = {}
+
+    def settled(self, service: tuple[str, str, str], new_header: str) -> str:
+        now = time.time()
+        self._kept = {
+            known: signature
+            for known, signature in self._kept.items()
+            if 0 <= now - signature.made_at < SIGNATURE_SECONDS
+        }
+        return self._kept.setdefault(service, _Signature(new_header, now)).header
+
+
+@dataclass(frozen=True)
 class PushSender:
     keys: VapidKeys
     contact_email: str
     timeout_seconds: float
+    signatures: PushSignatures = field(default_factory=PushSignatures)
 
 
 # A transport, not a client: a client logs the address it asks, which here is a secret.
@@ -56,10 +81,12 @@ async def send_push(
         ),
         subscriber=sender.contact_email,
     )
+    service = (httpx2.URL(subscription.endpoint).host, keys.server_key, sender.contact_email)
+    signed = sender.signatures.settled(service, built.headers["authorization"])
     request = httpx2.Request(
         "POST",
         subscription.endpoint,
-        headers=built.headers,
+        headers={**built.headers, "authorization": signed},
         content=built.encrypted,
         extensions={"timeout": httpx2.Timeout(sender.timeout_seconds).as_dict()},
     )
