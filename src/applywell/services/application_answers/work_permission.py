@@ -1,7 +1,7 @@
 """Answers a question about work permission from what the person stated for that country.
 
 A question counts only when every word of it is known. Any other wording may ask for something
-else ("a work permit", "in Canada", "without restriction"), so it goes to the person.
+else ("a work permit", "in Canada", "i.e. without sponsorship"), so it goes to the person.
 """
 
 import re
@@ -11,6 +11,7 @@ from functools import lru_cache
 from typing import Final, Self
 from uuid import UUID
 
+from applywell.schemas.application_forms import Question
 from applywell.schemas.profile import (
     ConfirmedFact,
     Market,
@@ -34,7 +35,6 @@ _OF_THE_JOB = (
     r"|the country where you are applying(?: to work)?"
     rf"|the (?:stated )?location of {_JOB})"
 )
-_EXAMPLES: Final = re.compile(r"\((?:e\.?g|i\.?e|for example)\b[^()]*\)", re.IGNORECASE)
 _AUTHORIZED = (
     r"(?:are you(?: currently| legally| lawfully)*"
     r" (?:authori[sz]ed|eligible|entitled|permitted|allowed) to(?: legally| lawfully)? work"
@@ -74,9 +74,12 @@ class _Stated:
 
 
 def find_permission(
-    label: str, job: JobAsked, facts: Mapping[str, ConfirmedFact]
+    question: Question, job: JobAsked, facts: Mapping[str, ConfirmedFact]
 ) -> Permission | None:
-    asked = plain_words(_EXAMPLES.sub(" ", label))
+    # A description can turn the question into a narrower one.
+    if plain_words(question.description):
+        return None
+    asked = plain_words(question.label)
     company = plain_words(job.company or "")
     if found := _questions(_AUTHORIZED, company).fullmatch(asked):
         return _may_work(found, _stated(found, job, facts))
