@@ -2,6 +2,7 @@ from typing import Final
 from uuid import UUID
 
 JOBS_PATH: Final = "/jobs"
+COMPANIES_PATH: Final = f"{JOBS_PATH}/companies"
 
 
 def job_path(job_id: UUID) -> str:

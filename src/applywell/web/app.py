@@ -33,6 +33,7 @@ from applywell.web.routes import (
     auth,
     autopilot,
     check,
+    companies,
     correct,
     events,
     gallery,
@@ -138,11 +139,12 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
     app.add_exception_handler(NoMarketsChosenError, jobs.handle_no_markets)
     app.add_exception_handler(TooManyPlansError, skills.handle_too_many_plans)
     app.mount("/static", StaticFiles(directory=STATIC_DIRECTORY), name="static")
-    # Before the pages of one fact, whose addresses would else take "add" for a fact's id.
+    # The pages with a word in their address stand before those that take any id in its place.
     for module in (
         auth,
         overview,
         profile,
+        companies,
         jobs,
         applications,
         sending,

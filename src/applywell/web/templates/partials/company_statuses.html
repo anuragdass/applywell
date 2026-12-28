@@ -1,0 +1,2 @@
+{% import "macros/companies.html" as companies %}
+{% for company in added %}{{ companies.status(company, out_of_band=true) }}{% endfor %}

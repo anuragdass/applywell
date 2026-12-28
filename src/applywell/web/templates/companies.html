@@ -1,0 +1,63 @@
+{% extends "app.html" %}
+{% import "macros/ui.html" as ui %}
+{% import "macros/forms.html" as forms %}
+{% import "macros/companies.html" as companies %}
+{% block title %}{% if errors %}Not added{% else %}Companies{% endif %}{% endblock %}
+{% block head %}
+{{ super() }}
+<script src="/static/js/fields.js" defer></script>
+{% endblock %}
+{% block heading %}
+<div class="page-heading">
+  <h1>Companies</h1>
+  <p class="page-heading__reason">{{ product_name }} looks for jobs at these companies. Add any other that you would like to work for.</p>
+</div>
+{% endblock %}
+{% block content %}
+<div class="stack" hx-ext="sse" sse-connect="/events" sse-close="session-expired">
+  <div hidden hx-get="{{ statuses_path }}" hx-trigger="sse:jobs, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body" hx-swap="none" hx-sync="this:replace"></div>
+  {% include "partials/connection_notice.html" %}
+  {% if errors %}{{ forms.error_summary(errors, "Add company", "Nothing has been added.") }}{% endif %}
+  {% if said %}{{ ui.notice(said, announce=true) }}{% endif %}
+  {% call forms.form("company-form", action, session_csrf_token, class="panel form", attributes={"novalidate": ""}) %}
+    {{ forms.text_field("link", "Link to its list of jobs", value=form.link, errors=errors.get("link", ()), hint="Open the jobs page of the company and copy its address. It has to be on greenhouse.io, ashbyhq.com or lever.co.", autocomplete="off") }}
+    {{ forms.name_field("company", "Name of the company", value=form.company, errors=errors.get("company", ()), autocomplete="off") }}
+    {% call ui.button_row() %}{{ ui.button("Add company", busy_label="Adding") }}{% endcall %}
+  {% endcall %}
+  <section aria-labelledby="added-heading">
+    <h2 class="section-title" id="added-heading">Added by you</h2>
+    {% if added %}
+    <ul class="facts" role="list">
+      {% for company in added %}
+      <li class="fact" id="{{ company.element_id }}">
+        <div class="fact__head"><h3 class="fact__title"><bdi>{{ company.name }}</bdi></h3></div>
+        {{ companies.status(company) }}
+        <div class="fact__tools">
+          {% call ui.disclosure("Remove", about=company.name) %}
+            {% call forms.form(company.element_id ~ "-remove", company.remove_path, session_csrf_token, class="fact__remove") %}
+              <p>{{ product_name }} stops reading the jobs of <bdi>{{ company.name }}</bdi>. Applications to it that are not sent yet cannot go on. You can add it again.</p>
+              {{ ui.button("Yes, remove it", variant="destructive", busy_label="Removing", about="for " ~ company.name) }}
+            {% endcall %}
+          {% endcall %}
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="muted">You have not added a company yet.</p>
+    {% endif %}
+  </section>
+  {% if from_the_start %}
+  <section aria-labelledby="start-heading">
+    <h2 class="section-title" id="start-heading">Watched from the start</h2>
+    <p class="muted">To leave one of these out, name it among the companies to avoid when you change which jobs you want.</p>
+    {% call ui.disclosure("Show all " ~ from_the_start|length, about="companies") %}
+    <ul class="fact__points">
+      {% for name in from_the_start %}<li><bdi>{{ name }}</bdi></li>{% endfor %}
+    </ul>
+    {% endcall %}
+  </section>
+  {% endif %}
+  <div>{{ ui.button("Back to jobs", variant="secondary", href=jobs_path) }}</div>
+</div>
+{% endblock %}

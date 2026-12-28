@@ -16,6 +16,7 @@ from applywell.schemas.resume_facts import PartialDate
 from applywell.services import open_jobs
 from applywell.services.posting_comparison import compare_read_postings
 from applywell.services.profile import add_facts, save_job_preferences, save_user_fact
+from applywell.web.job_paths import COMPANIES_PATH
 from applywell.web.journey import Journey
 from applywell.web.setup_steps import JOB_PREFERENCES
 from tests.services.requirement_fit.asking import Asks, was_read
@@ -72,7 +73,9 @@ def paths(page: str) -> list[str]:
     return [
         item.attributes["href"] or ""
         for item in elements(page)
-        if item.tag == "a" and (item.attributes.get("href") or "").startswith("/jobs")
+        if item.tag == "a"
+        and (item.attributes.get("href") or "").startswith("/jobs")
+        and item.attributes["href"] != COMPANIES_PATH
     ]
 
 
