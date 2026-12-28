@@ -94,6 +94,7 @@ services:
     extra_hosts:
       - "boards.greenhouse.io:127.0.0.1"
       - "job-boards.greenhouse.io:127.0.0.1"
+      - "jobs.lever.co:127.0.0.1"
       - "rebind.test:127.0.0.1"
     networks: !override
       browser:
@@ -154,7 +155,8 @@ services:
       - -c
       - >-
         PRACTICE_BROWSER=lightpanda pytest tests/clients/test_greenhouse_page.py
-        tests/clients/test_greenhouse_sending.py && pytest tests/browser_service
+        tests/clients/test_greenhouse_sending.py tests/clients/test_lever_page.py
+        && pytest tests/browser_service
     environment:
       BROWSER_SERVICE_TESTS: "true"
       DEBUG: "true"
