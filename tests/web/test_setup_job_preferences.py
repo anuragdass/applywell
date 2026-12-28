@@ -14,6 +14,7 @@ from applywell.services.profile import (
     should_ask_for_job_preferences,
     skip_questions,
 )
+from applywell.services.resumes import keep_resume
 from applywell.web.app import MAX_JOB_PREFERENCES_BYTES
 from applywell.web.job_preferences_form import NO_ROLE
 from applywell.web.routes import setup
@@ -42,6 +43,11 @@ async def reach(app: RunningApp, email: str = EMAIL) -> None:
     await app.skip_resume(email)
     account_id = await app.create_account(email)
     await skip_questions(account_id, {"work_eligibility_india"}, database=app.context.database)
+
+
+async def add_resume(app: RunningApp) -> None:
+    account_id = await app.create_account()
+    await keep_resume(account_id, "cv.pdf", b"%PDF-", database=app.context.database)
 
 
 async def saved(app: RunningApp, email: str = EMAIL) -> JobPreferences | None:
@@ -175,6 +181,7 @@ async def test_skipping_saves_nothing_is_remembered_and_leaves_a_way_back(
 ) -> None:
     async with app.signed_in_client() as (client, token):
         await reach(app)
+        await add_resume(app)
         before = (await client.get("/")).text
         response = await send(client, token, SKIP_PATH)
         overview = (await client.get("/")).text

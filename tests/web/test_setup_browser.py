@@ -155,7 +155,7 @@ async def test_without_javascript_and_by_keyboard_mistakes_are_shown_and_correct
         await page.keyboard.press("Enter")
 
         await skip_job_preferences(page, app)
-        await expect(page.get_by_role("heading", name="Overview")).to_be_visible()
+        await expect(page).to_have_url(f"{app.url}/")
         await chromium.close()
 
 

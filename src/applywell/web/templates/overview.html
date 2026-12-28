@@ -1,37 +1,30 @@
 {% extends "app.html" %}
-{% block title %}Overview{% endblock %}
-{% block heading %}<h1>Overview</h1>{% endblock %}
+{% block title %}Home{% endblock %}
+{% block head %}
+{{ super() }}
+<script src="/static/js/fields.js" defer></script>
+{% endblock %}
 {% block content %}
-<div class="stack" hx-ext="sse" sse-connect="/events" sse-close="session-expired">
-  {% include "partials/connection_notice.html" %}
-  {% if unfinished_path %}
-  <section class="panel stack" aria-labelledby="setup-heading">
-    <h2 id="setup-heading">Tell {{ product_name }} who you are</h2>
-    <p class="muted">It needs your name, where you live, your phone number and where to look before it can apply for jobs.</p>
-    {{ ui.button("Add your details", href=unfinished_path) }}
+<div class="home" hx-ext="sse" sse-connect="/events" sse-close="session-expired">
+  <section class="next" id="home-next" aria-labelledby="home-heading" hx-get="{{ next_path }}" hx-include="#home-headline" hx-trigger="sse:applications, sse:refresh, htmx:sseOpen from:body" hx-sync="this:replace" hx-disinherit="hx-sync">
+    {% include "partials/home_next.html" %}
   </section>
-  {% endif %}
-  <section class="panel" id="agent-status" aria-label="Agent status" aria-live="polite" data-redrawn-after-answers
-    hx-get="/agent/status" hx-sync="this:replace" hx-disinherit="hx-sync"
-    hx-trigger="sse:state, sse:worker, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body, redraw">
-    {% include "partials/agent_status.html" %}
-  </section>
-  {% if autopilot %}
-  <p class="muted">{{ autopilot.sentence }} {{ ui.link(autopilot.link, autopilot_path, icon_name="arrow-right") }}</p>
-  {% endif %}
-  <div id="overview-profile" hx-get="{{ profile_link_path }}" hx-trigger="sse:resume, sse:profile, sse:refresh, htmx:sseOpen from:body" hx-sync="this:replace" hx-disinherit="hx-sync">{% include "partials/overview_profile.html" %}</div>
-  {% if missing_resume_path %}
-  <p class="muted">{{ product_name }} does not have your resume yet. {{ ui.link("Add your resume", missing_resume_path, icon_name="arrow-right") }}</p>
-  {% endif %}
-  {% if skipped_places and not unfinished_path %}
-  <p class="muted">You skipped work permission for {{ skipped_places|join(" and ") }}. {{ ui.link("Answer now", skipped_path, icon_name="arrow-right") }}</p>
-  {% endif %}
-  {% if missing_preferences_path %}
-  <p class="muted">{{ product_name }} does not know which jobs to look for yet. {{ ui.link("Add your job preferences", missing_preferences_path, icon_name="arrow-right") }}</p>
-  {% endif %}
-  <section aria-labelledby="applications-heading">
-    <h2 class="section-title" id="applications-heading">Applications</h2>
-    <div class="panel" id="overview-applications" hx-get="{{ applications_path }}" hx-trigger="sse:applications, sse:refresh, htmx:sseOpen from:body" hx-sync="this:replace" hx-disinherit="hx-sync">{% include "partials/overview_applications.html" %}</div>
-  </section>
+  <div class="home__side">
+    {% include "partials/connection_notice.html" %}
+    {% if said %}{{ ui.notice(said, announce=true) }}{% endif %}
+    <div id="home-activity" hx-get="{{ activity_path }}" hx-trigger="sse:applications, sse:refresh, htmx:sseOpen from:body" hx-sync="this:replace" hx-disinherit="hx-sync">{% include "partials/home_activity.html" %}</div>
+    <section class="panel" id="agent-status" aria-label="Agent status" aria-live="polite" data-redrawn-after-answers
+      hx-get="/agent/status" hx-sync="this:replace" hx-disinherit="hx-sync"
+      hx-trigger="sse:state, sse:worker, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body, redraw">
+      {% include "partials/agent_status.html" %}
+    </section>
+    {% if autopilot %}
+    <p class="muted">{{ autopilot.sentence }} {{ ui.link(autopilot.link, autopilot_path, icon_name="arrow-right") }}</p>
+    {% endif %}
+    <div id="overview-profile" hx-get="{{ profile_link_path }}" hx-trigger="sse:resume, sse:profile, sse:refresh, htmx:sseOpen from:body" hx-sync="this:replace" hx-disinherit="hx-sync">{% include "partials/overview_profile.html" %}</div>
+    {% if skipped_places %}
+    <p class="muted">You skipped work permission for {{ skipped_places|join(" and ") }}. {{ ui.link("Answer now", skipped_path, icon_name="arrow-right") }}</p>
+    {% endif %}
+  </div>
 </div>
 {% endblock %}
