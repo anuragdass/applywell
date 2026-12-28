@@ -54,7 +54,7 @@ PAGE_OF = {
 
 @asynccontextmanager
 async def shown(page: Page) -> AsyncGenerator[LivePage]:
-    live = LivePage(page, picture_quality=60)
+    live = LivePage(page, picture_quality=60, sends_an_application=lambda _: False)
     async with live.shown():
         yield live
 

@@ -91,7 +91,11 @@ async def _hand_over(
         async with tools.database.unit_of_work() as session:
             return await reopen_sending(session, claim)
 
-    live = LivePage(filled.page, picture_quality=tools.settings.live_view_picture_quality)
+    live = LivePage(
+        filled.page,
+        picture_quality=tools.settings.live_view_picture_quality,
+        sends_an_application=filled.form.sends_an_application,
+    )
     closing = asyncio.get_running_loop().call_at(filled.must_end_at, audience.has_left.set)
     async with live.shown(), asyncio.TaskGroup() as group:
         following = [

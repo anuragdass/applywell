@@ -8,7 +8,7 @@ from typing import ClassVar, Final, Literal
 from urllib.parse import parse_qsl, urlsplit
 
 from playwright.async_api import Error as PlaywrightError
-from playwright.async_api import Locator, Page, Response, Route
+from playwright.async_api import Locator, Page, Request, Response, Route
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from pydantic import TypeAdapter
 
@@ -106,6 +106,9 @@ class ApplicationPage(ABC):
             if not isinstance(outcome, Stop):
                 return outcome
             refusal = outcome
+
+    def sends_an_application(self, request: Request) -> bool:
+        return self._traffic.sends_an_application(request)
 
     async def fields(self) -> tuple[PageField, ...]:
         return _FIELDS.validate_python(await self._page.evaluate(self._reads_fields))

@@ -2,10 +2,11 @@ import asyncio
 from collections.abc import Sequence
 
 import pytest
-from playwright.async_api import Page
+from playwright.async_api import Page, expect
 
 from applywell.clients.application_page import FormNotThereError
 from applywell.clients.lever_page import LeverPage
+from applywell.clients.live_page import LivePage
 from applywell.schemas.application_forms import Choice
 from applywell.schemas.form_entries import (
     ChoiceEntry,
@@ -36,6 +37,13 @@ from tests.practice_lever import (
     section,
 )
 
+_POSTS_ELSEWHERE = """() => {
+  const form = document.createElement("form");
+  form.method = "post";
+  form.action = "https://elsewhere.practice.test/";
+  document.body.append(form);
+  form.submit();
+}"""
 RESUME = b"%PDF-1.7 an invented resume"
 FILE = FileEntry(
     question_id="resume", name="asha.pdf", media_type="application/pdf", content=RESUME
@@ -420,3 +428,28 @@ async def test_the_person_can_send_it_themselves(page: Page) -> None:
 
     assert await following == "sent"
     assert (record.asked, len(practice.applications)) == (1, 1)
+
+
+@pytest.mark.parametrize("allows", [True, False])
+async def test_the_person_sends_it_from_the_live_view_once_and_goes_nowhere_else(
+    page: Page, *, allows: bool
+) -> None:
+    practice, record = PracticeLever(), Record(allows=allows)
+    form, _ = await filled(page, practice)
+    live = LivePage(page, picture_quality=60, sends_an_application=form.sends_an_application)
+
+    async def never() -> bool:
+        raise AssertionError
+
+    async with live.shown():
+        await page.evaluate("location.href = 'https://elsewhere.practice.test/'")
+        await page.evaluate(_POSTS_ELSEWHERE)
+        following = asyncio.create_task(
+            form.follow_the_person(record.begin, never, asyncio.Event())
+        )
+        await expect(page.locator("#application-form")).to_be_visible()
+        await page.locator("#btn-submit").dblclick(no_wait_after=True)
+        outcome = await following
+
+    assert outcome == ("sent" if allows else None)
+    assert (record.asked, len(practice.applications)) == (1, int(allows))
