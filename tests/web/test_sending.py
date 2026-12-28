@@ -86,11 +86,11 @@ def offered(page: str) -> list[str]:
 
 
 def seen(page: str) -> str:
-    [value] = [
+    [value] = {
         item.attributes["value"] or ""
         for item in elements(page)
         if item.attributes.get("name") == "seen"
-    ]
+    }
     return value
 
 

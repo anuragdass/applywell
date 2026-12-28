@@ -2,7 +2,10 @@
 {% import "macros/forms.html" as forms %}
 {% import "macros/questions.html" as questions %}
 <div class="stack" id="application-body">
-  <div class="check-news" id="application-news" role="status" hx-get="{{ news_path }}?seen={{ page.version }}{{ "&typing=true" if fields }}" hx-trigger="sse:applications, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body"></div>
+  <div id="application-shown" hidden>
+    {{ forms.hidden_field("seen", page.version) }}
+    {% if fields %}{{ forms.hidden_field("typing", "true") }}{% endif %}
+  </div>
   {% if said %}{{ ui.notice(said, announce=true) }}{% endif %}
   {% if errors %}{{ forms.error_summary(errors, "Save answers", "Nothing has been saved.") }}{% endif %}
   <section class="stack" aria-labelledby="standing-heading">

@@ -358,24 +358,31 @@ async def test_a_closed_job_keeps_its_answers_and_offers_no_change(
     assert change.headers["location"].endswith("?said=settled")
 
 
+def what_is_shown(page: str) -> dict[str, str]:
+    """What the page sends along when it asks for news."""
+    after = page[page.index('id="application-shown"') :]
+    fields = [item.attributes for item in elements(after[: after.index("</div>")])]
+    return {field["name"] or "": field["value"] or "" for field in fields if "name" in field}
+
+
 async def test_live_news_replaces_a_page_only_when_nothing_is_typed_on_it(
     app: RunningApp, database: Database, ai: Settings, job: WantedJob
 ) -> None:
     async with app.signed_in_client() as (client, _):
         page = (await client.get(path(job))).text
         news = element(page, "application-news").attributes["hx-get"] or ""
-        unchanged = await client.get(news)
+        unchanged = await client.get(news, params=what_is_shown(page))
         await ask(database, ai, job, PRONOUNS)
-        changed = await client.get(news)
-        typing = element(changed.text, "application-news").attributes["hx-get"] or ""
-        same = await client.get(typing)
+        changed = await client.get(news, params=what_is_shown(page))
+        typing = what_is_shown(changed.text)
+        same = await client.get(news, params=typing)
         await save_user_fact(job.account_id, FullName(name="Robin Example"), database=database)
         await ask(database, ai, await again(database, job), PRONOUNS, PAY)
-        told = await client.get(typing)
+        told = await client.get(news, params=typing)
 
     assert (unchanged.status_code, same.status_code) == (204, 204)
     assert changed.headers["hx-retarget"] == "#application-body"
-    assert "typing=true" in typing
+    assert typing["typing"] == "true"
     assert "hx-retarget" not in told.headers
     assert "This application has changed since you opened it." in told.text
 
