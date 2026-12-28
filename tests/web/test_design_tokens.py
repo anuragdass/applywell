@@ -25,7 +25,7 @@ REDUCED_MOTION = re.compile(
     re.MULTILINE,
 )
 FACE_DETAIL = re.compile(r"([\w-]+): ([^;]+);")
-FONT_ASCENT = 97
+FONT_ASCENT = 95
 FONT_DESCENT = 25
 
 
@@ -111,10 +111,10 @@ def test_the_fallback_fonts_are_fitted_to_the_product_font() -> None:
     families = {face["font-family"] for face in fallbacks}
 
     assert sorted((face["font-family"], face["font-weight"]) for face in fallbacks) == [
-        ('"Instrument Sans Arial"', "400 500"),
-        ('"Instrument Sans Arial"', "600 700"),
-        ('"Instrument Sans Roboto"', "400 500"),
-        ('"Instrument Sans Roboto"', "600 700"),
+        ('"Figtree Arial"', "400 500"),
+        ('"Figtree Arial"', "600 700"),
+        ('"Figtree Roboto"', "400 500"),
+        ('"Figtree Roboto"', "600 700"),
     ]
     assert families <= set(read_tokens()["font-sans"].split(", "))
     for face in fallbacks:

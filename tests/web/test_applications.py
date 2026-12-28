@@ -149,20 +149,6 @@ async def test_applications_are_grouped_and_what_waits_for_the_person_comes_firs
     assert "<html" not in again
 
 
-async def test_the_overview_counts_applications_and_leads_to_the_open_questions(
-    app: RunningApp, database: Database, ai: Settings, job: WantedJob
-) -> None:
-    async with app.signed_in_client() as (client, _):
-        before = (await client.get("/")).text
-        await ask(database, ai, job, PRONOUNS)
-        after = (await client.get("/overview/applications")).text
-
-    assert "Being prepared" in before
-    assert "needs your answers" not in before
-    assert "1 application needs your answers." in after
-    assert 'href="/applications"' in after
-
-
 async def test_a_job_whose_form_is_not_read_yet_asks_nothing(
     app: RunningApp, job: WantedJob
 ) -> None:

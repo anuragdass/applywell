@@ -1,27 +1,18 @@
-"""How the standings of applications are called, and what they ask of the person."""
+"""How the standings of applications are called."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Final
 
 from applywell import PRODUCT_NAME
-from applywell.schemas.applications import WantedApplication
-from applywell.services.application_standing import Standing, standing_of
+from applywell.services.application_standing import Standing
 
 
 @dataclass(frozen=True)
 class GroupWords:
     heading: str
     lead: str
-
-
-@dataclass(frozen=True)
-class Waiting:
-    """What the person is asked for next."""
-
-    sentence: str
-    button: str
 
 
 @dataclass(frozen=True)
@@ -64,34 +55,3 @@ GROUPS: Final[Mapping[Standing, GroupWords]] = {
     ),
     Standing.CLOSED: GroupWords("No longer open", "These jobs closed before you applied."),
 }
-_WAITING: Final[Mapping[Standing, tuple[str, str, str]]] = {
-    Standing.NEEDS_YOU: (
-        "1 application needs your answers.",
-        "applications need your answers.",
-        "Answer now",
-    ),
-    Standing.STOPPED: (
-        "1 application could not be sent.",
-        "applications could not be sent.",
-        "See what happened",
-    ),
-    Standing.UNCONFIRMED: (
-        "1 application may not have arrived.",
-        "applications may not have arrived.",
-        "Check now",
-    ),
-    Standing.READY: (
-        "1 application waits for your approval.",
-        "applications wait for your approval.",
-        "Read and approve",
-    ),
-}
-
-
-def waiting_for_the_person(applications: Sequence[WantedApplication]) -> Waiting | None:
-    """One thing at a time, in the order of the list."""
-    standings = [standing_of(one) for one in applications]
-    for standing, (one, many, button) in _WAITING.items():
-        if count := standings.count(standing):
-            return Waiting(one if count == 1 else f"{count} {many}", button)
-    return None

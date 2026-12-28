@@ -514,7 +514,7 @@ async def test_a_link_dragged_during_an_upload_does_not_cost_the_error(page: Pag
     await field(page).set_input_files(SMALL)
     async with page.expect_request("**/upload"):
         await send(page).click()
-    await page.get_by_role("link", name="Overview").hover()
+    await page.get_by_role("link", name="Home").hover()
     await page.mouse.down()
     await page.mouse.move(400, 300, steps=5)
     await page.mouse.up()
@@ -913,15 +913,14 @@ async def test_the_file_field_is_readable_on_every_ground(
     words: list[tuple[str, float]] = await page.evaluate(FILE_CONTRAST)
     edges: list[float] = await page.evaluate(FILE_EDGES)
 
-    assert len(words) > 200
-    assert len(edges) > 80
+    assert len(words) > 150
+    assert len(edges) > 40
     assert [item for item in words if item[1] < READABLE_TEXT] == []
     assert min(edges) >= VISIBLE_EDGE
 
 
-@pytest.mark.parametrize("ground", ["page", "on-attention"])
 async def test_the_gallery_shows_what_a_pointer_and_the_keyboard_do_to_the_box(
-    browser: BrowserContext, quiet_app: RunningApp, ground: str
+    browser: BrowserContext, quiet_app: RunningApp
 ) -> None:
     look = """box => [box, box.querySelector(".file__choose")].flatMap((item) => {
       const style = getComputedStyle(item);
@@ -932,7 +931,7 @@ async def test_the_gallery_shows_what_a_pointer_and_the_keyboard_do_to_the_box(
     await page.goto(f"{quiet_app.url}/gallery")
 
     def sample(name: str) -> Locator:
-        return page.locator(".file", has=page.locator(f"#light-{ground}-file-{name}"))
+        return page.locator(".file", has=page.locator(f"#light-page-file-{name}"))
 
     rest = await sample("empty").evaluate(look)
     await sample("empty").hover()
@@ -956,7 +955,7 @@ async def test_a_phone_gets_big_targets_and_no_word_about_dropping(quiet_app: Ru
               .map((item) => [item.offsetWidth, item.offsetHeight])"""
         )
 
-        assert len(sizes) > 100
+        assert len(sizes) > 60
         assert min(min(size) for size in sizes) >= 44
         await expect(page.locator(".file__tip >> visible=true")).to_have_count(0)
         await chromium.close()

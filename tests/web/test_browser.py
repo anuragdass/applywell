@@ -816,7 +816,7 @@ async def test_a_person_signs_up_signs_out_and_signs_in_again_without_errors(
     await page.get_by_role("button", name="Skip for now").press("Enter")
     await expect(page.get_by_role("heading", name="Job preferences")).to_be_visible()
     await page.get_by_role("button", name="Skip for now").press("Enter")
-    await expect(page.get_by_role("heading", name="Overview")).to_be_visible()
+    await expect(page).to_have_url(f"{quiet_app.url}/")
     for _ in range(3):
         await open_streams(quiet_app, 1)
         await page.get_by_role("button", name="Sign out").click()
@@ -824,7 +824,7 @@ async def test_a_person_signs_up_signs_out_and_signs_in_again_without_errors(
         await open_streams(quiet_app, 0)
         await fill_access_form(page)
         await page.get_by_role("button", name="Sign in").click()
-        await expect(page.get_by_role("heading", name="Overview")).to_be_visible()
+        await expect(page).to_have_url(f"{quiet_app.url}/")
 
     assert errors == []
 
@@ -836,7 +836,7 @@ async def test_a_second_person_joins_and_each_keeps_their_own_agent(
     await page.goto(f"{quiet_app.url}/")
     await fill_access_form(page)
     await page.get_by_role("button", name="Create account").click()
-    await page.get_by_role("link", name="Overview").click()
+    await page.get_by_role("link", name="Home").click()
     await page.get_by_role("button", name="Pause").click()
     await expect(page.get_by_role("button", name="Resume")).to_be_visible()
     await page.get_by_role("button", name="Sign out").click()
@@ -845,13 +845,13 @@ async def test_a_second_person_joins_and_each_keeps_their_own_agent(
     await page.get_by_label("Email address").fill("second@example.com")
     await password_field(page).fill(PASSWORD)
     await page.get_by_role("button", name="Create account").click()
-    await page.get_by_role("link", name="Overview").click()
+    await page.get_by_role("link", name="Home").click()
 
     await expect(page.get_by_role("button", name="Pause")).to_be_visible()
     await page.get_by_role("button", name="Sign out").click()
     await fill_access_form(page)
     await page.get_by_role("button", name="Sign in").click()
-    await page.get_by_role("link", name="Overview").click()
+    await page.get_by_role("link", name="Home").click()
     await expect(page.get_by_role("button", name="Resume")).to_be_visible()
 
 
@@ -1013,7 +1013,7 @@ async def test_the_form_works_again_after_a_failed_connection_and_back(
         await fill_access_form(page)
         await page.get_by_role("button", name="Sign in").click()
 
-        await expect(page.get_by_role("heading", name="Overview")).to_be_visible()
+        await expect(page).to_have_url(f"{url}/")
 
 
 # Each submit that is not blocked is counted, and the page stays.
@@ -1340,7 +1340,7 @@ async def test_pages_fit_their_screen_and_use_the_product_font(
               return [
                 document.documentElement.scrollWidth - innerWidth,
                 [...document.fonts].some(
-                  (font) => font.family.includes("Instrument Sans") && font.status === "loaded"
+                  (font) => font.family.includes("Figtree") && font.status === "loaded"
                 ),
               ];
             }"""
@@ -1473,7 +1473,7 @@ async def test_every_focus_ring_stands_out_and_keeps_off_the_words_beside_it(
 
     assert len(rings) > 40
     assert [ring for ring in rings if ring[1] < VISIBLE_EDGE] == []
-    assert reach == [1] * 6
+    assert reach == [1] * 4
 
 
 async def test_an_icon_only_button_has_a_name(
@@ -1488,7 +1488,7 @@ async def test_an_icon_only_button_has_a_name(
     assert names + busy_names == await page.locator(".button--icon").count() > 0
 
 
-@pytest.mark.parametrize("ground", ["page", "on-accent", "on-attention"])
+@pytest.mark.parametrize("ground", ["page", "on-accent"])
 async def test_an_unavailable_button_ignores_the_pointer(
     browser: BrowserContext, quiet_app: RunningApp, ground: str
 ) -> None:
@@ -1558,7 +1558,7 @@ LOOK = """item => {
 }"""
 
 
-@pytest.mark.parametrize("ground", ["page", "on-accent", "on-attention"])
+@pytest.mark.parametrize("ground", ["page", "on-accent"])
 async def test_the_gallery_shows_the_states_a_pointer_and_the_keyboard_cause(
     browser: BrowserContext, quiet_app: RunningApp, ground: str
 ) -> None:

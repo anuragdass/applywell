@@ -108,6 +108,7 @@ async def test_the_page_lists_the_open_jobs_and_claims_nothing_more(
         "h2",
         "h3",
         "h3",
+        "h2",
     ]
 
 

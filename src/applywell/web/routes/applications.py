@@ -1,6 +1,6 @@
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from typing import Annotated, Final
+from typing import Annotated, Final, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -39,6 +39,9 @@ from applywell.web.email_list_view import waiting_emails
 from applywell.web.routes.jobs import RequestedJob
 from applywell.web.templating import templates
 
+type Back = Literal["home"] | None
+"""The page the question was answered on, when it is not the application's own."""
+HOME_PATH: Final = "/"
 LIST_PATH: Final = f"{APPLICATIONS_PATH}/list"
 CHANGE_PATH: Final = f"{APPLICATION_PATH}/change"
 NEWS_PATH: Final = f"{APPLICATION_PATH}/news"
@@ -75,8 +78,8 @@ def page_of(view: ApplicationView, context: AppContext) -> ApplicationPage:
     return application_page(view, change_path, surroundings_of(context))
 
 
-def said_at(job_id: UUID, said: str) -> Response:
-    path = APPLICATION_PATH.format(job_id=job_id)
+def said_at(job_id: UUID, said: str, back: Back = None) -> Response:
+    path = HOME_PATH if back == "home" else APPLICATION_PATH.format(job_id=job_id)
     return RedirectResponse(f"{path}?said={said}", status_code=303)
 
 
@@ -127,7 +130,9 @@ def change_response(request: Request, page: ApplicationPage, entered: QuestionFi
     )
 
 
-async def keep_answers(job: WantedJob, submitted: Submitted, context: AppContext) -> Response:
+async def keep_answers(
+    job: WantedJob, submitted: Submitted, context: AppContext, back: Back = None
+) -> Response:
     try:
         await answer_questions(
             job,
@@ -137,8 +142,8 @@ async def keep_answers(job: WantedJob, submitted: Submitted, context: AppContext
             company_limit=context.settings.company_limit,
         )
     except ApplicationSentError:
-        return said_at(job.posting_id, "settled")
-    return said_at(job.posting_id, "saved")
+        return said_at(job.posting_id, "settled", back)
+    return said_at(job.posting_id, "saved", back)
 
 
 async def list_fields(user: CurrentSession, context: AppContext) -> dict[str, object]:
@@ -205,7 +210,11 @@ async def show_application_news(
 
 @router.post(APPLICATION_PATH)
 async def save_answers(
-    request: Request, context: Context, user: CurrentSession, job_id: RequestedJob
+    request: Request,
+    context: Context,
+    user: CurrentSession,
+    job_id: RequestedJob,
+    back: Back = None,
 ) -> Response:
     view = await read_application(user.account.id, job_id, database=context.database)
     page = page_of(view, context)
@@ -215,14 +224,14 @@ async def save_answers(
         if isinstance(one.outcome, ForThePerson) and can_be_entered(one.question)
     ]
     if not page.fields:
-        return said_at(job_id, "settled")
+        return said_at(job_id, "settled", back)
     submitted = read_submitted(asked, await request.form(), all_at_once=True)
     if submitted.errors:
         return application_response(request, page, fields=submitted.fields)
     if not submitted.answers:
-        return said_at(job_id, "nothing")
+        return said_at(job_id, "nothing", back)
     job = WantedJob(account_id=user.account.id, posting_id=job_id)
-    return await keep_answers(job, submitted, context)
+    return await keep_answers(job, submitted, context, back)
 
 
 @router.get(CHANGE_PATH)

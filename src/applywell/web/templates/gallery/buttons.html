@@ -7,7 +7,7 @@
 {% for theme, theme_name in (("light", "Light"), ("dark", "Dark")) %}
 <div class="theme theme--{{ theme }}">
   <h3>{{ theme_name }}</h3>
-  {% for ground, ground_name in (("page", "On the page"), ("on-accent", "On cobalt"), ("on-attention", "On yellow")) %}
+  {% for ground, ground_name in (("page", "On the page"), ("on-accent", "On petrol")) %}
   <div class="button-ground button-ground--{{ ground }}{% if ground != "page" %} {{ ground }}{% endif %}">
     <h4>{{ ground_name }}</h4>
     {% for variant, name, label, busy_label, icon_name, icon_only in (

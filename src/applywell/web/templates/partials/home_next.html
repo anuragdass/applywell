@@ -1,0 +1,27 @@
+{% import "macros/ui.html" as ui %}
+{% import "macros/forms.html" as forms %}
+{% import "macros/questions.html" as questions %}
+{% set thing = part.thing %}
+<div class="next__headline" id="home-headline" aria-live="polite">{% include "partials/home_headline.html" %}</div>
+<div class="next__card stack">
+  {% if thing %}
+  <div>
+    {% if thing.about %}<p class="fact__line"><bdi>{{ thing.about }}</bdi></p>{% endif %}
+    {% if not thing.field %}<h2><bdi>{{ thing.title }}</bdi></h2>{% endif %}
+    {% if thing.lead %}<p class="muted">{{ thing.lead }}</p>{% endif %}
+  </div>
+  {% if thing.field %}
+  {% call forms.form("next-form", thing.path ~ "?back=home", session_csrf_token, class="stack", attributes={"novalidate": ""}) %}
+    {{ questions.question(thing.field) }}
+    {{ ui.button("Save and go on", busy_label="Saving") }}
+  {% endcall %}
+  <p>{{ ui.link("See the whole application", thing.path, icon_name="arrow-right") }}</p>
+  {% else %}
+  {{ ui.button(thing.button, href=thing.path) }}
+  {% endif %}
+  {% else %}
+  <h2>All caught up</h2>
+  <p class="muted">{{ product_name }} asks here when something is missing, or when an application is ready to be sent.</p>
+  {{ ui.button("Look at jobs", variant="secondary", href="/jobs") }}
+  {% endif %}
+</div>

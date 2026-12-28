@@ -1,14 +1,15 @@
-from typing import Final
+from typing import Annotated, Final
 from uuid import UUID
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
+from pydantic import BaseModel
 from starlette.responses import RedirectResponse, Response
 
 from applywell.db.agent_state import get_agent_state, set_paused
 from applywell.db.connection import Database
 from applywell.schemas.accounts import LiveSession
 from applywell.schemas.agent import AgentState
-from applywell.services.applications import list_applications
+from applywell.services.applications import list_applications, read_application
 from applywell.services.autopilot import read_autopilot_state
 from applywell.services.career_facts import count_facts
 from applywell.services.profile import (
@@ -17,16 +18,23 @@ from applywell.services.profile import (
 )
 from applywell.services.recruiter_emails import list_emails
 from applywell.services.resumes import find_resume
-from applywell.services.waiting_alerts import EMAILS_PATH
 from applywell.web import check_wording
-from applywell.web.application_standing import waiting_for_the_person
-from applywell.web.application_view import grouped
 from applywell.web.autopilot_words import summary_of
 from applywell.web.context import AppContext
 from applywell.web.dependencies import Context, CurrentSession, DatabaseSession
-from applywell.web.email_list_view import waiting_emails
+from applywell.web.home_view import (
+    STEPS,
+    NextPart,
+    NextThing,
+    activity,
+    details_first,
+    first_waiting,
+    next_part,
+    preferences_missing,
+    resume_missing,
+)
 from applywell.web.journey import Journey
-from applywell.web.routes.applications import surroundings_of
+from applywell.web.routes.applications import SAID, page_of, surroundings_of
 from applywell.web.routes.check import profile_link
 from applywell.web.settings_page import AUTOPILOT_PATH
 from applywell.web.setup_steps import (
@@ -39,7 +47,8 @@ from applywell.web.templating import templates
 from applywell.web.work_eligibility_form import MARKET_NAMES_IN_A_SENTENCE
 
 PROFILE_LINK_PATH: Final = "/overview/profile"
-APPLICATIONS_SUMMARY_PATH: Final = "/overview/applications"
+NEXT_PATH: Final = "/overview/next"
+ACTIVITY_PATH: Final = "/overview/activity"
 
 router = APIRouter()
 
@@ -52,34 +61,56 @@ def agent_status_fragment(request: Request, context: AppContext, agent: AgentSta
     )
 
 
-@router.get("/")
-async def show_overview(request: Request, context: Context, user: CurrentSession) -> Response:
-    basics_done = await BASICS.is_complete(user.account.id, context.database)
-    questions = await read_work_eligibility_questions(user.account.id, database=context.database)
-    resume = await find_resume(user.account.id, database=context.database)
-    preferences = await read_job_preferences(user.account.id, database=context.database)
-    autopilot = await read_autopilot_state(
-        user.account.id, database=context.database, settings=context.settings
+class NextQuery(BaseModel):
+    seen: str
+    thing: str
+
+
+async def missing_setup(account_id: UUID, database: Database) -> list[NextThing]:
+    if not await BASICS.is_complete(account_id, database):
+        return [details_first(Journey.SETUP.path_of(BASICS))]
+    resume = await find_resume(account_id, database=database)
+    preferences = await read_job_preferences(account_id, database=database)
+    return [
+        *([] if resume else [resume_missing(Journey.PROFILE.path_of(RESUME))]),
+        *([] if preferences else [preferences_missing(Journey.PROFILE.path_of(JOB_PREFERENCES))]),
+    ]
+
+
+async def read_next_part(account_id: UUID, context: AppContext) -> NextPart:
+    database = context.database
+    setup = await missing_setup(account_id, database)
+    applications = await list_applications(account_id, database=database)
+    emails = await list_emails(account_id, database=database)
+    first = first_waiting(applications)
+    asked = (
+        page_of(await read_application(account_id, first.posting_id, database=database), context)
+        if first
+        else None
     )
-    async with context.database.unit_of_work() as session:
-        agent = await get_agent_state(session, user.account.id)
+    return next_part(setup, applications, emails.emails, asked)
+
+
+@router.get("/")
+async def show_overview(
+    request: Request, context: Context, user: CurrentSession, said: str | None = None
+) -> Response:
+    account_id, database = user.account.id, context.database
+    questions = await read_work_eligibility_questions(account_id, database=database)
+    autopilot = await read_autopilot_state(account_id, database=database, settings=context.settings)
+    async with database.unit_of_work() as session:
+        agent = await get_agent_state(session, account_id)
     return templates.TemplateResponse(
         request,
         "overview.html",
         {
             "agent": agent,
             "worker": context.presence.status,
-            "unfinished_path": None if basics_done else Journey.SETUP.path_of(BASICS),
-            "missing_resume_path": (
-                Journey.PROFILE.path_of(RESUME) if basics_done and resume is None else None
-            ),
-            "missing_preferences_path": (
-                Journey.PROFILE.path_of(JOB_PREFERENCES)
-                if basics_done and preferences is None
-                else None
-            ),
-            **await profile_fields(user.account.id, context.database),
-            **await application_fields(user.account.id, context),
+            "part": await read_next_part(account_id, context),
+            "next_path": NEXT_PATH,
+            "said": SAID.get(said) if said else None,
+            **await profile_fields(account_id, database),
+            **await activity_fields(account_id, context),
             "autopilot": summary_of(autopilot) if autopilot.can_be_set_up else None,
             "autopilot_path": AUTOPILOT_PATH,
             "skipped_path": Journey.PROFILE.path_of(WORK_ELIGIBILITY),
@@ -90,6 +121,24 @@ async def show_overview(request: Request, context: Context, user: CurrentSession
             ],
         },
     )
+
+
+@router.get(NEXT_PATH)
+async def show_next_part(
+    request: Request, context: Context, user: CurrentSession, shown: Annotated[NextQuery, Query()]
+) -> Response:
+    """Leaves a question alone that the person may be answering, unless it is not asked any more."""
+    part = await read_next_part(user.account.id, context)
+    if part.version == shown.seen:
+        return Response(status_code=204)
+    if part.thing_version == shown.thing:
+        return templates.TemplateResponse(
+            request,
+            "partials/home_headline.html",
+            {"part": part},
+            headers={"HX-Retarget": "#home-headline"},
+        )
+    return templates.TemplateResponse(request, "partials/home_next.html", {"part": part})
 
 
 async def profile_fields(account_id: UUID, database: Database) -> dict[str, object]:
@@ -109,24 +158,19 @@ async def show_profile_link(request: Request, context: Context, user: CurrentSes
     return templates.TemplateResponse(request, "partials/overview_profile.html", fields)
 
 
-async def application_fields(account_id: UUID, context: AppContext) -> dict[str, object]:
+async def activity_fields(account_id: UUID, context: AppContext) -> dict[str, object]:
     applications = await list_applications(account_id, database=context.database)
-    emails = await list_emails(account_id, database=context.database)
     return {
-        "emails_waiting": waiting_emails(emails.emails),
-        "emails_path": EMAILS_PATH,
-        "application_groups": grouped(applications, surroundings_of(context)),
-        "applications_waiting": waiting_for_the_person(applications),
-        "applications_path": APPLICATIONS_SUMMARY_PATH,
+        "activity": activity(applications, surroundings_of(context)),
+        "activity_path": ACTIVITY_PATH,
+        "steps": STEPS,
     }
 
 
-@router.get(APPLICATIONS_SUMMARY_PATH)
-async def show_applications_summary(
-    request: Request, context: Context, user: CurrentSession
-) -> Response:
-    fields = await application_fields(user.account.id, context)
-    return templates.TemplateResponse(request, "partials/overview_applications.html", fields)
+@router.get(ACTIVITY_PATH)
+async def show_activity(request: Request, context: Context, user: CurrentSession) -> Response:
+    fields = await activity_fields(user.account.id, context)
+    return templates.TemplateResponse(request, "partials/home_activity.html", fields)
 
 
 @router.get("/agent/status")

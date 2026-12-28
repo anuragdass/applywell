@@ -37,7 +37,7 @@ async def test_first_run_shows_an_honest_empty_state(app: RunningApp, database: 
 
     assert "Checking" in starting
     assert "Running" in running
-    assert "Nothing has been applied for yet" in running
+    assert "Tell Applywell who you are" in running
     assert 'aria-current="page"' in running
 
 

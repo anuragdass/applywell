@@ -37,6 +37,7 @@ from tests.web.test_applications import (
     save,
     want,
 )
+from tests.web.test_home import headline
 
 __all__ = ["ai", "job"]
 
@@ -347,27 +348,26 @@ async def test_a_job_whose_form_cannot_be_read_can_be_applied_for_by_hand(
     assert "Sent" in headings(after)
 
 
-async def test_the_overview_leads_to_the_most_pressing_thing_first(
+async def test_home_leads_to_the_most_pressing_thing_first(
     app: RunningApp, database: Database, ai: Settings, ready_job: WantedJob, bring: Bring
 ) -> None:
     async with app.signed_in_client() as (client, _):
-        ready = (await client.get("/overview/applications")).text
+        ready = headline((await client.get("/")).text)
         await bring("unconfirmed")
         other = await want(app, database, "Baker")
         await ask(database, ai, other, EMAIL)
-        unconfirmed = (await client.get("/overview/applications")).text
+        unconfirmed = headline((await client.get("/")).text)
         async with database.unit_of_work() as session:
             await session.execute(
                 update(SubmissionRecord).values(
                     state="stopped", stop=Stop(reason="captcha").model_dump(mode="json")
                 )
             )
-        stopped = (await client.get("/overview/applications")).text
+        stopped = headline((await client.get("/")).text)
 
-    assert "1 application waits for your approval." in ready
-    assert "1 application may not have arrived." in unconfirmed
-    assert "waits for your approval." not in unconfirmed
-    assert "1 application could not be sent." in stopped
+    assert ready.startswith("One application to approve")
+    assert unconfirmed.startswith("One application to check")
+    assert stopped.startswith("One application to look at")
 
 
 @pytest.mark.parametrize("action", ["approve", "by_hand", "withdraw"])

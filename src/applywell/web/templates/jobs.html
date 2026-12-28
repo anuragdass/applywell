@@ -28,13 +28,10 @@
   </p>
   {% if page.view != "all" and unknown_cities_words %}<p class="muted">Your cities are not used, because {{ product_name }} does not know {{ unknown_cities_words }}. Check the spelling, or name the nearest large city.</p>{% endif %}
   {% if unread_words %}<p class="muted">{{ unread_words }}</p>{% endif %}
-  <p class="muted">{{ ui.link("See or add companies", companies_path, icon_name="arrow-right") }}</p>
-  {% if page.view == "matching" and list.total %}<p class="muted">{{ ui.link("See which skills these jobs ask for", skills_path, icon_name="arrow-right") }}</p>{% endif %}
   {% if page.view != "matching" or list.total or page.left_out %}
   {% call ui.button_row() %}
     {% if page.view == "matching" %}
     {% if page.left_out %}{{ ui.button("Show jobs left out", variant="secondary", href=unfit_path) }}{% endif %}
-    {% if list.total %}{{ ui.button("Show all open jobs in my countries", variant="secondary", href=all_jobs_path) }}{% endif %}
     {% elif page.preferences_saved or page.by_skills %}
     {{ ui.button("Show only jobs that fit me", variant="secondary", href=matching_path) }}
     {% endif %}
@@ -65,4 +62,14 @@
 {% else %}
 {{ jobs.job_list(list, session_csrf_token) }}
 {% endif %}
+<section aria-labelledby="more-heading">
+  <h2 class="section-title" id="more-heading">Find more jobs</h2>
+  <ul>
+    <li>{{ ui.link("See or add companies", companies_path, icon_name="arrow-right") }}</li>
+    {% if page.view == "matching" and list.total %}
+    <li>{{ ui.link("Show all open jobs in my countries", all_jobs_path, icon_name="arrow-right") }}</li>
+    <li>{{ ui.link("See which skills these jobs ask for", skills_path, icon_name="arrow-right") }}</li>
+    {% endif %}
+  </ul>
+</section>
 {% endblock %}

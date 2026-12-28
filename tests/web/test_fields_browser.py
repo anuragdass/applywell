@@ -87,9 +87,8 @@ async def test_fields_are_big_enough_to_touch_and_do_not_make_a_phone_zoom(
     assert min(sizes) >= 16
 
 
-@pytest.mark.parametrize("ground", ["page", "on-attention"])
 async def test_the_gallery_shows_the_field_states_a_pointer_and_the_keyboard_cause(
-    browser: BrowserContext, quiet_app: RunningApp, ground: str
+    browser: BrowserContext, quiet_app: RunningApp
 ) -> None:
     page = await browser.new_page()
     await page.emulate_media(reduced_motion="reduce")
@@ -100,14 +99,14 @@ async def test_the_gallery_shows_the_field_states_a_pointer_and_the_keyboard_cau
         ("list-long", "list-hover", "list-focus"),
         ("visa", "place-hover", "places-focus"),
     ):
-        control = page.locator(f"#light-{ground}-{real}")
+        control = page.locator(f"#light-page-{real}")
         rest = await control.evaluate(FRAME)
         await control.hover()
-        shown = await page.locator(f"#light-{ground}-{hovered}").evaluate(FRAME)
+        shown = await page.locator(f"#light-page-{hovered}").evaluate(FRAME)
         assert await control.evaluate(FRAME) == shown != rest
         await page.mouse.move(0, 0)
         await control.focus()
-        shown = await page.locator(f"#light-{ground}-{focused}").evaluate(FRAME)
+        shown = await page.locator(f"#light-page-{focused}").evaluate(FRAME)
         assert await control.evaluate(FRAME) == shown != rest
 
 
