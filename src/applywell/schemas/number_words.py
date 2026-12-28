@@ -14,13 +14,26 @@ class NumberWords(BaseModel):
     directions: frozenset[str]
     currencies: frozenset[str]
     for_each: frozenset[str]
+    shares: frozenset[str]
+    takes_away: frozenset[str]
+    measures: frozenset[str]
+    denials: frozenset[str]
+    rises: frozenset[str]
+    falls: frozenset[str]
     links: frozenset[str]
     digits: Mapping[str, str]
     limits: Mapping[str, str]
     how_often: Mapping[str, str]
     months: Mapping[str, str]
+    opposites: tuple[tuple[frozenset[str], frozenset[str]], ...]
 
     @cached_property
     def values(self) -> Mapping[str, str]:
         """What each word for a number is worth. Those without digits are worth themselves."""
         return {**self.digits, **{word: word for word in self.scales | self.amounts}}
+
+    @cached_property
+    def sides(self) -> tuple[tuple[frozenset[str], frozenset[str]], ...]:
+        """Each word with those that say the opposite, seen from both sides."""
+        pairs = ((self.rises, self.falls), *self.opposites)
+        return tuple(sides for one, other in pairs for sides in ((one, other), (other, one)))

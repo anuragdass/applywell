@@ -25,6 +25,66 @@ for_each = [
     "per", "a", "an", "each", "every",
 ]
 
+# "$2 million each" is another sum than "$2 million".
+shares = [
+    "each", "apiece",
+]
+
+# Behind an amount they say how much it became less: "30 minutes from the build" is a cut by 30.
+takes_away = [
+    "from", "off",
+]
+
+# Of these an amount "to" is another one than an amount "by". Of others, as in "care to 20
+# patients", the direction says nothing about the number.
+measures = [
+    "second", "minute", "hour", "day", "week", "month", "year", "percent", "point", "dollar",
+    "euro", "pound", "rupee",
+]
+
+denials = [
+    "not", "no", "never", "without", "none", "neither", "nor", "cannot", "can't", "couldn't",
+    "didn't", "doesn't", "don't", "hadn't", "hasn't", "haven't", "isn't", "wasn't", "weren't",
+    "won't", "wouldn't", "failed", "failing",
+]
+
+# Beside one of these an amount is the size of the change, unless it says "to" or "from".
+rises = [
+    "raise", "raised", "raising", "increase", "increased", "increasing", "grew", "grow", "growing",
+    "grown", "boosted", "boosting", "improved", "expanded", "expanding", "rose",
+]
+falls = [
+    "cut", "cutting", "reduce", "reduced", "reducing", "decrease", "decreased", "decreasing",
+    "lowered", "lowering", "shrank", "shrinking", "dropped", "dropping", "fell", "worsened",
+    "slashed", "slashing", "trimmed", "trimming", "saved", "saving",
+]
+
+# A number changes its meaning when a word near it is replaced by one of the other side.
+opposites = [
+    [
+        [
+            "met", "meet", "meeting", "hit", "hitting", "kept", "keeping", "made", "achieved",
+            "answered", "answering", "attended", "attending", "delivered", "delivering", "caught",
+        ],
+        ["miss", "missed", "missing"],
+    ],
+    [["won", "win", "winning"], ["lost", "lose", "losing"]],
+    [
+        ["gained", "gaining", "retained", "retaining", "acquired", "saved", "saving", "earned"],
+        ["lost", "lose", "losing", "wasted", "wasting", "spent", "spending"],
+    ],
+    [["passed", "passing"], ["fail", "failed", "failing"]],
+    [["opened", "opening"], ["closed", "closing"]],
+    [["hired", "hiring", "recruited"], ["fired", "firing", "dismissed"]],
+    [["bought", "buying", "purchased"], ["sold", "selling"]],
+    [["accepted", "accepting", "approved", "approving"], ["rejected", "rejecting", "declined"]],
+    [["added", "adding"], ["removed", "removing", "deleted"]],
+    [["before", "early"], ["after", "late"]],
+    [["under", "below"], ["over", "above"]],
+    [["fixed", "fixing", "solved", "resolved", "handled", "handling"], ["caused", "causing"]],
+    [["prevented", "preventing", "avoided", "avoiding"], ["caused", "causing", "had"]],
+]
+
 links = [
     "a", "an", "the", "this", "that", "these", "those", "there", "and", "or", "but", "nor", "of",
     "to", "from", "by", "for", "in", "on", "at", "with", "into", "onto", "over", "under", "above",

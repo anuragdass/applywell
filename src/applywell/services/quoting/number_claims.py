@@ -2,8 +2,8 @@
 
 import re
 import tomllib
-from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import dataclass, replace
 from importlib.resources import files
 from typing import Final
 
@@ -60,6 +60,11 @@ class _Claim:
     counted: str
     """What stands right behind the number, such as "clients"."""
     how_often: str
+    is_for_each: bool
+    follows_on: bool
+    """Whether nothing but "and" stands between it and the number before."""
+    near: frozenset[str]
+    """Every word of its part of the sentence."""
     before: tuple[frozenset[str], ...]
     """The words of each part of the sentence, the nearest part first, back to the last number."""
     after: tuple[str, ...]
@@ -73,20 +78,43 @@ class _Claim:
         )
 
     @property
+    def is_measured(self) -> bool:
+        return any(self.unit) or self.counted in _KNOWN.measures
+
+    @property
+    def meant_as(self) -> str:
+        """Its direction, also where only the verb tells: "cut 5 minutes" is a cut by 5."""
+        return self.direction or ("by" if self.near & (_KNOWN.rises | _KNOWN.falls) else "")
+
+    @property
     def all_before(self) -> frozenset[str]:
         return frozenset().union(*self.before)
+
+
+@dataclass(frozen=True, slots=True)
+class _List:
+    """Numbers side by side, such as "200 and 50", or one alone, with the words around them."""
+
+    values: tuple[tuple[str, ...], ...]
+    before: tuple[str, ...]
+    after: tuple[str, ...]
 
 
 def changes_a_number(text: str, source: str) -> bool:
     """Whether a number of the text is not in the source, or says something else there."""
     if not _names_with_digits(text) <= _names_with_digits(source):
         return True
-    pieces, known = _pieces(text), _claims(_pieces(source))
+    pieces, source_pieces = _pieces(text), _pieces(source)
+    known = _claims(source_pieces)
     if len(pieces) == 1 and isinstance(pieces[0], _Number):
         # The question says what a number alone counts.
         [alone] = _claims(pieces)
         return not any((one.value, one.unit) == (alone.value, alone.unit) for one in known)
-    return not all(any(_same(claim, one, known) for one in known) for claim in _claims(pieces))
+    if not all(any(_same(claim, one, known) for one in known) for claim in _claims(pieces)):
+        return True
+    said = _lists(pieces)
+    lists = (one for one in _lists(source_pieces) if len(set(one.values)) > 1)
+    return any(_mixes_up(one, listed) for listed in lists for one in said)
 
 
 def keeps_all_numbers(text: str, original: str) -> bool:
@@ -98,22 +126,57 @@ def keeps_all_numbers(text: str, original: str) -> bool:
 
 
 def _same(claim: _Claim, one: _Claim, known: Sequence[_Claim]) -> bool:
-    if (claim.value, claim.unit, claim.counted, claim.how_often) != (
-        one.value,
-        one.unit,
-        one.counted,
-        one.how_often,
-    ):
+    if _what_it_says(claim) != _what_it_says(one) or _is_turned_round(claim, one):
         return False
     if claim.month and claim.month != one.month:
         return False
-    if not claim.is_a_year and (
-        claim.limits != one.limits
-        or (claim.direction and one.direction and claim.direction != one.direction)
-    ):
+    if not claim.is_a_year and (claim.limits != one.limits or not _goes_the_same_way(claim, one)):
         return False
     others = [other for other in known if other.value != one.value and _are_alike(other, one)]
     return not any(_belongs_to(other, claim, one) for other in others)
+
+
+def _what_it_says(claim: _Claim) -> tuple[object, ...]:
+    return (claim.value, claim.unit, claim.counted, claim.how_often, claim.is_for_each)
+
+
+def _goes_the_same_way(claim: _Claim, one: _Claim) -> bool:
+    if not claim.is_measured:
+        return not (claim.direction and one.direction) or claim.direction == one.direction
+    if claim.meant_as == one.meant_as:
+        return True
+    return not (claim.meant_as and one.meant_as) and claim.direction != "by"
+
+
+def _is_turned_round(claim: _Claim, one: _Claim) -> bool:
+    """Whether a word near the claim says the opposite, as in "Met 3 of 10" for "Missed 3"."""
+    if bool(claim.near & _KNOWN.denials) != bool(one.near & _KNOWN.denials):
+        return True
+    return any(
+        claim.near & side and one.near & other and not one.near & side
+        for side, other in _KNOWN.sides
+    )
+
+
+def _mixes_up(said: _List, listed: _List) -> bool:
+    """Whether the numbers of a list, or what they are for, stand in another order."""
+    if not set(said.values) & set(listed.values):
+        return False
+    if len(said.values) == 1:
+        # Which of the names behind the list this number is for, the source alone can tell.
+        return len(listed.after) > 1 and bool({*said.before, *said.after} & {*listed.after})
+    return not (
+        _in_one_order(said.values, listed.values)
+        and _in_one_order(said.before + said.after, listed.before + listed.after)
+    )
+
+
+def _in_one_order[ItemT](first: Sequence[ItemT], second: Sequence[ItemT]) -> bool:
+    shared = set(first) & set(second)
+    ordered = [
+        list(dict.fromkeys(one for one in each if one in shared)) for each in (first, second)
+    ]
+    return ordered[0] == ordered[1]
 
 
 def _are_alike(one: _Claim, other: _Claim) -> bool:
@@ -180,33 +243,79 @@ def _claims(pieces: Sequence[_Piece]) -> tuple[_Claim, ...]:
     claims: list[_Claim] = []
     for position, piece in enumerate(pieces):
         if isinstance(piece, _Number):
-            told, in_one_sentence = _parts_before(pieces[:position])
-            if not told and in_one_sentence and claims:
-                told = claims[-1].before
-            claims.append(_claim(piece, pieces[:position], pieces[position + 1 :], told))
+            last = claims[-1] if claims else None
+            claims.append(_claim(piece, pieces[:position], pieces[position + 1 :], last))
     return tuple(claims)
 
 
 def _claim(
-    number: _Number,
-    before: Sequence[_Piece],
-    after: Sequence[_Piece],
-    told: tuple[frozenset[str], ...],
+    number: _Number, before: Sequence[_Piece], after: Sequence[_Piece], last: _Claim | None
 ) -> _Claim:
+    told, in_one_sentence = _parts_before(before)
+    previous = last if in_one_sentence else None
     near = tuple(_words_right_before(before))
-    last = before[-1] if before else None
+    month = before[-1] if before else None
     counted, how_often, rest = _what_it_counts(after)
+    direction = next((word for word in near if word in _KNOWN.directions), "")
+    # "30 minutes from the build" is a cut by 30, never one to 30.
+    if not direction and rest and _is_word(rest[0], _KNOWN.takes_away):
+        direction = "by"
+    unit = (number.lead, number.suffix)
+    words_between = {word.removesuffix("s") for part in told for word in part}
+    around = {*_part_right_before(before), *_words_of_a_part(after)}
     return _Claim(
         value=number.value,
-        unit=(number.lead, number.suffix),
+        unit=unit,
         limits=frozenset(_KNOWN.limits[word] for word in near if word in _KNOWN.limits),
-        direction=next((word for word in near if word in _KNOWN.directions), ""),
-        month=_KNOWN.months.get(last.text, "") if isinstance(last, _Word) else "",
+        direction=direction,
+        month=_KNOWN.months.get(month.text, "") if isinstance(month, _Word) else "",
         counted=counted,
         how_often=how_often,
-        before=told,
+        is_for_each=_is_for_each(before, rest),
+        follows_on=previous is not None
+        and previous.unit == unit
+        and previous.counted in ("", counted)
+        and words_between <= {previous.counted},
+        near=frozenset(around if told or previous is None else around | previous.near),
+        before=told if told or previous is None else previous.before,
         after=tuple(_words_until_a_number(rest)),
     )
+
+
+def _is_for_each(before: Sequence[_Piece], rest: Sequence[_Piece]) -> bool:
+    return any(word in _KNOWN.shares for word in _part_right_before(before)) or (
+        bool(rest) and _is_word(rest[0], _KNOWN.shares)
+    )
+
+
+def _lists(pieces: Sequence[_Piece]) -> tuple[_List, ...]:
+    positions = [place for place, piece in enumerate(pieces) if isinstance(piece, _Number)]
+    lists: list[_List] = []
+    for position, claim in zip(positions, _claims(pieces), strict=True):
+        if claim.follows_on:
+            lists[-1] = replace(
+                lists[-1], values=(*lists[-1].values, claim.value), after=claim.after
+            )
+        else:
+            before = tuple(_words_until_a_number(pieces[:position][::-1]))[::-1]
+            lists.append(_List((claim.value,), before, claim.after))
+    return tuple(lists)
+
+
+def _part_right_before(before: Sequence[_Piece]) -> Iterator[str]:
+    """Without a "not" that stands at the number itself, as in "20 minutes and not 3 hours"."""
+    words = _words_of_a_part(reversed(before))
+    first = next(words, None)
+    if first is not None and first != "not":
+        yield first
+    yield from words
+
+
+def _words_of_a_part(pieces: Iterable[_Piece]) -> Iterator[str]:
+    for piece in pieces:
+        if not isinstance(piece, _Word) or piece.text == "and":
+            return
+        yield piece.text
 
 
 def _words_right_before(before: Sequence[_Piece]) -> Iterator[str]:
