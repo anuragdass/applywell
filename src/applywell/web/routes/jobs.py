@@ -33,6 +33,7 @@ from applywell.web.journey import SETUP_PATH, Journey
 from applywell.web.reading_words import reads_postings, unread_sentence
 from applywell.web.reason import listed
 from applywell.web.setup_steps import JOB_PREFERENCES
+from applywell.web.skills_view import SKILLS_PATH
 from applywell.web.templating import templates
 
 _SHOW: Final[dict[JobView, str | None]] = {"matching": None, "unfit": "more", "all": "all"}
@@ -154,6 +155,7 @@ async def show_jobs(
             "matching_path": list_path("matching"),
             "unfit_path": list_path("unfit"),
             "all_jobs_path": list_path("all"),
+            "skills_path": SKILLS_PATH,
             "unread_words": await _unread_words(context, user, page.jobs),
             "unknown_cities_words": listed([f"“{city}”" for city in page.unknown_cities], "or")
             if page.unknown_cities

@@ -1,0 +1,26 @@
+{% extends "app.html" %}
+{% block title %}{% if fields.errors %}Not saved{% else %}Add a skill you have{% endif %}{% endblock %}
+{% block head %}
+{{ super() }}
+<script src="/static/js/fields.js" defer></script>
+{% endblock %}
+{% block heading %}
+<div class="page-heading">
+  <h1>Add a skill you have</h1>
+  <p class="page-heading__reason">What you add here is confirmed, and used to find jobs and apply for them.</p>
+</div>
+{% endblock %}
+{% block content %}
+{% if fields.errors %}{{ forms.error_summary(fields.errors, "Save", "Nothing has been saved.") }}{% endif %}
+{% call forms.form("skill-form", action, session_csrf_token, class="panel form", attributes={"novalidate": ""}) %}
+  {{ forms.text_field("name", "Skill", value=fields.form.name, errors=fields.errors.get("name", ()), autocomplete="off") }}
+  {% if fields.jobs or fields.form.job %}
+  {{ forms.select("job", "Where did you use it?", fields.jobs, "In none of my jobs", value=fields.form.job, errors=fields.errors.get("job", ()), optional=true, autocomplete="off") }}
+  {{ forms.long_text("did", "What did you do with it there?", value=fields.form.did, rows=3, errors=fields.errors.get("did", ()), hint="One sentence, in your own words. It is added to that job in your profile, and helps to answer questions about this skill.", optional=true) }}
+  {% endif %}
+  {% call ui.button_row() %}
+  {{ ui.button("Save", busy_label="Saving") }}
+  {{ ui.button("Cancel", variant="secondary", href=back_path, id="form-cancel") }}
+  {% endcall %}
+{% endcall %}
+{% endblock %}

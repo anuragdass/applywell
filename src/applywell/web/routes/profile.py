@@ -12,8 +12,14 @@ from applywell.services.resumes import find_resume
 from applywell.web.career_page import CHECK_PATH
 from applywell.web.dependencies import Context, CurrentSession
 from applywell.web.journey import PROFILE_PATH
-from applywell.web.profile_view import ProfilePart, given_answers_parts, profile_parts
+from applywell.web.profile_view import (
+    ProfilePart,
+    given_answers_parts,
+    profile_parts,
+    skills_worth_having,
+)
 from applywell.web.setup_steps import BASICS, JOB_PREFERENCES, RESUME, WORK_ELIGIBILITY
+from applywell.web.skills_view import SKILLS_PATH
 from applywell.web.templating import templates
 
 PARTS_PATH: Final = f"{PROFILE_PATH}/parts"
@@ -36,7 +42,7 @@ async def read_parts(account_id: UUID, database: Database) -> tuple[ProfilePart,
         CHECK_PATH,
     )
     given = await list_answers_for_all_jobs(account_id, database=database)
-    return (*parts, *given_answers_parts(given))
+    return (*parts, skills_worth_having(SKILLS_PATH), *given_answers_parts(given))
 
 
 @router.get(PROFILE_PATH)

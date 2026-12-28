@@ -15,6 +15,7 @@ from applywell.schemas.career import HIGHLIGHTS_MAX_CHARACTERS
 from applywell.schemas.profile_text import NAME_MAX_LENGTH
 from applywell.services.applications import ApplicationNotFoundError
 from applywell.services.open_jobs import NoMarketsChosenError
+from applywell.services.skill_plans import TooManyPlansError
 from applywell.web.application_paths import APPLICATION_PATH
 from applywell.web.career_form import NAME_BOXES, NAMES_PER_FORM_MAX
 from applywell.web.career_page import ADD_PATH
@@ -46,6 +47,7 @@ from applywell.web.routes import (
     sending,
     settings,
     setup,
+    skills,
 )
 from applywell.web.setup_steps import JOB_PREFERENCES, RESUME
 from applywell.web.templating import STATIC_DIRECTORY
@@ -135,6 +137,7 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
     app.add_exception_handler(JobNotFoundError, jobs.handle_missing_job)
     app.add_exception_handler(ApplicationNotFoundError, jobs.handle_missing_job)
     app.add_exception_handler(NoMarketsChosenError, jobs.handle_no_markets)
+    app.add_exception_handler(TooManyPlansError, skills.handle_too_many_plans)
     app.mount("/static", StaticFiles(directory=STATIC_DIRECTORY), name="static")
     # Before the pages of one fact, whose addresses would else take "add" for a fact's id.
     for module in (
@@ -146,6 +149,7 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
         sending,
         live_view,
         given_answers,
+        skills,
         add,
         check,
         correct,

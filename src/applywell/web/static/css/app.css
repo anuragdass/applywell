@@ -1792,6 +1792,10 @@ html:not(.can-upload) .file[data-view="empty"]:not([data-state]) .file__body {
   gap: var(--space-2);
 }
 
+.facts__examples {
+  margin-top: var(--space-2);
+}
+
 .fact__notices:empty {
   display: none;
 }

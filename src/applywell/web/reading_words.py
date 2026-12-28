@@ -19,10 +19,10 @@ def unread_sentence(*, unread: int, shown: int, paused: bool, reads: bool) -> st
         which = "1 of the jobs on this page has not been read in full, so only its"
     else:
         which = f"{unread} of the jobs on this page have not been read in full, so only their"
-    return f"{which} title, place, skills and years were compared. {_what_comes(paused, reads)}"
+    return f"{which} title, place, skills and years were compared. {what_comes(paused, reads)}"
 
 
-def _what_comes(paused: bool, reads: bool) -> str:
+def what_comes(paused: bool, reads: bool) -> str:
     if not reads:
         return "Reading jobs in full needs an AI, and none is set up for it."
     if paused:

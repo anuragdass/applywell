@@ -57,3 +57,11 @@ class SkillDemand(SkillDemandModel):
     wanted: tuple[WantedSkill, ...]
     """Without those that the person has planned something for."""
     planned: tuple[PlannedDemand, ...] = Field(default=(), repr=False)
+
+
+class SkillPlanForm(BaseModel):
+    model_config = ConfigDict(frozen=True, hide_input_in_errors=True)
+
+    name: str = Field(min_length=1, max_length=PLANNED_NAME_MAX_LENGTH, repr=False)
+    kind: LearnableKind
+    plan: SkillPlan | Literal["undecided"]
