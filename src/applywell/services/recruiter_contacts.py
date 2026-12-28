@@ -8,7 +8,8 @@ from applywell.db.connection import Database
 from applywell.db.contact_lookups import find_contact_lookup, keep_contact_lookup
 from applywell.schemas.recruiter_contact import RecruiterContact
 from applywell.schemas.recruiter_emails import EmailBasis
-from applywell.services.listed_contacts import choose_listed_contact, company_words
+from applywell.services.company_names import company_words
+from applywell.services.listed_contacts import choose_listed_contact
 from applywell.services.post_contacts import find_contact_in_post
 
 

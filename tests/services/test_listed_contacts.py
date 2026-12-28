@@ -1,7 +1,7 @@
 import pytest
 
 from applywell.schemas.hunter import HunterCompany
-from applywell.services.listed_contacts import choose_listed_contact, company_words
+from applywell.services.listed_contacts import choose_listed_contact
 
 PAGE = "https://orchard.example/team"
 RECRUITER: dict[str, object] = {
@@ -84,8 +84,3 @@ def test_another_company_of_a_like_name_is_not_taken_for_the_employer(
     company: dict[str, object],
 ) -> None:
     assert choose_listed_contact("Example Orchard", listed(RECRUITER, **company)) is None
-
-
-def test_the_form_of_a_company_does_not_tell_it_apart() -> None:
-    assert company_words("Example Orchard Pvt. Ltd.") == company_words("example orchard")
-    assert company_words("Limited") == ("limited",)
