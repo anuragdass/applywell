@@ -1,16 +1,19 @@
 """The page where an application to a Greenhouse job is filled in, as a person would fill it in."""
 
+import asyncio
 import json
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from importlib.resources import files
 from typing import Final
 from urllib.parse import parse_qsl, urlsplit
 
-from playwright.async_api import FilePayload, Locator, Page
+from playwright.async_api import Error as PlaywrightError
+from playwright.async_api import FilePayload, Locator, Page, Response, Route
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
-from pydantic import TypeAdapter
+from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 
+from applywell.clients.submission_gate import SubmissionGate
 from applywell.schemas.form_entries import (
     ChoiceEntry,
     EntryObstacle,
@@ -29,6 +32,7 @@ from applywell.schemas.form_entries import (
     TickEntry,
 )
 from applywell.schemas.resume_facts import PartialDate
+from applywell.schemas.submission_states import SendingOutcome, Stop, StopReason
 
 _ADDRESS: Final = "https://job-boards.greenhouse.io/embed/job_app?for={board}&token={job_id}"
 _READ_FIELDS: Final = files("applywell.clients").joinpath("greenhouse_page.js").read_text("utf-8")
@@ -67,8 +71,26 @@ _MONTHS: Final = (
 )
 
 
+# What the page is told when an application was not taken.
+_REFUSALS: Final[Mapping[str, StopReason]] = {
+    "captcha-failed": "captcha",
+    "captcha-retry": "captcha",
+    "invalid-attributes": "answers_refused",
+    "invalid-attachment": "file_refused",
+}
+_CLIENT_ERRORS: Final = range(400, 500)
+
+
 class FormNotThereError(Exception):
     pass
+
+
+class _Refusal(BaseModel):
+    model_config = ConfigDict(hide_input_in_errors=True)
+
+    code: str
+    message: str = ""
+    security_code_recipient: str | None = None
 
 
 class _ObstacleError(Exception):
@@ -81,10 +103,13 @@ class _ObstacleError(Exception):
 class GreenhousePage:
     def __init__(self, page: Page, *, step_seconds: float, load_seconds: float) -> None:
         self._page = page
+        self._gate = SubmissionGate(page)
+        self._load_seconds = load_seconds
         self._load_milliseconds = load_seconds * 1000
         page.set_default_timeout(step_seconds * 1000)
 
     async def open(self, board: str, job_id: str) -> None:
+        await self._gate.close()
         await self._page.goto(
             _ADDRESS.format(board=board, job_id=job_id), timeout=self._load_milliseconds
         )
@@ -103,6 +128,84 @@ class GreenhousePage:
                     EntryProblem(question_id=question_id, obstacle="unanswered", asked=field.label)
                 )
         return tuple(problems)
+
+    async def send(self, begin: Callable[[], Awaitable[bool]]) -> SendingOutcome | Stop | None:
+        """Presses the button once. What was entered leaves the browser only after `begin` has said
+        yes, and None means that it said no."""
+        button = self._page.locator("#application-form [type=submit]")
+        async with self._gate.expecting() as application:
+            try:
+                await button.click(no_wait_after=True)
+            except PlaywrightTimeoutError:
+                if await button.is_disabled():
+                    return Stop(reason="captcha")
+                raise
+            await self._wait_for_a_reaction(application)
+            if not application.done():
+                return await self._why_nothing_left()
+            route = application.result()
+            if not await begin():
+                await route.abort()
+                return None
+            return await self._outcome_of(route)
+
+    async def _wait_for_a_reaction(self, application: asyncio.Future[Route]) -> None:
+        marked = self._page.locator("#application-form [aria-invalid=true]").first
+        refused = asyncio.ensure_future(marked.wait_for(timeout=0))
+        reactions: set[asyncio.Future[Route] | asyncio.Future[None]] = {application, refused}
+        try:
+            await asyncio.wait(
+                reactions,
+                timeout=self._load_seconds,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+        finally:
+            refused.cancel()
+            await asyncio.gather(refused, return_exceptions=True)
+
+    async def _why_nothing_left(self) -> Stop:
+        problems = tuple(
+            EntryProblem(
+                question_id=_question_of(field.id),
+                obstacle="not_taken" if field.filled else "unanswered",
+                asked=field.label,
+            )
+            for field in await self.fields()
+            if field.refused
+        )
+        return Stop(reason="page_differs" if problems else "page_failed", problems=problems)
+
+    async def _outcome_of(self, route: Route) -> SendingOutcome | Stop:
+        try:
+            await route.fallback()
+            async with asyncio.timeout(self._load_seconds):
+                response = await route.request.response()
+                if response is None:
+                    return "unconfirmed"
+                return "sent" if response.ok else await self._refusal(response)
+        except PlaywrightError, TimeoutError:
+            return "unconfirmed"
+
+    async def _refusal(self, response: Response) -> SendingOutcome | Stop:
+        try:
+            refusal = _Refusal.model_validate_json(await response.body())
+        except ValidationError:
+            # A server that failed may have kept the application all the same.
+            return Stop(reason="refused") if response.status in _CLIENT_ERRORS else "unconfirmed"
+        if refusal.security_code_recipient is not None:
+            return Stop(reason="security_code")
+        reason = _REFUSALS.get(refusal.code, "refused")
+        if reason != "answers_refused":
+            return Stop(reason=reason)
+        named = {name.strip() for name in refusal.message.split(",")}
+        problems = tuple(
+            EntryProblem(
+                question_id=_question_of(field.id), obstacle="not_taken", asked=field.label
+            )
+            for field in await self.fields()
+            if field.id in named
+        )
+        return Stop(reason=reason, problems=problems)
 
     async def fields(self) -> tuple[PageField, ...]:
         return _FIELDS.validate_python(await self._page.evaluate(_READ_FIELDS))

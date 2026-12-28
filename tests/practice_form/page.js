@@ -192,7 +192,25 @@ const depending = ({ first, answer, then }) => {
 
 const KINDS = { textField, menu, boxes, box, phone, upload, jobs, studies, place, depending };
 
-const draw = () => form.replaceChildren(...FORM.map((part) => KINDS[part.kind](part)));
+const submit = build("button", { type: "submit", "aria-disabled": String(SENDS.disabled) }, "Submit application");
+const missing = () => [...form.querySelectorAll("input[aria-required=true], textarea[aria-required=true]")]
+  .filter((input) => !input.value && !input.closest(".select__control")?.querySelector(".select__single-value, .select__multi-value"));
+// Sends by script, as the real one: what is missing is marked, and only the answer moves the page on.
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (SENDS.disabled) return;
+  const wrong = missing();
+  for (const input of wrong) input.setAttribute("aria-invalid", "true");
+  if (wrong.length || SENDS.silent) return;
+  const application = Object.fromEntries([...form.querySelectorAll("input[id], textarea[id]")].map(({ id, value }) => [id, value]));
+  const body = SENDS.unknown ? new URLSearchParams({ "job_application[first_name]": "Asha" }) : JSON.stringify({ job_application: application, fingerprint: "f" });
+  for (let time = 0; time < SENDS.times; time += 1) {
+    fetch("https://boards.greenhouse.io/embed/acme/jobs/42", { method: "POST", body, headers: SENDS.unknown ? {} : { "Content-Type": "application/json" } })
+      .then((answer) => { if (answer.ok) window.location.assign("https://job-boards.greenhouse.io/embed/job_app/confirmation?for=acme&token=42"); });
+  }
+});
+
+const draw = () => form.replaceChildren(...FORM.map((part) => KINDS[part.kind](part)), submit);
 draw();
 // What is entered before the page has come to life is lost, as on the real one.
 setTimeout(() => { draw(); form.__reactProps$practice = {}; }, 300);

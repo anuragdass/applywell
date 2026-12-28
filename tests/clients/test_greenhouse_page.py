@@ -1,7 +1,7 @@
-from collections.abc import AsyncGenerator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 
 import pytest
-from playwright.async_api import BrowserContext, Page, async_playwright
+from playwright.async_api import BrowserContext, Page
 from pydantic import JsonValue
 
 from applywell.clients.greenhouse_page import FormNotThereError, GreenhousePage
@@ -26,22 +26,6 @@ from tests.practice_form import PracticeForm
 
 RESUME = b"%PDF-1.7 an invented resume"
 type Part = Mapping[str, JsonValue]
-
-
-@pytest.fixture(scope="module")
-async def context() -> AsyncGenerator[BrowserContext]:
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        yield await chromium.new_context()
-        await chromium.close()
-
-
-@pytest.fixture
-async def page(context: BrowserContext) -> AsyncGenerator[Page]:
-    opened = await context.new_page()
-    yield opened
-    await opened.close()
-    await context.unroute_all()
 
 
 async def filled(

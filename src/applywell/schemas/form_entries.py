@@ -119,3 +119,5 @@ class PageField(FormModel):
     label: str
     required: bool
     filled: bool
+    refused: bool
+    """Marked by the page as wrong or missing."""

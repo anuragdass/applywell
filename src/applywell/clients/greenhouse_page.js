@@ -7,7 +7,9 @@
     !node?.disabled && (node?.required || node?.getAttribute("aria-required") === "true");
   const fields = new Map();
 
-  const add = (id, label, required, filled) => {
+  const isRefused = (node) => node?.getAttribute("aria-invalid") === "true";
+
+  const add = (id, label, required, filled, refused) => {
     if (!id) return;
     const known = fields.get(id);
     fields.set(id, {
@@ -15,6 +17,7 @@
       label: known?.label || label,
       required: Boolean(known?.required || required),
       filled: Boolean(known?.filled || filled),
+      refused: Boolean(known?.refused || refused),
     });
   };
 
@@ -25,13 +28,14 @@
       words(title),
       isRequired(upload),
       upload.querySelector(".file-upload__filename") || upload.querySelector("textarea")?.value,
+      isRefused(upload) || upload.querySelector("[aria-invalid=true]"),
     );
   };
 
   const addBox = (box) => {
     const group = box.closest("fieldset");
     const title = group?.querySelector("legend") ?? box.labels[0];
-    add(box.name, words(title), isRequired(box) || isRequired(group), box.checked);
+    add(box.name, words(title), isRequired(box) || isRequired(group), box.checked, isRefused(box));
   };
 
   const addField = (field) => {
@@ -41,7 +45,7 @@
       ? menu.querySelector(".select__single-value, .select__multi-value")
       : field.value;
     const label = words(field.labels[0]) || field.getAttribute("aria-label") || "";
-    add(field.id, label, isRequired(field), filled);
+    add(field.id, label, isRequired(field), filled, isRefused(field));
   };
 
   const ours = "input:not([type=search], [type=hidden], [aria-hidden=true]), textarea, .file-upload";
