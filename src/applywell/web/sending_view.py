@@ -60,7 +60,7 @@ _OPEN_YOURSELF: Final = "You can apply on the job's own page."
 _FINISH_HERE: Final = (
     "You can finish it here: the page opens with your answers filled in, and you do the rest."
 )
-_STOPS: Final[Mapping[StopReason, str]] = {
+STOPS: Final[Mapping[StopReason, str]] = {
     "page_differs": "The form on the employer's page could not be filled in completely.",
     "form_gone": f"The employer's page no longer has a form that {PRODUCT_NAME} can fill in.",
     "page_failed": "The employer's page did not work.",
@@ -138,7 +138,7 @@ def day_of(moment: AwareDatetime | None, surroundings: Surroundings) -> str | No
 
 def _stopped(stop: Stop, questions: Sequence[SettledView]) -> SendingPart:
     advice, choices = _ways_on(stop.reason)
-    lead = f"{_STOPS[stop.reason]} The employer has not received your application."
+    lead = f"{STOPS[stop.reason]} The employer has not received your application."
     return SendingPart(
         f"{lead} {advice}" if advice else lead,
         problems=tuple(_shown(one, questions) for one in stop.problems),

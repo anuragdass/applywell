@@ -43,6 +43,7 @@ from applywell.schemas.submission_states import BEGUN_STATES, SENT_OUT_STATES
 from applywell.services.application_answers import asks_for_the_resume
 from applywell.services.application_standing import Standing, standing_of
 from applywell.services.applications import ApplicationView, SettledView
+from applywell.services.interviews import can_prepare_for_interview
 from applywell.services.places import place_words
 from applywell.web.application_form import (
     QuestionField,
@@ -50,7 +51,7 @@ from applywell.web.application_form import (
     empty_field,
     question_words,
 )
-from applywell.web.application_paths import application_path
+from applywell.web.application_paths import application_path, interview_path
 from applywell.web.application_standing import (
     GROUPS,
     GroupWords,
@@ -147,6 +148,7 @@ class ApplicationPage:
     choices: tuple[SendingChoice, ...]
     can_change: bool
     resume: ResumePart | None
+    interview_path: str | None
     settled_heading: str
     fields: tuple[QuestionField, ...] = field(repr=False)
     missing: tuple[MissingPart, ...]
@@ -198,6 +200,7 @@ def application_page(
         choices=_choices(sending, standing),
         can_change=changes is not None,
         resume=resume_part(view, can_change=changes is not None),
+        interview_path=interview_path(wanted) if can_prepare_for_interview(view) else None,
         settled_heading=_settled_heading(view),
         fields=tuple(empty_field(one) for one in asked if can_be_entered(one.question)),
         missing=tuple(_missing(one.question) for one in asked if not can_be_entered(one.question)),

@@ -44,6 +44,13 @@
     {% endcall %}
     {% endif %}
   </section>
+  {% if page.interview_path %}
+  <section class="panel stack" aria-labelledby="interview-heading">
+    <h2 id="interview-heading">If they invite you</h2>
+    <p>See which questions you can expect, and what your profile has to answer them.</p>
+    <p>{{ ui.link("Prepare for an interview", page.interview_path, icon_name="arrow-right") }}</p>
+  </section>
+  {% endif %}
   {% if page.resume %}
   <section class="panel stack" aria-labelledby="resume-heading">
     <h2 id="resume-heading">Resume for this job</h2>

@@ -1,0 +1,46 @@
+{% extends "app.html" %}
+{% from "macros/counts.html" import counted_section %}
+{% block title %}How it is going{% endblock %}
+{% block heading %}
+<div class="page-heading">
+  <h1>How it is going</h1>
+  {% if page.applied %}
+  <p class="page-heading__reason">You have applied to {{ page.applied }} job{{ "" if page.applied == 1 else "s" }} so far.{% if page.too_few %} With a few more you see here how they split up.{% endif %}</p>
+  {% endif %}
+</div>
+{% endblock %}
+{% block content %}
+{% if page.is_empty %}
+<div class="panel">
+  {% call ui.empty_state("inbox", "Nothing has been sent yet", "Once you have applied to some jobs, you see here how it is going.") %}
+  {{ ui.button("Look at jobs", href=jobs_path) }}
+  {% endcall %}
+</div>
+{% else %}
+{% for split in page.splits %}
+{{ counted_section(split) }}
+{% endfor %}
+{% if page.not_sent or page.unconfirmed %}
+<section aria-labelledby="not-sent-heading">
+  <h2 class="job-list__heading" id="not-sent-heading">Not sent, or not certain</h2>
+  <p class="job-list__lead">The page of each application says what you can do.</p>
+  <ul class="counts" role="list">
+    {% if page.unconfirmed %}
+    <li class="counts__row"><span class="counts__label">The employer's page did not say whether it arrived.</span><strong class="counts__number">{{ page.unconfirmed }}</strong></li>
+    {% endif %}
+    {% for count, reason in page.not_sent %}
+    <li class="counts__row"><span class="counts__label">{{ reason }}</span><strong class="counts__number">{{ count }}</strong></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if page.skills %}
+{% call counted_section(page.skills) %}
+<p class="page-heading__link">{{ ui.link("All skills worth having", skills_path) }}</p>
+{% endcall %}
+{% endif %}
+{% call ui.button_row() %}
+{{ ui.button("All applications", variant="secondary", href=applications_path) }}
+{% endcall %}
+{% endif %}
+{% endblock %}

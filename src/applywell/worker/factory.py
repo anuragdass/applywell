@@ -12,6 +12,7 @@ from applywell.worker.autopilot_tasks import SWEEP_AUTOPILOTS_TASK
 from applywell.worker.broker import broker_transport_options, broker_url
 from applywell.worker.comparison_tasks import SWEEP_COMPARISONS_TASK
 from applywell.worker.form_tasks import SWEEP_FORMS_TASK
+from applywell.worker.interview_tasks import PREPARE_INTERVIEW_TASK, SWEEP_INTERVIEWS_TASK
 from applywell.worker.posting_tasks import READ_POSTING_TASK, SWEEP_POSTINGS_TASK
 from applywell.worker.queues import (
     APPLICATION_QUEUE,
@@ -51,6 +52,7 @@ def create_celery(settings: Settings) -> Celery:
             "applywell.worker.comparison_tasks",
             "applywell.worker.form_tasks",
             "applywell.worker.application_tasks",
+            "applywell.worker.interview_tasks",
             "applywell.worker.account_email_tasks",
             "applywell.worker.alert_tasks",
             "applywell.worker.submission_tasks",
@@ -82,12 +84,14 @@ def create_celery(settings: Settings) -> Celery:
             READ_RESUME_TASK: slow_limits,
             READ_POSTING_TASK: slow_limits,
             PREPARE_APPLICATION_TASK: slow_limits,
+            PREPARE_INTERVIEW_TASK: slow_limits,
         },
         task_routes={
             REFRESH_BOARD_TASK: {"queue": SLOW_QUEUE},
             READ_RESUME_TASK: {"queue": RESUME_QUEUE},
             READ_POSTING_TASK: {"queue": POSTING_QUEUE},
             PREPARE_APPLICATION_TASK: {"queue": APPLICATION_QUEUE},
+            PREPARE_INTERVIEW_TASK: {"queue": APPLICATION_QUEUE},
             CHECK_BROWSER_TASK: {"queue": BROWSER_QUEUE},
             SEND_APPLICATION_TASK: {"queue": BROWSER_QUEUE},
         },
@@ -126,6 +130,9 @@ def create_celery(settings: Settings) -> Celery:
             ),
             "sweep-applications": periodic(
                 SWEEP_APPLICATIONS_TASK, settings.application_sweep_interval_seconds
+            ),
+            "sweep-interviews": periodic(
+                SWEEP_INTERVIEWS_TASK, settings.application_sweep_interval_seconds
             ),
             "sweep-submissions": periodic(
                 SWEEP_SUBMISSIONS_TASK, settings.submission_sweep_interval_seconds

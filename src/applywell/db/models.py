@@ -42,6 +42,7 @@ from applywell.schemas.experience import (
     NOT_READ,
 )
 from applywell.schemas.fitted_resumes import FITTING_STATES
+from applywell.schemas.interviews import INTERVIEW_STATES
 from applywell.schemas.jobs import WORKPLACES
 from applywell.schemas.profile import (
     LEVELS,
@@ -618,6 +619,38 @@ class FittedResumeRecord(Base):
     state: Mapped[str] = mapped_column(String(20))
     made_from: Mapped[str | None] = mapped_column(String(64))
     tailoring: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
+
+
+class InterviewRecord(Base):
+    """The preparation for the interview of one job, once the person asked for it."""
+
+    __tablename__ = "interviews"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["account_id", "posting_id"],
+            [JobDecisionRecord.account_id, JobDecisionRecord.posting_id],
+            ondelete="CASCADE",
+        ),
+        _known("state", INTERVIEW_STATES),
+        CheckConstraint("(next_step_at IS NOT NULL) = (state = 'asked')", name="due_while_asked"),
+        CheckConstraint("(questions IS NOT NULL) = (state = 'ready')", name="ready_whole"),
+        CheckConstraint("jsonb_typeof(questions) = 'array'", name="questions_array"),
+        CheckConstraint(
+            "leased_until IS NULL OR "
+            "(leased_until IS NOT DISTINCT FROM next_step_at AND unfinished_claims > 0)",
+            name="lease_of_a_claim",
+        ),
+        CheckConstraint("unfinished_claims >= 0", name="claims_counted"),
+        Index(None, "next_step_at", postgresql_where=text("next_step_at IS NOT NULL")),
+    )
+
+    account_id: Mapped[UUID] = mapped_column(primary_key=True)
+    posting_id: Mapped[UUID] = mapped_column(primary_key=True)
+    state: Mapped[str] = mapped_column(String(16))
+    next_step_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    leased_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    unfinished_claims: Mapped[int] = mapped_column(server_default=text("0"))
+    questions: Mapped[list[dict[str, object]] | None] = mapped_column(JSONB(none_as_null=True))
 
 
 class ApplicationAnswerRecord(Base):

@@ -3,7 +3,7 @@ import logging
 import re
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import suppress
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx2
 import pytest
@@ -731,7 +731,8 @@ def route_paths(app: RunningApp) -> set[str]:
 async def test_every_other_path_keeps_the_small_body_limit(app: RunningApp) -> None:
     look_alikes = {"/profile/check/a/b/correct", "/profile/check/a/correct/more"}
     added = {f"/profile/check/add/{kind}" for kind in (*CAREER_KINDS, "jobs")}
-    paths = route_paths(app) | look_alikes | added
+    application = APPLICATION_PATH.format(job_id=uuid4())
+    paths = route_paths(app) | look_alikes | added | {application}
     paths |= {"/nowhere", f"{PATH}/", "/static/css/app.css"}
     larger = b"x" * (16 * 1024 + 1)
     async with app.signed_in_client() as (client, _):
@@ -746,9 +747,8 @@ async def test_every_other_path_keeps_the_small_body_limit(app: RunningApp) -> N
         *(journey.path_of(step) for journey in Journey for step in (RESUME, JOB_PREFERENCES)),
         CORRECT_PATH,
         *(f"/profile/check/add/{kind}" for kind in ("job", *NAME_BOXES)),
-        APPLICATION_PATH,
+        application,
         applications.CHANGE_PATH,
-        applications.LIST_PATH,
     }
     assert other_method.status_code == 413
 
