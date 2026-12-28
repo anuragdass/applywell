@@ -35,6 +35,7 @@ x-app: &app
     - REDIS_POOL_SIZE
     - SECRET_KEY
     - ALLOWED_HOSTS
+    - TRUSTED_PROXIES
     - SESSION_COOKIE_SECURE
     - SESSION_LIFETIME_SECONDS
     - LOGIN_MAX_ATTEMPTS
@@ -292,11 +293,12 @@ services:
     environment:
       - REDIS_PASSWORD
       - REDISCLI_AUTH=${REDIS_PASSWORD:-}
+    # When it is full, the attempt counts that end soonest make room. Tasks never do.
     command:
       - sh
       - -c
       - |
-        exec redis-server - --appendonly yes --maxmemory 128mb --maxmemory-policy noeviction <<EOF
+        exec redis-server - --appendonly yes --maxmemory 128mb --maxmemory-policy volatile-ttl <<EOF
         requirepass "$${REDIS_PASSWORD:?set REDIS_PASSWORD}"
         EOF
     volumes:

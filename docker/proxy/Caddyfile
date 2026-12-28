@@ -1,0 +1,19 @@
+{
+	admin off
+	# A failed request is logged with its address, and links from emails hold secrets.
+	log default {
+		format filter {
+			request delete
+		}
+	}
+}
+
+{$PUBLIC_URL} {
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy web:8000
+
+	handle_errors {
+		header Retry-After 60
+		respond "Applywell is starting or being updated. Try again in a minute."
+	}
+}
