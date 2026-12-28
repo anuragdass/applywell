@@ -20,6 +20,7 @@ from applywell.schemas.profile import (
     Residence,
     WorkEligibility,
 )
+from applywell.schemas.requirements import PostingRequirements
 from applywell.services.requirement_fit import compare_requirements
 
 
@@ -39,21 +40,35 @@ async def read_compared_requirements(
         )
         for reading in readings.values()
     ]
-    names = {fact.id: _name_of(fact.value) for fact in confirmed}
-    answers = await compare_requirements(session, asked, confirmed, today)
+    answers = await compare_with_profile(session, asked, confirmed, today)
     return {
         posting_id: ReadRequirements(
-            compared=tuple(
-                ComparedRequirement(
-                    answered=one,
-                    near=tuple(name for fact_id in one.fact_ids if (name := names[fact_id])),
-                )
-                for one in answered
-            ),
+            compared=compared,
             partly_read=reading.partly_read or any(one.evidence for one in reading.dropped),
         )
-        for (posting_id, reading), answered in zip(readings.items(), answers, strict=True)
+        for (posting_id, reading), compared in zip(readings.items(), answers, strict=True)
     }
+
+
+async def compare_with_profile(
+    session: AsyncSession,
+    readings: Sequence[PostingRequirements],
+    confirmed: Sequence[ConfirmedFact],
+    today: date,
+) -> tuple[tuple[ComparedRequirement, ...], ...]:
+    """The requirements of each reading in their order."""
+    names = {fact.id: _name_of(fact.value) for fact in confirmed}
+    answers = await compare_requirements(session, readings, confirmed, today)
+    return tuple(
+        tuple(
+            ComparedRequirement(
+                answered=one,
+                near=tuple(name for fact_id in one.fact_ids if (name := names[fact_id])),
+            )
+            for one in answered
+        )
+        for answered in answers
+    )
 
 
 def _name_of(value: FactValue) -> str | None:
