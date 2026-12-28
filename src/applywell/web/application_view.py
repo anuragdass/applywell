@@ -61,6 +61,13 @@ from applywell.web.days import date_in_words
 from applywell.web.hidden_characters import clean_text
 from applywell.web.job_paths import decision_path
 from applywell.web.journey import Journey
+from applywell.web.resume_choice_view import (
+    UPLOADED_RESUME,
+    GoingResume,
+    ResumePart,
+    resume_part,
+    resume_that_goes,
+)
 from applywell.web.sending_view import (
     BY_HAND_FIRST,
     SendingChoice,
@@ -73,7 +80,7 @@ from applywell.web.setup_steps import RESUME
 _SOURCES: Final[Mapping[AnswerOrigin, str]] = {
     "profile": "From your profile",
     "account": "The email address of your account",
-    "resume": "The resume you uploaded",
+    "resume": UPLOADED_RESUME.source,
     "model": "Written by the AI from your profile",
     "person": "Your answer",
     "given_before": "Your answer from an earlier application",
@@ -139,6 +146,7 @@ class ApplicationPage:
     sending: SendingPart | None = field(repr=False)
     choices: tuple[SendingChoice, ...]
     can_change: bool
+    resume: ResumePart | None
     settled_heading: str
     fields: tuple[QuestionField, ...] = field(repr=False)
     missing: tuple[MissingPart, ...]
@@ -173,6 +181,7 @@ def application_page(
     asked = open_views if standing is Standing.NEEDS_YOU else []
     # What stands in the profile was not sent, when the person applied without it.
     shown = () if wanted.submission == "by_hand" else view.questions
+    resume = resume_that_goes(view)
     return ApplicationPage(
         title=clean_text(wanted.title),
         company=wanted.company and clean_text(wanted.company),
@@ -188,13 +197,12 @@ def application_page(
         sending=sending,
         choices=_choices(sending, standing),
         can_change=changes is not None,
+        resume=resume_part(view, can_change=changes is not None),
         settled_heading=_settled_heading(view),
         fields=tuple(empty_field(one) for one in asked if can_be_entered(one.question)),
         missing=tuple(_missing(one.question) for one in asked if not can_be_entered(one.question)),
         settled=tuple(
-            _settled(one, changes, view.sent_resume)
-            for one in shown
-            if isinstance(one.outcome, Answered)
+            _settled(one, changes, resume) for one in shown if isinstance(one.outcome, Answered)
         ),
         left_empty=tuple(
             _settled(one, changes)
@@ -326,15 +334,15 @@ def _missing(question: Question) -> MissingPart:
 
 
 def _settled(
-    view: SettledView, change_path: str | None, sent_resume: str | None = None
+    view: SettledView, change_path: str | None, resume: GoingResume = UPLOADED_RESUME
 ) -> SettledAnswer:
     question, outcome = view.question, view.outcome
     answered = outcome if isinstance(outcome, Answered) else None
     by_the_model = answered is not None and answered.origin == "model"
     return SettledAnswer(
         label=question_words(question),
-        lines=_answer_lines(view, answered, sent_resume) if answered else (),
-        source=_SOURCES[answered.origin] if answered else None,
+        lines=_answer_lines(view, answered, resume) if answered else (),
+        source=_source(answered, resume) if answered else None,
         facts=tuple(clean_text(fact_words(fact.value)) for fact in view.facts)
         if by_the_model
         else (),
@@ -343,15 +351,17 @@ def _settled(
     )
 
 
+def _source(answered: Answered, resume: GoingResume) -> str:
+    return resume.source if answered.origin == "resume" else _SOURCES[answered.origin]
+
+
 def _place_to_change(question: Question, change_path: str) -> str:
     if can_be_entered(question):
         return f"{change_path}?{urlencode({'question': question.id})}"
     return _missing(question).path
 
 
-def _answer_lines(
-    view: SettledView, answered: Answered, sent_resume: str | None
-) -> tuple[str, ...]:
+def _answer_lines(view: SettledView, answered: Answered, resume: GoingResume) -> tuple[str, ...]:
     match answered.value:
         case TextAnswer(text=text) if view.question.kind == "date":
             return (date_in_words(date.fromisoformat(text)),)
@@ -363,7 +373,7 @@ def _answer_lines(
         case AgreedAnswer():
             return ("Agreed",)
         case ResumeAnswer():
-            return (clean_text(sent_resume or "") or "Your resume",)
+            return (resume.name,)
         case HistoryAnswer():
             return _history_lines(view.facts)
 

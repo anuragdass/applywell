@@ -9,7 +9,8 @@ from applywell.schemas.career_facts import CareerFacts
 from applywell.schemas.check_page import Said
 from applywell.schemas.profile import Fact
 from applywell.schemas.resume_facts import Doubt, FactPart, LinkKind, PartialDate
-from applywell.web.check_view import check_page, digest_of, latest_first
+from applywell.services.career_dates import latest_first
+from applywell.web.check_view import check_page, digest_of
 from applywell.web.check_wording import (
     DOUBT_SENTENCES,
     LINK_KIND_WORDS,

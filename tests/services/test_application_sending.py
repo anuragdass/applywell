@@ -33,10 +33,12 @@ from applywell.services.application_sending import (
     stop_after_too_many_attempts,
 )
 from applywell.services.applications import answer_questions
+from applywell.services.resume_text import read_resume
 from tests.clients.test_greenhouse_form import application, question
 from tests.clients.test_greenhouse_form import field as form_field
 from tests.db.test_connection import checked_out
 from tests.db.test_push_subscriptions import save
+from tests.db.test_resumes import keep
 from tests.db.test_submissions import (
     approve_as_shown,
     claim,
@@ -46,10 +48,23 @@ from tests.db.test_submissions import (
     shown,
     to_send,
 )
-from tests.graphs.test_application import due, outcomes, prepare, state
+from tests.graphs.test_application import ai, due, outcomes, prepare, state
 from tests.practice_form import ACME, Answer, PracticeForm
 from tests.push_service import Browser as AlertedBrowser
+from tests.services.requirement_fit.asking import Asks, was_read
+from tests.services.resume_facts.fake_model import UseModel
 from tests.services.test_open_jobs import Job, add_board, add_job, decide
+from tests.services.test_resume_choice import (
+    BETTER_LARGE,
+    BETTER_SMALL,
+    BOTH_TRUE,
+    LARGE,
+    REWORDED,
+    WORK,
+    Fitting,
+)
+
+__all__ = ["ai"]
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -66,6 +81,14 @@ EXTRA: dict[str, JsonValue] = {
     "label": "Favourite tree?",
     "required": True,
 }
+
+UPLOAD: dict[str, JsonValue] = {
+    "kind": "upload",
+    "id": "resume",
+    "label": "CV",
+    "required": True,
+}
+CV = question("CV", form_field("resume", "input_file"), required=True)
 
 REFUSAL = Answer(422, {"code": "captcha-failed"})
 
@@ -183,6 +206,37 @@ async def test_an_approved_application_is_filled_in_and_sent(
     assert [fact.value for fact in kept.facts] == [FullName(name="Asha Testwell")]
     assert kept.resume_name is None
     assert opened(tools) == ["lightpanda"]
+
+
+async def test_the_fitted_resume_that_the_person_chose_is_attached_and_recorded(
+    ai: Settings, use_model: UseModel, tools: SendingTools, account_id: UUID, employer: Employer
+) -> None:
+    database = tools.database
+    employer.practice.parts = [SHOWN, UPLOAD]
+    employer.asks = application(FIRST_NAME, CV, id=42)
+    await keep(database, account_id)
+    wanted = await prepared(database, tools, account_id)
+    await state(WORK, database, wanted)
+    await was_read(database, wanted.posting_id, Asks("skill", ("Orchards",)))
+    fitting = Fitting(database, ai, wanted, use_model)
+    await fitting.make()
+    assert await fitting.ask()
+    await fitting.make(REWORDED, BOTH_TRUE)
+    assert await fitting.use(1)
+    assert await approve_as_shown(database, wanted)
+
+    await attempt(tools, wanted)
+
+    [uploaded] = employer.practice.uploads
+    read = (await read_resume(uploaded)).text
+    assert BETTER_SMALL in read
+    assert LARGE in read
+    assert BETTER_LARGE not in read
+    sent = (await fitting.view()).written_resume
+    assert sent is not None
+    assert {BETTER_SMALL, LARGE} <= set(sent.texts())
+    kept = SentAnswers.model_validate((await only(database)).sent)
+    assert kept.resume_name == "Asha Testwell - Resume.pdf"
 
 
 async def test_the_attempt_is_recorded_before_it_reaches_the_employer(

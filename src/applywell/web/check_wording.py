@@ -8,6 +8,7 @@ from applywell.schemas.career import CareerKind
 from applywell.schemas.check_page import Said
 from applywell.schemas.page_copy import UNREADABLE_WORD
 from applywell.schemas.resume_facts import Doubt, FactPart, LinkKind, PartialDate
+from applywell.services.career_dates import month_and_year
 
 CONFIRMED = "Confirmed"
 REMOVED = "Removed"
@@ -285,16 +286,12 @@ def unused_sentence(count: int) -> str | None:
     return f"{counted} not used here."
 
 
-def _date_words(date: PartialDate) -> str:
-    return f"{calendar.month_abbr[date.month]} {date.year}" if date.month else str(date.year)
-
-
 def period_words(start: PartialDate | None, end: PartialDate | None, current: bool) -> str:
-    until = "now" if current else end and _date_words(end)
+    until = "now" if current else end and month_and_year(end)
     if start and until:
-        return f"{_date_words(start)} to {until}"
+        return f"{month_and_year(start)} to {until}"
     if start:
-        return f"From {_date_words(start)}"
+        return f"From {month_and_year(start)}"
     if current:
         return "Until now"
     return f"Until {until}" if until else "No dates"

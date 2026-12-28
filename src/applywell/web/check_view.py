@@ -22,7 +22,7 @@ from applywell.schemas.career_facts import CareerFacts, UnusedText
 from applywell.schemas.check_page import NO_RESUME, ShownState
 from applywell.schemas.page_copy import UNREADABLE_WORD
 from applywell.schemas.profile import Fact
-from applywell.schemas.resume_facts import PartialDate
+from applywell.services.career_dates import latest_first
 from applywell.web.check_wording import (
     ADD_WORDS,
     DOUBT_SENTENCES,
@@ -118,28 +118,6 @@ class CheckPage:
 
 def digest_of(ids: Iterable[UUID]) -> str:
     return hashlib.sha256(",".join(sorted(map(str, ids))).encode()).hexdigest()
-
-
-def latest_first(facts: Sequence[Fact]) -> tuple[Fact, ...]:
-    """Current first, then by end and start. What has no date keeps its place at the end."""
-    return tuple(sorted(facts, key=_recency))
-
-
-def _recency(fact: Fact) -> tuple[int, int, int]:
-    value = fact.value
-    if not isinstance(value, Job | Education):
-        return (0, 0, 0)
-    current = isinstance(value, Job) and value.current
-    ended = value.end or value.start
-    if not (current or ended):
-        return (2, 0, 0)
-    if current:
-        return (0, 0, -_ordinal(value.start))
-    return (1, -_ordinal(ended), -_ordinal(value.start))
-
-
-def _ordinal(date: PartialDate | None) -> int:
-    return date.year * 100 + (date.month or 0) if date else 0
 
 
 def check_page(view: CareerFacts) -> CheckPage:

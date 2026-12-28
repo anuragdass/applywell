@@ -6,6 +6,7 @@ from pydantic import BeforeValidator, Field
 
 from applywell.schemas.copied_answer import (
     Answer,
+    Flag,
     Line,
     LineNumbers,
     Text,
@@ -13,13 +14,6 @@ from applywell.schemas.copied_answer import (
     as_object,
     at_most,
 )
-
-
-def _as_flag(value: object) -> bool:
-    return value is True or value == "true"
-
-
-type Flag = Annotated[bool, BeforeValidator(_as_flag)]
 
 
 class DraftedAnswer(Answer):

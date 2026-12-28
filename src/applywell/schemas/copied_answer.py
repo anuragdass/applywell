@@ -17,6 +17,10 @@ def as_line(value: object) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
+def as_flag(value: object) -> bool:
+    return value is True or value == "true"
+
+
 def as_list(value: object) -> object:
     if value is None:
         return []
@@ -48,6 +52,7 @@ def at_most[ItemT](limit: int) -> AfterValidator:
 
 
 Text = Annotated[str, BeforeValidator(as_text)]
+Flag = Annotated[bool, BeforeValidator(as_flag)]
 Line = Annotated[int, BeforeValidator(as_line)]
 LineNumbers = Annotated[list[Line], BeforeValidator(as_list), at_most(20)]
 

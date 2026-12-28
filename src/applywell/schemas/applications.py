@@ -5,7 +5,9 @@ from pydantic import AwareDatetime, Field
 
 from applywell.schemas.application_answers import GivenAnswer, QuestionOutcome
 from applywell.schemas.application_forms import ApplicationForm, FormModel
+from applywell.schemas.fitted_resumes import FittedResume
 from applywell.schemas.profile import ConfirmedFact
+from applywell.schemas.requirements import PostingRequirements
 from applywell.schemas.resumes import ResumeFormat
 from applywell.schemas.submission_states import Stop, SubmissionState
 
@@ -44,6 +46,10 @@ class ApplicationBasis(FormModel):
     facts: tuple[ConfirmedFact, ...] = Field(repr=False)
     settled: tuple[SettledQuestion, ...] = Field(repr=False)
     given: tuple[GivenAnswer, ...] = Field(repr=False)
+    title: str
+    asked: PostingRequirements | None
+    """None while the posting has not been read."""
+    fitted: FittedResume | None = Field(repr=False)
 
 
 class StoredApplication(FormModel):
@@ -55,6 +61,7 @@ class StoredApplication(FormModel):
     company: str | None
     locations: tuple[str, ...]
     settled: tuple[SettledQuestion, ...] = Field(repr=False)
+    fitted: FittedResume | None = Field(default=None, repr=False)
 
 
 class WantedApplication(FormModel):

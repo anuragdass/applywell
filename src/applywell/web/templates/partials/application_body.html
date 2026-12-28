@@ -44,6 +44,20 @@
     {% endcall %}
     {% endif %}
   </section>
+  {% if page.resume %}
+  <section class="panel stack" aria-labelledby="resume-heading">
+    <h2 id="resume-heading">Resume for this job</h2>
+    <p>{{ page.resume.words }}</p>
+    {% if page.resume.link %}
+    <p>{{ ui.link(page.resume.link.words, page.resume.link.path, icon_name="arrow-right") }}</p>
+    {% endif %}
+    {% if page.resume.choice %}
+    {% call forms.form("resume-form", resume_path, session_csrf_token) %}
+      {{ ui.button(page.resume.choice.label, variant="secondary", busy_label="Saving", attributes={"name": "action", "value": page.resume.choice.action}) }}
+    {% endcall %}
+    {% endif %}
+  </section>
+  {% endif %}
   {% if page.settled %}
   <section class="panel stack" aria-labelledby="settled-heading">
     <h2 id="settled-heading">{{ page.settled_heading }}</h2>

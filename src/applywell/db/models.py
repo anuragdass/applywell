@@ -41,6 +41,7 @@ from applywell.schemas.experience import (
     MOST_YEARS,
     NOT_READ,
 )
+from applywell.schemas.fitted_resumes import FITTING_STATES
 from applywell.schemas.jobs import WORKPLACES
 from applywell.schemas.profile import (
     LEVELS,
@@ -596,6 +597,27 @@ class ApplicationRecord(Base):
     """Whether it waits for the person also while autopilot is on."""
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class FittedResumeRecord(Base):
+    """A resume fitted to the job of one application, once the person asked for it."""
+
+    __tablename__ = "fitted_resumes"
+    __table_args__ = (
+        _known("state", FITTING_STATES),
+        CheckConstraint("(made_from IS NULL) = (state = 'asked')", name="made_from_something"),
+        CheckConstraint(
+            "(tailoring IS NOT NULL) = (state IN ('to_check', 'in_use'))", name="shown_whole"
+        ),
+        CheckConstraint("jsonb_typeof(tailoring) = 'object'", name="tailoring_object"),
+    )
+
+    application_id: Mapped[UUID] = mapped_column(
+        ForeignKey(ApplicationRecord.id, ondelete="CASCADE"), primary_key=True
+    )
+    state: Mapped[str] = mapped_column(String(20))
+    made_from: Mapped[str | None] = mapped_column(String(64))
+    tailoring: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
 
 
 class ApplicationAnswerRecord(Base):

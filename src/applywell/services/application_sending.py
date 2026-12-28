@@ -35,6 +35,7 @@ from applywell.schemas.submission_states import SendingOutcome, Stop
 from applywell.schemas.submissions import SentAnswers, SubmissionBasis, SubmissionClaim
 from applywell.services.alert_planning import plan_alert
 from applywell.services.application_answers.entries import entries_for, problems_that_matter
+from applywell.services.fitted_resume import fitted_document, resume_file
 from applywell.services.form_reading import read_form
 
 _PAGES: Final[Mapping[Platform, type[ApplicationPage]]] = {
@@ -88,6 +89,7 @@ async def take_to_the_employer(claim: SubmissionClaim, tools: SendingTools, fini
     try:
         if await _form_has_changed(claim, basis, tools):
             return
+        basis = await _with_the_fitted_resume(basis)
         # Only Chromium can show the page to a person.
         async with tools.browsers.session("chromium" if claim.attended else None) as context:
             must_end_at = asyncio.get_running_loop().time() + tools.settings.live_view_open_seconds
@@ -95,6 +97,15 @@ async def take_to_the_employer(claim: SubmissionClaim, tools: SendingTools, fini
             await _record(claim, await finish(filled), tools)
     except JobNotFoundError, FormNotThereError:
         await _record(claim, Stop(reason="form_gone"), tools)
+
+
+async def _with_the_fitted_resume(basis: SubmissionBasis) -> SubmissionBasis:
+    if basis.tailoring is None or basis.resume is None:
+        return basis
+    document = fitted_document(basis.email, basis.facts, basis.tailoring)
+    return basis.model_copy(
+        update={"resume": await resume_file(document), "written_resume": document}
+    )
 
 
 async def put_back(claim: SubmissionClaim, *, database: Database, settings: Settings) -> None:
@@ -214,5 +225,6 @@ def _what_is_sent(claim: SubmissionClaim, basis: SubmissionBasis) -> SentAnswers
         settled=basis.settled,
         facts=tuple(fact for fact in basis.facts if fact.id in cited),
         resume_name=basis.resume.file_name if basis.resume else None,
+        written_resume=basis.written_resume,
         finished_by_hand=claim.attended,
     )
