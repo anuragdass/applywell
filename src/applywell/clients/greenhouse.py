@@ -8,6 +8,7 @@ from pydantic import ConfigDict, JsonValue, TypeAdapter, ValidationError
 from applywell.clients.greenhouse_form import parse_application_form
 from applywell.clients.html_text import html_to_text
 from applywell.clients.job_feed import (
+    Asked,
     FeedResponseInvalidError,
     JobIdInvalidError,
     JobNotFoundError,
@@ -49,8 +50,7 @@ class GreenhouseClient:
         require_greenhouse_board_name(board)
         body = await fetch_feed(
             self._http,
-            _JOBS_URL.format(board=board),
-            params={"content": "true"},
+            Asked(_JOBS_URL.format(board=board), {"content": "true"}),
             limits=listing_limits(self._settings),
         )
         return await read_listing(
@@ -68,8 +68,7 @@ class GreenhouseClient:
             raise JobIdInvalidError("a job id is a number of up to 18 digits") from error
         body = await fetch_feed(
             self._http,
-            f"{_JOBS_URL.format(board=board.name)}/{job_id}",
-            params={"questions": "true"},
+            Asked(f"{_JOBS_URL.format(board=board.name)}/{job_id}", {"questions": "true"}),
             limits=ResponseLimits(
                 self._settings.application_form_timeout_seconds,
                 self._settings.application_form_max_response_bytes,

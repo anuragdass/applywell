@@ -8,6 +8,7 @@ from pydantic import ConfigDict, JsonValue, TypeAdapter, ValidationError
 
 from applywell.clients.html_text import html_to_text
 from applywell.clients.job_feed import (
+    Asked,
     FeedResponseInvalidError,
     JobIdInvalidError,
     JobNotFoundError,
@@ -21,11 +22,10 @@ from applywell.clients.lever_form import parse_application_form
 from applywell.config import Settings
 from applywell.schemas.application_forms import ApplicationForm
 from applywell.schemas.job_boards import JobBoardAddress
-from applywell.schemas.jobs import BoardListing, JobPosting, Workplace
+from applywell.schemas.jobs import BoardListing, JobPosting, JobUuid, Workplace
 from applywell.schemas.lever import (
     LeverCategories,
     LeverFeed,
-    LeverJobId,
     LeverList,
     LeverPosting,
     LeverRegion,
@@ -38,7 +38,7 @@ _PAGES: dict[LeverRegion, str] = {"global": "jobs.lever.co", "eu": "jobs.eu.leve
 _SITE_NAME: TypeAdapter[str] = TypeAdapter(
     LeverSiteName, config=ConfigDict(hide_input_in_errors=True)
 )
-_JOB_ID: TypeAdapter[str] = TypeAdapter(LeverJobId)
+_JOB_ID: TypeAdapter[str] = TypeAdapter(JobUuid)
 _WORKPLACES: dict[str, Workplace] = {
     "remote": "remote",
     "hybrid": "hybrid",
@@ -65,8 +65,7 @@ class LeverClient:
         require_lever_site_name(site)
         body = await fetch_feed(
             self._http,
-            _POSTINGS_URL.format(host=_HOSTS[region], site=site),
-            params={"mode": "json"},
+            Asked(_POSTINGS_URL.format(host=_HOSTS[region], site=site), {"mode": "json"}),
             limits=listing_limits(self._settings),
         )
         return await read_listing(
@@ -84,8 +83,7 @@ class LeverClient:
             raise JobIdInvalidError("a job id is a UUID in lower case") from error
         body = await fetch_feed(
             self._http,
-            application_address(board, job_id),
-            params={},
+            Asked(application_address(board, job_id)),
             limits=ResponseLimits(
                 self._settings.application_form_timeout_seconds,
                 self._settings.application_form_max_response_bytes,

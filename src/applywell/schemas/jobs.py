@@ -53,6 +53,7 @@ HttpsUrl = Annotated[
 REJECTION_REASON_LENGTH = 150
 
 _WITHOUT_NUL = r"^[^\x00]*$"
+JobUuid = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")]
 ExternalId = Annotated[str, StringConstraints(min_length=1, max_length=200, pattern=_WITHOUT_NUL)]
 FeedText = Annotated[str, StringConstraints(max_length=500_000, pattern=_WITHOUT_NUL)]
 FeedLabel = Annotated[
