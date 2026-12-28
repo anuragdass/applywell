@@ -43,6 +43,7 @@ _PARTS: dict[ItemKind, FactPart] = {
 _LABELLED = re.compile(r"[^,;|:\t]{1,40}[:\t]")
 # A shorter block of lines shows nothing about where its column wraps.
 _NARROWEST_FULL_BLOCK = 18
+_AFTER_A_NAME = " :\uff1a"
 # A name found this often and never usable is not looked for further.
 _MOST_REFUSED = 50
 
@@ -90,7 +91,7 @@ class NameChecker:
             )
             for claimed in group.names:
                 for piece in split_list(claimed, _SEPARATORS[part]):
-                    name = self._without_label(part, piece)
+                    name = piece.rstrip(_AFTER_A_NAME)
                     places = (
                         place for span in spans for place in self._within(index, name, span, width)
                     )
@@ -114,8 +115,7 @@ class NameChecker:
         found: list[_Found] = []
         for item in items:
             part = _PARTS[item.kind]
-            for piece in split_list(item.text, _SEPARATORS[part]):
-                name = self._without_label(part, piece)
+            for name in self._names_in(part, item.text):
                 place, reason = self._sent_place(name, sent, headed, labels)
                 if place is None:
                     self.proof.drop(
@@ -228,20 +228,24 @@ class NameChecker:
         else:
             self.proof.drop(part, found)
 
-    def _without_label(self, part: FactPart, name: str) -> str:
-        """In "Timber: oak, ash" the word before the colon names the list after it."""
-        name = name.rstrip(" :\uff1a")
-        _, colon, rest = name.partition(": ")
-        if part is not FactPart.SKILL or not colon or not rest.strip():
-            return name
+    def _names_in(self, part: FactPart, listed: str) -> Iterator[str]:
+        """In "Timber: oak, ash" the word before the colon is looked at apart from its list."""
+        for piece in split_list(listed, _SEPARATORS[part]):
+            name = piece.rstrip(_AFTER_A_NAME)
+            label, colon, rest = name.partition(": ")
+            if part is FactPart.SKILL and colon and rest.strip() and self._heads_a_list(part, name):
+                yield from (label.strip(), rest.strip())
+            else:
+                yield name
+
+    def _heads_a_list(self, part: FactPart, name: str) -> bool:
         index = self.proof.index
         whole = Span(0, len(index.text), line_hyphens_kept=True)
-        for place in index.all_words(name, whole):
-            following = index.text[place.start : index.lines(place).end].partition(":")[2]
-            if len(split_list(following, _SEPARATORS[part])) > 1:
-                self.proof.drop(part, DropReason.WRONG_KIND)
-                return rest.strip()
-        return name
+        following = (
+            index.text[place.start : index.lines(place).end].partition(":")[2]
+            for place in index.all_words(name, whole)
+        )
+        return any(len(split_list(names, _SEPARATORS[part])) > 1 for names in following)
 
     def _fact(self, part: FactPart, place: Span, index: TextIndex) -> Fact | DropReason:
         written = index.written(place)

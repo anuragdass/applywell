@@ -28,9 +28,9 @@ from applywell.schemas.career import (
     Link,
     Skill,
 )
-from applywell.schemas.career_facts import CareerFacts
+from applywell.schemas.career_facts import CareerFacts, UnusedText
 from applywell.schemas.profile import Fact, Phone, ProposedFact
-from applywell.schemas.resume_facts import Doubt, DroppedFact, DropReason, FactPart
+from applywell.schemas.resume_facts import Doubt, DroppedFact, DropReason, FactPart, UnusedLines
 from applywell.schemas.stored_resumes import ReadingFailure, ResumeState
 from applywell.services.career_facts import (
     CONFIRMED_AT_ONCE_MAX,
@@ -459,7 +459,37 @@ async def test_a_reading_from_before_facts_were_kept_shows_only_what_it_left_out
     assert view.unkept == {FactPart.DATES: 1, FactPart.SKILL: 2}
 
 
-async def test_the_view_loads_neither_the_file_nor_the_text_of_the_resume(
+async def test_the_view_shows_the_lines_that_no_fact_uses(
+    database: Database, account_id: UUID
+) -> None:
+    unused = (
+        UnusedLines(heading=None, numbers=(1,)),
+        UnusedLines(heading=2, numbers=(3, 5)),
+    )
+    text = "Asha\n EXPERIENCE\nCook,\tBlue Door\nGardener\n  2015 - 2016"
+    await read(database, account_id, RESUME.model_copy(update={"unused_lines": unused}), text=text)
+
+    assert (await view_of(database, account_id)).unused == (
+        UnusedText(heading=None, lines=("Asha",)),
+        UnusedText(heading="EXPERIENCE", lines=("Cook, Blue Door", "2015 - 2016")),
+    )
+
+
+async def test_a_reading_stored_before_unused_lines_were_noted_shows_none(
+    database: Database, account_id: UUID
+) -> None:
+    await read(database, account_id, RESUME)
+    async with database.unit_of_work() as session:
+        await session.execute(
+            update(ResumeRecord).values(facts=ResumeRecord.facts.op("-")("unused_lines"))
+        )
+
+    view = await view_of(database, account_id)
+
+    assert (view.unused, view.unkept) == ((), {FactPart.DATES: 1, FactPart.SKILL: 2})
+
+
+async def test_the_view_does_not_load_the_file_of_the_resume(
     database: Database, account_id: UUID
 ) -> None:
     await read(database, account_id, RESUME)
@@ -477,7 +507,6 @@ async def test_the_view_loads_neither_the_file_nor_the_text_of_the_resume(
     sent = " ".join(statements)
     assert "resumes.facts" in sent
     assert "resumes.content" not in sent
-    assert "resumes.extracted_text" not in sent
 
 
 async def test_a_deleted_account_has_no_view_and_confirms_nothing(

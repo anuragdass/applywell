@@ -14,6 +14,7 @@ from playwright.async_api import (
 )
 
 from applywell.db.connection import Database
+from applywell.schemas.resume_facts import UnusedLines
 from applywell.services.profile import read_confirmed_facts
 from tests.db.test_resume_facts import claim, finish, read, upload
 from tests.services.checked_resumes import checked, employment, position, skill
@@ -550,4 +551,37 @@ async def test_the_first_facts_appear_by_themselves(app: RunningApp, database: D
 
         await expect(title(page, "Pruning")).to_be_visible()
         await expect(page.locator("#announcer")).to_have_text("1 thing waits for you")
+        await chromium.close()
+
+
+async def test_a_person_is_led_to_the_lines_that_were_not_used(
+    app: RunningApp, database: Database
+) -> None:
+    await app.complete_setup()
+    unused = (
+        UnusedLines(heading=None, numbers=(1,)),
+        UnusedLines(heading=2, numbers=(3, 4)),
+    )
+    text = f"{HINDI}\nEXPERIENCE\nCook at Blue Door\n{UNBROKEN}"
+    resume = checked(skills=(skill("Pruning"), skill("Grafting"))).model_copy(
+        update={"unused_lines": unused}
+    )
+    await read(database, await account_of(app), resume, text=text)
+    async with async_playwright() as playwright:
+        chromium = await playwright.chromium.launch()
+        page = await open_signed_in(chromium, app, PATH)
+        await page.set_viewport_size({"width": 320, "height": 640})
+        section = page.locator("#unused")
+        await expect(page.locator("#check-summary")).to_contain_text(
+            "3 lines of your resume are not used here."
+        )
+
+        await page.get_by_role("link", name="See if something is missing").press("Enter")
+
+        await expect(section).to_be_in_viewport()
+        await expect(section).to_contain_text("Cook at Blue Door")
+        assert await page.evaluate(SIDEWAYS) == 0
+        await page.get_by_role("button", name="This is right for Grafting").click()
+        await expect(fact(page, "Grafting").locator(".fact__state")).to_have_text("Confirmed")
+        await expect(section).to_contain_text("Cook at Blue Door")
         await chromium.close()

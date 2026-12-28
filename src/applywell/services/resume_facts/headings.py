@@ -31,8 +31,10 @@ _NAMES = {
         rf"|publications(?:{_AND}\w+)?|patents|scholarships"
     ),
     Section.OTHER: (
-        r"(?:(?:work|professional|relevant)\s+)?experience|work\s+history|employment(?:\s+history)?"
-        r"|education(?:al\s+(?:background|qualifications?))?"
+        r"(?:(?:work|professional|relevant|teaching|clinical|industry)\s+)?experience"
+        r"|work\s+history|employment(?:\s+history)?"
+        r"|education(?:al\s+(?:background|qualifications?|details))?"
+        r"|academic\s+(?:background|qualifications?|details)"
         r"|(?:(?:academic|personal|key|selected|side)\s+)?projects"
         r"|(?:(?:professional|career)\s+)?(?:summary|profile|objective)|about(?:\s+me)?"
         r"|interests|hobbies"

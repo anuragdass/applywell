@@ -844,8 +844,8 @@ def test_a_long_line_of_dates_is_not_read_again_for_every_entry(
 
     check(text, experience=experience, education=education)
 
-    # The line once as a whole, and for each entry only the words around its date.
-    a_check = 2 * len(text) + 2_500 * len(experience + education)
+    # The line twice as a whole, and for each entry only the words around its date.
+    a_check = 3 * len(text) + 2_500 * len(experience + education)
     assert len(text) <= sum(read) < a_check
 
 
@@ -1066,11 +1066,15 @@ def test_a_group_given_as_one_name_is_split_at_its_written_separators() -> None:
     assert result.dropped == ()
 
 
-def test_a_label_before_a_colon_that_leads_a_list_is_not_a_skill() -> None:
+def test_a_label_before_a_colon_that_leads_a_list_is_apart_from_it_and_marked() -> None:
     result = check(TABLE, skills=[names(6, "Desks: Midas, Yamaha")])
 
-    assert values(result.skills) == ["Midas", "Yamaha"]
-    assert drops(result) == [(FactPart.SKILL, DropReason.WRONG_KIND)]
+    assert [(fact.value, fact.doubts) for fact in result.skills] == [
+        ("Desks", (Doubt.MAY_BE_A_LABEL,)),
+        ("Midas", ()),
+        ("Yamaha", ()),
+    ]
+    assert drops(result) == []
 
 
 def test_a_colon_that_no_list_follows_is_left_as_written() -> None:

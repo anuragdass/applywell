@@ -57,22 +57,28 @@ async def claim(database: Database, resume_id: UUID) -> ResumeClaim:
     return held
 
 
-async def finish(database: Database, held: ResumeClaim, resume: CheckedResume = RESUME) -> bool:
+async def finish(
+    database: Database, held: ResumeClaim, resume: CheckedResume = RESUME, text: str = "text"
+) -> bool:
     proposals = resume_proposals(resume)
     async with database.unit_of_work() as session:
         return await finish_resume_reading(
             session,
             held,
-            ResumeReading(text="text", facts=resume),
+            ResumeReading(text=text, facts=resume),
             partial(not_yet_confirmed, proposals.facts),
         )
 
 
 async def read(
-    database: Database, account_id: UUID, resume: CheckedResume = RESUME, version: int = 1
+    database: Database,
+    account_id: UUID,
+    resume: CheckedResume = RESUME,
+    version: int = 1,
+    text: str = "text",
 ) -> UUID:
     resume_id = await upload(database, account_id, version)
-    assert await finish(database, await claim(database, resume_id), resume)
+    assert await finish(database, await claim(database, resume_id), resume, text)
     return resume_id
 
 

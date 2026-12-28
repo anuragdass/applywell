@@ -15,7 +15,7 @@ from pydantic import (
     model_validator,
 )
 
-from applywell.schemas.resume_facts import CheckedResume, DroppedFact
+from applywell.schemas.resume_facts import CheckedResume, DroppedFact, UnusedLines
 from applywell.schemas.resumes import ResumeFormat, ResumeProblem
 
 FILE_NAME_MAX_LENGTH = 200
@@ -121,8 +121,12 @@ class ResumeReading(StoredResumeModel):
         return self
 
 
-class DroppedFromReading(StoredResumeModel):
+class LeftOutOfReading(StoredResumeModel):
+    """What a finished reading could not keep, with the text that its line numbers count."""
+
+    text: str = Field(repr=False)
     dropped: tuple[DroppedFact, ...]
+    unused_lines: tuple[UnusedLines, ...]
 
 
 class ReadingWait(StoredResumeModel):

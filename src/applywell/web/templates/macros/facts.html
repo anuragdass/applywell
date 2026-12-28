@@ -48,6 +48,7 @@
   {% call ui.button_row() %}{{ ui.button("Continue to Jobs", href="/jobs", id="check-continue") }}{% endcall %}
   {% endif %}
   {% if page.unkept %}<p class="muted">{{ page.unkept }}</p>{% endif %}
+  {% if page.unused %}<p class="muted">{{ page.unused_words }} {{ ui.link("See if something is missing", "#unused", attributes={"id": "check-to-unused"}) }}</p>{% endif %}
 </section>
 {% endmacro %}
 
@@ -108,4 +109,19 @@
     {% endcall %}
   </div>
 </li>
+{% endmacro %}
+
+{% macro unused(parts) %}
+<section class="stack" id="unused" aria-labelledby="unused-heading" tabindex="-1">
+  <div>
+    <h2 class="section-title" id="unused-heading">In your resume, but not used</h2>
+    <p class="muted">Nothing above was read from these lines. If one of them names a job, a course or a skill that is missing, add it above.</p>
+  </div>
+  {% for part in parts %}
+  <div>
+    {% if part.heading %}<h3 class="fact__kind"><bdi>{{ part.heading }}</bdi></h3>{% endif %}
+    <blockquote class="fact__quote">{% for line in part.lines %}<p><bdi>{{ line }}</bdi></p>{% endfor %}</blockquote>
+  </div>
+  {% endfor %}
+</section>
 {% endmacro %}

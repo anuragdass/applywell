@@ -1,7 +1,7 @@
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 
 type LinkKind = Literal["linkedin", "github", "portfolio", "other"]
 
@@ -94,6 +94,13 @@ class DroppedFact(Model):
     reason: DropReason
 
 
+class UnusedLines(Model):
+    """Lines of the resume that no kept fact uses, by number, and the line that heads them."""
+
+    heading: PositiveInt | None
+    numbers: tuple[PositiveInt, ...] = Field(min_length=1)
+
+
 class Evidence(Model):
     """A piece of the resume text, exactly as written, and where it is."""
 
@@ -168,6 +175,7 @@ class CheckedResume(Model):
     achievements: tuple[DoubtedFact, ...] = ()
     instructions_found: bool
     dropped: tuple[DroppedFact, ...]
+    unused_lines: tuple[UnusedLines, ...] = ()
 
     @property
     def has_facts(self) -> bool:

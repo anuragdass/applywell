@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Collection, Coroutine
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
@@ -13,7 +13,7 @@ from applywell.config import Settings
 from applywell.db import profile_facts, skipped_questions
 from applywell.db.accounts import AccountNotFoundError
 from applywell.db.connection import Database
-from applywell.db.profile_facts import FactKindMismatchError, FactNotFoundError
+from applywell.db.profile_facts import FactKindMismatchError, FactNotFoundError, UnreadableFactError
 from applywell.schemas.profile import (
     BasicFact,
     Basics,
@@ -56,6 +56,7 @@ from tests.conftest import (
     count_blocked_on_a_lock,
     eventually,
 )
+from tests.db.test_profile_facts import Row, insert_row
 from tests.proposed_facts import propose_facts
 
 NAME = FullName(name="Jane Secretsmith")
@@ -898,8 +899,10 @@ async def test_what_to_ask_is_read_from_one_state_of_the_database(
     await save_user_fact(account_id, choose("us"), database=database)
     read = profile_facts.list_confirmed_facts
 
-    async def read_then_skip(session: AsyncSession, owner: UUID) -> tuple[ConfirmedFact, ...]:
-        facts = await read(session, owner)
+    async def read_then_skip(
+        session: AsyncSession, owner: UUID, *, kinds: Collection[str]
+    ) -> tuple[ConfirmedFact, ...]:
+        facts = await read(session, owner, kinds=kinds)
         async with database.unit_of_work() as other:
             await skipped_questions.add_skipped_questions(other, owner, {"work_eligibility_us"})
         return facts
@@ -960,6 +963,23 @@ async def test_saved_preferences_are_read_back_and_replaced_by_the_next_save(
     assert first == PREFERENCES
     assert await read_job_preferences(account_id, database=database) == OTHER_PREFERENCES
     assert await confirmed_values(database, account_id) == [OTHER_PREFERENCES]
+
+
+async def test_what_setup_asks_is_read_without_the_work_history(
+    database: Database, account_id: UUID
+) -> None:
+    await save_user_fact(account_id, choose("us"), database=database)
+    await save_job_preferences(account_id, PREFERENCES, database=database)
+    # A job that cannot be read shows whether it was loaded.
+    await insert_row(database, account_id, Row("job", {"title": 7}))
+
+    assert await read_job_preferences(account_id, database=database) == PREFERENCES
+    assert not await should_ask_for_job_preferences(account_id, database=database)
+    assert await missing(database, account_id) == ("us",)
+    assert await to_ask(database, account_id) == ("us",)
+    assert "markets" not in (await find_missing_basics(account_id, database=database)).missing
+    with pytest.raises(UnreadableFactError):
+        await read_confirmed_facts(account_id, database=database)
 
 
 async def test_preferences_that_say_the_same_change_nothing(

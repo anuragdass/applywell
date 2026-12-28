@@ -27,7 +27,7 @@ class _Period:
 
 
 async def read_time_worked(account_id: UUID, *, today: date, database: Database) -> TimeWorked:
-    confirmed = await read_confirmed_facts(account_id, database=database)
+    confirmed = await read_confirmed_facts(account_id, kinds=("job",), database=database)
     return time_worked(confirmed, today)
 
 

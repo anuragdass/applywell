@@ -25,6 +25,15 @@ class CareerCounts(BaseModel):
     has_basics: bool
 
 
+class UnusedText(BaseModel):
+    """What a part of the resume says that no kept fact uses."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+    heading: str | None = Field(repr=False)
+    lines: tuple[str, ...] = Field(repr=False, min_length=1)
+
+
 class CareerFacts(BaseModel):
     """Each group is in the resume's order; a fact that was corrected or added comes last."""
 
@@ -39,6 +48,7 @@ class CareerFacts(BaseModel):
     links: tuple[Fact, ...] = Field(repr=False)
     resume: ResumeSummary | None
     unkept: dict[FactPart, PositiveInt]
+    unused: tuple[UnusedText, ...] = Field(repr=False)
 
     @property
     def waiting_count(self) -> int:

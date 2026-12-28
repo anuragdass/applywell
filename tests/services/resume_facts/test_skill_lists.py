@@ -229,13 +229,35 @@ def test_lists_of_any_shape_give_what_the_model_names(body: str, names: list[str
     assert values(result) == names
 
 
-def test_a_list_on_the_heading_s_own_line_is_sent_and_its_label_is_not_an_item() -> None:
+def test_a_list_on_the_heading_s_own_line_is_sent_and_its_label_is_marked() -> None:
     text = "Asha Testperson\nSkills: Soil: lime, mulch\nEDUCATION\nExample University"
 
     result = read(text, listed("Skills", "Soil: lime", "mulch"))
 
-    assert values(result) == ["lime", "mulch"]
-    assert drops(result) == [OTHER, OTHER]
+    assert values(result) == ["Soil", "lime", "mulch"]
+    assert doubtful(result) == ["Soil"]
+    assert drops(result) == [OTHER]
+
+
+def test_a_skill_that_heads_its_list_is_kept_when_both_come_as_one_item() -> None:
+    result = skills_of("Python: Django, Flask", listed("Python: Django", "Flask"))
+
+    assert values(result) == ["Python", "Django", "Flask"]
+    assert doubtful(result) == ["Python"]
+
+
+def test_the_name_of_a_group_is_left_out_when_it_comes_with_its_first_item() -> None:
+    result = skills_of("Databases: PostgreSQL, MySQL", listed("Databases: PostgreSQL", "MySQL"))
+
+    assert values(result) == ["PostgreSQL", "MySQL"]
+    assert drops(result) == [OTHER]
+
+
+def test_what_a_label_leads_is_missed_when_it_was_not_named() -> None:
+    result = skills_of("Python: Django, Flask", listed("Python", "Flask"))
+
+    assert values(result) == ["Python", "Flask"]
+    assert drops(result) == [(FactPart.SKILL, DropReason.LIST_NOT_READ)]
 
 
 def test_the_other_column_beside_skills_is_left_out_by_its_kind() -> None:
