@@ -49,6 +49,7 @@ from applywell.web.application_standing import (
 )
 from applywell.web.career_page import CHECK_PATH
 from applywell.web.hidden_characters import clean_text
+from applywell.web.job_paths import decision_path
 from applywell.web.journey import Journey
 from applywell.web.sending_view import (
     BY_HAND_FIRST,
@@ -67,6 +68,7 @@ _SOURCES: Final[Mapping[AnswerOrigin, str]] = {
     "person": "Your answer",
     "given_before": "Your answer from an earlier application",
 }
+_BY_AUTOPILOT: Final = "By autopilot"
 _WHOLE_PARTS: Final[Mapping[type[WorkEligibility | JobPreferences | Markets], str]] = {
     WorkEligibility: "Your work permission",
     JobPreferences: "The jobs you want",
@@ -121,6 +123,9 @@ class ApplicationPage:
     heading: str
     lead: str
     version: str
+    chosen_by_agent: bool
+    skip_path: str | None
+    """Where the person says that they do not want the job after all."""
     sending: SendingPart | None = field(repr=False)
     choices: tuple[SendingChoice, ...]
     can_change: bool
@@ -168,6 +173,8 @@ def application_page(
         heading=GROUPS[standing].heading,
         lead=sending.lead if sending else _lead(view, standing, len(open_views)),
         version=view.version,
+        chosen_by_agent=wanted.chosen_by_agent,
+        skip_path=None if _is_settled(wanted, standing) else decision_path(wanted.posting_id),
         sending=sending,
         choices=_choices(sending, standing),
         can_change=changes is not None,
@@ -198,6 +205,10 @@ def _can_change(wanted: WantedApplication, standing: Standing) -> bool:
         Standing.STUCK,
         Standing.CLOSED,
     )
+
+
+def _is_settled(wanted: WantedApplication, standing: Standing) -> bool:
+    return wanted.submission in BEGUN_STATES or standing is Standing.CLOSED
 
 
 def _choices(sending: SendingPart | None, standing: Standing) -> tuple[SendingChoice, ...]:
@@ -280,10 +291,17 @@ def _note(application: WantedApplication, surroundings: Surroundings) -> str | N
             return f"{waiting} question{'' if waiting == 1 else 's'}"
         case Standing.SENT:
             day = day_of(application.ended_at, surroundings)
-            by_hand = "By you" if application.submission == "by_hand" else None
-            return ", ".join(filter(None, (by_hand, day))) or None
+            return ", ".join(filter(None, (_sender(application), day))) or None
+        case Standing.SENDING if application.approved_by_agent:
+            return _BY_AUTOPILOT
         case _:
             return None
+
+
+def _sender(application: WantedApplication) -> str | None:
+    if application.submission == "by_hand":
+        return "By you"
+    return _BY_AUTOPILOT if application.approved_by_agent else None
 
 
 def _places(application: WantedApplication) -> str:

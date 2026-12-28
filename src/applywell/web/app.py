@@ -31,6 +31,7 @@ from applywell.web.routes import (
     alerts,
     applications,
     auth,
+    autopilot,
     check,
     correct,
     events,
@@ -154,6 +155,7 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
         health,
         settings,
         alerts,
+        autopilot,
     ):
         app.include_router(module.router)
     for journey in Journey:

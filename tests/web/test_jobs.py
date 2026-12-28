@@ -94,7 +94,7 @@ async def test_the_page_lists_the_open_jobs_and_claims_nothing_more(
     assert titles(page) == ["Newest", "Older"]
     assert "2 open jobs" in page
     assert "jobs for you" not in page
-    assert "Sending is still to come" in page
+    assert "It is sent once you approve it" in page
     assert "Grow things." not in page
     assert "no reasons" not in page
     assert "will apply" not in page

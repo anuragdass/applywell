@@ -27,6 +27,7 @@ from applywell.web.job_cards import (
     ListWords,
     OtherPlace,
 )
+from applywell.web.job_paths import JOBS_PATH, decision_path, job_path
 from applywell.web.job_reasons import reasons_against, reasons_for
 from applywell.web.journey import SETUP_PATH, Journey
 from applywell.web.reading_words import reads_postings, unread_sentence
@@ -34,15 +35,10 @@ from applywell.web.reason import listed
 from applywell.web.setup_steps import JOB_PREFERENCES
 from applywell.web.templating import templates
 
-JOBS_PATH: Final = "/jobs"
 _SHOW: Final[dict[JobView, str | None]] = {"matching": None, "unfit": "more", "all": "all"}
 _VIEW: Final = {show: view for view, show in _SHOW.items()}
 
 router = APIRouter()
-
-
-def job_path(job_id: UUID) -> str:
-    return f"{JOBS_PATH}/{job_id}"
 
 
 def job_card(shown: ShownJob | AccountJob, state: JobState, now: datetime) -> JobCard:
@@ -63,7 +59,7 @@ def job_card(shown: ShownJob | AccountJob, state: JobState, now: datetime) -> Jo
         reasons_for=reasons_for(shown.fit),
         reasons_against=reasons_against(shown.fit),
         state=state,
-        decision_path=f"{job_path(job.id)}/decision",
+        decision_path=decision_path(job.id),
     )
 
 

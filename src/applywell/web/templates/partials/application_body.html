@@ -8,7 +8,7 @@
   <section class="stack" aria-labelledby="standing-heading">
     <div>
       <h2 class="job-list__heading" id="standing-heading">{{ page.heading }}</h2>
-      <p class="job-list__lead">{{ page.lead }}</p>
+      <p class="job-list__lead">{{ page.lead }}{% if page.chosen_by_agent %} Autopilot chose this job for you.{% endif %}</p>
     </div>
     {% for part in page.missing %}
     <p>{{ part.label }}: {{ ui.link(part.words, part.path, icon_name="arrow-right") }}</p>
@@ -53,5 +53,12 @@
     {{ questions.settled(page.left_empty) }}
   </section>
   {% endif %}
-  <div>{{ ui.button("All applications", variant="secondary", href="/applications") }}</div>
+  {% call ui.button_row() %}
+    {{ ui.button("All applications", variant="secondary", href="/applications") }}
+    {% if page.skip_path %}
+    {% call forms.form("skip-form", page.skip_path, session_csrf_token) %}
+      {{ ui.button("Do not apply for this job", variant="quiet", busy_label="Saving", attributes={"name": "decision", "value": "skip"}) }}
+    {% endcall %}
+    {% endif %}
+  {% endcall %}
 </div>

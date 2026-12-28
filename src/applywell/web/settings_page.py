@@ -10,8 +10,10 @@ from starlette.responses import Response
 
 from applywell import PRODUCT_NAME
 from applywell.schemas.accounts import LiveSession
+from applywell.services.autopilot import read_autopilot_state
 from applywell.services.password_rules import MIN_NEW_PASSWORD_LENGTH
 from applywell.services.push_alerts import BrowserAlerts
+from applywell.web.autopilot_words import summary_of
 from applywell.web.context import AppContext
 from applywell.web.cookies import (
     ALERTS_COOKIE,
@@ -22,6 +24,7 @@ from applywell.web.cookies import (
 from applywell.web.templating import templates
 
 SETTINGS_PATH: Final = "/settings"
+AUTOPILOT_PATH: Final = f"{SETTINGS_PATH}/autopilot"
 
 
 @dataclass(frozen=True)
@@ -94,12 +97,17 @@ async def settings_page(
     )
     if state is BrowserAlerts.OTHER_KEYS:
         notice = notice or SET_UP_AGAIN
+    autopilot = await read_autopilot_state(
+        user.account.id, database=context.database, settings=context.settings
+    )
     response = templates.TemplateResponse(
         request,
         "settings.html",
         {
             "server_key": keys.server_key if keys else None,
             "alerts_on": state is BrowserAlerts.ON,
+            "autopilot": summary_of(autopilot),
+            "autopilot_path": AUTOPILOT_PATH,
             "local_mode": context.settings.debug,
             "notice": notice,
             "email": user.account.email,

@@ -174,6 +174,12 @@ def _sending(wanted: WantedApplication, per_day: int) -> SendingPart:
             link=ReasonLink(words="Go to the page", path=live_path(wanted)),
             choices=(_WITHDRAW,),
         )
+    if wanted.approved_by_agent:
+        return SendingPart(
+            "Autopilot has approved this application, and it is sent when its turn comes. No more "
+            "are sent in a day than you allow in Settings, and none while the agent is paused.",
+            choices=(_WITHDRAW,),
+        )
     most = "one application is" if per_day == 1 else f"{per_day} applications are"
     return SendingPart(
         f"You have approved this application, and it is sent when its turn comes. At most {most} "
@@ -193,6 +199,10 @@ def _sent(view: ApplicationView, surroundings: Surroundings) -> SendingPart:
         return SendingPart(
             f"You finished this application on the employer's page, and it was sent{day}. "
             "What you changed there is not shown below."
+        )
+    if wanted.approved_by_agent:
+        return SendingPart(
+            f"Autopilot sent this application{day}. Below is what the employer received."
         )
     return SendingPart(f"This application was sent{day}. Below is what the employer received.")
 
