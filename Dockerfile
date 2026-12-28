@@ -57,7 +57,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 COPY LICENSE ./
 COPY src ./src
-RUN uv sync --locked
+# Tests start many processes, and each would compile the source anew.
+RUN uv sync --locked && python -m compileall -q src
 COPY alembic.ini .env.example ./
 COPY migrations ./migrations
 COPY typings ./typings

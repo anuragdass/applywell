@@ -66,7 +66,7 @@ async def eventually(condition: Callable[[], Awaitable[bool]], timeout_seconds: 
         while True:
             if await condition():
                 return
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(0.02)
 
 
 async def database_time(database: Database) -> datetime:
