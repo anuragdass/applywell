@@ -112,6 +112,16 @@
   <p>You sign in with <strong class="exact"><bdi>{{ email }}</bdi></strong>, and employers get it as your address.</p>
   <p>{{ ui.link("Change your email address", email_path, icon_name="arrow-right") }}</p>
 </section>
+<section class="panel stack" aria-labelledby="mailbox-heading">
+  <h2 id="mailbox-heading">Emails to recruiters</h2>
+  {% if mailbox %}
+  <p>They are sent from <strong class="exact"><bdi>{{ mailbox.address }}</bdi></strong>.</p>
+  <p>{{ ui.link("Change or disconnect this mailbox", mailbox_path, icon_name="arrow-right") }}</p>
+  {% else %}
+  <p>{{ product_name }} can write to recruiters for you once you connect your mailbox. Nothing is sent before that.</p>
+  <p>{{ ui.link("Connect your mailbox", mailbox_path, icon_name="arrow-right") }}</p>
+  {% endif %}
+</section>
 <section class="panel stack" aria-labelledby="password-heading">
   <h2 id="password-heading">Password</h2>
   <p>Changing your password signs you out everywhere else and turns off alerts in your other browsers.</p>

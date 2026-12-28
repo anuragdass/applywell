@@ -41,7 +41,7 @@
 {% endmacro %}
 
 {% macro password_field(name, label, autocomplete, shown=false) %}
-{% if autocomplete not in ("current-password", "new-password") %}{{ reject("A password field says whether the password is the current or a new one") }}{% endif %}
+{% if autocomplete not in ("current-password", "new-password", "off") %}{{ reject("A password field says whether the password is the current or a new one, or off for one of another service") }}{% endif %}
 {{ _line(name, label, {"type": "text" if shown else "password", "autocapitalize": "none", "spellcheck": "false"}, autocomplete=autocomplete, password=true, **kwargs) }}
 {% endmacro %}
 

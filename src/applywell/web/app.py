@@ -45,6 +45,7 @@ from applywell.web.routes import (
     interview,
     jobs,
     live_view,
+    mailbox,
     overview,
     profile,
     resume,
@@ -169,6 +170,7 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
         events,
         health,
         settings,
+        mailbox,
         alerts,
         autopilot,
     ):

@@ -1,0 +1,51 @@
+{% extends "app.html" %}
+{% block title %}{% if errors %}Check your details{% else %}Your mailbox{% endif %}{% endblock %}
+{% block head %}
+{{ super() }}
+<script src="/static/js/fields.js" defer></script>
+{% endblock %}
+{% block heading %}
+<div class="page-heading">
+  <h1>Your mailbox</h1>
+  <p class="page-heading__reason">Emails to recruiters are sent from your own address, and their answers go to you.</p>
+</div>
+{% endblock %}
+{% block content %}
+{% if notice %}{{ ui.notice(notice.message, tone=notice.tone, title=notice.title, announce=true) }}{% endif %}
+{% if mailbox %}
+<section class="panel stack" aria-labelledby="connected-heading">
+  <h2 id="connected-heading">Connected</h2>
+  <p><strong class="exact"><bdi>{{ mailbox.address }}</bdi></strong> through <span class="exact"><bdi>{{ mailbox.server.host }}</bdi></span></p>
+  {% if not usable %}{{ ui.notice("Enter its app password again below. The one that was saved can no longer be read.", tone="warning", title="No emails can be sent from it") }}{% endif %}
+  {% call forms.form("disconnect-form", disconnect_path, session_csrf_token) %}
+    {{ ui.button("Disconnect", variant="secondary", busy_label="Disconnecting") }}
+  {% endcall %}
+</section>
+{% endif %}
+{% if not offered %}
+{% if local_mode %}
+{{ ui.notice("Add ENCRYPTION_KEYS to the .env file and start " ~ product_name ~ " again. The file .env.example says how. Your app password is encrypted with it.", tone="warning", title="One setting is missing") }}
+{% else %}
+{{ ui.notice("Whoever runs " ~ product_name ~ " has not set this up yet.", tone="warning", title="No mailbox can be connected") }}
+{% endif %}
+{% else %}
+{% if errors|length > 1 %}{{ forms.error_summary(errors, "Connect mailbox", "Your mailbox has not been connected.") }}{% endif %}
+{% set alone = errors|length == 1 %}
+{% call forms.form("mailbox-form", action, session_csrf_token, class="panel form", attributes={"novalidate": ""}) %}
+  <h2>{{ "Use another one" if mailbox else "Connect your mailbox" }}</h2>
+  <p>You need an app password. It is made for one app, works without your normal password, and you can delete it at any time. For Gmail you need 2&#8209;Step Verification.</p>
+  <p class="page-heading__link">{{ ui.external_link("Make an app password for Gmail", app_passwords_url, "opens Google in a new tab") }}</p>
+  {{ forms.email_field("address", "Email address of the mailbox", value=form.address, errors=errors.get("address", ()), autocomplete="email", autofocus=alone and "address" in errors) }}
+  {{ forms.password_field("app_password", "App password", "off", errors=errors.get("app_password", ()), hint="It is kept encrypted and never shown again.", autofocus=alone and "app_password" in errors) }}
+  {% call forms.field_group("server", "Not Gmail?", hint="Your provider's help pages name its outgoing mail server. Leave this empty for Gmail.") %}
+    {{ forms.text_field("host", "Outgoing mail server", value=form.host, errors=errors.get("host", ()), optional=true, autofocus=alone and "host" in errors) }}
+    {{ forms.radios("port", "Port", {"465": "465", "587": "587"}, value=form.port) }}
+  {% endcall %}
+  {{ forms.password_field("current_password", "Your " ~ product_name ~ " password", "current-password", errors=errors.get("current_password", ()), hint="So that nobody else can connect a mailbox to your account.", autofocus=alone and "current_password" in errors) }}
+  {% call ui.button_row() %}
+    {{ ui.button("Connect mailbox", busy_label="Checking with the mail server") }}
+    {{ ui.button("Back to Settings", variant="secondary", href="/settings") }}
+  {% endcall %}
+{% endcall %}
+{% endif %}
+{% endblock %}
