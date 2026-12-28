@@ -51,6 +51,7 @@ from applywell.schemas.applications import (
     WantedJob,
 )
 from applywell.schemas.events import ApplicationsChanged
+from applywell.schemas.jobs import APPLIED_BY_HAND
 
 _APPLICATION = ApplicationRecord
 _ANSWER = ApplicationAnswerRecord
@@ -230,6 +231,7 @@ async def list_wanted(
             JobPostingRecord.locations.label("places"),
             JobPostingRecord.url,
             decision_counts().label("still_open"),
+            JobBoardRecord.platform.in_(APPLIED_BY_HAND).label("by_hand_only"),
             _APPLICATION.state,
             open_questions.label("open_questions"),
             SubmissionRecord.state.label("submission"),

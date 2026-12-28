@@ -19,6 +19,7 @@ from tests.web.test_applications import (
     close,
     headings,
     job,
+    move_to_workday,
     names,
     path,
     save,
@@ -127,6 +128,17 @@ async def test_an_application_to_approve_and_then_an_email_are_led_to(
     assert f'href="{path(ready)}"' in approving
     assert headline(reading) == "One email to read, then 1 more thing"
     assert f'href="{path(mailing.job)}/email"' in reading
+
+
+async def test_a_job_only_the_person_can_apply_for_is_led_to(
+    app: RunningApp, database: Database, job: WantedJob
+) -> None:
+    await move_to_workday(database, job)
+    async with app.signed_in_client() as (client, _):
+        page = await home(client)
+
+    assert headline(page).startswith("One job to apply for yourself")
+    assert f'href="{path(job)}"' in page
 
 
 async def test_the_part_is_left_alone_while_its_question_stands(

@@ -33,6 +33,7 @@ from tests.web.test_applications import (
     close,
     headings,
     job,
+    move_to_workday,
     path,
     save,
     want,
@@ -334,6 +335,19 @@ async def test_an_application_by_hand_is_recorded_and_undone(
     assert offered(done) == ["not_by_hand"]
     assert "By you, " in listed
     assert "Waiting for your approval" in undone
+
+
+async def test_a_job_behind_an_account_is_applied_for_by_the_person(
+    app: RunningApp, database: Database, job: WantedJob
+) -> None:
+    await move_to_workday(database, job)
+    async with app.signed_in_client() as (client, token):
+        before = (await client.get(path(job))).text
+        after = await act(client, token, job, "by_hand")
+
+    assert "wants you to have an account" in before
+    assert offered(before) == ["by_hand"]
+    assert offered(after) == ["not_by_hand"]
 
 
 async def test_a_job_whose_form_cannot_be_read_can_be_applied_for_by_hand(

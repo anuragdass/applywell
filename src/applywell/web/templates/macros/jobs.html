@@ -80,8 +80,9 @@
       "data-notices": job.element_id ~ "-notices"
     }) %}
       {% if job.state == "undecided" %}
+      {% if job.by_hand_only %}<p class="job__check">{{ ui.icon("user-round", size="sm") }}<span>You apply for this one yourself, on the company’s page.</span></p>{% endif %}
       <div class="job__actions">
-        {{ _choice(job, "apply", "Apply for me", "Saving", "as " ~ job.spoken_name, "primary", saving) }}
+        {{ _choice(job, "apply", "I want this job" if job.by_hand_only else "Apply for me", "Saving", "as " ~ job.spoken_name, "primary", saving) }}
         {{ _choice(job, "skip", "Skip", "Skipping", job.spoken_name, "secondary", saving) }}
       </div>
       {% elif job.state == "will_apply" %}

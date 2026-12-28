@@ -39,6 +39,8 @@ def standing_of(application: WantedApplication) -> Standing:
         return _BEGUN[application.submission]
     if not application.still_open:
         return Standing.CLOSED
+    if application.by_hand_only:
+        return Standing.STUCK
     if application.state is None:
         return Standing.PREPARING
     if application.state == "ready":

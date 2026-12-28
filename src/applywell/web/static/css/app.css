@@ -2069,6 +2069,10 @@ html:not(.can-upload) .file[data-view="empty"]:not([data-state]) .file__body {
   margin-top: var(--space-1);
 }
 
+.job__check + .job__actions {
+  margin-top: var(--space-3);
+}
+
 .job__published {
   margin-top: var(--space-1);
   color: var(--color-text-muted);

@@ -45,6 +45,7 @@ from applywell.db.models import (
 from applywell.db.submission_guard import jobs_applied_to
 from applywell.schemas.job_fit import PostingSignals
 from applywell.schemas.job_traits import AcceptedTraits
+from applywell.schemas.jobs import APPLIED_BY_HAND
 from applywell.schemas.open_jobs import (
     FitRule,
     JobCopy,
@@ -196,6 +197,7 @@ def _summary_columns(markets: Sequence[Market]) -> tuple[TypedColumnsClauseRole[
         JobPostingRecord.workplace.label("workplace"),
         JOB_PUBLISHED_AT.label("published_at"),
         JobPostingRecord.url.label("url"),
+        JobBoardRecord.platform.in_(APPLIED_BY_HAND).label("by_hand_only"),
     )
 
 

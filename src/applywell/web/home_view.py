@@ -83,6 +83,7 @@ _ASKING: Final[Mapping[Standing, _Asking]] = {
     Standing.STOPPED: _Asking("One application to look at", "See what happened"),
     Standing.UNCONFIRMED: _Asking("One application to check", "Check now"),
     Standing.READY: _Asking("One application to approve", "Read and approve"),
+    Standing.STUCK: _Asking("One job to apply for yourself", "See what to do"),
 }
 _FIRST_JOB: Final = NextThing(
     headline="Choose your first job",

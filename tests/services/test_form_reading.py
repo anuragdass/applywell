@@ -155,6 +155,16 @@ async def test_a_form_of_lever_is_read_from_its_page(
     assert requested == [f"https://jobs.eu.lever.co/example-orchard/{JOB_ID}/apply"]
 
 
+async def test_a_form_behind_an_account_is_never_asked_for(
+    database: Database, wanted_id: UUID
+) -> None:
+    assert await due(database) == [wanted_id]
+
+    await move_to(database, "workday", "wd5")
+
+    assert await due(database) == []
+
+
 async def test_a_form_of_ashby_is_asked_from_its_server(
     database: Database, settings: Settings, wanted_id: UUID
 ) -> None:

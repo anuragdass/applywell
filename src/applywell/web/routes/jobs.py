@@ -72,6 +72,7 @@ def job_card(shown: ShownJob | AccountJob, state: JobState, now: datetime) -> Jo
         reasons_for=reasons_for(shown.fit),
         reasons_against=reasons_against(shown.fit),
         state=state,
+        by_hand_only=job.by_hand_only,
         decision_path=decision_path(job.id),
     )
 

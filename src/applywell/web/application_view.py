@@ -55,6 +55,7 @@ from applywell.web.application_form import (
 )
 from applywell.web.application_paths import application_path, interview_path
 from applywell.web.application_standing import (
+    BY_HAND_ONLY,
     GROUPS,
     GroupWords,
     Surroundings,
@@ -274,6 +275,8 @@ def _career_words(value: Job | Education | Skill | Certification | Language | Ac
 
 
 def _lead(view: ApplicationView, standing: Standing, open_questions: int) -> str:
+    if standing is Standing.STUCK and view.wanted.by_hand_only:
+        return BY_HAND_ONLY
     if standing is Standing.STUCK:
         named = [clean_text(label) for label in (*view.unreadable, *_impossible(view)) if label]
         which = f"the question “{named[0]}”" if named else "one of its questions"

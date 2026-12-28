@@ -56,7 +56,8 @@ async def choose_jobs(
 def suits_for_certain(found: ShownJob, *, may_miss: int) -> bool:
     fit = found.fit
     return (
-        not found.job.place_unclear
+        not found.job.by_hand_only
+        and not found.job.place_unclear
         and fit.mismatch == PreferenceMismatch()
         and not fit.years_unclear
         and (fit.years is None or fit.years.comparison == "met")
