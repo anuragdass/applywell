@@ -28,6 +28,12 @@ def topic_for_the_person(question: Question, company: str | None) -> NotForTheMo
     return _topic_of(question.description)
 
 
+def is_for_one_employer(question: Question) -> bool:
+    """Whether its answer tells of this employer, or is written to them."""
+    asked = (question.label, question.description, *(choice.label for choice in question.choices))
+    return _any_of(_listed().for_one_employer).search(plain_words(" ".join(asked))) is not None
+
+
 def _is_about_dealings(label: str, company: str | None) -> bool:
     asked = plain_words(label)
     names = (company, "our company", "us")

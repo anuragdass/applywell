@@ -1,4 +1,6 @@
 import os
+from itertools import cycle
+from typing import Final
 
 import psycopg
 import pytest
@@ -8,6 +10,8 @@ from redis import Redis
 
 from applywell.config import Settings
 from applywell.worker.broker import broker_url
+
+_WITH_PROCESSES_AT_ONCE: Final = 3
 
 
 class RedisServer(BaseModel):
@@ -50,7 +54,15 @@ def use_databases_of_its_own(worker: str) -> None:
     os.environ["REDIS_DATABASE"] = str(int(worker.removeprefix("gw")) + 1)
 
 
-def keep_browser_tests_together(items: list[pytest.Item]) -> None:
+def share_out_slow_tests(items: list[pytest.Item]) -> None:
+    """A browser stays busy with one module. More tests with worker processes of their own at once
+    than this would take the processor from each other until they run out of time."""
+    turn = cycle(range(_WITH_PROCESSES_AT_ONCE))
     for item in items:
-        if isinstance(item, pytest.Function) and hasattr(item.module, "async_playwright"):
-            item.add_marker(pytest.mark.xdist_group("browser"))
+        if not isinstance(item, pytest.Function):
+            continue
+        module = item.module.__name__
+        if module.endswith("_processes"):
+            item.add_marker(pytest.mark.xdist_group(f"processes-{next(turn)}"))
+        elif hasattr(item.module, "async_playwright"):
+            item.add_marker(pytest.mark.xdist_group(module))

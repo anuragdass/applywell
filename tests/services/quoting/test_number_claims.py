@@ -50,6 +50,39 @@ NURSE = (
         ("Trained 10-15 nurses", "Trained 5-15 nurses"),
         ("Moved files to S3 with EC3", "Moved files to S3 with EC2"),
         ("Moved files to S3", "Moved files to S3 with EC2"),
+        ("Cut builds to 30 minutes", "Cut 30 minutes from builds"),
+        ("Cut 30 minutes from builds", "Cut builds to 30 minutes"),
+        ("Cut builds to 30 minutes", "Cut 30 minutes of build time"),
+        ("Cut builds by 30 minutes", "Made builds that take 30 minutes"),
+        ("Closed 3 deals worth $2 million each", "Closed 3 deals worth $2 million"),
+        ("Closed 3 deals, each worth $2 million", "Closed 3 deals worth $2 million"),
+        ("Closed 3 deals worth $2 million", "Closed 3 deals worth $2 million apiece"),
+        ("Met 3 of 10 deadlines", "Missed 3 of 10 deadlines"),
+        ("Won 3 clients", "Lost 3 clients"),
+        ("Passed 2 of 9 audits", "Failed 2 of 9 audits"),
+        ("Failed 2 of 9 audits", "Passed 2 of 9 audits"),
+        ("Answered 90% of 400 calls", "Missed 90% of 400 calls"),
+        ("Finished 4 projects under budget", "Finished 4 projects over budget"),
+        ("Raised costs by 20%", "Cut costs by 20%"),
+        ("Met 3 deadlines", "Did not meet 3 deadlines"),
+        ("Never missed 3 deadlines", "Missed 3 deadlines"),
+        (
+            "Ran budgets of €50k and €200k for York and Leeds",
+            "Ran budgets of €200k and €50k for York and Leeds",
+        ),
+        (
+            "Ran budgets of €200k and €50k for Leeds and York",
+            "Ran budgets of €200k and €50k for York and Leeds",
+        ),
+        (
+            "Ran budgets of €50k for York and €200k for Leeds",
+            "Ran budgets of €200k and €50k for York and Leeds",
+        ),
+        (
+            "Led 5 nurses and 10 nurses in York and Leeds",
+            "Led 10 nurses and 5 nurses in York and Leeds",
+        ),
+        ("Led 5 and 10 nurses in York and Leeds", "Led 10 and 5 nurses in York and Leeds"),
     ],
 )
 def test_a_changed_number_is_never_kept(text: str, original: str) -> None:
@@ -71,6 +104,18 @@ def test_a_changed_number_is_never_kept(text: str, original: str) -> None:
         ("Led a 5-nurse team", "Led a team of 5 nurses"),
         ("Moved files to S3", "Copied files to S3"),
         ("Wrote reports", "Made reports"),
+        ("Reduced build time by 30 minutes", "Cut 30 minutes from build time"),
+        (
+            "Cut release time from 3 hours to 20 minutes",
+            "Made releases take 20 minutes, not 3 hours",
+        ),
+        ("Lowered costs 20%", "Cut costs by 20%"),
+        ("Signed 3 deals worth $2 million each", "Closed 3 deals worth $2 million each"),
+        ("Did not meet 3 of 10 deadlines", "Never met 3 of 10 deadlines"),
+        (
+            "Managed budgets of €200k and €50k for York and Leeds",
+            "Ran budgets of €200k and €50k for York and Leeds",
+        ),
     ],
 )
 def test_other_words_around_the_same_number_are_kept(text: str, original: str) -> None:

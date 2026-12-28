@@ -41,9 +41,13 @@ agreement = [
 ]
 
 relationship = [
-    "blood relative*", "conflict* of interest", "familial", "family member*",
-    "government employee*", "government entit*", "government official*", "outside business",
-    "personal relationship*", "related to anyone", "relative", "relatives", "spouse",
+    "blood relative*", "conflict* of interest", "current employee*", "current or former",
+    "current or previous", "ex employee*", "existing employee*", "familial", "family member*",
+    "former employee*", "former or current", "government employee*", "government entit*",
+    "government official*", "internal applicant*", "internal candidate*", "internal employee*",
+    "outside business", "past employee*", "past or present", "personal relationship*",
+    "present or past", "previous employee*", "refer you", "referr*", "related to anyone",
+    "relative", "relatives", "spouse",
 ]
 
 document = [
@@ -63,4 +67,17 @@ plans = [
 dealings_with_the_employer = [
     "applied", "consult*", "contract*", "employ*", "engaged", "intern", "interviewed", "refer*",
     "work at", "work for", "worked",
+]
+
+# An answer of the person to one of these is written for one employer, so no other form gets it.
+for_one_employer = [
+    "additional information", "affiliate*", "alum*", "anything else", "appeal*", "attract*",
+    "colleague*", "comment*", "connection*", "consult*", "contract*", "cover note",
+    "covering note", "coverletter*", "did you find", "did you see", "draws you", "drew you",
+    "employed", "employee*", "engaged", "excit*", "find out", "fit", "friend*", "hear", "heard",
+    "hiring manager*", "interest*", "intern", "internal*", "interview*", "introduc*",
+    "know anyone", "know someone", "learn about", "learn of", "letter*", "message*", "motivat*",
+    "passion*", "personal statement*", "pitch", "recommend*", "recruit*", "refer*", "rehire*",
+    "returning", "staff", "statement of", "subsidiar*", "told you", "what source", "which source",
+    "work at", "work for", "worked at", "worked for", "worked with", "working at", "working for",
 ]

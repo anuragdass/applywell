@@ -24,8 +24,8 @@ from applywell.schemas.accounts import NewAccount
 from applywell.schemas.llm import ModelChoice, Provider
 from applywell.services import rate_limit
 from tests.parallel import (
-    keep_browser_tests_together,
     refuse_more_workers_than_redis_databases,
+    share_out_slow_tests,
     use_databases_of_its_own,
 )
 from tests.practice_form import OFFLINE
@@ -53,7 +53,7 @@ def pytest_configure(config: pytest.Config) -> None:
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    keep_browser_tests_together(items)
+    share_out_slow_tests(items)
 
 
 @pytest.fixture(autouse=True)

@@ -12,17 +12,10 @@ from uuid import UUID
 from applywell.schemas.career import Achievement, Certification, Education, Job, Language, Skill
 from applywell.schemas.profile import ConfirmedFact, JobPreferences, Residence
 from applywell.schemas.resume_facts import PartialDate
+from applywell.services.application_answers.settled_questions import Settled
 from applywell.services.places import place_words
 from applywell.services.time_worked import time_worked
 
-_HOME: Final = frozenset(
-    ("live", "living", "located", "based", "reside", "residing", "resident", "residence", "local")
-)
-_WORKPLACE: Final = frozenset(
-    ("remote", "remotely", "hybrid", "onsite", "office", "offices", "site", "person", "workplace")
-)
-_MOVING: Final = frozenset(("relocate", "relocating", "relocation", "move", "moving"))
-_YEARS: Final = frozenset(("year", "years"))
 FOUND_HERE: Final = "This job was found on the careers page of the employer's own website."
 _MONTHS_IN_YEAR: Final = 12
 
@@ -33,8 +26,8 @@ class KnownFact:
     fact_ids: tuple[UUID, ...] = ()
     detail_of: str | None = None
     """The line this one belongs to, without which it says too little."""
-    settles: frozenset[str] = frozenset()
-    """What a question has to ask about, in one of these words, for a no to rest on this line. Jobs,
+    settles: Settled | None = None
+    """What a question has to ask about, and nothing else, for a no to rest on this line. Jobs,
     studies and skills settle nothing, since the profile may not list them all."""
 
     @property
@@ -79,7 +72,7 @@ def _most_telling_first(facts: Sequence[ConfirmedFact], today: date) -> Iterator
     for fact in facts:
         match fact.value:
             case Residence() as home:
-                yield KnownFact(f"Lives in {place_words(home)}.", (fact.id,), settles=_HOME)
+                yield KnownFact(f"Lives in {place_words(home)}.", (fact.id,), settles="home")
             case JobPreferences() as wanted:
                 yield from _preferences(fact.id, wanted)
             case _:
@@ -115,10 +108,10 @@ def _preferences(fact_id: UUID, wanted: JobPreferences) -> Iterator[KnownFact]:
     yield KnownFact(f"Looks for work as: {', '.join(wanted.roles)}.", (fact_id,))
     names = {"remote": "remote", "hybrid": "partly in an office", "onsite": "fully on site"}
     places = ", ".join(names[one] for one in sorted(wanted.workplaces))
-    yield KnownFact(f"Accepts jobs that are: {places}.", (fact_id,), settles=_WORKPLACE)
+    yield KnownFact(f"Accepts jobs that are: {places}.", (fact_id,), settles="workplaces")
     moves = "Is" if wanted.open_to_relocation else "Is not"
     yield KnownFact(
-        f"{moves} willing to move to another city for a job.", (fact_id,), settles=_MOVING
+        f"{moves} willing to move to another city for a job.", (fact_id,), settles="moving"
     )
 
 
@@ -130,7 +123,7 @@ def _time_worked(facts: Sequence[ConfirmedFact], today: date) -> Iterator[KnownF
         return
     counted = tuple(fact.id for fact in facts if fact.id in worked.counted)
     total = f"Has worked for {years} full years in all jobs together."
-    yield KnownFact(total, counted, settles=_YEARS)
+    yield KnownFact(total, counted, settles="years")
 
 
 def _job_line(job: Job) -> str:

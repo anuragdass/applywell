@@ -8,39 +8,13 @@ from pydantic import ValidationError
 
 from applywell.schemas.hunter import HunterCompany, HunterEmail, HunterSource
 from applywell.schemas.recruiter_contact import SHOWN_WORDS_MAX_LENGTH, RecruiterContact
-from applywell.services.quoting.word_proof import words_of
+from applywell.services.company_names import company_words
 
 _LEAST_CONFIDENCE: Final = 70
-_LEGAL_ENDINGS: Final = frozenset(
-    (
-        "co",
-        "company",
-        "corp",
-        "corporation",
-        "gmbh",
-        "inc",
-        "incorporated",
-        "limited",
-        "llc",
-        "llp",
-        "ltd",
-        "plc",
-        "private",
-        "pvt",
-    )
-)
 _HIRES: Final = re.compile(r"\b(?:recruit\w*|talent|hiring|staffing|sourcer)\b", re.IGNORECASE)
 _OF_HIRING: Final = re.compile(
     r"(?:careers?|jobs?|hiring|recruit\w*|talent|hr|people|apply|join)(?:[._+-].*)?", re.IGNORECASE
 )
-
-
-def company_words(name: str) -> tuple[str, ...]:
-    """A name as it compares, without the form of the company at its end."""
-    words = list(words_of(name))
-    while len(words) > 1 and words[-1] in _LEGAL_ENDINGS:
-        words.pop()
-    return tuple(words)
 
 
 def choose_listed_contact(company: str, listed: HunterCompany) -> RecruiterContact | None:

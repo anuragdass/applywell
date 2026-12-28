@@ -37,6 +37,9 @@ COMPANY = "Example Orchard"
             "relationship",
         ),
         ("Were you referred to us by someone?", "relationship"),
+        ("Who referred you?", "relationship"),
+        ("Are you a current or former employee?", "relationship"),
+        ("Are you an internal candidate?", "relationship"),
     ],
 )
 def test_a_private_or_legal_question_is_for_the_person(label: str, topic: str) -> None:
