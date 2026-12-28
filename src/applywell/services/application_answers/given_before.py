@@ -20,11 +20,20 @@ from applywell.schemas.application_answers import (
     TextAnswer,
 )
 from applywell.schemas.application_forms import ApplicationForm, Question
-from applywell.services.application_answers.topics import topic_for_the_person
-from applywell.services.application_answers.wording import is_a_number, names_company, plain_words
+from applywell.services.application_answers.topics import (
+    is_for_one_employer,
+    topic_for_the_person,
+)
+from applywell.services.application_answers.wording import (
+    is_a_number,
+    may_name_company,
+    names_company,
+    plain_words,
+)
 from applywell.services.application_answers.work_permission import JobAsked
 
-_WRITTEN_KINDS: Final = ("short_text", "long_text", "number", "location")
+# A long text is written for the employer who asks.
+_WRITTEN_KINDS: Final = ("short_text", "number", "location")
 _CHOOSING_KINDS: Final = ("single_choice", "multiple_choice", "yes_no")
 _ONLY_FOR_ONE_JOB: Final[frozenset[NotForTheModel]] = frozenset(
     ("agreement", "relationship", "document", "plans")
@@ -46,7 +55,9 @@ def question_key(question: Question, job: JobAsked) -> str | None:
         return None
     topic = topic_for_the_person(question, job.company)
     asked = plain_words(f"{question.label} {question.description}")
-    if topic in _ONLY_FOR_ONE_JOB or _points_at_the_job(asked, job.company):
+    if topic in _ONLY_FOR_ONE_JOB or is_for_one_employer(question):
+        return None
+    if _points_at_the_job(asked, job.company):
         return None
     by_country = topic in _DIFFERS_BY_COUNTRY
     if job.market is None if by_country else _APPLYING.search(asked):
@@ -59,7 +70,7 @@ def question_key(question: Question, job: JobAsked) -> str | None:
 def answer_to_keep(question: Question, answer: PersonAnswer, job: JobAsked) -> GivenAnswer | None:
     key = question_key(question, job)
     value = _value_to_keep(question, answer)
-    if key is None or value is None:
+    if key is None or value is None or _names_the_employer(value, job.company):
         return None
     return GivenAnswer(question_key=key, label=question.label, value=value)
 
@@ -120,6 +131,11 @@ def _value_to_keep(question: Question, answer: PersonAnswer) -> GivenValue | Non
             return GivenChoices(labels=tuple(labels[one] for one in chosen))
         case _:
             return None
+
+
+def _names_the_employer(value: GivenValue, company: str | None) -> bool:
+    written = value.text if isinstance(value, GivenText) else "\n".join(value.labels)
+    return may_name_company(written, company)
 
 
 def _points_at_the_job(asked: str, company: str | None) -> bool:

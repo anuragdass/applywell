@@ -1,3 +1,5 @@
+import hashlib
+
 import pytest
 
 from applywell.schemas.application_answers import (
@@ -90,6 +92,24 @@ def test_a_question_about_the_person_is_the_same_everywhere(label: str) -> None:
         "What salary do you expect for this position?",
         "In-person attendance is required 3 days a week. Is that fine?",
         "What did you like about the application?",
+        "Cover letter",
+        "Coverletter",
+        "Personal statement",
+        "What makes you a great fit?",
+        "Are you eligible for rehire?",
+        "Were you recommended by somebody?",
+        "Where did you see the advert?",
+        "Were you referred by an employee?",
+        "Who referred you?",
+        "Do you have a referral?",
+        "Are you a current or former employee?",
+        "Are you an internal candidate?",
+        "Have you ever been employed by Acme?",
+        "Have you ever worked for Acme?",
+        "Have you interviewed with Acme in the last 6 months?",
+        "How did you hear about Acme?",
+        "What interests you most?",
+        "Do you know anyone at Acme?",
     ],
 )
 def test_a_question_about_one_job_or_employer_is_not(label: str) -> None:
@@ -101,6 +121,59 @@ def test_the_company_counts_only_where_it_is_the_one_that_asks() -> None:
 
     assert question_key(question, AMERICAN) is None
     assert question_key(question, INDIAN) is not None
+
+
+def test_a_choice_can_be_about_one_employer_too() -> None:
+    question = choosing("Which fits best?", "Former employee", "None of these")
+
+    assert question_key(question, AMERICAN) is None
+
+
+@pytest.mark.parametrize(
+    "company",
+    ["Meadow, Inc.", "Meadow Ltd", "Meadow Pvt. Ltd.", "Meadow (P) Ltd.", "Meadow, L.L.C."],
+)
+def test_a_company_is_known_without_its_legal_form(company: str) -> None:
+    question = asked("What have you read about Meadow?")
+
+    assert question_key(question, JobAsked(company, "us")) is None
+    assert question_key(question, AMERICAN) is not None
+
+
+@pytest.mark.parametrize(
+    ("company", "answer"),
+    [
+        ("Meadow, Inc.", "Robin, and Meadow is dear to me"),
+        ("The Meadow Garden Company", "Working at Meadow's garden"),
+    ],
+)
+def test_an_answer_that_names_the_employer_is_not_kept(company: str, answer: str) -> None:
+    question = asked("Headline")
+
+    assert answer_to_keep(question, TextAnswer(text=answer), JobAsked(company, "us")) is None
+    assert answer_to_keep(question, TextAnswer(text=answer), AMERICAN) is not None
+
+
+def test_a_choice_that_names_the_employer_is_not_kept() -> None:
+    question = choosing("Which gardens do you know?", "Meadow", "Orchard")
+    chosen = ChoiceAnswer(choice_ids=("2-Meadow",))
+
+    assert answer_to_keep(question, chosen, JobAsked("Meadow, Inc.", "us")) is None
+
+
+def test_a_long_text_is_written_for_one_employer() -> None:
+    assert question_key(asked("Tell the story of your best garden", "long_text"), AMERICAN) is None
+
+
+def test_what_was_kept_for_a_cover_letter_before_is_not_filled_in() -> None:
+    letter = asked("Cover letter")
+    given = GivenAnswer(
+        question_key=hashlib.sha256(b"written\n\ncover letter").hexdigest(),
+        label="Cover letter",
+        value=GivenText(text="Dear Meadow team"),
+    )
+
+    assert recalled(letter, given, INDIAN) == ForThePerson(question_id="question_1")
 
 
 @pytest.mark.parametrize("label", ["Do you need a visa?", "What salary do you expect?"])

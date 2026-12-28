@@ -119,3 +119,5 @@ class PersonOnlyTopics(FormModel):
     plans: tuple[str, ...]
     dealings_with_the_employer: tuple[str, ...]
     """Only together with the name of the employer who asks."""
+    for_one_employer: tuple[str, ...]
+    """What an answer of the person counts for once only."""
