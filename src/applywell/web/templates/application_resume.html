@@ -1,0 +1,76 @@
+{% extends "app.html" %}
+{% import "macros/ui.html" as ui %}
+{% import "macros/forms.html" as forms %}
+{% block title %}Resume for {{ page.title }}{% endblock %}
+{% block heading %}
+<div class="page-heading">
+  <h1>Resume for this job</h1>
+  <p class="page-heading__place"><bdi>{{ [page.title, page.company]|select|join(", ") }}</bdi></p>
+  <p class="page-heading__reason">This is a new PDF, made from the facts you confirmed in your profile. It does not look like the resume you uploaded, and it leaves out what your profile does not hold, such as a summary.</p>
+  <p class="page-heading__link">{{ ui.link("Download the resume (PDF)", file_path) }}</p>
+</div>
+{% endblock %}
+{% block content %}
+{% call forms.form("resume-form", action, session_csrf_token, class="stack") %}
+  {{ forms.hidden_field("seen", page.version) }}
+  {% if changes.rewordings %}
+  <section class="panel stack" aria-labelledby="words-heading">
+    <div>
+      <h2 id="words-heading">Points in other words</h2>
+      <p class="muted">Untick what you would rather say in your own words.</p>
+    </div>
+    <ul class="facts">
+      {% for one in changes.rewordings %}
+      <li class="fact">
+        <p class="muted"><bdi>{{ one.job }}</bdi></p>
+        <dl class="answers">
+          <div class="answers__one">
+            <dt>In your profile</dt>
+            <dd><bdi>{{ one.before }}</bdi></dd>
+          </div>
+          <div class="answers__one">
+            <dt>For this job</dt>
+            <dd id="after-{{ one.place }}"><bdi>{{ one.after }}</bdi></dd>
+          </div>
+        </dl>
+        {{ forms.checkbox("reworded", "Use the words for this job", value=one.place, checked=one.wanted, attributes={"id": "reworded-" ~ one.place, "aria-describedby": "after-" ~ one.place}) }}
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+  {% if changes.first_skills or changes.first_points %}
+  <section class="panel stack" aria-labelledby="order-heading">
+    <div>
+      <h2 id="order-heading">What comes first</h2>
+      <p class="muted">Nothing is left out. What this job asks for only moves up.</p>
+    </div>
+    <dl class="answers">
+      {% if changes.first_skills %}
+      <div class="answers__one">
+        <dt>Skills</dt>
+        <dd><bdi>{{ changes.first_skills|join(", ") }}</bdi></dd>
+      </div>
+      {% endif %}
+      {% for one in changes.first_points %}
+      <div class="answers__one">
+        <dt><bdi>{{ one.job }}</bdi></dt>
+        <dd>
+          <ul>
+            {% for point in one.points %}
+            <li><bdi>{{ point }}</bdi></li>
+            {% endfor %}
+          </ul>
+        </dd>
+      </div>
+      {% endfor %}
+    </dl>
+  </section>
+  {% endif %}
+  {% call ui.button_row() %}
+  {{ ui.button("Use this resume", busy_label="Saving", attributes={"name": "action", "value": "use"}) }}
+  {{ ui.button("Use the resume I uploaded", variant="secondary", busy_label="Saving", attributes={"name": "action", "value": "uploaded"}) }}
+  {{ ui.button("Decide later", variant="quiet", href=page.path) }}
+  {% endcall %}
+{% endcall %}
+{% endblock %}

@@ -49,6 +49,9 @@ SAID: Final[Mapping[str, str]] = {
     "not_arrived": "Saved: this application has not arrived.",
     "by_hand": "Saved: you have applied yourself.",
     "not_by_hand": "Saved: you have not applied.",
+    "fit": "Your resume is being fitted to this job.",
+    "use": "The fitted resume goes with this application.",
+    "uploaded": "The resume you uploaded goes with this application.",
     "changed": "Nothing was done, because this application has changed. Look at it again.",
 }
 
@@ -100,6 +103,7 @@ def fields_of(
         "said": SAID.get(said) if said else None,
         "news_path": f"{page.path}/news",
         "sending_path": f"{page.path}/sending",
+        "resume_path": f"{page.path}/resume",
     }
 
 
