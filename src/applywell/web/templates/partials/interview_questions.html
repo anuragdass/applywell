@@ -1,0 +1,36 @@
+{% import "macros/ui.html" as ui %}
+{% import "macros/forms.html" as forms %}
+{% if page.state == "asked" %}
+<div class="panel">
+  {% call ui.empty_state("inbox", "Your questions are being written", "This takes about a minute, or longer when the AI has no quota left. They appear here by themselves.") %}{% endcall %}
+</div>
+{% elif page.state == "ready" %}
+<ul class="facts" role="list">
+  {% for question in page.questions %}
+  <li class="fact">
+    <div class="fact__head"><h2 class="fact__title"><bdi>{{ question.text }}</bdi></h2></div>
+    <p class="fact__line">The job post says: “<bdi>{{ question.asked_for }}</bdi>”</p>
+    {% if question.from_the_profile %}
+    <p>From your profile, this may help:</p>
+    <ul class="fact__points">
+      {% for line in question.from_the_profile %}
+      <li><bdi>{{ line }}</bdi></li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p>Nothing in your profile answers this. Think of an example before the interview, or say how you would learn it.</p>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% elif page.state == "not_made" %}
+{{ ui.notice("No questions could be written for this job.", tone="warning") }}
+{% endif %}
+{% call ui.button_row() %}
+{% if page.can_ask and page.state != "asked" %}
+{% call forms.form("interview-form", action, session_csrf_token) %}
+  {{ ui.button({"ready": "Write new questions", "not_made": "Try again"}.get(page.state, "Write my questions"), variant="secondary" if page.state == "ready" else "primary", busy_label="Asking") }}
+{% endcall %}
+{% endif %}
+{{ ui.button("Back to the application", variant="quiet", href=page.application_path) }}
+{% endcall %}
