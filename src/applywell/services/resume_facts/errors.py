@@ -12,6 +12,13 @@ class ResumeTooLongError(Exception):
         self.max_bytes = max_bytes
 
 
+class TooManyPagesToCopyError(Exception):
+    """A scan has more pages than are sent as pictures. Nothing was sent to the model."""
+
+    def __init__(self, max_pages: int) -> None:
+        super().__init__(f"At most {max_pages} pages of a scanned resume can be read")
+
+
 class NoFactsFoundError(Exception):
     """The model's answer held nothing that the resume text proves."""
 
