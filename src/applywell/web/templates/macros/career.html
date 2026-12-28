@@ -21,6 +21,8 @@
 {% elif form.kind == "link" %}
   {{ forms.select("link_kind", "Kind of link", link_kinds, "Choose a kind", value=form.link_kind, errors=errors.get("link_kind", ()), autocomplete="off") }}
   {{ forms.text_field("url", "Web address", value=form.url, errors=errors.get("url", ()), autocomplete="off") }}
+{% elif form.kind == "achievement" %}
+  {{ forms.long_text("name", "Award or achievement", value=form.name, rows=4, errors=errors.get("name", ())) }}
 {% else %}
   {{ _line(form, errors, "name", "Name") }}
 {% endif %}

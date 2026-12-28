@@ -8,6 +8,7 @@ from typing import assert_never
 from uuid import UUID
 
 from applywell.schemas.career import (
+    Achievement,
     CareerKind,
     CareerValue,
     Certification,
@@ -140,6 +141,7 @@ def check_page(view: CareerFacts) -> CheckPage:
         ("skills", "Skills", "skill", view.skills),
         ("courses", "Courses and certificates", "certification", view.certifications),
         ("languages", "Languages", "language", view.languages),
+        ("achievements", "Awards and achievements", "achievement", view.achievements),
         ("links", "Links", "link", view.links),
     )
     look_first: list[Item] = []
@@ -171,7 +173,9 @@ class NotACareerFactError(Exception):
 
 def item_of(fact: Fact) -> Item:
     value = fact.value
-    if not isinstance(value, Job | Education | Skill | Certification | Language | Link):
+    if not isinstance(
+        value, Job | Education | Skill | Certification | Language | Achievement | Link
+    ):
         raise NotACareerFactError
     confirmed = fact.confirmed_at is not None
     doubts = () if confirmed else tuple(DOUBT_SENTENCES[doubt] for doubt in fact.doubts)
@@ -221,7 +225,7 @@ def _shown(fact_id: UUID, value: CareerValue, confirmed: bool) -> Item:
             )
         case Skill():
             return Item(id=fact_id, kind="Skill", title=value.name, confirmed=confirmed)
-        case Certification() | Language():
+        case Certification() | Language() | Achievement():
             return Item(id=fact_id, title=value.name, confirmed=confirmed)
         case Link():
             return Item(

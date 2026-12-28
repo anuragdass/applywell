@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 import pytest
 
 from applywell.db.connection import Database
-from applywell.schemas.career import Certification, Education, Job, Language, Skill
+from applywell.schemas.career import Achievement, Certification, Education, Job, Language, Skill
 from applywell.schemas.profile import ConfirmedFact, FactValue, WorkEligibility
 from applywell.schemas.requirement_fit import AnsweredRequirement, Standing
 from applywell.schemas.resume_facts import PartialDate
@@ -62,6 +62,7 @@ SKILLS = [
     ("the same word", [Skill(name="Python")], "Python", "met"),
     ("another spelling", [Skill(name="PostgreSQL")], "Postgres", "met"),
     ("a general word after it", [Skill(name="Python")], "Python programming", "met"),
+    ("an achievement", [Achievement(name="Best Python talk of 2022")], "Python", "unclear"),
     ("a detail in brackets", [Skill(name="AWS (EC2, S3)")], "AWS", "met"),
     ("an ordinary word", [Skill(name="Welding")], "welding", "met"),
     ("a certificate", [Certification(name="Forklift")], "forklift", "met"),

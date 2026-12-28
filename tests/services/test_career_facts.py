@@ -19,6 +19,7 @@ from applywell.db.profile_facts import (
 )
 from applywell.schemas.career import (
     CAREER_KINDS,
+    Achievement,
     CareerValue,
     Certification,
     Education,
@@ -78,6 +79,7 @@ RESUME = checked(
     skills=(skill("Pruning"), skill("Grafting"), skill("Skills", Doubt.MAY_BE_A_LABEL)),
     certifications=(named("First Aid"),),
     languages=(named("Marathi"),),
+    achievements=(skill("Best Gardener 2021"),),
     links=(link("example.com/Asha"),),
     dropped=tuple(
         DroppedFact(part=part, reason=DropReason.VALUE_NOT_ON_LINES)
@@ -92,6 +94,7 @@ NAMED_VALUES: tuple[tuple[CareerValue, CareerValue], ...] = (
     (Skill(name="Grafting"), Skill(name="GRAFTING")),
     (Certification(name="First Aid"), Certification(name="first  aid")),
     (Language(name="Marathi"), Language(name="marathi")),
+    (Achievement(name="Best Gardener 2021"), Achievement(name="Best  gardener 2021")),
     (
         Link(link_kind="other", url="https://example.com/Asha"),
         Link(link_kind="portfolio", url="www.Example.com/Asha/"),
@@ -106,6 +109,7 @@ def every_fact(view: CareerFacts) -> tuple[Fact, ...]:
         *view.skills,
         *view.certifications,
         *view.languages,
+        *view.achievements,
         *view.links,
     )
 
@@ -156,16 +160,17 @@ async def test_a_person_checks_what_was_read(database: Database, account_id: UUI
     ]
     assert values(view.certifications) == [Certification(name="First Aid")]
     assert values(view.languages) == [Language(name="Marathi")]
+    assert values(view.achievements) == [Achievement(name="Best Gardener 2021")]
     assert values(view.links) == [Link(link_kind="other", url="https://example.com/Asha")]
     assert view.skills[2].doubts == (Doubt.MAY_BE_A_LABEL,)
     assert view.skills[0].evidence == "Skills: Pruning"
     assert view.resume is not None
     assert view.resume.state is ResumeState.READ
     assert list(view.unkept.items()) == [(FactPart.DATES, 1), (FactPart.SKILL, 2)]
-    assert (view.waiting_count, len(view.certain_ids)) == (9, 7)
+    assert (view.waiting_count, len(view.certain_ids)) == (10, 8)
     assert await read_confirmed_facts(account_id, database=database) == ()
 
-    assert await confirm_at_once(database, account_id, view.certain_ids) == 7
+    assert await confirm_at_once(database, account_id, view.certain_ids) == 8
     doubted_job = view.jobs[1]
     await confirm_fact(
         account_id,
@@ -191,7 +196,7 @@ async def test_a_person_checks_what_was_read(database: Database, account_id: UUI
     assert sorted(ids(confirmed)) == sorted(
         fact.id for fact in every_fact(checked_view) if fact.confirmed_at is not None
     )
-    assert len(confirmed) == 8
+    assert len(confirmed) == 9
     assert Skill(name="Skills") not in values(confirmed)
 
 
@@ -663,6 +668,7 @@ async def test_the_count_of_what_waits_is_that_of_the_view(
         view.skills,
         view.certifications,
         view.languages,
+        view.achievements,
         view.links,
     )
     assert counted.listed == sum(map(len, listed))

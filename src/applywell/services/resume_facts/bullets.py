@@ -47,7 +47,7 @@ class BulletFinder:
         self.lines = tuple(
             proof.index.text[span.start : span.end].strip() for span in proof.lines.spans
         )
-        self.marked = tuple(_MARK.match(line) is not None for line in self.lines)
+        self.marked = tuple(map(opens_a_bullet, self.lines))
         self._found: dict[tuple[int, int, int], JobBullets] = {}
 
     def is_followed_by_a_job(self, claim: Position) -> bool:
@@ -159,6 +159,10 @@ class BulletFinder:
 
     def _line(self, number: int) -> str:
         return self.lines[number - 1] if 1 <= number <= len(self.lines) else ""
+
+
+def opens_a_bullet(line: str) -> bool:
+    return _MARK.match(line) is not None
 
 
 def _surely_goes_on(bullet: str, before: str, line: str) -> bool:

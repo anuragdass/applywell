@@ -233,6 +233,8 @@ class Experience:
             for claim in self.claims
             if self.proof.lines.span(claim.first_line, claim.last_line)
             for number in self.bullets.find(claim).unattached
+            # They are counted as achievements, not as points of a job.
+            if not self.proof.is_among_achievements(number)
         }
         for _ in unattached | self._left_out:
             self.proof.drop(FactPart.HIGHLIGHT, DropReason.UNATTACHED)

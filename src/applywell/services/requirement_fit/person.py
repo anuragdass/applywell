@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import date
 from uuid import UUID
 
-from applywell.schemas.career import Certification, Education, Job, Language, Skill
+from applywell.schemas.career import Achievement, Certification, Education, Job, Language, Skill
 from applywell.schemas.open_jobs import WordSet
 from applywell.schemas.profile import ConfirmedFact, WorkEligibility
 from applywell.schemas.requirement_fit import Standing
@@ -43,7 +43,7 @@ class Person:
     titles: tuple[HeldText, ...]
     studies: tuple[HeldText, ...]
     points: tuple[HeldText, ...]
-    """What the jobs are said to have consisted of."""
+    """What the jobs are said to have consisted of, and the achievements outside them."""
     permissions: Mapping[str, tuple[UUID, WorkEligibility]]
 
 
@@ -57,7 +57,12 @@ def texts_of(facts: Iterable[ConfirmedFact]) -> Iterator[str]:
     """Every text of the facts that something asked for is looked up in."""
     for fact in facts:
         match fact.value:
-            case Skill(name=name) | Certification(name=name) | Language(name=name):
+            case (
+                Skill(name=name)
+                | Certification(name=name)
+                | Language(name=name)
+                | Achievement(name=name)
+            ):
                 yield name
             case Job(title=title, highlights=highlights):
                 yield from (title or "", *highlights)
@@ -84,6 +89,8 @@ def person_of(
             case Job(title=title, highlights=highlights):
                 held[Job].append(HeldText(fact.id, words[title or ""]))
                 points += (HeldText(fact.id, words[point]) for point in highlights)
+            case Achievement(name=text):
+                points.append(HeldText(fact.id, words[text]))
             case Education(degree=degree, field=field):
                 held[Education].append(HeldText(fact.id, words[_study(degree, field)]))
     return Person(

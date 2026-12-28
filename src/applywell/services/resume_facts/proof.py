@@ -31,6 +31,11 @@ class Proof:
         text = self.index.text
         return tuple(heading_of(text[span.start : span.end].strip()) for span in self.lines.spans)
 
+    def is_among_achievements(self, number: int) -> bool:
+        """Whether the last heading above a line is one of achievements."""
+        above = (section for section in reversed(self.sections[: number - 1]) if section)
+        return next(above, None) is Section.ACHIEVEMENTS
+
     def drop(self, part: FactPart, reason: DropReason) -> None:
         self.dropped.append(DroppedFact(part=part, reason=reason))
 

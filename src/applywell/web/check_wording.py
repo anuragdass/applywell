@@ -157,6 +157,9 @@ DOUBT_SENTENCES: Final[Mapping[Doubt, str]] = {
     Doubt.VALUE_ACROSS_LINES: (
         "A name here runs over more than one line. Check that it reads correctly."
     ),
+    Doubt.MAY_NOT_BE_WHOLE: (
+        "This may be cut short or joined to something else. Compare it with your resume."
+    ),
     Doubt.MAY_BE_A_LABEL: "This may be a heading in your resume and not a skill.",
     Doubt.EMPLOYER_MAY_INCLUDE_PLACE: (
         "The name of the employer may have a place in it. Check the name."
@@ -177,6 +180,7 @@ CORRECT_HEADINGS: Final[Mapping[str, str]] = {
     "skill": "Correct this skill",
     "certification": "Correct this course or certificate",
     "language": "Correct this language",
+    "achievement": "Correct this award or achievement",
     "link": "Correct this link",
 }
 
@@ -195,6 +199,7 @@ ADD_WORDS: Final[Mapping[CareerKind, AddWords]] = {
     "skill": AddWords("Add skills", "Add more skills"),
     "certification": AddWords("Add courses or certificates", "Add more courses or certificates"),
     "language": AddWords("Add languages", "Add more languages"),
+    "achievement": AddWords("Add awards or achievements", "Add more awards or achievements"),
     "link": AddWords("Add a link", "Add another link"),
 }
 MONTH_NAMES: Final[Mapping[str, str]] = {
@@ -207,6 +212,7 @@ KIND_NOUNS: Final[Mapping[CareerKind, tuple[str, str]]] = {
     "skill": ("skill", "skills"),
     "certification": ("course or certificate", "courses or certificates"),
     "language": ("language", "languages"),
+    "achievement": ("award or achievement", "awards or achievements"),
     "link": ("link", "links"),
 }
 
@@ -232,6 +238,7 @@ UNKEPT_NOUNS: Final[Mapping[FactPart, tuple[str, str] | None]] = {
     FactPart.SKILL: KIND_NOUNS["skill"],
     FactPart.CERTIFICATION: KIND_NOUNS["certification"],
     FactPart.LANGUAGE: KIND_NOUNS["language"],
+    FactPart.ACHIEVEMENT: KIND_NOUNS["achievement"],
 }
 
 LINK_KIND_WORDS: Final[Mapping[LinkKind, str | None]] = {

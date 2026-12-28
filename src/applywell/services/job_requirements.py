@@ -2,13 +2,22 @@
 
 from collections.abc import Sequence
 from datetime import date
-from typing import assert_never
+from textwrap import shorten
+from typing import Final, assert_never
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.db.posting_readings import read_requirements
-from applywell.schemas.career import Certification, Education, Job, Language, Link, Skill
+from applywell.schemas.career import (
+    Achievement,
+    Certification,
+    Education,
+    Job,
+    Language,
+    Link,
+    Skill,
+)
 from applywell.schemas.job_fit import ComparedRequirement, ReadRequirements
 from applywell.schemas.profile import (
     ConfirmedFact,
@@ -22,6 +31,9 @@ from applywell.schemas.profile import (
 )
 from applywell.schemas.requirements import PostingRequirements
 from applywell.services.requirement_fit import compare_requirements
+
+# An achievement can be a whole sentence, and it is named within one.
+NEAR_NAME_MAX_LENGTH: Final = 80
 
 
 async def read_compared_requirements(
@@ -75,6 +87,8 @@ def _name_of(value: FactValue) -> str | None:
     match value:
         case Skill() | Certification() | Language():
             return value.name
+        case Achievement():
+            return shorten(value.name, NEAR_NAME_MAX_LENGTH, placeholder="…")
         case Job():
             return value.title or value.employer
         case Education():

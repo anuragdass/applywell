@@ -3,6 +3,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, PositiveInt
 
 from applywell.schemas.career import (
+    Achievement,
     CareerValue,
     Certification,
     Education,
@@ -34,6 +35,7 @@ class CareerFacts(BaseModel):
     skills: tuple[Fact, ...] = Field(repr=False)
     certifications: tuple[Fact, ...] = Field(repr=False)
     languages: tuple[Fact, ...] = Field(repr=False)
+    achievements: tuple[Fact, ...] = Field(repr=False)
     links: tuple[Fact, ...] = Field(repr=False)
     resume: ResumeSummary | None
     unkept: dict[FactPart, PositiveInt]
@@ -56,7 +58,8 @@ class CareerFacts(BaseModel):
                 for fact in self._every_fact()
                 if fact.id == fact_id
                 and isinstance(
-                    fact.value, Job | Education | Skill | Certification | Language | Link
+                    fact.value,
+                    Job | Education | Skill | Certification | Language | Achievement | Link,
                 )
             ),
             None,
@@ -80,5 +83,6 @@ class CareerFacts(BaseModel):
             *self.skills,
             *self.certifications,
             *self.languages,
+            *self.achievements,
             *self.links,
         )

@@ -7,7 +7,7 @@ import pytest
 
 from applywell.db import profile_facts
 from applywell.db.connection import Database
-from applywell.schemas.career import CareerValue, Job, Link, Skill
+from applywell.schemas.career import CAREER_KINDS, Achievement, CareerValue, Job, Link, Skill
 from applywell.schemas.career_facts import CareerFacts
 from applywell.schemas.check_page import Said
 from applywell.schemas.profile import Fact
@@ -52,7 +52,7 @@ RESUME = checked(
 
 async def facts_of(database: Database, account_id: UUID) -> tuple[Fact, ...]:
     facts = await read_facts_including_unconfirmed(account_id, database=database)
-    return tuple(fact for fact in facts if fact.value.kind in ("job", "education", "skill", "link"))
+    return tuple(fact for fact in facts if fact.value.kind in CAREER_KINDS)
 
 
 async def stored(database: Database, account_id: UUID, kind: str) -> Fact:
@@ -111,6 +111,25 @@ async def test_each_fact_offers_to_be_corrected(app: RunningApp, database: Datab
 
     links = {item.attributes.get("href") for item in elements(page) if item.tag == "a"}
     assert {correct_path(fact.id) for fact in facts} <= links
+
+
+async def test_a_doubted_achievement_is_corrected_in_a_box_for_long_text(
+    app: RunningApp, database: Database
+) -> None:
+    cut_short = skill("Best Gardener of the", Doubt.MAY_NOT_BE_WHOLE)
+    account_id = await a_read_resume(app, database, checked(achievements=(cut_short,)))
+    [fact] = await facts_of(database, account_id)
+    async with app.signed_in_client() as (client, token):
+        page = (await client.get(PATH)).text
+        fields = await open_form(client, fact.id)
+        whole = {"name": "Best Gardener of the\r\nCounty Fair 2021"}
+        response = await send(client, token, fact.id, fields | whole)
+
+    assert "This may be cut short or joined to something else." in page
+    assert fields == {"kind": "achievement", "name": "Best Gardener of the"}
+    assert response.status_code == 303
+    [corrected] = await facts_of(database, account_id)
+    assert corrected.value == Achievement(name="Best Gardener of the County Fair 2021")
 
 
 async def test_the_form_holds_what_is_stored(app: RunningApp, database: Database) -> None:

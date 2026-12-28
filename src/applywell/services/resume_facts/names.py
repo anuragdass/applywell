@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from itertools import islice, pairwise
 
 from applywell.schemas.resume_answer import ItemKind, NamedList, ResumeItem
-from applywell.schemas.resume_facts import Doubt, DropReason, Fact, FactPart, SkillFact
+from applywell.schemas.resume_facts import Doubt, DoubtedFact, DropReason, Fact, FactPart
 from applywell.services.comparable_text import comparison_key
 from applywell.services.listed_names import split_list
 from applywell.services.quoting.text_index import (
@@ -49,7 +49,7 @@ _MOST_REFUSED = 50
 
 @dataclass(frozen=True)
 class ProvenItems:
-    skills: tuple[SkillFact, ...] = ()
+    skills: tuple[DoubtedFact, ...] = ()
     # Certifications and languages.
     facts: dict[FactPart, tuple[Fact, ...]] = field(default_factory=dict)
     # Where the answer's items stand, whatever became of them.
@@ -129,7 +129,7 @@ class NameChecker:
                 taken_in = self._with_its_bracket(place, sent)
                 found.append(_Found(item.kind, taken_in, taken_in != place))
         widened = [match.place for match in found if match.widened]
-        skills: list[SkillFact] = []
+        skills: list[DoubtedFact] = []
         facts: dict[FactPart, list[Fact]] = {FactPart.CERTIFICATION: [], FactPart.LANGUAGE: []}
         kinds: dict[str, set[ItemKind]] = {}
         for match in found:
@@ -150,7 +150,7 @@ class NameChecker:
                 self._add(facts[part], part, self._fact(part, place, sent))
             elif isinstance(fact := self._fact(part, place, sent), Fact):
                 doubts = (Doubt.MAY_BE_A_LABEL,) if label else ()
-                skills.append(SkillFact(value=fact.value, evidence=fact.evidence, doubts=doubts))
+                skills.append(DoubtedFact(value=fact.value, evidence=fact.evidence, doubts=doubts))
             else:
                 self.proof.drop(part, fact)
         return ProvenItems(

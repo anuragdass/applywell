@@ -1,6 +1,14 @@
 from datetime import date
 
-from applywell.schemas.career import Certification, Education, Job, Language, Link, Skill
+from applywell.schemas.career import (
+    Achievement,
+    Certification,
+    Education,
+    Job,
+    Language,
+    Link,
+    Skill,
+)
 from applywell.schemas.profile import (
     FactValue,
     FullName,
@@ -42,6 +50,7 @@ def test_each_fact_becomes_a_line_with_the_present_job_first() -> None:
         PRESENT_JOB,
         Education(institution="Hillside College", degree="BSc", field="Botany", result="First"),
         Certification(name="Arborist"),
+        Achievement(name="Won the county prize of 2021."),
         Language(name="Spanish"),
         Residence(city="Austin", country="US"),
         JobPreferences(
@@ -62,6 +71,7 @@ def test_each_fact_becomes_a_line_with_the_present_job_first() -> None:
         "Skill: Pruning.",
         "Studied BSc in Botany at Hillside College, result First.",
         "Certification: Arborist.",
+        "Achievement: Won the county prize of 2021.",
         "Speaks: Spanish.",
         "There: Planted 400 trees",
         "There: Kept the greenhouse",

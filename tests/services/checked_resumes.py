@@ -3,6 +3,7 @@
 from applywell.schemas.resume_facts import (
     CheckedResume,
     Doubt,
+    DoubtedFact,
     EducationFact,
     EmploymentFact,
     Evidence,
@@ -11,7 +12,6 @@ from applywell.schemas.resume_facts import (
     LinkKind,
     PartialDate,
     PositionFact,
-    SkillFact,
 )
 
 
@@ -23,8 +23,8 @@ def named(value: str) -> Fact:
     return Fact(value=value, evidence=quote(value))
 
 
-def skill(value: str, *doubts: Doubt) -> SkillFact:
-    return SkillFact(value=value, evidence=quote(f"Skills: {value}"), doubts=doubts)
+def skill(value: str, *doubts: Doubt) -> DoubtedFact:
+    return DoubtedFact(value=value, evidence=quote(f"Skills: {value}"), doubts=doubts)
 
 
 def link(url: str, kind: LinkKind = "other") -> LinkFact:
@@ -87,7 +87,10 @@ def study(
 
 def checked(**parts: tuple[object, ...]) -> CheckedResume:
     nothing: dict[str, object] = dict.fromkeys(("full_name", "email", "phone", "residence"))
-    listed = ("links", "experience", "education", "skills", "certifications", "languages")
+    listed = (
+        *("links", "experience", "education", "skills"),
+        *("certifications", "languages", "achievements"),
+    )
     return CheckedResume.model_validate(
         nothing | dict.fromkeys(listed, ()) | {"instructions_found": False, "dropped": ()} | parts
     )

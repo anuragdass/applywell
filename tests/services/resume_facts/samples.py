@@ -78,6 +78,7 @@ def facts_of(checked: CheckedResume) -> Facts:
         ("skill", checked.skills),
         ("certification", checked.certifications),
         ("language", checked.languages),
+        ("achievement", checked.achievements),
     ):
         facts += [(part, name.value) for name in names]
     return frozenset(facts)

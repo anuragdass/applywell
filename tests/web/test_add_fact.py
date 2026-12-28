@@ -1,11 +1,13 @@
 import asyncio
 import logging
 import re
+from typing import Annotated
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
 import httpx2
 import pytest
+from pydantic import Field, TypeAdapter
 from sqlalchemy import update
 from sqlalchemy.dialects.postgresql import array
 
@@ -13,6 +15,7 @@ from applywell.db.connection import Database
 from applywell.db.models import ProfileFactRecord
 from applywell.schemas.career import (
     CAREER_KINDS,
+    Achievement,
     CareerKind,
     CareerValue,
     Certification,
@@ -54,11 +57,16 @@ TYPED: dict[CareerKind, tuple[dict[str, str], CareerValue]] = {
     "skill": ({"name": "Pruning"}, Skill(name="Pruning")),
     "certification": ({"name": "First Aid"}, Certification(name="First Aid")),
     "language": ({"name": "हिन्दी"}, Language(name="हिन्दी")),
+    "achievement": (
+        {"name": "Best Gardener, County Fair 2021"},
+        Achievement(name="Best Gardener, County Fair 2021"),
+    ),
     "link": (
         {"link_kind": "github", "url": "github.com/asha"},
         Link(link_kind="github", url="https://github.com/asha"),
     ),
 }
+NAMED: TypeAdapter[CareerValue] = TypeAdapter(Annotated[CareerValue, Field(discriminator="kind")])
 
 
 def add_path(kind: str) -> str:
@@ -75,7 +83,9 @@ async def values_of(database: Database, account_id: UUID) -> list[CareerValue]:
     return [
         fact.value
         for fact in facts
-        if isinstance(fact.value, Job | Education | Skill | Certification | Language | Link)
+        if isinstance(
+            fact.value, Job | Education | Skill | Certification | Language | Achievement | Link
+        )
     ]
 
 
@@ -199,6 +209,24 @@ async def test_several_skills_are_taken_one_on_each_line_or_between_commas(
     assert await values_of(database, account_id) == [Skill(name=name) for name in names]
     assert message_of(page) == "Added and confirmed 11 skills. Add more skills"
     assert "<b>Bold</b>" not in page
+
+
+async def test_a_long_achievement_with_commas_stays_one(
+    app: RunningApp, database: Database
+) -> None:
+    account_id = await settled_account(app)
+    longest = "Best Gardener, Baker, Beekeeper".ljust(500, "!")
+    async with app.signed_in_client() as (client, token):
+        typed = {"name": f"- {longest}\r\nBest Hive"}
+        await landing(client, await add(client, token, "achievement", typed))
+        refused = await add(client, token, "achievement", {"name": f"{longest}!"})
+
+    assert await values_of(database, account_id) == [
+        Achievement(name=longest),
+        Achievement(name="Best Hive"),
+    ]
+    assert refused.status_code == 422
+    assert "500 characters" in refused.text
 
 
 async def test_a_course_keeps_the_comma_in_its_name(app: RunningApp, database: Database) -> None:
@@ -401,14 +429,10 @@ def numbered(kind: CareerKind, number: int) -> CareerValue:
             return Job(title=name)
         case "education":
             return Education(degree=name)
-        case "skill":
-            return Skill(name=name)
-        case "certification":
-            return Certification(name=name)
-        case "language":
-            return Language(name=name)
         case "link":
             return Link(link_kind="other", url=f"example.com/{number}")
+        case _:
+            return NAMED.validate_python({"kind": kind, "name": name})
 
 
 async def test_several_that_do_not_all_fit_are_all_left_out(
@@ -660,7 +684,7 @@ async def test_a_pasted_list_is_parted_at_its_signs(
     ]
 
 
-@pytest.mark.parametrize("kind", ["skill", "certification", "language"])
+@pytest.mark.parametrize("kind", ["skill", "certification", "language", "achievement"])
 async def test_what_a_job_asks_for_is_filled_in_and_not_saved(
     app: RunningApp, database: Database, kind: str
 ) -> None:

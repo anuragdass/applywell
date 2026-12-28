@@ -28,6 +28,8 @@ from applywell.schemas.resume_facts import LinkKind, PartialDate
 from applywell.schemas.resumes import LARGEST_TEXT_READ_BYTES
 
 HIGHLIGHT_MAX_LENGTH = 2000
+# A publication with its title and authors, and not a page about it.
+ACHIEVEMENT_MAX_LENGTH = 500
 URL_MAX_LENGTH = 2000
 # Far more points than one job of a real resume has.
 HIGHLIGHTS_MAX_COUNT = 200
@@ -130,6 +132,14 @@ type Highlights = Annotated[
     BeforeValidator(_require_few_enough_points),
     AfterValidator(_require_short_enough_points),
 ]
+type AchievementText = Annotated[
+    str,
+    StringConstraints(max_length=ACHIEVEMENT_MAX_LENGTH * UNCLEANED_FACTOR),
+    AfterValidator(_without_icons),
+    AfterValidator(clean_line),
+    AfterValidator(_require_letter_or_digit),
+    Field(max_length=ACHIEVEMENT_MAX_LENGTH),
+]
 type WebAddress = Annotated[
     str,
     StringConstraints(max_length=URL_MAX_LENGTH),
@@ -207,15 +217,24 @@ class Language(ProfileModel):
     name: CareerShortName = Field(repr=False)
 
 
+class Achievement(ProfileModel):
+    """An award, a publication or the like, in the person's own words."""
+
+    kind: Literal["achievement"] = "achievement"
+    name: AchievementText = Field(repr=False)
+
+
 class Link(ProfileModel):
     kind: Literal["link"] = "link"
     link_kind: LinkKind
     url: WebAddress = Field(repr=False)
 
 
-type CareerValue = Job | Education | Skill | Certification | Language | Link
+type CareerValue = Job | Education | Skill | Certification | Language | Achievement | Link
 
-type CareerKind = Literal["job", "education", "skill", "certification", "language", "link"]
+type CareerKind = Literal[
+    "job", "education", "skill", "certification", "language", "achievement", "link"
+]
 
 CAREER_KINDS: Final[tuple[CareerKind, ...]] = (
     "job",
@@ -223,6 +242,7 @@ CAREER_KINDS: Final[tuple[CareerKind, ...]] = (
     "skill",
     "certification",
     "language",
+    "achievement",
     "link",
 )
 
@@ -273,6 +293,11 @@ class LanguageForm(_TypedForm):
     name: str = Field(default="", repr=False)
 
 
+class AchievementForm(_TypedForm):
+    kind: Literal["achievement"] = "achievement"
+    name: str = Field(default="", repr=False)
+
+
 class LinkForm(_TypedForm):
     kind: Literal["link"] = "link"
     link_kind: str = Field(default="", repr=False)
@@ -280,6 +305,12 @@ class LinkForm(_TypedForm):
 
 
 type CareerForm = Annotated[
-    JobForm | EducationForm | SkillForm | CertificationForm | LanguageForm | LinkForm,
+    JobForm
+    | EducationForm
+    | SkillForm
+    | CertificationForm
+    | LanguageForm
+    | AchievementForm
+    | LinkForm,
     Field(discriminator="kind"),
 ]

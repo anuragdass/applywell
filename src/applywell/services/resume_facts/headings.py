@@ -8,6 +8,7 @@ class Section(Enum):
     SKILLS = auto()
     CERTIFICATIONS = auto()
     LANGUAGES = auto()
+    ACHIEVEMENTS = auto()
     OTHER = auto()
 
 
@@ -24,12 +25,17 @@ _NAMES = {
         rf"|certifications?(?:{_AND}(?:licen[sc]es|courses|training))?"
     ),
     Section.LANGUAGES: r"(?:spoken\s+)?languages(?:\s+known)?",
+    # "Key achievements" and the like open the points of a job as often as a section.
+    Section.ACHIEVEMENTS: (
+        rf"achievements(?:{_AND}\w+)?|awards(?:{_AND}\w+)?|honou?rs(?:{_AND}\w+)?"
+        rf"|publications(?:{_AND}\w+)?|patents|scholarships"
+    ),
     Section.OTHER: (
         r"(?:(?:work|professional|relevant)\s+)?experience|work\s+history|employment(?:\s+history)?"
         r"|education(?:al\s+(?:background|qualifications?))?"
         r"|(?:(?:academic|personal|key|selected|side)\s+)?projects"
         r"|(?:(?:professional|career)\s+)?(?:summary|profile|objective)|about(?:\s+me)?"
-        rf"|achievements|awards(?:{_AND}\w+)?|honou?rs|publications|patents|interests|hobbies"
+        r"|interests|hobbies"
         r"|volunteer(?:ing)?(?:\s+experience)?|(?:extra[- ]?curricular\s+)?activities|leadership"
         r"|references|contact(?:\s+(?:details|information))?|personal\s+(?:details|information)"
         r"|declaration|links"

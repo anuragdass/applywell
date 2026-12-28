@@ -8,6 +8,7 @@ from pydantic import TypeAdapter, ValidationError
 from applywell.schemas.career import (
     HIGHLIGHTS_MAX_CHARACTERS,
     HIGHLIGHTS_MAX_COUNT,
+    Achievement,
     CareerName,
     CareerShortName,
     Certification,
@@ -67,6 +68,13 @@ def resume_proposals(resume: CheckedResume) -> ResumeProposals:
     for language in resume.languages:
         offered.add(
             FactPart.LANGUAGE, partial(Language, name=language.value), language.evidence.text
+        )
+    for achievement in resume.achievements:
+        offered.add(
+            FactPart.ACHIEVEMENT,
+            partial(Achievement, name=achievement.value),
+            achievement.evidence.text,
+            doubts=achievement.doubts,
         )
     for link in resume.links:
         offered.add(

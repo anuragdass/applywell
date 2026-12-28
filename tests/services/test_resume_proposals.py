@@ -4,6 +4,7 @@ from pydantic import ValidationError
 from applywell.schemas.career import (
     HIGHLIGHT_MAX_LENGTH,
     HIGHLIGHTS_MAX_COUNT,
+    Achievement,
     Certification,
     Education,
     Job,
@@ -70,6 +71,7 @@ def test_each_thing_in_a_resume_is_one_proposal_in_the_resumes_order() -> None:
         skills=(skill("Pruning"), skill("Grafting")),
         certifications=(named("First Aid"),),
         languages=(named("Marathi"),),
+        achievements=(skill("Best Gardener 2021", Doubt.MAY_NOT_BE_WHOLE),),
         links=(link("linkedin.com/in/asha-invented", "linkedin"),),
     )
 
@@ -93,6 +95,7 @@ def test_each_thing_in_a_resume_is_one_proposal_in_the_resumes_order() -> None:
         Skill(name="Grafting"),
         Certification(name="First Aid"),
         Language(name="Marathi"),
+        Achievement(name="Best Gardener 2021"),
         Link(link_kind="linkedin", url="https://linkedin.com/in/asha-invented"),
     ]
     assert resume_proposals(resume).dropped == ()
@@ -431,6 +434,7 @@ def test_a_confirmed_name_or_address_covers_every_spelling_of_it() -> None:
             skills=(skill("Grafting"), skill("C#")),
             certifications=(named("First Aid"),),
             languages=(named("HINDI"),),
+            achievements=(skill("BEST GARDENER"),),
             links=(link("example.com/Asha"),),
         )
     ).facts
@@ -441,6 +445,7 @@ def test_a_confirmed_name_or_address_covers_every_spelling_of_it() -> None:
             Skill(name="C"),
             Certification(name="FIRST  AID"),
             Language(name="Hindi"),
+            Achievement(name="Best  gardener"),
             Link(link_kind="portfolio", url="https://www.EXAMPLE.com/Asha/"),
         )
     ]

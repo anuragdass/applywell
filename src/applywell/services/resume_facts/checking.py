@@ -12,6 +12,7 @@ from applywell.schemas.resume_answer import (
 )
 from applywell.schemas.resume_facts import (
     CheckedResume,
+    DoubtedFact,
     DropReason,
     Fact,
     FactPart,
@@ -20,6 +21,7 @@ from applywell.schemas.resume_facts import (
 )
 from applywell.services.comparable_text import comparison_key
 from applywell.services.quoting.text_index import Span
+from applywell.services.resume_facts.achievements import Achievements
 from applywell.services.resume_facts.contacts import (
     Candidate,
     email_key,
@@ -66,6 +68,7 @@ class ResumeCheck:
         self.names = NameChecker(proof, self._taken())
         self.certifications = self.names.check(FactPart.CERTIFICATION, answer.certifications)
         self.languages = self.names.check(FactPart.LANGUAGE, answer.languages)
+        self.claimed_achievements = answer.achievements
         # Headed lists that no model pointed at must not make an empty answer look usable.
         answered = any(
             (
@@ -77,6 +80,7 @@ class ResumeCheck:
                 self.experience,
                 self.education,
                 *(group.first_line for group in answer.skills),
+                *answer.achievements,
                 *(group.names for group in (*answer.certifications, *answer.languages)),
             )
         )
@@ -119,6 +123,7 @@ class ResumeCheck:
         ):
             if section in headed and not kept:
                 self.proof.drop(part, DropReason.LIST_NOT_READ)
+        achievements = self._achievements(certifications)
         return CheckedResume(
             full_name=self.full_name,
             email=self.email,
@@ -130,9 +135,24 @@ class ResumeCheck:
             skills=proven.skills,
             certifications=certifications,
             languages=languages,
+            achievements=achievements,
             instructions_found=self.proof.instructions_found,
             dropped=tuple(self.proof.dropped),
         )
+
+    def _achievements(self, certifications: tuple[Fact, ...]) -> tuple[DoubtedFact, ...]:
+        points = (
+            highlight
+            for job in self.experience
+            for position in job.positions
+            for highlight in position.highlights
+        )
+        lines = [
+            Span(fact.evidence.start, fact.evidence.end, line_hyphens_kept=True)
+            for fact in (*points, *certifications)
+        ]
+        names = [fact.value for fact in certifications]
+        return Achievements(self.proof, lines, names).check(self.claimed_achievements)
 
     def _merged(
         self, first: tuple[Fact, ...], proven: ProvenItems, part: FactPart
