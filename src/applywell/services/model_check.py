@@ -37,6 +37,13 @@ class CheckedModel:
     label: str
     variables: str
     choice: ModelChoice
+    # What it is asked with: the vision model has a method of its own.
+    settings: Settings
+
+    @property
+    def method_setting(self) -> str:
+        prefix = "LLM_VISION" if self.variables == "LLM_VISION" else "LLM"
+        return f"{prefix}_STRUCTURED_OUTPUT_METHOD"
 
     @property
     def runs_on_a_named_server(self) -> bool:
@@ -58,10 +65,16 @@ async def check(settings: Settings) -> int:
         sys.stderr.write(f"{NO_MODEL}\n")
         return 1
     labels = (("main model", "LLM"), ("fallback model", "LLM_FALLBACK"))
+    models = [
+        CheckedModel(label, variables, choice, settings)
+        for (label, variables), choice in zip(labels, choices, strict=False)
+    ]
+    if vision := settings.vision_model():
+        models.append(CheckedModel("vision model", "LLM_VISION", vision, settings.for_pictures()))
     status = 0
-    for (label, variables), choice in zip(labels, choices, strict=False):
-        model = CheckedModel(label, variables, choice)
-        problem = await _problem_with(settings, model)
+    for model in models:
+        label, choice = model.label, model.choice
+        problem = await _problem_with(model)
         if problem is None:
             _say(f"The {label} works: {choice.provider}:{choice.name} answered correctly.")
         else:
@@ -75,7 +88,8 @@ def _say(sentence: str) -> None:
     sys.stdout.flush()
 
 
-async def _problem_with(settings: Settings, model: CheckedModel) -> str | None:
+async def _problem_with(model: CheckedModel) -> str | None:
+    settings = model.settings
     wait = longest_wait_seconds(settings.llm_max_retries, settings.llm_timeout_seconds)
     _say(
         f"Asking the {model.label} ({model.variables}_MODEL="
@@ -95,11 +109,11 @@ async def _problem_with(settings: Settings, model: CheckedModel) -> str | None:
     except InvalidModelAnswerError:
         return (
             "It answered, but not completely in the form Applywell needs. Set "
-            f"LLM_STRUCTURED_OUTPUT_METHOD to {_other_methods(settings)}, or use another model in "
+            f"{model.method_setting} to {_other_methods(settings)}, or use another model in "
             f"{model.variables}_MODEL."
         )
     except ModelProviderError as error:
-        return _describe_failure(settings, model, error)
+        return _describe_failure(model, error)
     if correct:
         return None
     return f"It answered a simple sum wrongly. Use another model in {model.variables}_MODEL."
@@ -120,12 +134,12 @@ def _other_methods(settings: Settings) -> str:
     )
 
 
-def _describe_failure(settings: Settings, model: CheckedModel, error: ModelProviderError) -> str:
+def _describe_failure(model: CheckedModel, error: ModelProviderError) -> str:
     if isinstance(error, QuotaUsedUpError | AccountLimitError):
         return _describe_limit(model, error)
     if error.network_failure is NetworkFailure.TIMED_OUT:
         return _describe_timeout(
-            model, f"did not answer within {settings.llm_timeout_seconds:g} seconds"
+            model, f"did not answer within {model.settings.llm_timeout_seconds:g} seconds"
         )
     if error.status_code == httpx.codes.REQUEST_TIMEOUT:
         return _describe_timeout(model, "did not answer in time")
@@ -136,7 +150,7 @@ def _describe_failure(settings: Settings, model: CheckedModel, error: ModelProvi
             f"The call failed ({error.error_name}). "
             f"Check {_listed(model.settings_to_check, 'and')}."
         )
-    return _describe_refusal(settings, model, error.status_code)
+    return _describe_refusal(model, error.status_code)
 
 
 def _describe_timeout(model: CheckedModel, what_happened: str) -> str:
@@ -156,7 +170,7 @@ def _describe_unreachable(model: CheckedModel) -> str:
     )
 
 
-def _describe_refusal(settings: Settings, model: CheckedModel, status: int) -> str:
+def _describe_refusal(model: CheckedModel, status: int) -> str:
     variables = model.variables
     match status:
         case _ if status < httpx.codes.BAD_REQUEST:
@@ -177,7 +191,7 @@ def _describe_refusal(settings: Settings, model: CheckedModel, status: int) -> s
             return (
                 f"Its provider refused the request (HTTP {status}). Check "
                 f"{_listed(model.settings_to_check, 'and')}. If they are right, set "
-                f"LLM_STRUCTURED_OUTPUT_METHOD to {_other_methods(settings)}, or use another model."
+                f"{model.method_setting} to {_other_methods(model.settings)}, or use another model."
             )
 
 

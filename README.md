@@ -112,7 +112,7 @@ docker compose run --rm --build --no-deps preflight python -m applywell.new_push
 
 Timeouts, connection pools and limits are listed in [`.env.example`](.env.example) with their defaults.
 
-**AI model** (no feature uses it yet)
+**AI model**
 
 | Variable | What it is |
 |---|---|
@@ -120,6 +120,7 @@ Timeouts, connection pools and limits are listed in [`.env.example`](.env.exampl
 | `LLM_API_KEY` | The provider's key. Empty for `ollama`, or for an OpenAI-compatible server that takes none |
 | `LLM_BASE_URL` | Only for a local or OpenAI-compatible server; for the latter include `/v1` |
 | `LLM_FALLBACK_MODEL`, `LLM_FALLBACK_API_KEY`, `LLM_FALLBACK_BASE_URL` | Optional second model, used when the first one's provider fails |
+| `LLM_VISION_MODEL`, `LLM_VISION_API_KEY`, `LLM_VISION_BASE_URL` | Optional model that sees pictures, for resumes that are scans. Each person is asked before a picture is sent |
 
 For Ollama on the same machine, set `LLM_BASE_URL=http://host.docker.internal:11434`. On Linux, Ollama must also listen beyond localhost (`OLLAMA_HOST=0.0.0.0` in Ollama's own settings).
 

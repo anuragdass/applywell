@@ -124,6 +124,29 @@ async def test_each_model_is_asked_and_reported_on_its_own(
     assert ("LLM_FALLBACK_API_KEY" in result.errors) is (broken in ("fallback", "both"))
 
 
+@pytest.mark.parametrize("works", [True, False])
+async def test_the_vision_model_is_asked_too(
+    monkeypatch: pytest.MonkeyPatch,
+    server: ModelServer,
+    capsys: pytest.CaptureFixture[str],
+    works: bool,
+) -> None:
+    with model_server() as vision:
+        answering(vision)
+        if not works:
+            vision.status = 400
+        configure(monkeypatch, "groq", server.url)
+        configure(monkeypatch, "openai", vision.url, "LLM_VISION")
+
+        result = await outcome(quick_settings(monkeypatch), capsys)
+
+        assert (len(server.requests), len(vision.requests)) == (1, 1)
+    assert "The main model works: groq:" in result.output
+    assert ("The vision model works: openai:" in result.output) is works
+    assert ("set LLM_VISION_STRUCTURED_OUTPUT_METHOD to" in result.errors) is not works
+    assert result.status == (0 if works else 1)
+
+
 REFUSALS = {
     400: "Its provider refused the request (HTTP 400). Check LLM_MODEL",
     401: "Its provider refused the key. Check that LLM_API_KEY is right",

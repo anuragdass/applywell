@@ -456,18 +456,18 @@ def test_missing_hosts_also_points_to_local_mode(monkeypatch: pytest.MonkeyPatch
         ("DB_STATEMENT_TIMEOUT_SECONDS", "inf"),
         ("DB_STATEMENT_TIMEOUT_SECONDS", "9999999999"),
         ("BROKER_VISIBILITY_TIMEOUT_SECONDS", "40"),
-        ("SLOW_TASK_DEADLINE_SECONDS", "255"),
-        ("SLOW_TASK_SOFT_TIME_LIMIT_SECONDS", "270"),
+        ("SLOW_TASK_DEADLINE_SECONDS", "375"),
+        ("SLOW_TASK_SOFT_TIME_LIMIT_SECONDS", "390"),
         ("SLOW_TASK_TIME_LIMIT_SECONDS", "3600"),
-        ("BOARD_REFRESH_LEASE_SECONDS", "270"),
-        ("RESUME_READING_LEASE_SECONDS", "270"),
+        ("BOARD_REFRESH_LEASE_SECONDS", "390"),
+        ("RESUME_READING_LEASE_SECONDS", "390"),
         ("SKILL_MATCH_LEASE_SECONDS", "45"),
         ("APPLICATION_FORM_LEASE_SECONDS", "45"),
         ("APPLICATION_FORM_TIMEOUT_SECONDS", "25"),
         ("RESUME_READING_RETRY_SECONDS", "3601"),
-        ("POSTING_READING_LEASE_SECONDS", "270"),
+        ("POSTING_READING_LEASE_SECONDS", "390"),
         ("POSTING_READING_RETRY_SECONDS", "901"),
-        ("APPLICATION_LEASE_SECONDS", "270"),
+        ("APPLICATION_LEASE_SECONDS", "390"),
         ("SUBMISSION_LEASE_SECONDS", "780"),
         ("APPLICATION_PAGE_LOAD_SECONDS", "120"),
         ("LIVE_VIEW_ABSENCE_SECONDS", "5"),
@@ -475,7 +475,7 @@ def test_missing_hosts_also_points_to_local_mode(monkeypatch: pytest.MonkeyPatch
         ("PUSH_TIMEOUT_SECONDS", "25"),
         ("APPLICATION_RETRY_SECONDS", "901"),
         ("BOARD_RETRY_INTERVAL_SECONDS", "14401"),
-        ("FEED_TIMEOUT_SECONDS", "240"),
+        ("FEED_TIMEOUT_SECONDS", "360"),
     ],
 )
 def test_inconsistent_setting_is_refused(
@@ -487,7 +487,7 @@ def test_inconsistent_setting_is_refused(
         load_settings()
 
 
-@pytest.mark.parametrize(("seconds", "fits"), [("74.9", True), ("75", False)])
+@pytest.mark.parametrize(("seconds", "fits"), [("114.9", True), ("115", False)])
 def test_three_model_calls_and_a_parse_must_fit_in_a_slow_task(
     monkeypatch: pytest.MonkeyPatch, seconds: str, fits: bool
 ) -> None:
@@ -495,12 +495,87 @@ def test_three_model_calls_and_a_parse_must_fit_in_a_slow_task(
     monkeypatch.setenv("LLM_TIMEOUT_SECONDS", seconds)
 
     if fits:
-        assert load_settings().slow_task_deadline_seconds == 240
+        assert load_settings().slow_task_deadline_seconds == 360
         return
     with pytest.raises(ConfigurationError) as refused:
         load_settings()
     problem = "SLOW_TASK_DEADLINE_SECONDS must exceed three times LLM_TIMEOUT_SECONDS"
     assert problem in str(refused.value)
+
+
+VISION = {
+    "LLM_MODEL": "ollama:made-up",
+    "LLM_VISION_MODEL": "groq:sees-pictures",
+    "LLM_VISION_API_KEY": "sk-usable",
+}
+
+
+@pytest.mark.parametrize(("pages", "fits"), [("3", True), ("4", False)])
+def test_copying_a_scan_must_fit_in_a_slow_task(
+    monkeypatch: pytest.MonkeyPatch, pages: str, fits: bool
+) -> None:
+    set_all(monkeypatch, VISION | {"RESUME_PICTURE_MAX_PAGES": pages})
+
+    if fits:
+        assert load_settings().vision_model() is not None
+        return
+    with pytest.raises(ConfigurationError, match="RESUME_PICTURE_MAX_PAGES"):
+        load_settings()
+
+
+@pytest.mark.parametrize(
+    ("changes", "problem"),
+    [
+        ({"LLM_MODEL": ""}, "LLM_MODEL must be set when LLM_VISION_MODEL is"),
+        ({"LLM_VISION_API_KEY": ""}, "LLM_VISION_API_KEY is required for groq"),
+        ({"LLM_VISION_MODEL": "sees-pictures"}, "LLM_VISION_MODEL must be provider:model"),
+        (
+            {
+                "LLM_VISION_MODEL": "anthropic:sees-pictures",
+                "LLM_VISION_STRUCTURED_OUTPUT_METHOD": "json_mode",
+            },
+            "LLM_VISION_STRUCTURED_OUTPUT_METHOD=json_mode is not supported by anthropic",
+        ),
+    ],
+)
+def test_an_unusable_vision_model_is_refused_by_name(
+    monkeypatch: pytest.MonkeyPatch, changes: dict[str, str], problem: str
+) -> None:
+    set_all(monkeypatch, VISION | changes)
+
+    with pytest.raises(ConfigurationError, match=problem) as refused:
+        load_settings()
+
+    assert "sk-usable" not in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    ("model", "base_url", "recipient"),
+    [
+        ("google_genai:sees-pictures", None, "Google"),
+        ("openai:sees-pictures", "https://ai.example.com:8443/v1", "ai.example.com"),
+    ],
+)
+def test_the_recipient_of_pictures_is_the_provider_or_the_named_server(
+    monkeypatch: pytest.MonkeyPatch, model: str, base_url: str | None, recipient: str
+) -> None:
+    address = {"LLM_VISION_BASE_URL": base_url} if base_url else {}
+    set_all(monkeypatch, VISION | {"LLM_VISION_MODEL": model} | address)
+
+    vision = load_settings().vision_model()
+
+    assert vision is not None
+    assert vision.recipient == recipient
+
+
+def test_pictures_go_to_the_vision_model_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    fallback = {"LLM_FALLBACK_MODEL": "ollama:spare", "LLM_STRUCTURED_OUTPUT_METHOD": "json_mode"}
+    set_all(monkeypatch, VISION | fallback)
+
+    settings = load_settings().for_pictures()
+
+    assert [choice.name for choice in settings.chat_models()] == ["sees-pictures"]
+    assert settings.llm_structured_output_method is None
 
 
 def test_by_default_a_hanging_model_and_its_fallback_fit_in_a_slow_task() -> None:
@@ -663,7 +738,7 @@ def test_a_mail_server_name_or_address_is_accepted(
     assert load_settings().smtp_host == host
 
 
-@pytest.mark.parametrize("prefix", ["LLM", "LLM_FALLBACK"])
+@pytest.mark.parametrize("prefix", ["LLM", "LLM_FALLBACK", "LLM_VISION"])
 @pytest.mark.parametrize("key", ["sk-first\nsecond", "sk-tab\there", "sk-\N{SNOWMAN}", "sk-\x7f"])
 def test_a_model_key_that_cannot_be_sent_is_refused(
     monkeypatch: pytest.MonkeyPatch, required_environment: None, prefix: str, key: str

@@ -158,7 +158,7 @@ class Settings(BaseSettings):
     board_refresh_interval_seconds: int = Field(default=14_400, ge=1, le=604_800)
     application_sweep_interval_seconds: float = Field(default=5, ge=1, le=3600)
     application_sweep_limit: int = Field(default=10, ge=1, le=1000)
-    application_lease_seconds: int = Field(default=300, ge=2, le=86_400)
+    application_lease_seconds: int = Field(default=420, ge=2, le=86_400)
     application_max_attempts: int = Field(default=3, ge=1, le=20)
     application_retry_seconds: int = Field(default=60, ge=1, le=86_400)
     application_wait_seconds: int = Field(default=900, ge=1, le=86_400)
@@ -188,21 +188,22 @@ class Settings(BaseSettings):
     live_view_picture_quality: int = Field(default=60, ge=1, le=100)
     live_viewers_at_once: int = Field(default=20, ge=1, le=1000)
     board_retry_interval_seconds: int = Field(default=900, ge=1, le=86_400)
-    board_refresh_lease_seconds: int = Field(default=300, ge=2, le=86_400)
+    board_refresh_lease_seconds: int = Field(default=420, ge=2, le=86_400)
     starter_companies: bool = True
-    slow_task_deadline_seconds: float = Field(default=240, ge=0.1, le=3600)
-    slow_task_soft_time_limit_seconds: int = Field(default=255, ge=1, le=3600)
-    slow_task_time_limit_seconds: int = Field(default=270, ge=2, le=7200)
+    slow_task_deadline_seconds: float = Field(default=360, ge=0.1, le=3600)
+    slow_task_soft_time_limit_seconds: int = Field(default=375, ge=1, le=3600)
+    slow_task_time_limit_seconds: int = Field(default=390, ge=2, le=7200)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     resume_upload_max_attempts: int = Field(default=20, ge=1, le=1000)
     resume_upload_window_seconds: int = Field(default=3600, ge=1, le=86_400)
     resume_uploads_at_once: int = Field(default=3, ge=1, le=20)
     resume_upload_receive_seconds: float = Field(default=180, ge=0.1, le=3600)
+    resume_picture_max_pages: int = Field(default=3, ge=1, le=10)
     resume_facts_max_bytes: int = Field(default=10_000, ge=1_000, le=LARGEST_TEXT_READ_BYTES)
     posting_requirements_max_bytes: int = Field(default=12_000, ge=1_000, le=200_000)
     application_facts_max_bytes: int = Field(default=8_000, ge=1_000, le=200_000)
     application_questions_max_bytes: int = Field(default=6_000, ge=1_000, le=200_000)
-    resume_reading_lease_seconds: int = Field(default=300, ge=2, le=86_400)
+    resume_reading_lease_seconds: int = Field(default=420, ge=2, le=86_400)
     resume_reading_max_attempts: int = Field(default=3, ge=1, le=20)
     resume_reading_retry_seconds: int = Field(default=60, ge=1, le=86_400)
     resume_reading_wait_seconds: int = Field(default=3600, ge=1, le=86_400)
@@ -211,7 +212,7 @@ class Settings(BaseSettings):
     posting_reading_per_day: int = Field(default=50, ge=0, le=100_000)
     posting_reading_jobs_per_account: int = Field(default=100, ge=1, le=1000)
     posting_reading_accounts_at_once: int = Field(default=10, ge=1, le=1000)
-    posting_reading_lease_seconds: int = Field(default=300, ge=2, le=86_400)
+    posting_reading_lease_seconds: int = Field(default=420, ge=2, le=86_400)
     posting_reading_max_attempts: int = Field(default=3, ge=1, le=20)
     posting_reading_retry_seconds: int = Field(default=60, ge=1, le=86_400)
     posting_reading_wait_seconds: int = Field(default=900, ge=1, le=86_400)
@@ -246,6 +247,10 @@ class Settings(BaseSettings):
     llm_fallback_model: str | None = None
     llm_fallback_api_key: SecretStr | None = None
     llm_fallback_base_url: str | None = None
+    llm_vision_model: str | None = None
+    llm_vision_api_key: SecretStr | None = None
+    llm_vision_base_url: str | None = None
+    llm_vision_structured_output_method: StructuredOutputMethod | None = None
     llm_structured_output_method: StructuredOutputMethod | None = None
     llm_timeout_seconds: float = Field(default=60, ge=1, le=600)
     llm_max_retries: int = Field(default=2, ge=0, le=10)
@@ -386,6 +391,7 @@ class Settings(BaseSettings):
         "secret_key",
         "llm_api_key",
         "llm_fallback_api_key",
+        "llm_vision_api_key",
     )
     @classmethod
     def refuse_unusable_secret(
@@ -397,7 +403,7 @@ class Settings(BaseSettings):
         if secret != secret.strip():
             raise ValueError("remove the spaces at the start or end")
         # A model key is sent as a header; the client reports a bad one as a network failure.
-        is_model_key = info.field_name in ("llm_api_key", "llm_fallback_api_key")
+        is_model_key = str(info.field_name).startswith("llm_")
         if is_model_key and not (secret.isascii() and secret.isprintable()):
             raise ValueError("copy the key again: it has a line break or another odd character")
         if secret.lower().startswith(PLACEHOLDER_PREFIX):
@@ -459,6 +465,15 @@ class Settings(BaseSettings):
             raise ValueError(
                 "SLOW_TASK_DEADLINE_SECONDS must exceed three times LLM_TIMEOUT_SECONDS plus the "
                 f"{parse_seconds:g} seconds that reading a resume file may take"
+            )
+        # A scan is opened twice, then copied page by page before the facts and the items.
+        page_count = self.resume_picture_max_pages
+        longest_copying = 2 * parse_seconds + (page_count + 2) * self.llm_timeout_seconds
+        if self.llm_vision_model and longest_copying >= self.slow_task_deadline_seconds:
+            raise ValueError(
+                "with LLM_VISION_MODEL set, SLOW_TASK_DEADLINE_SECONDS must exceed "
+                "LLM_TIMEOUT_SECONDS times two more than RESUME_PICTURE_MAX_PAGES, plus "
+                f"{2 * parse_seconds:g} seconds"
             )
         if self.feed_timeout_seconds >= self.slow_task_deadline_seconds:
             raise ValueError("FEED_TIMEOUT_SECONDS must be below SLOW_TASK_DEADLINE_SECONDS")
@@ -591,11 +606,14 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def require_usable_models(self) -> Self:
-        method = self.llm_structured_output_method
-        for choice in self.chat_models():
+        used = [("LLM", self.llm_structured_output_method, choice) for choice in self.chat_models()]
+        if vision := self.vision_model():
+            used.append(("LLM_VISION", self.llm_vision_structured_output_method, vision))
+        for prefix, method, choice in used:
             if method == "json_mode" and choice.provider in PROVIDERS_WITHOUT_JSON_MODE:
                 raise ValueError(
-                    f"LLM_STRUCTURED_OUTPUT_METHOD=json_mode is not supported by {choice.provider}"
+                    f"{prefix}_STRUCTURED_OUTPUT_METHOD=json_mode is not supported "
+                    f"by {choice.provider}"
                 )
         return self
 
@@ -610,6 +628,28 @@ class Settings(BaseSettings):
         if fallback and not primary:
             raise ValueError("LLM_MODEL must be set when LLM_FALLBACK_MODEL is")
         return tuple(choice for choice in (primary, fallback) if choice)
+
+    def vision_model(self) -> ModelChoice | None:
+        choice = _model_choice(
+            "LLM_VISION", self.llm_vision_model, self.llm_vision_api_key, self.llm_vision_base_url
+        )
+        if choice and not self.llm_model:
+            raise ValueError("LLM_MODEL must be set when LLM_VISION_MODEL is")
+        return choice
+
+    def for_pictures(self) -> Self:
+        """The same settings with the vision model as the only one."""
+        return self.model_copy(
+            update={
+                "llm_model": self.llm_vision_model,
+                "llm_api_key": self.llm_vision_api_key,
+                "llm_base_url": self.llm_vision_base_url,
+                "llm_fallback_model": None,
+                "llm_fallback_api_key": None,
+                "llm_fallback_base_url": None,
+                "llm_structured_output_method": self.llm_vision_structured_output_method,
+            }
+        )
 
     @property
     def live_view_open_seconds(self) -> float:
