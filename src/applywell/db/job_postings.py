@@ -38,7 +38,7 @@ from applywell.schemas.job_boards import (
     RefreshSummary,
 )
 from applywell.schemas.job_places import JobPlaces
-from applywell.schemas.jobs import FeedFailure, RejectedPosting
+from applywell.schemas.jobs import FeedFailure, JobPosting, RejectedPosting
 from applywell.schemas.same_job import GroupFounder, StoredPosting
 from applywell.schemas.starter_companies import StarterCompany
 
@@ -190,6 +190,31 @@ async def lock_job_board(session: AsyncSession, board_id: UUID) -> JobBoardRecor
     if board is None:
         raise JobBoardNotFoundError("there is no such job board")
     return board
+
+
+async def read_open_postings(session: AsyncSession, board: JobBoard) -> dict[str, JobPosting]:
+    """As their feed gave them, by the id they have there."""
+    result = await session.execute(
+        select(JobPostingRecord.external_id, *_CONTENT).where(
+            JobPostingRecord.board_id == board.id, JobPostingRecord.closed_at.is_(None)
+        )
+    )
+    return {
+        row.external_id: JobPosting(
+            platform=board.platform,
+            board=board.name,
+            external_id=row.external_id,
+            company=row.company,
+            title=row.title,
+            locations=row.locations,
+            workplace=row.workplace,
+            description=row.description,
+            url=row.url,
+            published_at=row.source_published_at,
+            updated_at=row.source_updated_at,
+        )
+        for row in result
+    }
 
 
 async def read_stored_postings(

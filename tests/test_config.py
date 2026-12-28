@@ -665,6 +665,7 @@ def test_missing_hosts_also_points_to_local_mode(monkeypatch: pytest.MonkeyPatch
         ("APPLICATION_RETRY_SECONDS", "901"),
         ("BOARD_RETRY_INTERVAL_SECONDS", "14401"),
         ("FEED_TIMEOUT_SECONDS", "360"),
+        ("WORKDAY_DETAILS_SECONDS", "340"),
     ],
 )
 def test_inconsistent_setting_is_refused(
@@ -781,6 +782,7 @@ def test_without_a_model_the_model_timeout_limits_nothing(
 ) -> None:
     monkeypatch.setenv("SLOW_TASK_DEADLINE_SECONDS", "25")
     monkeypatch.setenv("FEED_TIMEOUT_SECONDS", "5")
+    monkeypatch.setenv("WORKDAY_DETAILS_SECONDS", "0")
 
     assert load_settings().llm_model is None
 

@@ -325,9 +325,17 @@ class JobBoardRecord(Base):
     __tablename__ = "job_boards"
     __table_args__ = (
         UniqueConstraint("platform", "region", "name", postgresql_nulls_not_distinct=True),
-        CheckConstraint("platform IN ('greenhouse', 'ashby', 'lever')", name="known_platform"),
-        CheckConstraint("region IN ('global', 'eu')", name="known_region"),
-        CheckConstraint("(platform = 'lever') = (region IS NOT NULL)", name="region_only_lever"),
+        CheckConstraint(
+            "platform IN ('greenhouse', 'ashby', 'lever', 'workday')", name="supported_platform"
+        ),
+        CheckConstraint(
+            """CASE platform
+                WHEN 'lever' THEN region IS NOT NULL AND region IN ('global', 'eu')
+                WHEN 'workday' THEN region IS NOT NULL AND region ~ '^wd[0-9]{1,3}$'
+                ELSE region IS NULL
+            END""",
+            name="region_of_the_platform",
+        ),
         CheckConstraint("company <> ''", name="company_named"),
     )
 

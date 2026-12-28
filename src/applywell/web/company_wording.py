@@ -28,9 +28,9 @@ _NO_COMPANY: Final = "This link does not say which company it belongs to. Open i
 _LINK_PROBLEMS: Final[Mapping[type[Exception], str]] = {
     NotALinkError: "This is not a link. Copy the whole address from your browser.",
     UnsupportedSiteError: (
-        "Jobs can be read only from Greenhouse, Ashby and Lever. "
+        "Jobs can be read only from Greenhouse, Ashby, Lever and Workday. "
         "Open one of the company's jobs: its address has to hold "
-        "greenhouse.io, ashbyhq.com or lever.co."
+        "greenhouse.io, ashbyhq.com, lever.co or myworkdayjobs.com."
     ),
     NoCompanyInLinkError: _NO_COMPANY,
     BoardNameInvalidError: _NO_COMPANY,
@@ -38,6 +38,10 @@ _LINK_PROBLEMS: Final[Mapping[type[Exception], str]] = {
 _FAILURES: Final[Mapping[FeedFailure, str]] = {
     "board_name_invalid": "There is no list of jobs at this link. Remove it and check the link.",
     "board_not_found": "There is no list of jobs at this link. Remove it and check the link.",
+    "board_refused": (
+        "The company's page asks for a security check, which only a person can pass. It is tried "
+        "again in a few hours. Until then, look at its jobs on its own page."
+    ),
     "board_unavailable": "The company's page did not answer. It is tried again soon.",
     "read_interrupted": "Reading its jobs was interrupted. It is tried again in a few hours.",
     "read_timed_out": "Reading its jobs took too long. It is tried again in a few hours.",

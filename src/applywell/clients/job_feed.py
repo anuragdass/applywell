@@ -38,6 +38,12 @@ class BoardNotFoundError(JobFeedError):
     code = "board_not_found"
 
 
+class BoardRefusedError(JobFeedError):
+    """The site wants to see a person before it answers. That is respected, not worked around."""
+
+    code = "board_refused"
+
+
 class JobIdInvalidError(JobFeedError):
     code = "job_id_invalid"
 
@@ -185,7 +191,10 @@ def _require_success(response: httpx2.Response, not_found: JobFeedError | None) 
     status = response.status_code
     if status == httpx2.codes.OK:
         return
-    if status == httpx2.codes.NOT_FOUND:
+    if response.headers.get("cf-mitigated") == "challenge":
+        raise BoardRefusedError("the job board asks for a security check")
+    # Workday answers 422 for an employer it does not have.
+    if status in {httpx2.codes.NOT_FOUND, httpx2.codes.UNPROCESSABLE_CONTENT}:
         raise not_found or BoardNotFoundError("the job board does not exist")
     if status == httpx2.codes.TOO_MANY_REQUESTS or httpx2.codes.is_server_error(status):
         raise BoardUnavailableError(

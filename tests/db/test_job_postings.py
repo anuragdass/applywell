@@ -122,20 +122,26 @@ async def test_platform_region_and_name_together_tell_boards_apart(database: Dat
     assert len({board.id for board in boards}) == len(addresses)
 
 
-def test_only_a_lever_board_has_a_region() -> None:
+def test_a_board_has_the_region_of_its_platform() -> None:
     with pytest.raises(ValidationError):
         JobBoardAddress(platform="lever", name="example-orchard")
     with pytest.raises(ValidationError):
         JobBoardAddress(platform="ashby", name="example-orchard", region="eu")
+    with pytest.raises(ValidationError):
+        JobBoardAddress(platform="workday", name="orchard/careers", region="eu")
+    with pytest.raises(ValidationError):
+        JobBoardAddress(platform="lever", name="example-orchard", region="wd5")
 
 
 @pytest.mark.parametrize(
     ("platform", "region", "constraint"),
     [
-        ("workday", None, "known_platform"),
-        ("lever", "us", "known_region"),
-        ("lever", None, "region_only_lever"),
-        ("ashby", "eu", "region_only_lever"),
+        ("linkedin", None, "supported_platform"),
+        ("lever", "us", "region_of_the_platform"),
+        ("lever", None, "region_of_the_platform"),
+        ("ashby", "eu", "region_of_the_platform"),
+        ("workday", None, "region_of_the_platform"),
+        ("workday", "eu", "region_of_the_platform"),
     ],
 )
 async def test_the_database_refuses_an_impossible_board(

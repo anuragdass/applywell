@@ -20,7 +20,9 @@ async def refresh_claimed_board(
     claim: BoardClaim, *, database: Database, http: httpx2.AsyncClient, settings: Settings
 ) -> None:
     try:
-        await refresh_job_board(claim.board_id, database=database, http=http, settings=settings)
+        summary = await refresh_job_board(
+            claim.board_id, database=database, http=http, settings=settings
+        )
     except BoardUnavailableError as error:
         wait = max(settings.board_retry_interval_seconds, error.retry_after_seconds or 0)
         await _schedule(claim, wait, database)
@@ -30,7 +32,12 @@ async def refresh_claimed_board(
         raise
     except JobBoardNotFoundError:
         return
-    await _schedule(claim, settings.board_refresh_interval_seconds, database)
+    wait = (
+        settings.board_retry_interval_seconds
+        if summary.unfinished
+        else settings.board_refresh_interval_seconds
+    )
+    await _schedule(claim, wait, database)
 
 
 async def give_up_if_interrupted(

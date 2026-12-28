@@ -13,12 +13,17 @@ from pydantic import (
     UrlConstraints,
 )
 
-type Platform = Literal["greenhouse", "ashby", "lever"]
+from applywell.schemas.workday import WorkdayBoardName
+
+type Platform = Literal["greenhouse", "ashby", "lever", "workday"]
+APPLIED_BY_HAND: Final[frozenset[Platform]] = frozenset({"workday"})
+"""Where every employer asks for an account of its own before it shows the form."""
 type Workplace = Literal["remote", "hybrid", "onsite"]
 WORKPLACES: Final[tuple[Workplace, ...]] = get_args(Workplace.__value__)
 type FeedFailure = Literal[
     "board_name_invalid",
     "board_not_found",
+    "board_refused",
     "board_unavailable",
     "job_id_invalid",
     "job_not_found",
@@ -30,9 +35,11 @@ type FeedFailure = Literal[
 BoardName = Annotated[
     str,
     StringConstraints(
-        pattern=r"^\.*[A-Za-z0-9_-]([A-Za-z0-9_. -]*[A-Za-z0-9_.-])?$", max_length=100
+        pattern=r"^\.*[A-Za-z0-9_-]([A-Za-z0-9_. -]*[A-Za-z0-9_.-])?$",
+        max_length=100,
     ),
 ]
+BoardOfAnyPlatform = BoardName | WorkdayBoardName
 NumericId = Annotated[StrictInt, Field(ge=0, lt=2**63)]
 URL_MAX_LENGTH = 2083
 
@@ -71,7 +78,7 @@ class JobPosting(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
     platform: Platform
-    board: BoardName
+    board: BoardOfAnyPlatform
     external_id: ExternalId
     company: FeedLabel | None
     title: FeedLabel
@@ -95,3 +102,5 @@ class BoardListing(BaseModel):
 
     postings: tuple[JobPosting, ...]
     rejected: tuple[RejectedPosting, ...]
+    unfinished: bool = False
+    """Whether jobs are left that could not be read in time."""
