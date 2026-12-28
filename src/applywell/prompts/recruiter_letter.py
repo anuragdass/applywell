@@ -14,6 +14,8 @@ WRITE_LETTER_PROMPT = ChatPromptTemplate.from_messages(
             "one. If nothing fits, write none.\n"
             "- Keep the names, numbers and results of the facts as they are. Never add one, and "
             "never take a word from the job for something the facts do not say.\n"
+            "- Say what was done and stop there. Never add what it led to, what it shows or what "
+            "was gained from it, unless a fact says so.\n"
             "- Never make a claim larger: helped stays helped, a team stays a team.\n"
             "- Write plainly in the first person, as one adult to another: no praise of oneself "
             "or the employer, no excitement, no reasons or wishes, no questions, at most 25 "

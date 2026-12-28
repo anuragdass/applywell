@@ -5,6 +5,7 @@ sentences about what they have done, each tied to confirmed facts. Code refuses 
 holds a name, a number or a skill from elsewhere, and a second call has to find it proven.
 """
 
+import re
 import secrets
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
@@ -28,6 +29,7 @@ from applywell.services.written_requirement import written_requirement
 _MOST_SENTENCES: Final = 3
 _LONGEST_SENTENCE: Final = 300
 _LONGEST_TITLE: Final = 120
+_COMMENT: Final = re.compile(r",\s+(?:(?:and|thus|thereby|while)\s+)?([a-z]+ing)\b.*$")
 _FIRST_PERSON: Final = frozenset(("i", "ve", "m"))
 
 
@@ -102,8 +104,9 @@ def _possible(
         if not numbers or not all(1 <= number <= len(known) for number in numbers):
             continue
         facts = tuple(known[number - 1] for number in numbers)
-        text = _sentence(one)
-        if text and _keeps_to(text, " ".join(fact.whole_text for fact in facts), wanted):
+        told = " ".join(fact.whole_text for fact in facts)
+        text = _without_comment(_sentence(one), told)
+        if text and _keeps_to(text, told, wanted):
             yield _Told(text, facts)
 
 
@@ -112,6 +115,14 @@ def _sentence(one: DraftedSentence) -> str:
     if not text or len(text) > _LONGEST_SENTENCE or find_orders(text, POSTING_ORDERS):
         return ""
     return text if text.endswith(".") else f"{text}."
+
+
+def _without_comment(text: str, facts: str) -> str:
+    """Models like to end on what something led to, such as ", improving the process"."""
+    comment = _COMMENT.search(text)
+    if comment is None or _says(facts, comment[1]):
+        return text
+    return f"{text[: comment.start()]}."
 
 
 def _keeps_to(text: str, facts: str, wanted: Sequence[Requirement]) -> bool:

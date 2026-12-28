@@ -22,6 +22,7 @@ NAME = fact(FullName(name="Asha Rao"))
 PHONE = fact(Phone.in_country("+14155550132", "US"))
 FACTS = (NAME, PHONE, WORK, DOCKER)
 MEERA = RecruiterContact(address="meera@orchard.example", source="post", first_name="Meera")
+FROM_THE_FACT = "I had 12 services, helping to move them into containers with Docker."
 TRUE_ONE = "I helped to move 12 services into containers with Docker."
 
 
@@ -102,6 +103,23 @@ async def test_a_sentence_that_the_facts_do_not_hold_is_refused_by_code(
 
     assert len(model.prompts) == 1
     assert letter.body.split("\n\n")[2].startswith("My resume is attached")
+
+
+@pytest.mark.parametrize(
+    ("text", "kept"),
+    [
+        (f"{TRUE_ONE[:-1]}, improving how fast the team works.", TRUE_ONE),
+        (f"{TRUE_ONE[:-1]}, and gaining experience, which I value.", TRUE_ONE),
+        (FROM_THE_FACT, FROM_THE_FACT),
+    ],
+)
+async def test_what_the_model_says_something_led_to_is_cut_off(
+    settings: Settings, use_model: UseModel, text: str, kept: str
+) -> None:
+    number = await containers_number(settings, use_model)
+    use_model(drafted((text, [number])), reviewed(True))
+
+    assert (await written(settings, basis())).body.split("\n\n")[2] == kept
 
 
 @pytest.mark.parametrize("cited", [[], [0], [99]])
