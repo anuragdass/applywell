@@ -401,8 +401,9 @@ async def test_what_the_agent_may_no_longer_send_comes_back_to_the_person(
         assert await session.scalar(select(WaitingAlertRecord.subscription_id))
 
 
+@pytest.mark.parametrize("anew", [True, False])
 async def test_the_approval_of_the_person_outlives_the_switch_but_not_the_mailbox(
-    approved: Mailing,
+    approved: Mailing, *, anew: bool
 ) -> None:
     await approved.send_automatically()
     approved.postbox.outcome = "later"
@@ -412,7 +413,7 @@ async def test_the_approval_of_the_person_outlives_the_switch_but_not_the_mailbo
 
     await approved.end_wait()
     await approved.let_pass(timedelta(minutes=5))
-    approved.postbox.while_it_leaves = approved.disconnect
+    approved.postbox.while_it_leaves = approved.connect if anew else approved.disconnect
     await approved.send()
 
     assert await approved.state() == ("to_check", None)
