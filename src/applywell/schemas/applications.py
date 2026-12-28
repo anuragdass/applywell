@@ -5,7 +5,6 @@ from pydantic import AwareDatetime, Field
 
 from applywell.schemas.application_answers import GivenAnswer, QuestionOutcome
 from applywell.schemas.application_forms import ApplicationForm, FormModel
-from applywell.schemas.jobs import Platform
 from applywell.schemas.profile import ConfirmedFact
 from applywell.schemas.resumes import ResumeFormat
 from applywell.schemas.submission_states import Stop, SubmissionState
@@ -66,7 +65,6 @@ class WantedApplication(FormModel):
     company: str | None
     places: tuple[str, ...]
     url: str
-    platform: Platform
     still_open: bool
     state: ApplicationState | None
     """None until its form is read."""

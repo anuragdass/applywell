@@ -1,6 +1,5 @@
 """The questions of a Lever job, read from the page where people apply: no feed publishes them."""
 
-import hashlib
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from functools import cached_property
@@ -9,7 +8,7 @@ from typing import Final
 from pydantic import ValidationError
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
-from applywell.clients.form_parts import FormParts, choice_kind, usable_id
+from applywell.clients.form_parts import FormParts, choice_kind, choice_named, usable_id
 from applywell.clients.html_text import html_to_text
 from applywell.clients.job_feed import FeedResponseInvalidError, rejection_reason
 from applywell.schemas.application_forms import (
@@ -170,18 +169,12 @@ def _choices(asked: _Asked) -> Iterator[Choice]:
     if first.tag == "select":
         for option in first.css("option"):
             if option.attributes.get("value"):
-                yield _choice(_text(option))
+                yield choice_named(_text(option))
         return
     for box in asked.controls:
         if _type(box) in _BOXES:
             # The words beside the box go into a field of their own.
-            yield _choice(_words_beside(box), takes_free_text="name" not in box.attributes)
-
-
-def _choice(label: str, *, takes_free_text: bool = False) -> Choice:
-    # What the page calls a choice can be a whole sentence, longer than an id may be.
-    digest = hashlib.sha256(label.encode()).hexdigest()[:16]
-    return Choice(id=digest, label=label, takes_free_text=takes_free_text)
+            yield choice_named(_words_beside(box), takes_free_text="name" not in box.attributes)
 
 
 def _words_beside(box: LexborNode) -> str:

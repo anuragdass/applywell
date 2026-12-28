@@ -80,7 +80,7 @@ def _meets_what_is_asked(fit: JobFit, may_miss: int) -> bool:
 def within_limits(
     suitable: Sequence[UUID], offers: Mapping[UUID, JobOffer], room: int
 ) -> tuple[UUID, ...]:
-    """In the same order. A job without an offer cannot be applied to."""
+    """In the same order. A job without an offer is gone."""
     chosen: list[UUID] = []
     of_company: Counter[str] = Counter()
     for posting_id in suitable:

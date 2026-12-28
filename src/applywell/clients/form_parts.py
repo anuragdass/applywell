@@ -1,5 +1,7 @@
 """Collects the parts of an application form, whatever site it is read from."""
 
+import hashlib
+
 from pydantic import TypeAdapter, ValidationError
 
 from applywell.schemas.application_forms import (
@@ -67,6 +69,12 @@ class FormParts:
             notices=tuple(self._notices),
             unreadable=tuple(self._unreadable),
         )
+
+
+def choice_named(label: str, *, takes_free_text: bool = False) -> Choice:
+    # What a form calls a choice can be a whole sentence, longer than an id may be.
+    digest = hashlib.sha256(label.encode()).hexdigest()[:16]
+    return Choice(id=digest, label=label, takes_free_text=takes_free_text)
 
 
 def choice_kind(kind: AnswerKind, choices: tuple[Choice, ...]) -> AnswerKind:

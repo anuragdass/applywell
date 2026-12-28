@@ -4,7 +4,7 @@ import asyncio
 import json
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable, Sequence
-from typing import Final, Literal
+from typing import ClassVar, Final, Literal
 from urllib.parse import parse_qsl, urlsplit
 
 from playwright.async_api import Error as PlaywrightError
@@ -34,9 +34,11 @@ class ObstacleError(Exception):
 
 
 class ApplicationPage(ABC):
+    _FORM_AT: ClassVar[str] = "#application-form"
+
     def __init__(self, page: Page, *, step_seconds: float, load_seconds: float) -> None:
         self._page = page
-        self._form = page.locator("#application-form")
+        self._form = page.locator(self._FORM_AT)
         self._gate = SubmissionGate(page, self._traffic)
         self._load_seconds = load_seconds
         self._load_milliseconds = load_seconds * 1000
@@ -45,7 +47,7 @@ class ApplicationPage(ABC):
     async def open(self, board: JobBoardAddress, job_id: str) -> None:
         await self._gate.close()
         await self._page.goto(self._address(board, job_id), timeout=self._load_milliseconds)
-        if not await self._form.count():
+        if not await self._shows_a_form():
             raise FormNotThereError("the page shows no form to apply with")
         await self._become_ready()
 
@@ -66,7 +68,7 @@ class ApplicationPage(ABC):
         yes, and None means that it said no."""
         async with self._gate.expecting() as application:
             try:
-                await self._button.click(no_wait_after=True)
+                await self._press()
             except PlaywrightTimeoutError:
                 if await self._button.is_disabled():
                     return Stop(reason="captcha")
@@ -129,8 +131,14 @@ class ApplicationPage(ABC):
     @abstractmethod
     def _address(self, board: JobBoardAddress, job_id: str) -> str: ...
 
+    async def _shows_a_form(self) -> bool:
+        return await self._form.count() > 0
+
     @abstractmethod
     async def _become_ready(self) -> None: ...
+
+    async def _press(self) -> None:
+        await self._button.click(no_wait_after=True)
 
     @abstractmethod
     def _question_of(self, field_id: str) -> str: ...
@@ -223,6 +231,13 @@ def plain(text: str) -> str:
 
 def without_spaces(text: str) -> str:
     return "".join(text.split())
+
+
+def position_among(offered: Sequence[str], label: str) -> int:
+    wanted = plain(label)
+    if offered.count(wanted) != 1:
+        raise ObstacleError("not_offered", tuple(filter(None, offered)))
+    return offered.index(wanted)
 
 
 def the_place_among(offered: Sequence[str], parts: Sequence[Sequence[str]]) -> str:

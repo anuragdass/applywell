@@ -13,6 +13,7 @@ from applywell.clients.application_page import (
     ObstacleError,
     asks_for,
     plain,
+    position_among,
     quoted,
     the_place_among,
     without_spaces,
@@ -21,6 +22,7 @@ from applywell.clients.lever import application_address
 from applywell.clients.submission_gate import SiteTraffic
 from applywell.schemas.form_entries import (
     ChoiceEntry,
+    DateEntry,
     EntryProblem,
     FileEntry,
     FormEntry,
@@ -121,7 +123,7 @@ class LeverPage(ApplicationPage):
                 await (await self._present(entry.question_id)).check()
             case FileEntry():
                 await self._attach(entry)
-            case TextForFileEntry() | JobsEntry() | StudiesEntry():
+            case TextForFileEntry() | JobsEntry() | StudiesEntry() | DateEntry():
                 raise ObstacleError("not_on_page")
 
     async def _write_phone(self, entry: PhoneEntry) -> None:
@@ -162,14 +164,14 @@ class LeverPage(ApplicationPage):
         boxes = question.locator(_BOXES)
         offered = [plain(text) for text in await boxes.evaluate_all(_WORDS_OF_BOXES)]
         for choice in entry.choices:
-            await boxes.nth(_position(choice.label, offered)).check()
+            await boxes.nth(position_among(offered, choice.label)).check()
         if entry.free_text is not None:
             await self._write_into(question.locator("input[type=text]"), entry.free_text)
 
     async def _choose_from_list(self, field: Locator, entry: ChoiceEntry) -> None:
         [choice] = entry.choices
         offered = [plain(text) for text in await field.locator("option").all_text_contents()]
-        await field.select_option(index=_position(choice.label, offered))
+        await field.select_option(index=position_among(offered, choice.label))
 
     async def _attach(self, entry: FileEntry) -> None:
         field = self._named(entry.question_id)
@@ -191,10 +193,3 @@ class LeverPage(ApplicationPage):
 
     def _named(self, name: str) -> Locator:
         return self._form.locator(f"[name={quoted(name)}]:not([type=hidden])")
-
-
-def _position(label: str, offered: Sequence[str]) -> int:
-    wanted = plain(label)
-    if offered.count(wanted) != 1:
-        raise ObstacleError("not_offered", tuple(filter(None, offered)))
-    return offered.index(wanted)

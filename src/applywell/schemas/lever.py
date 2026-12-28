@@ -19,9 +19,6 @@ _LAST_MILLISECOND_OF_YEAR_9999 = 253_402_300_799_999
 LeverSiteName = Annotated[
     str, StringConstraints(pattern=r"^\.*[A-Za-z0-9_-][A-Za-z0-9_.-]*$", max_length=100)
 ]
-LeverJobId = Annotated[
-    str, StringConstraints(pattern=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
-]
 EpochMilliseconds = Annotated[StrictInt, Field(ge=0, le=_LAST_MILLISECOND_OF_YEAR_9999)]
 
 

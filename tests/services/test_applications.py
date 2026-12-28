@@ -6,7 +6,7 @@ from sqlalchemy import func, select, update
 
 from applywell.config import Settings
 from applywell.db.connection import Database
-from applywell.db.models import ApplicationRecord, EventRecord, JobBoardRecord, JobPostingRecord
+from applywell.db.models import ApplicationRecord, EventRecord, JobPostingRecord
 from applywell.schemas.application_answers import (
     Answered,
     PersonAnswer,
@@ -305,17 +305,6 @@ async def test_a_needed_file_can_only_be_answered_in_words(
     await prepare(database, ai, job)
 
     assert (await stored(database)).state == expected
-
-
-async def test_a_platform_that_publishes_no_questions_is_named(
-    database: Database, job: WantedJob
-) -> None:
-    async with database.unit_of_work() as session:
-        await session.execute(update(JobBoardRecord).values(platform="ashby"))
-
-    [one] = await listed(database, job.account_id)
-
-    assert one.platform == "ashby"
 
 
 async def test_an_unknown_question_changes_nothing(

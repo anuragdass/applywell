@@ -1,8 +1,8 @@
 import asyncio
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import ClassVar
 
 import httpx2
@@ -79,11 +79,18 @@ def require_board_name(board: str, *, rule: TypeAdapter[str], allowed: str) -> N
         raise BoardNameInvalidError(f"a board name holds up to 100 {allowed}") from error
 
 
+@dataclass(frozen=True, slots=True)
+class Asked:
+    url: str
+    params: Mapping[str, str] = field(default_factory=dict)
+    query: JsonValue = None
+    """Sent along as JSON, to a site that takes a question in no other way."""
+
+
 async def fetch_feed(
     http: httpx2.AsyncClient,
-    url: str,
+    asked: Asked,
     *,
-    params: dict[str, str],
     limits: ResponseLimits,
     not_found: JobFeedError | None = None,
 ) -> bytes:
@@ -91,7 +98,12 @@ async def fetch_feed(
         async with (
             asyncio.timeout(limits.seconds),
             http.stream(
-                "GET", url, params=params, follow_redirects=False, timeout=limits.seconds
+                "GET" if asked.query is None else "POST",
+                asked.url,
+                params=asked.params,
+                json=asked.query,
+                follow_redirects=False,
+                timeout=limits.seconds,
             ) as response,
         ):
             _require_success(response, not_found)

@@ -29,6 +29,8 @@
       {{ forms.select(prefix ~ "list-long", "List, a long choice", countries, "Choose a country", value="cd") }}
       {{ forms.select(prefix ~ "list-hover", "List, pointer over it", countries, "Choose a country", value="in", state="hover") }}
       {{ forms.select(prefix ~ "list-focus", "List, keyboard focus", countries, "Choose a country", value="in", state="focus") }}
+      {{ forms.number_field(prefix ~ "number", "Number", value="2.5") }}
+      {{ forms.date_field(prefix ~ "date", "Date", value="2027-03-31") }}
       {{ forms.text_field(prefix ~ "optional", "Name you go by", hint="If it is not your full name.", optional=true) }}
       {{ forms.text_field(prefix ~ "off", "Not available yet", value="Senior Engineer", disabled_reason="Add a resume first.") }}
       {{ forms.email_field(prefix ~ "fixed", "Read only", value="asha@example.com", hint="The address you sign in with.", readonly=true) }}

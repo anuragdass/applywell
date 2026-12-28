@@ -4,6 +4,7 @@ import hashlib
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import date
 from typing import Final
 
 from starlette.datastructures import FormData
@@ -18,6 +19,7 @@ from applywell.schemas.application_answers import (
 )
 from applywell.schemas.application_forms import Choice, Question
 from applywell.services.application_answers import asks_for_the_resume
+from applywell.services.application_answers.wording import is_a_number
 from applywell.services.applications import SettledView
 from applywell.web.hidden_characters import clean_text
 
@@ -25,10 +27,12 @@ LEAVE_EMPTY: Final = "leave-empty"
 AGREED: Final = "yes"
 MOST_CHOICES_IN_VIEW: Final = 8
 NOT_ANSWERED: Final = "This question needs an answer."
+NOT_A_NUMBER: Final = "Enter a number in digits, such as 3 or 2.5."
+NOT_A_DATE: Final = "Enter a date that exists, as year-month-day, such as 2027-03-31."
 NOT_OFFERED: Final = "Choose one of the answers in the list."
 SHORT_TEXT_MAX_LENGTH: Final = 1000
 _CHOOSING: Final = ("single_choice", "multiple_choice", "yes_no")
-_WRITING: Final = ("short_text", "long_text", "location")
+_WRITING: Final = ("short_text", "long_text", "number", "date", "location")
 _LINE_END: Final = re.compile(r"\r\n|\r|\n")
 
 
@@ -64,6 +68,8 @@ class QuestionField:
         if kind in _CHOOSING:
             in_view = 1 < len(self.question.choices) <= MOST_CHOICES_IN_VIEW
             return "one" if in_view else "list"
+        if kind in ("number", "date"):
+            return kind
         return "line" if kind in ("short_text", "location") else "text"
 
     @property
@@ -193,10 +199,24 @@ def _problems(
         case ChoiceAnswer(choice_ids=chosen):
             return _problems_of_choices(entered, chosen)
         case TextAnswer(text=text):
-            limit = SHORT_TEXT_MAX_LENGTH if entered.way == "line" else PERSON_TEXT_MAX_LENGTH
-            return _too_long(text, limit)
+            return _problems_of_text(entered.way, text)
         case AgreedAnswer():
             return ()
+
+
+def _problems_of_text(way: str, text: str) -> tuple[str, ...]:
+    if way == "number" and not is_a_number(text):
+        return (NOT_A_NUMBER,)
+    if way == "date" and not _is_a_date(text):
+        return (NOT_A_DATE,)
+    return _too_long(text, PERSON_TEXT_MAX_LENGTH if way == "text" else SHORT_TEXT_MAX_LENGTH)
+
+
+def _is_a_date(text: str) -> bool:
+    try:
+        return date.fromisoformat(text).isoformat() == text
+    except ValueError:
+        return False
 
 
 def _problems_of_choices(entered: QuestionField, chosen: Sequence[str]) -> tuple[str, ...]:

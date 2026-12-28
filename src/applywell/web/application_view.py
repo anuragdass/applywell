@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Final
 from urllib.parse import urlencode
 
@@ -56,6 +57,7 @@ from applywell.web.application_standing import (
     Surroundings,
 )
 from applywell.web.career_page import CHECK_PATH
+from applywell.web.days import date_in_words
 from applywell.web.hidden_characters import clean_text
 from applywell.web.job_paths import decision_path
 from applywell.web.journey import Journey
@@ -257,11 +259,6 @@ def _career_words(value: Job | Education | Skill | Certification | Language | Ac
 
 
 def _lead(view: ApplicationView, standing: Standing, open_questions: int) -> str:
-    if standing is Standing.STUCK and view.wanted.state is None:
-        return (
-            f"{PRODUCT_NAME} cannot read the forms of this site yet. "
-            "You can apply on the job's own page."
-        )
     if standing is Standing.STUCK:
         named = [clean_text(label) for label in (*view.unreadable, *_impossible(view)) if label]
         which = f"the question “{named[0]}”" if named else "one of its questions"
@@ -356,6 +353,8 @@ def _answer_lines(
     view: SettledView, answered: Answered, sent_resume: str | None
 ) -> tuple[str, ...]:
     match answered.value:
+        case TextAnswer(text=text) if view.question.kind == "date":
+            return (date_in_words(date.fromisoformat(text)),)
         case TextAnswer(text=text):
             return tuple(filter(None, map(clean_text, text.splitlines())))
         case ChoiceAnswer(choice_ids=chosen, free_text=beside):

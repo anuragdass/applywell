@@ -50,6 +50,20 @@ def settle(question: Question, person: Applicant) -> QuestionOutcome:
             HOME,
             TextAnswer(text="Austin, Texas, United States"),
         ),
+        (asked("Full Name", field="_systemfield_name"), NAME, TextAnswer(text="Robin Sample")),
+        (asked("Phone Number", field="7a10-22"), PHONE, TextAnswer(text="+12025550123")),
+        (
+            asked("Where are you?", "location", field="_systemfield_location"),
+            HOME,
+            TextAnswer(text="Austin, Texas, United States"),
+        ),
+        (
+            asked("Location", "location", field="_systemfield_location").model_copy(
+                update={"only_country": True}
+            ),
+            HOME,
+            TextAnswer(text="United States"),
+        ),
         (
             asked("LinkedIn Profile:"),
             LINKEDIN,

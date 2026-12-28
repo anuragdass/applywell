@@ -1,8 +1,9 @@
 """Takes an approved application to the page of the employer, and records what became of it."""
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
+from typing import Final
 
 import httpx2
 from playwright.async_api import Page
@@ -10,6 +11,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.clients.application_page import ApplicationPage, FormNotThereError
+from applywell.clients.ashby_page import AshbyPage
 from applywell.clients.browser import BrowserSessions
 from applywell.clients.greenhouse_page import GreenhousePage
 from applywell.clients.job_feed import JobNotFoundError
@@ -28,11 +30,18 @@ from applywell.db.submissions import (
 from applywell.schemas.application_answers import Answered
 from applywell.schemas.application_forms import ApplicationForm
 from applywell.schemas.form_entries import EntryProblem
+from applywell.schemas.jobs import Platform
 from applywell.schemas.submission_states import SendingOutcome, Stop
 from applywell.schemas.submissions import SentAnswers, SubmissionBasis, SubmissionClaim
 from applywell.services.alert_planning import plan_alert
 from applywell.services.application_answers.entries import entries_for, problems_that_matter
 from applywell.services.form_reading import read_form
+
+_PAGES: Final[Mapping[Platform, type[ApplicationPage]]] = {
+    "ashby": AshbyPage,
+    "greenhouse": GreenhousePage,
+    "lever": LeverPage,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,8 +157,7 @@ async def _filled(
     must_end_at: float,
 ) -> FilledPage:
     settings = tools.settings
-    site = LeverPage if basis.board.platform == "lever" else GreenhousePage
-    form: ApplicationPage = site(
+    form = _PAGES[basis.board.platform](
         page,
         step_seconds=settings.application_page_step_seconds,
         load_seconds=settings.application_page_load_seconds,

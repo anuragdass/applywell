@@ -497,3 +497,41 @@ async def test_an_application_of_an_unknown_job_is_not_found(app: RunningApp) ->
         ]
 
     assert {one.status_code for one in responses} == {404}
+
+
+YEARS = asked("Years of experience", "number", field="years")
+START = asked("First possible day", "date", field="start")
+
+
+async def test_a_number_and_a_date_are_entered_and_shown(
+    app: RunningApp, database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask(database, ai, job, YEARS, START)
+    given = {field_name(YEARS): "4.5", field_name(START): "2031-03-31"}
+    async with app.signed_in_client() as (client, token):
+        empty = (await client.get(path(job))).text
+        saved = await save(client, token, path(job), **given)
+        filled = (await client.get(path(job))).text
+
+    kinds = {item.attributes.get("name"): item.attributes.get("type") for item in elements(empty)}
+    assert (kinds[field_name(YEARS)], kinds[field_name(START)]) == ("text", "date")
+    assert saved.status_code == 303
+    assert "4.5" in filled
+    assert "31 March 2031" in filled
+
+
+async def test_what_is_no_number_or_date_is_explained(
+    app: RunningApp, database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask(database, ai, job, YEARS, START)
+    async with app.signed_in_client() as (client, token):
+        for question, written, message in (
+            (YEARS, "about 4", "Enter a number in digits"),
+            (START, "31 March", "Enter a date that exists"),
+            (START, "2031-02-30", "Enter a date that exists"),
+        ):
+            refused = await save(client, token, path(job), **{field_name(question): written})
+
+            assert refused.status_code == 422
+            assert message in refused.text
+            assert f'value="{written}"' in refused.text

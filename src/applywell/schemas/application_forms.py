@@ -1,4 +1,4 @@
-from typing import Annotated, Final, Literal, Self
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, model_validator
@@ -15,6 +15,8 @@ from applywell.schemas.jobs import (
 type AnswerKind = Literal[
     "short_text",
     "long_text",
+    "number",
+    "date",
     "single_choice",
     "multiple_choice",
     "yes_no",
@@ -35,9 +37,6 @@ type SectionKind = Literal[
     "demographic",
     "consent",
 ]
-
-PLATFORMS_TO_APPLY_ON: Final[tuple[Platform, ...]] = ("greenhouse", "lever")
-"""Those whose forms can be read and filled in."""
 
 
 def _storable(text: str) -> str:
@@ -61,6 +60,8 @@ class AnswerField(FormModel):
     choices: tuple[Choice, ...] = ()
     accepted_file_types: tuple[FeedText, ...] = ()
     raw_type: FeedText | None = None
+    only_country: bool = False
+    """Of a place, nothing but the country is asked."""
 
     @model_validator(mode="after")
     def require_what_the_kind_needs(self) -> Self:
