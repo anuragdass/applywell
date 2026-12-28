@@ -64,7 +64,7 @@
 {%- endmacro %}
 
 {% macro nav_link(label, href, icon_name=none, current=false) %}
-<a class="nav__link" href="{{ href }}"{% if current %} aria-current="page"{% endif %}>{% if icon_name %}{{ icon(icon_name) }}{% endif %}{{ label }}</a>
+<a class="nav__link" href="{{ href }}"{% if current %} aria-current="page"{% endif %}>{% if icon_name %}{{ icon(icon_name) }}{% endif %}<span class="nav__label">{{ label }}</span></a>
 {% endmacro %}
 
 {% macro skip_link() %}
@@ -114,6 +114,18 @@
 {% macro company_mark(company) %}
 {% set initial = company|company_initial if company else none %}
 <span class="company-mark{% if initial %} company-mark--{{ company|company_colour }}{% endif %}" aria-hidden="true">{% if initial %}{{ initial }}{% else %}{{ icon("building-2") }}{% endif %}</span>
+{% endmacro %}
+
+{% macro job_row(title, path, company, lines=(), note=none) %}
+<li class="job-row">
+  {{ company_mark(company) }}
+  <div class="job-row__body">
+    <h3 class="job-row__title">{{ link(title, path) }}</h3>
+    {% if company %}<p class="fact__line"><bdi>{{ company }}</bdi></p>{% endif %}
+    {% for line in lines if line %}<p class="fact__line"><bdi>{{ line }}</bdi></p>{% endfor %}
+  </div>
+  {% if note %}{{ badge(note) }}{% endif %}
+</li>
 {% endmacro %}
 
 {% macro disclosure(summary, outside=none, about=none, open=false) %}

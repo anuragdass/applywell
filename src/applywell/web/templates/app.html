@@ -13,29 +13,29 @@
 {{ ui.skip_link() }}
 <div class="shell">
   <header class="sidebar">
-    {{ ui.brand() }}
+    <div class="sidebar__brand">{{ ui.brand() }}</div>
     <nav class="nav" aria-label="Main">
       <ul>
         <li>
-          {{ ui.nav_link("Overview", "/", icon_name="layout-dashboard", current=request.url.path == "/") }}
+          {{ ui.nav_link("Home", "/", icon_name="house", current=request.url.path == "/") }}
         </li>
         <li>
-          {{ ui.nav_link("Jobs", "/jobs", icon_name="inbox", current=request.url.path == "/jobs" or request.url.path.startswith("/jobs/")) }}
+          {{ ui.nav_link("Jobs", "/jobs", icon_name="briefcase", current=request.url.path == "/jobs" or request.url.path.startswith("/jobs/")) }}
         </li>
         <li>
-          {{ ui.nav_link("Applications", "/applications", icon_name="file-text", current=request.url.path == "/applications" or request.url.path.startswith("/applications/")) }}
+          {{ ui.nav_link("Applications", "/applications", icon_name="send", current=request.url.path == "/applications" or request.url.path.startswith("/applications/")) }}
         </li>
         <li>
           {{ ui.nav_link("Profile", "/profile", icon_name="user-round", current=request.url.path == "/profile" or request.url.path.startswith("/profile/")) }}
         </li>
-        <li>
-          {{ ui.nav_link("Settings", "/settings", icon_name="settings", current=request.url.path == "/settings" or request.url.path.startswith("/settings/")) }}
-        </li>
       </ul>
     </nav>
-    {% call forms.form("sign-out-form", "/logout", session_csrf_token, class="sidebar__account", attributes={"data-ends-live-updates": ""}) %}
-      {{ ui.button("Sign out", variant="muted", icon_name="log-out", busy_label="Signing out") }}
-    {% endcall %}
+    <nav class="sidebar__account" aria-label="Account">
+      {{ ui.nav_link("Settings", "/settings", icon_name="settings", current=request.url.path == "/settings" or request.url.path.startswith("/settings/")) }}
+      {% call forms.form("sign-out-form", "/logout", session_csrf_token, attributes={"data-ends-live-updates": ""}) %}
+        {{ ui.button("Sign out", variant="muted", icon_name="log-out", busy_label="Signing out") }}
+      {% endcall %}
+    </nav>
   </header>
   <main class="content" id="content">
     {% block heading %}{% endblock %}

@@ -2,7 +2,7 @@
 {% import "macros/forms.html" as forms %}
 <div class="gallery__intro stack">
   <p>One file, chosen with the phone’s or the computer’s own picker. The whole box opens it. A file can also be dropped on the box where there is a mouse.</p>
-  <p>Choosing does not send. The box says so, and the button of the form sends. While the file is on its way the box turns cobalt, like all work in progress, and offers to stop.</p>
+  <p>Choosing does not send. The box says so, and the button of the form sends. While the file is on its way the box turns petrol, like all work in progress, and offers to stop.</p>
   <p>The bar shows what has really been sent. Where that is not known, and while the file is being read, a turning mark takes its place.</p>
   <p>A browser cannot keep a file that was refused, so the field asks for it again. A file that never arrived is still there.</p>
 </div>
@@ -12,10 +12,8 @@
 {% for theme, theme_name in (("light", "Light"), ("dark", "Dark")) %}
 <div class="theme theme--{{ theme }}">
   <h3>{{ theme_name }}</h3>
-  {% for ground, ground_name in (("page", "On the page"), ("on-attention", "On yellow")) %}
-  {% set prefix = theme ~ "-" ~ ground ~ "-file-" %}
-  <div class="field-ground field-ground--{{ ground }}{% if ground != "page" %} {{ ground }}{% endif %}">
-    <h4>{{ ground_name }}</h4>
+  {% set prefix = theme ~ "-page-file-" %}
+  <div class="field-ground">
     <div class="file-samples">
       {{ forms.file_field(prefix ~ "empty", "Nothing chosen", resume_file, state="rest") }}
       {{ forms.file_field(prefix ~ "hover", "Pointer over it", resume_file, state="hover") }}
@@ -34,7 +32,6 @@
       {{ forms.file_field(prefix ~ "off", "Not available", resume_file, disabled_reason="Finish the step before this one first.", state="rest") }}
     </div>
   </div>
-  {% endfor %}
 </div>
 {% endfor %}
 <h3>Without JavaScript</h3>

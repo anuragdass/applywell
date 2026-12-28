@@ -108,7 +108,7 @@ def test_labels_and_attributes_are_escaped() -> None:
 @pytest.mark.parametrize(
     "markup",
     [
-        '<a href="/">Overview</a>',
+        '<a href="/">Home</a>',
         "<button>Save</button>",
         '<input type="submit" value="Save">',
         "<input type=submit>",

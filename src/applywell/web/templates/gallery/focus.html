@@ -2,7 +2,7 @@
 {% import "macros/forms.html" as forms %}
 <p class="gallery__intro">Press Tab to move through these. The ring is always shown in the first row so it can be judged on a phone.</p>
 <div class="focus-grounds">
-  {% for ground, name in (("page", "On the page"), ("on-accent", "On cobalt"), ("on-attention", "On yellow")) %}
+  {% for ground, name in (("page", "On the page"), ("on-accent", "On petrol")) %}
   <div class="focus-ground{% if ground != "page" %} {{ ground }}{% endif %}">
     <p>{{ name }}</p>
     <span class="focus-sample" data-state="focus" aria-hidden="true">Focus ring</span>
