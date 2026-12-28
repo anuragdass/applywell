@@ -3,10 +3,9 @@ from pathlib import Path
 
 import pytest
 import trustme
-from playwright.async_api import BrowserContext, Page, async_playwright
+from playwright.async_api import Browser, BrowserContext, Page
 
 from applywell.config import Settings
-from tests.practice_form import OFFLINE
 from tests.smtp_server import trust
 
 type Configure = Callable[..., Settings]
@@ -33,11 +32,8 @@ def configure(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, authority: trustm
 
 
 @pytest.fixture(scope="module")
-async def context() -> AsyncGenerator[BrowserContext]:
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch(args=OFFLINE)
-        yield await chromium.new_context()
-        await chromium.close()
+async def context(offline_browser: Browser) -> BrowserContext:
+    return await offline_browser.new_context()
 
 
 @pytest.fixture

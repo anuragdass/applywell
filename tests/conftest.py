@@ -9,6 +9,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from langchain_core.messages import AIMessage
+from playwright.async_api import Browser, async_playwright
 from pydantic import SecretStr
 from sqlalchemy import delete, func, select, text, update
 
@@ -26,6 +27,7 @@ from tests.parallel import (
     refuse_more_workers_than_redis_databases,
     use_databases_of_its_own,
 )
+from tests.practice_form import OFFLINE
 from tests.services.resume_facts.fake_model import FakeModel, UseModel
 
 ROOT = Path(__file__).parent.parent
@@ -157,6 +159,14 @@ async def database(settings: Settings, migrated: None) -> AsyncGenerator[Databas
 @pytest.fixture
 async def account_id(database: Database) -> UUID:
     return await add_account(database)
+
+
+@pytest.fixture(scope="module")
+async def offline_browser() -> AsyncGenerator[Browser]:
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(args=OFFLINE)
+        yield browser
+        await browser.close()
 
 
 @pytest.fixture
