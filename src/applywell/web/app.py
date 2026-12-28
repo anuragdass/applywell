@@ -15,7 +15,7 @@ from applywell.schemas.career import HIGHLIGHTS_MAX_CHARACTERS
 from applywell.services.applications import ApplicationNotFoundError
 from applywell.services.open_jobs import NoMarketsChosenError
 from applywell.services.skill_plans import TooManyPlansError
-from applywell.web.application_paths import APPLICATION_PATH
+from applywell.web.application_paths import APPLICATIONS_PATH
 from applywell.web.career_form import NAME_BOXES, NAMES_FORM_MAX_LENGTH
 from applywell.web.career_page import ADD_PATH
 from applywell.web.context import AppContext
@@ -125,7 +125,7 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
             ),
             PathLimit(correct.CORRECT_PATH, MAX_JOB_FORM_BYTES),
             PathLimit(ADD_PATH.format(kind="job"), MAX_JOB_FORM_BYTES),
-            PathLimit(APPLICATION_PATH, MAX_APPLICATION_FORM_BYTES),
+            PathLimit(f"{APPLICATIONS_PATH}/{{job_id:uuid}}", MAX_APPLICATION_FORM_BYTES),
             PathLimit(applications.CHANGE_PATH, MAX_APPLICATION_FORM_BYTES),
             *(PathLimit(ADD_PATH.format(kind=kind), MAX_NAMES_FORM_BYTES) for kind in NAME_BOXES),
         ),
