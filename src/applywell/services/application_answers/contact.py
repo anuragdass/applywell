@@ -45,8 +45,8 @@ def copy_answer(question: Question, applicant: Applicant) -> Answered | None:
             return _history(question, applicant, Education)
         case "employment_history":
             return _history(question, applicant, Job)
-        case "short_text":
-            return _short_text(question, applicant)
+        case "short_text" | "location":
+            return _written(question, applicant)
         case _:
             return None
 
@@ -64,7 +64,7 @@ def is_only_copied(question: Question) -> bool:
     return question.id in _STANDARD_FIELDS or plain_words(question.label) in _LINK_LABELS
 
 
-def _short_text(question: Question, applicant: Applicant) -> Answered | None:
+def _written(question: Question, applicant: Applicant) -> Answered | None:
     match question.id:
         case "email":
             return _answered(question, TextAnswer(text=applicant.email), "account")

@@ -40,6 +40,11 @@ def settle(question: Question, person: Applicant) -> QuestionOutcome:
         (asked("Phone", field="phone"), PHONE, TextAnswer(text="+12025550123")),
         (asked("Location", field="location"), HOME, TextAnswer(text="Austin, United States")),
         (
+            asked("Where do you live?", "location", field="location"),
+            HOME,
+            TextAnswer(text="Austin, United States"),
+        ),
+        (
             asked("LinkedIn Profile:"),
             LINKEDIN,
             TextAnswer(text="https://linkedin.com/in/robin-sample"),
