@@ -13,6 +13,7 @@ from pydantic import (
 from pydantic_core import ErrorDetails
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from applywell.schemas.autopilot import CompanyLimit
 from applywell.schemas.llm import (
     PROVIDERS_WITHOUT_JSON_MODE,
     ModelChoice,
@@ -168,6 +169,11 @@ class Settings(BaseSettings):
     application_form_sweep_interval_seconds: float = Field(default=5, ge=1, le=3600)
     application_form_sweep_limit: int = Field(default=20, ge=1, le=1000)
     applications_per_day: int = Field(default=10, ge=1, le=100)
+    autopilot_after_applications: int = Field(default=10, ge=0, le=1000)
+    autopilot_sweep_interval_seconds: float = Field(default=300, ge=1, le=86_400)
+    autopilot_sweep_limit: int = Field(default=20, ge=1, le=1000)
+    applications_per_company: int = Field(default=2, ge=1, le=100)
+    company_limit_days: int = Field(default=30, ge=1, le=365)
     submission_sweep_interval_seconds: float = Field(default=5, ge=1, le=3600)
     submission_sweep_limit: int = Field(default=10, ge=1, le=1000)
     submission_lease_seconds: int = Field(default=840, ge=2, le=86_400)
@@ -492,6 +498,12 @@ class Settings(BaseSettings):
                 "POSTING_READING_RETRY_SECONDS must not exceed POSTING_READING_WAIT_SECONDS"
             )
         return self
+
+    @property
+    def company_limit(self) -> CompanyLimit:
+        return CompanyLimit(
+            applications=self.applications_per_company, days=self.company_limit_days
+        )
 
     @property
     def browsers_in_use(self) -> tuple[BrowserKind, ...]:

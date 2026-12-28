@@ -98,6 +98,22 @@ class AgentStateRecord(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class AutopilotRecord(Base):
+    __tablename__ = "autopilots"
+    __table_args__ = (
+        CheckConstraint("per_day >= 1", name="some_a_day"),
+        CheckConstraint("may_miss >= 0", name="missing_counted"),
+    )
+
+    account_id: Mapped[UUID] = mapped_column(
+        ForeignKey(AccountRecord.id, ondelete="CASCADE"), primary_key=True
+    )
+    turned_on: Mapped[bool]
+    per_day: Mapped[int]
+    may_miss: Mapped[int]
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class EventRecord(Base):
     __tablename__ = "account_events"
     __table_args__ = (Index(None, "account_id", "id"),)
@@ -448,6 +464,8 @@ class JobDecisionRecord(Base):
     )
     posting_id: Mapped[UUID] = mapped_column(ForeignKey(JobPostingRecord.id), primary_key=True)
     decision: Mapped[str] = mapped_column(String(5))
+    by_agent: Mapped[bool] = mapped_column(server_default=false())
+    """Whether autopilot chose the job."""
     decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -508,6 +526,8 @@ class ApplicationRecord(Base):
     unfinished_claims: Mapped[int] = mapped_column(server_default=text("0"))
     basis_key: Mapped[str | None] = mapped_column(String(32))
     """Another one than that of the present profile means that the answers are out of date."""
+    held_back: Mapped[bool] = mapped_column(server_default=false())
+    """Whether it waits for the person also while autopilot is on."""
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -569,6 +589,8 @@ class SubmissionRecord(Base):
     stop: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
     attended: Mapped[bool] = mapped_column(server_default=false())
     """Whether the person finishes it on the page of the employer."""
+    by_agent: Mapped[bool] = mapped_column(server_default=false())
+    """Whether autopilot approved it."""
     approved_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
