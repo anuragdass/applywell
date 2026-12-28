@@ -21,6 +21,7 @@ from applywell.services.profile import save_user_fact
 from applywell.services.push_alerts import PushAlerts
 from applywell.services.waiting_alerts import send_waiting_alert, waiting_alert
 from tests.conftest import add_account, database_time
+from tests.db.test_autopilot import switch_on
 from tests.db.test_connection import checked_out
 from tests.db.test_push_subscriptions import save
 from tests.db.test_submissions import approve_as_shown
@@ -391,3 +392,15 @@ def test_the_most_pressing_thing_is_told(applications: list[WantedApplication], 
 
 def test_what_goes_on_by_itself_is_not_told() -> None:
     assert waiting_alert([APPROVED, SENT]) is None
+
+
+async def test_what_autopilot_approves_needs_no_alert(world: Alerting) -> None:
+    await world.turn_on(world.job.account_id, "one")
+    await switch_on(world.database, world.job.account_id)
+    await world.ask(world.job, EMAIL)
+    approved = await world.waiting()
+
+    await world.ask(world.job, EMAIL, PRONOUNS)
+
+    assert approved == []
+    assert len(await world.waiting()) == 1

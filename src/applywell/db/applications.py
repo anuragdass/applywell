@@ -7,6 +7,7 @@ from sqlalchemy import (
     and_,
     cast,
     delete,
+    exists,
     false,
     func,
     literal,
@@ -165,7 +166,13 @@ async def finish_preparation(
     """Whether the person is now asked for something that they do not know of yet. What was approved
     before has to be approved again."""
     kept = await _end_claim(
-        session, claim, state=state, next_step_at=None, unfinished_claims=0, basis_key=basis_key
+        session,
+        claim,
+        state=state,
+        next_step_at=None,
+        unfinished_claims=0,
+        basis_key=basis_key,
+        held_back=or_(_APPLICATION.held_back, _the_person_deals_with_it()),
     )
     if not kept:
         return False
@@ -224,6 +231,8 @@ async def list_wanted(
             SubmissionRecord.stop,
             SubmissionRecord.ended_at,
             func.coalesce(SubmissionRecord.attended, false()).label("attended"),
+            JobDecisionRecord.by_agent.label("chosen_by_agent"),
+            func.coalesce(SubmissionRecord.by_agent, false()).label("approved_by_agent"),
         )
         .select_from(JobDecisionRecord)
         .join(JobPostingRecord, JobPostingRecord.id == JobDecisionRecord.posting_id)
@@ -295,6 +304,8 @@ async def change_answers(
             next_step_at=func.now() if state == "preparing" else None,
             leased_until=None,
             unfinished_claims=0,
+            # Whoever changes a finished one is looking through it.
+            held_back=or_(_APPLICATION.held_back, _APPLICATION.state == "ready"),
             updated_at=func.now(),
         )
     )
@@ -315,6 +326,15 @@ async def prepare_anew(session: AsyncSession, posting_id: UUID) -> None:
     )
     for account_id in again.all():
         await publish_event(session, account_id, ApplicationsChanged())
+
+
+def _the_person_deals_with_it() -> ColumnElement[bool]:
+    """It could not be sent, or they are finishing it themselves."""
+    return exists().where(
+        SubmissionRecord.account_id == _APPLICATION.account_id,
+        SubmissionRecord.posting_id == _APPLICATION.posting_id,
+        or_(SubmissionRecord.state == "stopped", SubmissionRecord.attended),
+    )
 
 
 def _open_questions(settled: Sequence[SettledQuestion]) -> set[str]:

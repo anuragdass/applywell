@@ -9,6 +9,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.db import applications, submissions
+from applywell.db.autopilot import approve_for_the_person
 from applywell.db.connection import Database
 from applywell.db.given_answers import (
     forget_given_answer,
@@ -26,6 +27,7 @@ from applywell.schemas.application_answers import (
 )
 from applywell.schemas.application_forms import ApplicationForm, Question
 from applywell.schemas.applications import SettledQuestion, WantedApplication, WantedJob
+from applywell.schemas.autopilot import CompanyLimit
 from applywell.schemas.profile import ConfirmedFact
 from applywell.services.application_answers import (
     JobAsked,
@@ -92,6 +94,7 @@ async def answer_questions(
     *,
     for_all_jobs: AbstractSet[str],
     database: Database,
+    company_limit: CompanyLimit,
 ) -> None:
     """None leaves a question empty. Answers for all jobs count wherever the same is asked."""
     async with database.unit_of_work() as session:
@@ -122,6 +125,8 @@ async def answer_questions(
                 continue
             if kept := answer_to_keep(question, answer, asked):
                 await keep_given_answer(session, job.account_id, kept)
+        if state == "ready":
+            await approve_for_the_person(session, job, company_limit)
 
 
 async def approve_application(

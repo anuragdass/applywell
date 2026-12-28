@@ -1,0 +1,5 @@
+ARRIVED = "employer:arrived"
+NEVER_ANSWERS = "employer:never-answers"
+BREAKS = "employer:page-breaks"
+WORKER = "employer:pid"
+PRIVATE_WORDS = "typed-into-the-form-91c4"

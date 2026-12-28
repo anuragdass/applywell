@@ -16,6 +16,9 @@
     hx-trigger="sse:state, sse:worker, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body, redraw">
     {% include "partials/agent_status.html" %}
   </section>
+  {% if autopilot %}
+  <p class="muted">{{ autopilot.sentence }} {{ ui.link(autopilot.link, autopilot_path, icon_name="arrow-right") }}</p>
+  {% endif %}
   <div id="overview-profile" hx-get="{{ profile_link_path }}" hx-trigger="sse:resume, sse:profile, sse:refresh, htmx:sseOpen from:body" hx-sync="this:replace" hx-disinherit="hx-sync">{% include "partials/overview_profile.html" %}</div>
   {% if missing_resume_path %}
   <p class="muted">{{ product_name }} does not have your resume yet. {{ ui.link("Add your resume", missing_resume_path, icon_name="arrow-right") }}</p>

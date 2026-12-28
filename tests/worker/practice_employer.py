@@ -14,13 +14,14 @@ from applywell.config import BrowserKind
 from applywell.worker import runtime
 from tests.practice_form import PracticeForm
 from tests.services.test_application_sending import SHOWN, Employer
+from tests.worker.employer_signals import (
+    ARRIVED,
+    BREAKS,
+    NEVER_ANSWERS,
+    PRIVATE_WORDS,
+    WORKER,
+)
 from tests.worker.redis_client import redis_client
-
-ARRIVED = "employer:arrived"
-NEVER_ANSWERS = "employer:never-answers"
-BREAKS = "employer:page-breaks"
-WORKER = "employer:pid"
-PRIVATE_WORDS = "typed-into-the-form-91c4"
 
 _open_session = BrowserSessions.session
 

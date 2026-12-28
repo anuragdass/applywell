@@ -58,7 +58,12 @@ def decided_jobs(account_id: UUID) -> Select[UUID]:
 
 
 async def record_decision(
-    session: AsyncSession, account_id: UUID, posting_id: UUID, decision: Decision
+    session: AsyncSession,
+    account_id: UUID,
+    posting_id: UUID,
+    decision: Decision,
+    *,
+    by_agent: bool = False,
 ) -> JobState:
     job_id = await _take_turn(session, account_id, posting_id)
     await _withdraw_unsent_copies(session, account_id, job_id)
@@ -69,6 +74,7 @@ async def record_decision(
         account_id=account_id,
         posting_id=posting_id,
         decision=decision,
+        by_agent=by_agent,
         decided_at=func.clock_timestamp(),
     )
     # An upsert's condition does not correlate, so this reads the stored decision by its key.
@@ -85,6 +91,7 @@ async def record_decision(
                 index_elements=[JobDecisionRecord.account_id, JobDecisionRecord.posting_id],
                 set_={
                     "decision": statement.excluded.decision,
+                    "by_agent": statement.excluded.by_agent,
                     "decided_at": statement.excluded.decided_at,
                 },
                 where=or_(
@@ -101,6 +108,16 @@ async def record_decision(
     return state
 
 
+async def choose_for_the_person(session: AsyncSession, account_id: UUID, posting_id: UUID) -> bool:
+    """False when they have decided on the job themselves, or it is gone."""
+    job_id = await _take_turn(session, account_id, posting_id)
+    decided = decided_jobs(account_id).where(JobPostingRecord.same_job_id == job_id)
+    if await session.scalar(select(decided.exists())):
+        return False
+    state = await record_decision(session, account_id, posting_id, "apply", by_agent=True)
+    return state == "will_apply"
+
+
 async def _forget_application(session: AsyncSession, account_id: UUID, posting_id: UUID) -> None:
     """What was prepared under an earlier yes says nothing about the job as it is now."""
     await session.execute(
@@ -111,12 +128,22 @@ async def _forget_application(session: AsyncSession, account_id: UUID, posting_i
 
 
 async def undo_decision(session: AsyncSession, account_id: UUID, posting_id: UUID) -> JobState:
-    """An application that is on its way cannot be taken back, so its yes stays."""
+    """An application that is on its way cannot be taken back, so its yes stays. A job
+    that autopilot chose is skipped, or it would choose it again."""
     job_id = await _take_turn(session, account_id, posting_id)
+    if await _was_chosen_by_agent(session, account_id, job_id):
+        return await record_decision(session, account_id, posting_id, "skip")
     await _withdraw_unsent_copies(session, account_id, job_id)
     if not await has_applied(session, account_id, job_id):
         await _forget_decisions(session, account_id, job_id)
     return await read_job_state(session, account_id, posting_id)
+
+
+async def _was_chosen_by_agent(session: AsyncSession, account_id: UUID, job_id: UUID) -> bool:
+    chosen = decided_jobs(account_id).where(
+        JobPostingRecord.same_job_id == job_id, JobDecisionRecord.by_agent
+    )
+    return bool(await session.scalar(select(chosen.exists())))
 
 
 async def _forget_decisions(

@@ -9,6 +9,11 @@
 {% if notice %}
 {{ ui.notice(notice.message, tone=notice.tone, announce=true) }}
 {% endif %}
+<section class="panel stack" aria-labelledby="autopilot-heading">
+  <h2 id="autopilot-heading">Autopilot</h2>
+  <p>{{ autopilot.sentence }}</p>
+  <p>{{ ui.link(autopilot.link, autopilot_path, icon_name="arrow-right") }}</p>
+</section>
 <section class="panel stack" aria-labelledby="alerts-heading">
   <h2 id="alerts-heading">Alerts</h2>
   <p>Turn alerts on to hear from {{ product_name }} when an application needs you, also while none of its pages is open. Your browser has to be running, and an alert never shows your answers. Alerts stay on until you turn them off or sign out.</p>

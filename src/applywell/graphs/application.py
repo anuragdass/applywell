@@ -13,9 +13,10 @@ from langgraph.runtime import Runtime
 
 from applywell.config import Settings
 from applywell.db.applications import finish_preparation, load_basis
+from applywell.db.autopilot import approve_for_the_person
 from applywell.db.connection import Database
 from applywell.schemas.application_answers import QuestionOutcome
-from applywell.schemas.applications import ApplicationBasis, ApplicationClaim
+from applywell.schemas.applications import ApplicationBasis, ApplicationClaim, WantedJob
 from applywell.services.alert_planning import plan_alert
 from applywell.services.application_answers import (
     Applicant,
@@ -112,15 +113,21 @@ async def _settle_by_model(state: _Settled, runtime: Runtime[PreparationContext]
 async def _keep(state: _Settled, runtime: Runtime[PreparationContext]) -> None:
     basis, outcomes, claim = state["basis"], state["outcomes"], state["claim"]
     async with runtime.context.database.unit_of_work() as session:
+        state_now = state_of(basis.form, outcomes)
         is_news = await finish_preparation(
             session,
             claim,
             basis.basis_key,
             with_facts_keys(outcomes, basis.facts),
-            state_of(basis.form, outcomes),
+            state_now,
         )
-        if is_news:
-            await plan_alert(session, claim.account_id, runtime.context.settings)
+        job = WantedJob(account_id=claim.account_id, posting_id=claim.posting_id)
+        settings = runtime.context.settings
+        approved = state_now == "ready" and await approve_for_the_person(
+            session, job, settings.company_limit
+        )
+        if is_news and not approved:
+            await plan_alert(session, claim.account_id, settings)
 
 
 PREPARATION: Final = (

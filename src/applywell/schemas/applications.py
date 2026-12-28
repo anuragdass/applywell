@@ -77,3 +77,5 @@ class WantedApplication(FormModel):
     ended_at: AwareDatetime | None = None
     attended: bool = False
     """Whether the person chose to finish it on the page of the employer."""
+    chosen_by_agent: bool = False
+    approved_by_agent: bool = False

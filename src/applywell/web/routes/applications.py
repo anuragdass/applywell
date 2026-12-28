@@ -127,6 +127,7 @@ async def keep_answers(job: WantedJob, submitted: Submitted, context: AppContext
             submitted.answers,
             for_all_jobs=submitted.for_all_jobs,
             database=context.database,
+            company_limit=context.settings.company_limit,
         )
     except ApplicationSentError:
         return said_at(job.posting_id, "settled")

@@ -1,6 +1,7 @@
 import asyncio
 import os
 import signal
+import sys
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
@@ -29,7 +30,7 @@ from tests.services.test_application_sending import (
     tools,
 )
 from tests.services.test_attended_sending import SEND
-from tests.worker.practice_employer import (
+from tests.worker.employer_signals import (
     ARRIVED,
     BREAKS,
     NEVER_ANSWERS,
@@ -93,6 +94,10 @@ async def ends_as(database: Database, state: str) -> None:
         return (await only(database)).state == state
 
     await eventually(reached, 60)
+
+
+def test_the_practice_employer_replaces_nothing_in_the_test_process() -> None:
+    assert EMPLOYER not in sys.modules
 
 
 async def test_an_approved_application_is_sent_once_from_the_approval_on(

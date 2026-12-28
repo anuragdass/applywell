@@ -14,6 +14,7 @@ from applywell.schemas.application_answers import (
 )
 from applywell.schemas.application_forms import AnswerField, Question
 from applywell.schemas.applications import WantedApplication, WantedJob
+from applywell.schemas.autopilot import CompanyLimit
 from applywell.schemas.profile import Residence
 from applywell.services.applications import (
     ApplicationNotFoundError,
@@ -49,6 +50,7 @@ from tests.services.test_open_jobs import add_job, decide
 
 __all__ = ["ai", "board_id", "job"]
 
+COMPANY_LIMIT = CompanyLimit(applications=2, days=30)
 PRONOUNS = asked("Pronouns", field="question_pronouns")
 
 
@@ -71,7 +73,11 @@ async def answer(
         name: None if words is None else TextAnswer(text=words) for name, words in given.items()
     }
     await answer_questions(
-        job, said, for_all_jobs=frozenset(given) if keep else frozenset(), database=database
+        job,
+        said,
+        for_all_jobs=frozenset(given) if keep else frozenset(),
+        company_limit=COMPANY_LIMIT,
+        database=database,
     )
 
 

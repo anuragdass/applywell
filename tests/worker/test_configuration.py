@@ -14,6 +14,7 @@ from applywell.worker.application_tasks import (
     PREPARE_APPLICATION_TASK,
     SWEEP_APPLICATIONS_TASK,
 )
+from applywell.worker.autopilot_tasks import CHOOSE_JOBS_TASK, SWEEP_AUTOPILOTS_TASK
 from applywell.worker.broker import broker_url
 from applywell.worker.comparison_tasks import SWEEP_COMPARISONS_TASK
 from applywell.worker.factory import create_celery
@@ -86,6 +87,7 @@ def test_beat_schedules_each_task_at_its_interval_and_lets_it_expire(settings: S
             "application_form_sweep_interval_seconds": 4,
             "application_sweep_interval_seconds": 3,
             "submission_sweep_interval_seconds": 8,
+            "autopilot_sweep_interval_seconds": 9,
         }
     )
 
@@ -104,6 +106,7 @@ def test_beat_schedules_each_task_at_its_interval_and_lets_it_expire(settings: S
         SWEEP_FORMS_TASK: (timedelta(seconds=4), {"expires": 4}),
         SWEEP_APPLICATIONS_TASK: (timedelta(seconds=3), {"expires": 3}),
         SWEEP_SUBMISSIONS_TASK: (timedelta(seconds=8), {"expires": 8}),
+        SWEEP_AUTOPILOTS_TASK: (timedelta(seconds=9), {"expires": 9}),
         SWEEP_ALERTS_TASK: (timedelta(seconds=15), {"expires": 15}),
     }
 
@@ -136,6 +139,8 @@ def test_slow_work_has_its_own_queues_and_limits(
         SWEEP_APPLICATIONS_TASK,
         SWEEP_ALERTS_TASK,
         SEND_ALERT_TASK,
+        SWEEP_AUTOPILOTS_TASK,
+        CHOOSE_JOBS_TASK,
         PRUNE_EVENTS_TASK,
     ):
         assert app.amqp.router.route({}, task)["queue"].name == "celery"

@@ -9,6 +9,7 @@ from applywell.db.connection import Database
 from applywell.schemas.accounts import LiveSession
 from applywell.schemas.agent import AgentState
 from applywell.services.applications import list_applications
+from applywell.services.autopilot import read_autopilot_state
 from applywell.services.career_facts import count_facts
 from applywell.services.profile import (
     read_job_preferences,
@@ -18,11 +19,13 @@ from applywell.services.resumes import find_resume
 from applywell.web import check_wording
 from applywell.web.application_standing import waiting_for_the_person
 from applywell.web.application_view import grouped
+from applywell.web.autopilot_words import summary_of
 from applywell.web.context import AppContext
 from applywell.web.dependencies import Context, CurrentSession, DatabaseSession
 from applywell.web.journey import Journey
 from applywell.web.routes.applications import surroundings_of
 from applywell.web.routes.check import profile_link
+from applywell.web.settings_page import AUTOPILOT_PATH
 from applywell.web.setup_steps import (
     BASICS,
     JOB_PREFERENCES,
@@ -52,6 +55,9 @@ async def show_overview(request: Request, context: Context, user: CurrentSession
     questions = await read_work_eligibility_questions(user.account.id, database=context.database)
     resume = await find_resume(user.account.id, database=context.database)
     preferences = await read_job_preferences(user.account.id, database=context.database)
+    autopilot = await read_autopilot_state(
+        user.account.id, database=context.database, settings=context.settings
+    )
     async with context.database.unit_of_work() as session:
         agent = await get_agent_state(session, user.account.id)
     return templates.TemplateResponse(
@@ -71,6 +77,8 @@ async def show_overview(request: Request, context: Context, user: CurrentSession
             ),
             **await profile_fields(user.account.id, context.database),
             **await application_fields(user.account.id, context),
+            "autopilot": summary_of(autopilot) if autopilot.can_be_set_up else None,
+            "autopilot_path": AUTOPILOT_PATH,
             "skipped_path": Journey.PROFILE.path_of(WORK_ELIGIBILITY),
             "skipped_places": [
                 MARKET_NAMES_IN_A_SENTENCE[market]

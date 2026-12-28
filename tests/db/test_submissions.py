@@ -63,6 +63,7 @@ from tests.graphs.test_application import (
 )
 from tests.services.application_answers.asking import form
 from tests.services.resume_facts.fake_model import UseModel
+from tests.services.test_applications import COMPANY_LIMIT
 from tests.services.test_open_jobs import add_job, decide
 
 __all__ = ["ai", "board_id", "job"]
@@ -457,6 +458,7 @@ async def test_a_changed_answer_has_to_be_approved_again(
         approved,
         {"email": TextAnswer(text="other@example.com")},
         for_all_jobs=set(),
+        company_limit=COMPANY_LIMIT,
         database=database,
     )
 
@@ -475,6 +477,7 @@ async def test_an_answer_cannot_be_changed_once_it_was_sent(
             approved,
             {"email": TextAnswer(text="other@example.com")},
             for_all_jobs=set(),
+            company_limit=COMPANY_LIMIT,
             database=database,
         )
 
@@ -668,7 +671,11 @@ async def test_only_what_the_person_saw_is_approved(database: Database, ready: R
     wanted = await ready("Gardener")
     seen = (await read_application(wanted.account_id, wanted.posting_id, database=database)).version
     await answer_questions(
-        wanted, {"email": TextAnswer(text="new@example.com")}, for_all_jobs=set(), database=database
+        wanted,
+        {"email": TextAnswer(text="new@example.com")},
+        for_all_jobs=set(),
+        company_limit=COMPANY_LIMIT,
+        database=database,
     )
 
     assert not await approve_application(wanted, seen=seen, database=database)

@@ -7,6 +7,7 @@ from celery import Celery
 from applywell.config import Settings
 from applywell.worker.alert_tasks import SWEEP_ALERTS_TASK
 from applywell.worker.application_tasks import PREPARE_APPLICATION_TASK, SWEEP_APPLICATIONS_TASK
+from applywell.worker.autopilot_tasks import SWEEP_AUTOPILOTS_TASK
 from applywell.worker.broker import broker_transport_options, broker_url
 from applywell.worker.comparison_tasks import SWEEP_COMPARISONS_TASK
 from applywell.worker.form_tasks import SWEEP_FORMS_TASK
@@ -51,6 +52,7 @@ def create_celery(settings: Settings) -> Celery:
             "applywell.worker.application_tasks",
             "applywell.worker.alert_tasks",
             "applywell.worker.submission_tasks",
+            "applywell.worker.autopilot_tasks",
         ],
         set_as_current=True,
     )
@@ -125,6 +127,9 @@ def create_celery(settings: Settings) -> Celery:
             ),
             "sweep-submissions": periodic(
                 SWEEP_SUBMISSIONS_TASK, settings.submission_sweep_interval_seconds
+            ),
+            "sweep-autopilots": periodic(
+                SWEEP_AUTOPILOTS_TASK, settings.autopilot_sweep_interval_seconds
             ),
             "sweep-alerts": periodic(SWEEP_ALERTS_TASK, settings.alert_sweep_interval_seconds),
             "prune-events": periodic(PRUNE_EVENTS_TASK, settings.events_prune_interval_seconds),

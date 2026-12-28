@@ -15,6 +15,7 @@ from applywell.db.job_decisions import wants_to_apply
 from applywell.db.models import (
     ApplicationFormRecord,
     ApplicationRecord,
+    AutopilotRecord,
     JobBoardRecord,
     JobDecisionRecord,
     JobPostingRecord,
@@ -37,7 +38,9 @@ _APPLICATION = ApplicationRecord
 _LIMIT_PERIOD = timedelta(days=1)
 
 
-async def approve(session: AsyncSession, job: WantedJob, *, attended: bool = False) -> bool:
+async def approve(
+    session: AsyncSession, job: WantedJob, *, attended: bool = False, by_agent: bool = False
+) -> bool:
     """False when there is nothing that can be approved as it stands."""
     ready = await session.scalar(
         select(_APPLICATION.id)
@@ -47,6 +50,8 @@ async def approve(session: AsyncSession, job: WantedJob, *, attended: bool = Fal
     )
     if ready is None:
         return False
+    if not by_agent:
+        await _hold_back(session, job, held=False)
     fresh = {
         "state": "approved",
         "next_step_at": func.now(),
@@ -54,6 +59,7 @@ async def approve(session: AsyncSession, job: WantedJob, *, attended: bool = Fal
         "unfinished_claims": 0,
         "stop": None,
         "attended": attended,
+        "by_agent": by_agent,
         "approved_at": func.now(),
     }
     approved = await session.scalar(
@@ -76,6 +82,8 @@ async def take_back(
     session: AsyncSession, job: WantedJob, state: Literal["approved", "by_hand"]
 ) -> bool:
     """An approval only until the sending has begun, which then goes on."""
+    if state == "approved":
+        await _hold_back(session, job, held=True)
     removed = await session.scalar(
         delete(_SUBMISSION)
         .where(
@@ -89,6 +97,14 @@ async def take_back(
         return False
     await publish_event(session, job.account_id, ApplicationsChanged())
     return True
+
+
+async def _hold_back(session: AsyncSession, job: WantedJob, *, held: bool) -> None:
+    await session.execute(
+        update(_APPLICATION)
+        .where(_APPLICATION.account_id == job.account_id, _APPLICATION.posting_id == job.posting_id)
+        .values(held_back=held)
+    )
 
 
 async def settle_unconfirmed(session: AsyncSession, job: WantedJob, *, arrived: bool) -> bool:
@@ -113,7 +129,7 @@ async def settle_unconfirmed(session: AsyncSession, job: WantedJob, *, arrived: 
 async def record_applied_by_hand(session: AsyncSession, job: WantedJob) -> bool:
     """From then on it counts as applied to, so that no second application is sent."""
     await require_account(session, job.account_id, one_at_a_time=True)
-    done = {"state": "by_hand", "stop": None, "ended_at": func.now()}
+    done = {"state": "by_hand", "stop": None, "ended_at": func.now(), "by_agent": False}
     recorded = await session.scalar(
         insert(_SUBMISSION)
         .values(account_id=job.account_id, posting_id=job.posting_id, **done)
@@ -388,11 +404,15 @@ def _can_be_sent() -> ColumnElement[bool]:
 
 
 def _may_be_sent(per_day: int) -> ColumnElement[bool]:
-    return and_(
-        _still_wanted(),
-        ~_applied_to_a_copy(),
-        or_(_SUBMISSION.attended, _begun_today(_SUBMISSION.account_id) < per_day),
+    begun = _begun_today(_SUBMISSION.account_id)
+    # Missing while autopilot is off, and then nothing is below it.
+    of_autopilot = (
+        select(AutopilotRecord.per_day)
+        .where(AutopilotRecord.account_id == _SUBMISSION.account_id, AutopilotRecord.turned_on)
+        .scalar_subquery()
     )
+    in_time = and_(begun < per_day, or_(~_SUBMISSION.by_agent, begun < of_autopilot))
+    return and_(_still_wanted(), ~_applied_to_a_copy(), or_(_SUBMISSION.attended, in_time))
 
 
 def _still_wanted() -> ColumnElement[bool]:
