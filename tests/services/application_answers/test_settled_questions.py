@@ -13,16 +13,21 @@ from applywell.services.application_answers.settled_questions import (
 )
 from tests.services.application_answers.asking import NOW, asked, fact
 
-[_, _HOME] = known_facts(
-    [fact(Residence(city="Austin", region="Texas", country="US"))],
-    today=NOW.date(),
-    max_bytes=1000,
-)
-assert isinstance(_HOME.settles, LivesIn)
-IN_AUSTIN = _HOME.settles
+
+def living_in(city: str, region: str | None, country: str) -> LivesIn:
+    home = fact(Residence(city=city, region=region, country=country))
+    [_, lives] = known_facts([home], today=NOW.date(), max_bytes=1000)
+    assert isinstance(lives.settles, LivesIn)
+    return lives.settles
+
+
+IN_AUSTIN = living_in("Austin", "Texas", "US")
+IN_LEEDS = living_in("Leeds", None, "GB")
+IN_DUBAI = living_in("Dubai", None, "AE")
 REMOTE = AcceptsWorkplaces(frozenset({"remote"}))
 HYBRID = AcceptsWorkplaces(frozenset({"hybrid"}))
-STAYS = WouldMove(willing=False)
+STAYS = WouldMove(willing=False, country="US")
+MOVES = WouldMove(willing=True, country="US")
 TEN_YEARS = HasWorked(10)
 
 
@@ -32,7 +37,11 @@ TEN_YEARS = HasWorked(10)
         (IN_AUSTIN, "Do you live in Austin?", "yes"),
         (IN_AUSTIN, "Are you located in the US?", "yes"),
         (IN_AUSTIN, "Are you a resident of Texas?", "yes"),
-        (IN_AUSTIN, "Do you live in Leeds?", "open"),
+        (IN_AUSTIN, "Do you live in Leeds?", "no"),
+        (IN_AUSTIN, "Do you live in Dallas?", "open"),
+        (IN_LEEDS, "Do you live in the UK?", "yes"),
+        (IN_LEEDS, "Do you live in the US?", "no"),
+        (IN_DUBAI, "Are you based in the UAE?", "yes"),
         (IN_AUSTIN, "Are you currently based in the San Francisco Bay Area?", "open"),
         (IN_AUSTIN, "Do you live in the Boston area?", "open"),
         (REMOTE, "Are you comfortable working on-site?", "no"),
@@ -44,7 +53,17 @@ TEN_YEARS = HasWorked(10)
         (STAYS, "Are you open to relocation for this role?", "no"),
         (STAYS, "Would you consider moving to Leeds?", "no"),
         (STAYS, "Are you willing to move to another state?", "no"),
-        (WouldMove(willing=True), "Are you willing to relocate?", "yes"),
+        (MOVES, "Are you willing to relocate?", "yes"),
+        (MOVES, "Are you willing to move to another city?", "yes"),
+        (MOVES, "Would you consider moving to Dallas?", "yes"),
+        (MOVES, "Are you willing to relocate to San Francisco, CA?", "yes"),
+        (MOVES, "Would you consider moving to Leeds?", "unknown"),
+        (MOVES, "Are you willing to relocate to London?", "unknown"),
+        (MOVES, "Are you willing to relocate to Toronto, ON?", "unknown"),
+        (MOVES, "Are you willing to move to another state?", "unknown"),
+        (MOVES, "Are you willing to move to another country?", "unknown"),
+        (TEN_YEARS, "Do you have more than 10 years of experience?", "unknown"),
+        (TEN_YEARS, "Do you have more than 9 years of experience?", "yes"),
         (TEN_YEARS, "Do you have at least 5 years of professional experience?", "yes"),
         (TEN_YEARS, "Do you have ten years of experience?", "yes"),
         (TEN_YEARS, "Do you have 11+ years of work experience?", "no"),
