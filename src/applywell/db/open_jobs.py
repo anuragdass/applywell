@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy import (
     CTE,
     ColumnElement,
+    FromClause,
     Integer,
     Interval,
     Select,
@@ -50,6 +51,7 @@ from applywell.schemas.open_jobs import (
     JobFilter,
     JobSummary,
     ListedJob,
+    ListMoment,
     ListName,
     OpenJobsPosition,
     OpenListing,
@@ -80,22 +82,15 @@ async def read_listing(
     rule = job_filter.fit
     if rule is None:
         conditions = _open_and_undecided(account_id, job_filter)
-        counts = (
-            select(
-                func.count(distinct(JobPostingRecord.same_job_id)).label("total"),
-                literal(0).label("left_out"),
-            )
-            .select_from(JobPostingRecord)
-            .join(JobBoardRecord, JobBoardRecord.id == JobPostingRecord.board_id)
-            .where(*conditions)
-            .subquery("counts")
-        )
+        listable = _newest(conditions).subquery("listable")
+        counts = select(
+            func.count(distinct(listable.c.same_job_id)).label("total"),
+            literal(0).label("left_out"),
+        ).subquery("counts")
         listed = _page_of(_newest(conditions), after=after, limit=limit)
         return await _read(session, job_filter, listed, counts)
     fitting = _fitting(account_id, job_filter, rule)
-    kept = and_(
-        _within_reach(fitting.c.minimum_years, rule), ~fitting.c.ruled_out, fitting.c.accepted
-    )
+    kept = _kept(fitting, rule)
     jobs = func.count(distinct(fitting.c.same_job_id))
     left_out = jobs - jobs.filter(kept)
     counts = (
@@ -114,6 +109,32 @@ async def read_listing(
     )
     best = _page_of(_best(fitting, rule).where(shown), after=after, limit=limit)
     return await _read(session, job_filter, best, counts)
+
+
+async def count_new_jobs(
+    session: AsyncSession, account_id: UUID, job_filter: JobFilter, since: ListMoment
+) -> int:
+    """The jobs of the list that it did not hold at that moment, in any place."""
+    rule = job_filter.fit
+    listed: FromClause
+    if rule is None:
+        listed = _newest(_open_and_undecided(account_id, job_filter)).subquery("listed")
+        held = _stored_by(listed.c.id, since.read_at)
+    else:
+        fitting = _fitting(account_id, job_filter, rule)
+        listed = select(fitting).where(_kept(fitting, rule)).subquery("listed")
+        held = case(
+            (listed.c.title_fits, _stored_by(listed.c.id, since.read_at)),
+            else_=_stored_by(listed.c.id, since.matched_at),
+        )
+    jobs = func.count(distinct(listed.c.same_job_id))
+    counted = await session.execute(select(jobs - jobs.filter(held)))
+    return counted.scalar_one()
+
+
+async def read_moment(session: AsyncSession, matched_at: datetime | None) -> ListMoment:
+    now = await session.execute(select(func.now()))
+    return ListMoment(read_at=now.scalar_one(), matched_at=matched_at)
 
 
 async def find_job(
@@ -299,6 +320,16 @@ async def _read(
         total=rows[0].total,
         left_out=rows[0].left_out,
     )
+
+
+def _kept(fitting: CTE, rule: FitRule) -> ColumnElement[bool]:
+    return and_(
+        _within_reach(fitting.c.minimum_years, rule), ~fitting.c.ruled_out, fitting.c.accepted
+    )
+
+
+def _stored_by(posting_id: ColumnElement[UUID], moment: datetime | None) -> ColumnElement[bool]:
+    return false() if moment is None else func.uuid_extract_timestamp(posting_id) <= moment
 
 
 def _name_of_list(job_filter: JobFilter) -> ListName:

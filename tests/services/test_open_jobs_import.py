@@ -134,7 +134,8 @@ async def test_a_future_moment_is_believed_only_after_a_refresh_that_follows_it(
         return await database_time(database) > soon
 
     await eventually(passed)
-    assert await read_open_jobs(american, today=TODAY, database=database) == first
+    unchanged = await read_open_jobs(american, today=TODAY, database=database)
+    assert unchanged.model_copy(update={"moment": first.moment}) == first
     await publish(database, settings, board_id, a=soon, b=yesterday)
 
     second = await read_open_jobs(

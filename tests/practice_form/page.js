@@ -38,6 +38,7 @@ const menu = ({ id, label, required, options = [], many, search, silent, onPick 
   let shown = options;
   let loading = false;
   let waiting;
+  let latest;
 
   const draw = () => {
     shell.querySelector(".select__menu")?.remove();
@@ -74,13 +75,20 @@ const menu = ({ id, label, required, options = [], many, search, silent, onPick 
     onPick(option);
   };
   const look = (term) => {
+    clearTimeout(waiting);
+    latest = term;
+    if (silent && !term) return;
     loading = true;
     draw();
-    clearTimeout(waiting);
     waiting = setTimeout(async () => {
       const answer = await fetch(`${search}?term=${encodeURIComponent(term)}&page=1`);
       const found = await answer.json();
-      setTimeout(() => { shown = found; loading = false; draw(); }, 50);
+      setTimeout(() => {
+        if (term !== latest) return;
+        shown = found;
+        loading = false;
+        draw();
+      }, 50);
     }, 100);
   };
   control.addEventListener("mouseup", () => {

@@ -4,7 +4,7 @@ from typing import Annotated, Final
 from urllib.parse import urlencode
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from starlette.responses import RedirectResponse, Response
 
 from applywell.db.agent_state import get_agent_state
@@ -12,7 +12,12 @@ from applywell.schemas.accounts import LiveSession
 from applywell.schemas.job_decisions import DecisionForm, JobState
 from applywell.schemas.open_jobs import AccountJob, JobView, OpenJobsPage, ShownJob
 from applywell.services.job_decisions import decide_on_job
-from applywell.services.open_jobs import InvalidCursorError, read_job, read_open_jobs
+from applywell.services.open_jobs import (
+    InvalidCursorError,
+    read_job,
+    read_list_news,
+    read_open_jobs,
+)
 from applywell.web.context import AppContext
 from applywell.web.days import ShownDay
 from applywell.web.dependencies import Context, CurrentSession
@@ -27,7 +32,14 @@ from applywell.web.job_cards import (
     ListWords,
     OtherPlace,
 )
-from applywell.web.job_paths import COMPANIES_PATH, JOBS_PATH, decision_path, job_path
+from applywell.web.job_news import ShownList, news_sentence, shown_list
+from applywell.web.job_paths import (
+    COMPANIES_PATH,
+    JOB_NEWS_PATH,
+    JOBS_PATH,
+    decision_path,
+    job_path,
+)
 from applywell.web.job_reasons import reasons_against, reasons_for
 from applywell.web.journey import SETUP_PATH, Journey
 from applywell.web.reading_words import reads_postings, unread_sentence
@@ -151,6 +163,7 @@ async def show_jobs(
         {
             "list": jobs,
             "page": page,
+            "news_path": _news_path(shown_list(page)),
             "preferences_path": Journey.PROFILE.path_of(JOB_PREFERENCES),
             "matching_path": list_path("matching"),
             "unfit_path": list_path("unfit"),
@@ -162,6 +175,30 @@ async def show_jobs(
             if page.unknown_cities
             else None,
         },
+    )
+
+
+def _news_path(shown: ShownList) -> str:
+    known = shown.model_dump(mode="json", exclude_none=True, exclude={"told"})
+    return f"{JOB_NEWS_PATH}?{urlencode(known)}"
+
+
+@router.get(JOB_NEWS_PATH)
+async def show_news(
+    request: Request, context: Context, user: CurrentSession, shown: Annotated[ShownList, Query()]
+) -> Response:
+    news = await read_list_news(
+        user.account.id,
+        view=shown.view,
+        since=shown.moment,
+        today=datetime.now(UTC).date(),
+        database=context.database,
+    )
+    words = news_sentence(news, shown)
+    if (words or "") == shown.told:
+        return Response(status_code=204)
+    return templates.TemplateResponse(
+        request, "partials/job_news.html", {"words": words, "list_path": list_path(shown.view)}
     )
 
 

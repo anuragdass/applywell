@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.db.accounts import lock_account
 from applywell.db.clock import from_now
+from applywell.db.events import publish_event
 from applywell.db.models import (
     AccountRecord,
     JobPostingRecord,
@@ -29,6 +30,7 @@ from applywell.db.models import (
     SkillMatchSkillRecord,
     SkillMatchStateRecord,
 )
+from applywell.schemas.events import JobsChanged
 from applywell.schemas.skills import AccountSkills, CountedSkill, SkillMatches, SkillMatchingClaim
 
 _STATE = SkillMatchStateRecord
@@ -103,11 +105,13 @@ async def save_skill_matches(
     await _end_claim(
         session, claim, matched_at=func.now(), failed_at=None, left_out=matches.left_out
     )
+    await publish_event(session, claim.account_id, JobsChanged())
 
 
 async def record_skill_matching_failure(session: AsyncSession, claim: SkillMatchingClaim) -> None:
     if await lock_account(session, claim.account_id):
         await _end_claim(session, claim, failed_at=func.now())
+        await publish_event(session, claim.account_id, JobsChanged())
 
 
 async def read_account_skills(session: AsyncSession, account_id: UUID) -> AccountSkills:

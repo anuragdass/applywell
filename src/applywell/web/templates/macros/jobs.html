@@ -8,7 +8,7 @@
   {% if caller is defined %}
   {{ caller() }}
   {% else %}
-  {{ ui.empty_state("inbox", "No jobs are waiting for your choice", "New jobs do not appear here by themselves yet. Look again later.") }}
+  {{ ui.empty_state("inbox", "No jobs are waiting for your choice", "New jobs are looked for throughout the day. This page tells you when there are any.") }}
   {% endif %}
   {% else %}
   <h{{ level }} class="job-list__heading" id="{{ id }}-heading">{{ list.total }} {{ list.words.one if list.total == 1 else list.words.many }}</h{{ level }}>

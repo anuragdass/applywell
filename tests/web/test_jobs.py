@@ -296,7 +296,7 @@ async def test_an_empty_list_says_to_look_again_later(app: RunningApp, database:
         page = (await client.get("/jobs")).text
 
     assert "No jobs are waiting for your choice" in page
-    assert "Look again later." in page
+    assert "This page tells you when there are any." in page
     assert paths(page) == ["/jobs"]
     assert f'href="{PREFERENCES_PATH}"' in page
 

@@ -12,6 +12,7 @@ from applywell.schemas.profile import Market
 
 type JobView = Literal["matching", "unfit", "all"]
 """`unfit` holds the jobs that would match, but clearly go against the profile or a preference."""
+type NewsView = Literal["matching", "all"]
 type SkillSearchState = Literal["looking_up", "failed", "up_to_date"]
 type WordSet = tuple[str, ...]
 
@@ -126,6 +127,23 @@ class ListedJob(BaseModel):
     position: OpenJobsPosition
 
 
+class ListMoment(BaseModel):
+    """What a list could hold when it was read."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    read_at: AwareDatetime
+    matched_at: AwareDatetime | None
+    """The end of the last search by skills, which lists a posting later than its title does."""
+
+
+class ListNews(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    new_jobs: int = Field(ge=0)
+    skill_search: SkillSearchState
+
+
 class OpenListing(BaseModel):
     """One page of a list, with how many jobs the whole list holds."""
 
@@ -160,6 +178,7 @@ class OpenJobsPage(BaseModel):
     left_out: int = Field(ge=0)
     by_skills: bool
     skill_search: SkillSearchState
+    moment: ListMoment
     next_cursor: str | None
     view: JobView
     preferences_saved: bool
