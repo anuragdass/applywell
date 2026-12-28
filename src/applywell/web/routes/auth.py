@@ -10,11 +10,12 @@ from starlette.responses import RedirectResponse, Response
 
 from applywell import PRODUCT_NAME
 from applywell.db.accounts import AccountExistsError
-from applywell.schemas.accounts import AccessForm, Credentials, SignUp
+from applywell.schemas.accounts import AccessForm, Credentials, SignUp, SignUpForm
 from applywell.services.account_paths import LOGIN_PATH
 from applywell.services.accounts import InvalidCredentialsError, SignUpClosedError
 from applywell.services.passwords import PasswordHashingUnavailableError
 from applywell.services.rate_limit import AttemptLimitsUnavailableError, TooManyAttemptsError
+from applywell.services.setup_code import is_setup_code
 from applywell.web.access_forms import (
     MISSING_EMAIL,
     NOT_AN_ADDRESS,
@@ -34,6 +35,7 @@ from applywell.web.new_password import new_password_errors
 from applywell.web.templating import templates
 
 WRONG_CREDENTIALS = "That email address or password is not right. Try again."
+WRONG_SETUP_CODE = "That is not the setup code of this server. Run the command again and copy it."
 EMAIL_TAKEN = "An account with this email address already exists. Sign in instead."
 
 logger = logging.getLogger(__name__)
@@ -68,6 +70,13 @@ def parse_sign_up(form: AccessForm) -> SignUp | None:
         return SignUp(email=form.email, password=form.password)
     except ValidationError:
         return None
+
+
+def setup_code_errors(context: AppContext, typed: str) -> tuple[str, ...]:
+    settings = context.settings
+    if not settings.needs_setup_code or is_setup_code(typed, settings.secret_key):
+        return ()
+    return (WRONG_SETUP_CODE if typed.strip() else "Enter the setup code.",)
 
 
 async def register_and_sign_in(
@@ -151,25 +160,31 @@ async def show_sign_up(request: Request, context: Context, retry: str = "") -> R
 
 @router.post(SIGN_UP_PATH)
 async def sign_up(
-    request: Request, context: Context, form: Annotated[AccessForm, Form()]
+    request: Request, context: Context, form: Annotated[SignUpForm, Form()]
 ) -> Response:
     if not await context.accounts.sign_up_open():
         return closed_sign_up_page(request, 409)
     has_accounts = await context.accounts.has_accounts()
 
     def refused(state: FormState, status_code: int = 422) -> Response:
-        offered = replace(state, sign_in_offered=state.sign_in_offered or has_accounts)
+        offered = replace(
+            state,
+            setup_code=form.setup_code,
+            sign_in_offered=state.sign_in_offered or has_accounts,
+        )
         return form_page(request, context, "signup.html", offered, status_code)
 
     new = parse_sign_up(form)
-    email_errors: tuple[str, ...] = ()
-    if not form.email.strip():
-        email_errors = (MISSING_EMAIL,)
-    elif new is None:
-        email_errors = (NOT_AN_ADDRESS,)
-    password_errors = new_password_errors(new.email if new else form.email.strip(), form.password)
-    if new is None or password_errors:
-        return refused(FormState(form.email, email_errors, password_errors))
+    wrong = FormState(
+        form.email,
+        email_errors=() if new else (NOT_AN_ADDRESS if form.email.strip() else MISSING_EMAIL,),
+        password_errors=new_password_errors(
+            new.email if new else form.email.strip(), form.password
+        ),
+        setup_code_errors=setup_code_errors(context, form.setup_code),
+    )
+    if new is None or wrong.password_errors or wrong.setup_code_errors:
+        return refused(wrong)
     try:
         await context.attempt_limits.count_sign_up(client_host(request))
         if context.settings.confirms_addresses:

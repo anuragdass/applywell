@@ -700,6 +700,11 @@ class Settings(BaseSettings):
         return not self.debug
 
     @property
+    def needs_setup_code(self) -> bool:
+        """A server that strangers can reach must not give its only account to the fastest."""
+        return self.confirms_addresses and not self.open_sign_up
+
+    @property
     def secure_cookies(self) -> bool:
         if self.session_cookie_secure is None:
             return not self.debug

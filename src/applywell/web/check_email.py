@@ -5,10 +5,10 @@ from dataclasses import dataclass
 from starlette.requests import Request
 from starlette.responses import Response
 
-from applywell.services.account_paths import FORGOTTEN_PATH
+from applywell.services.account_paths import FORGOTTEN_PATH, LOGIN_PATH
 from applywell.web.access_forms import FormState, form_page
 from applywell.web.context import AppContext
-from applywell.web.middleware.access import NEW_CONFIRMATION_PATH
+from applywell.web.middleware.access import NEW_CONFIRMATION_PATH, SIGN_UP_PATH
 
 
 @dataclass(frozen=True)
@@ -18,10 +18,14 @@ class CheckEmail:
     after_address: str
     again: str
     again_path: str
+    otherwise: str = "Go to sign in"
+    otherwise_path: str = LOGIN_PATH
 
 
 REGISTERED = CheckEmail(
     title="Check your email",
+    otherwise="Use another email address",
+    otherwise_path=SIGN_UP_PATH,
     before_address="We are sending an email to",
     after_address=". Open the link in it to finish creating your account.",
     again="Send it again",

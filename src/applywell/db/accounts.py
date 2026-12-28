@@ -37,6 +37,11 @@ async def any_account_exists(session: AsyncSession) -> bool:
     return bool(await session.scalar(select(select(AccountRecord.id).exists())))
 
 
+async def any_confirmed_account_exists(session: AsyncSession) -> bool:
+    confirmed = select(AccountRecord.id).where(AccountRecord.email_verified_at.is_not(None))
+    return bool(await session.scalar(select(confirmed.exists())))
+
+
 async def create_account(session: AsyncSession, new_account: NewAccount) -> Account:
     # A unique violation would abort the transaction and put the address in the database log.
     record = await session.scalar(

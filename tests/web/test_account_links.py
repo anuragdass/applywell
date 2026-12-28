@@ -9,6 +9,7 @@ from applywell.config import Settings
 from applywell.db.connection import Database
 from applywell.db.models import AccountEmailRecord
 from applywell.services.passwords import PasswordHashingUnavailableError
+from applywell.services.setup_code import setup_code
 from tests.account_mail import Mailroom, link_token, open_mailroom
 from tests.smtp_server import MailServer
 from tests.web.conftest import (
@@ -352,3 +353,62 @@ async def test_a_password_that_cannot_be_hashed_now_leaves_the_link(
     assert refused.status_code == 503
     assert "Your password was not changed" in refused.text
     assert changed.status_code == 303
+
+
+@pytest.fixture
+async def guarded_app(
+    confirming_settings: Settings, database: Database
+) -> AsyncGenerator[RunningApp]:
+    settings = confirming_settings.model_copy(update={"sign_up": None})
+    async with running_app(settings) as running:
+        yield running
+
+
+async def sign_up_with_code(app: RunningApp, code: str, email: str = EMAIL) -> httpx2.Response:
+    async with app.client() as client:
+        return await send_form(client, "/signup", email=email, password=PASSWORD, setup_code=code)
+
+
+async def test_the_first_account_of_a_server_needs_its_setup_code(
+    guarded_app: RunningApp, mailroom: Mailroom, database: Database
+) -> None:
+    code = setup_code(guarded_app.settings.secret_key)
+
+    missing = await sign_up_with_code(guarded_app, "")
+    wrong = await sign_up_with_code(guarded_app, "ABCD-EFGH")
+    assert await emails_waiting(database) == 0
+    right = await sign_up_with_code(guarded_app, code)
+
+    assert (missing.status_code, wrong.status_code, right.status_code) == (422, 422, 200)
+    assert "Enter the setup code." in missing.text
+    assert "python -m applywell.show_setup_code" in missing.text
+    assert "not the setup code" in wrong.text
+    assert element(wrong.text, "setup_code").attributes["value"] == "ABCD-EFGH"
+    assert code not in missing.text + wrong.text
+    assert "Check your email" in right.text
+
+
+async def test_a_mistyped_address_does_not_use_up_the_only_account(
+    guarded_app: RunningApp, mailroom: Mailroom
+) -> None:
+    code = setup_code(guarded_app.settings.secret_key)
+    mistyped = await sign_up_with_code(guarded_app, code, "persn@example.com")
+    await mailroom.deliver()
+    await sign_up_with_code(guarded_app, code)
+    link = f"/confirm-email?link={link_token(await mailroom.deliver_one())}"
+    async with guarded_app.client() as client:
+        confirmed = await send_form(client, link, password=PASSWORD)
+    async with guarded_app.client() as client:
+        closed = await client.get("/signup")
+
+    assert "Use another email address" in mistyped.text
+    assert confirmed.status_code == 303
+    assert "An account already exists" in closed.text
+
+
+async def test_where_anyone_may_join_no_setup_code_is_asked_for(
+    confirming_app: RunningApp, app: RunningApp, first_account_app: RunningApp
+) -> None:
+    for running in (confirming_app, app, first_account_app):
+        async with running.client() as client:
+            assert "setup_code" not in (await client.get("/signup")).text

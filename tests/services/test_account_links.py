@@ -151,20 +151,20 @@ async def test_a_second_sign_up_changes_nothing_and_only_the_email_differs(
     assert await service.authenticate(credentials())
 
 
-async def test_with_first_account_sign_up_an_unconfirmed_account_is_the_only_one(
-    database: Database,
+async def test_a_closed_sign_up_waits_for_the_first_confirmed_address(
+    database: Database, settings: Settings
 ) -> None:
     service = AccountService(database, LIFETIME, open_sign_up=False, confirmed_addresses_only=True)
-    outcomes = await asyncio.gather(
-        service.register_unconfirmed(credentials()),
-        service.register_unconfirmed(credentials("other@example.com")),
-        return_exceptions=True,
+    await service.register_unconfirmed(credentials("persn@example.com"))
+    assert await service.sign_up_open()
+    await service.register_unconfirmed(credentials())
+    await AccountLinks(database, service).confirm(
+        await link_for(database, settings, "confirm_address"), SecretStr(PASSWORD)
     )
 
-    assert sorted(type(outcome).__name__ for outcome in outcomes) == [
-        "NoneType",
-        SignUpClosedError.__name__,
-    ]
+    assert not await service.sign_up_open()
+    with pytest.raises(SignUpClosedError):
+        await service.register_unconfirmed(credentials("third@example.com"))
 
 
 @pytest.mark.parametrize("purpose", ["confirm_address", "reset_password"])

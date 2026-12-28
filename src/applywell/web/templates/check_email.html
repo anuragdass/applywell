@@ -14,7 +14,7 @@
   {{ forms.hidden_field("email", form.email) }}
   {% call ui.button_row(stacked=true) %}
     {{ ui.button(page.again, variant="secondary", busy_label="Sending") }}
-    {{ ui.button("Go to sign in", variant="quiet", href="/login") }}
+    {{ ui.button(page.otherwise, variant="quiet", href=page.otherwise_path) }}
   {% endcall %}
 {% endcall %}
 {% endblock %}

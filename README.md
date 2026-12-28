@@ -45,7 +45,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Open <http://localhost:8080> and create your account with your email address and a password. You sign in with them from then on. In local mode, more people can create their own account from the sign-in page; set `SIGN_UP=first_account` to allow only the first. Production mode always allows only the first.
+Open <http://localhost:8080> and create your account with your email address and a password. You sign in with them from then on. In local mode, more people can create their own account from the sign-in page; set `SIGN_UP=first_account` to allow only the first. Production mode allows only the first unless you set `SIGN_UP=open`.
 
 This is local mode (`DEBUG=true`): the passwords in `.env.example` are public, and the app answers only to your own machine. To use your own, edit `.env` before the first start, because the database keeps the password it was created with. Put a value in single quotes if it contains `$` or `#`.
 
@@ -55,7 +55,7 @@ This is local mode (`DEBUG=true`): the passwords in `.env.example` are public, a
 
 All settings are environment variables, read from `.env`. The app refuses to start if one is missing or invalid, and names the variable.
 
-`DEBUG=true` is local mode. Unset or `false` is production mode, which also refuses `local-only-` secrets, refuses `SESSION_COOKIE_SECURE=false`, and needs `ALLOWED_HOSTS`, `PUBLIC_URL`, `SMTP_HOST` and `SMTP_FROM`. New accounts there confirm their email address first. Production mode expects HTTPS in front of the dashboard, which the Compose file does not provide yet.
+`DEBUG=true` is local mode. Unset or `false` is production mode, which also refuses `local-only-` secrets, refuses `SESSION_COOKIE_SECURE=false`, and needs `ALLOWED_HOSTS`, `PUBLIC_URL`, `SMTP_HOST` and `SMTP_FROM`. New accounts there confirm their email address first, and the first one also needs the setup code that `docker compose exec web python -m applywell.show_setup_code` prints. Production mode expects HTTPS in front of the dashboard, which the Compose file does not provide yet.
 
 **Required**, with your own values in production
 
