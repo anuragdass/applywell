@@ -1,0 +1,25 @@
+{% macro counts(split) %}
+<ul class="counts" role="list">
+  {% for row in split.rows %}
+  <li class="counts__row">
+    <bdi class="counts__label">{{ row.label }}</bdi>
+    <strong class="counts__number">{{ row.count }}</strong>
+    <svg class="counts__bar" aria-hidden="true">
+      {% if row.count %}
+      <rect width="{{ row.percent }}%" height="100%" rx="4"/>
+      <rect width="4" height="100%"/>
+      {% endif %}
+    </svg>
+  </li>
+  {% endfor %}
+</ul>
+{% endmacro %}
+
+{% macro counted_section(split) %}
+<section aria-labelledby="{{ split.name }}-heading">
+  <h2 class="job-list__heading" id="{{ split.name }}-heading">{{ split.heading }}</h2>
+  <p class="job-list__lead">{{ split.lead }}</p>
+  {{ counts(split) }}
+  {% if caller is defined %}{{ caller() }}{% endif %}
+</section>
+{% endmacro %}

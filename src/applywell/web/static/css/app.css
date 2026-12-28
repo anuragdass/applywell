@@ -1822,6 +1822,36 @@ html:not(.can-upload) .file[data-view="empty"]:not([data-state]) .file__body {
   font: var(--type-small);
 }
 
+.counts {
+  display: grid;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+.counts__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+}
+
+.counts__label {
+  flex: 1;
+  min-width: 0;
+}
+
+.counts__number {
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.counts__bar {
+  flex: none;
+  width: 100%;
+  height: var(--space-2);
+  fill: var(--color-accent);
+}
+
 .job-list__more {
   display: flex;
   flex-wrap: wrap;

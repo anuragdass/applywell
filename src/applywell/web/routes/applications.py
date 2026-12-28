@@ -24,7 +24,7 @@ from applywell.web.application_form import (
     filled_field,
     read_submitted,
 )
-from applywell.web.application_paths import APPLICATION_PATH, APPLICATIONS_PATH
+from applywell.web.application_paths import APPLICATION_PATH, APPLICATIONS_PATH, INSIGHTS_PATH
 from applywell.web.application_standing import Surroundings
 from applywell.web.application_view import (
     ApplicationPage,
@@ -144,7 +144,11 @@ async def show_applications(request: Request, context: Context, user: CurrentSes
     return templates.TemplateResponse(
         request,
         "applications.html",
-        {"groups": grouped(applications, surroundings_of(context)), "list_path": LIST_PATH},
+        {
+            "groups": grouped(applications, surroundings_of(context)),
+            "list_path": LIST_PATH,
+            "insights_path": INSIGHTS_PATH,
+        },
     )
 
 

@@ -3,6 +3,7 @@ from typing import Final
 from applywell.schemas.applications import WantedApplication
 
 APPLICATIONS_PATH: Final = "/applications"
+INSIGHTS_PATH: Final = f"{APPLICATIONS_PATH}/insights"
 APPLICATION_PATH: Final = f"{APPLICATIONS_PATH}/{{job_id}}"
 LIVE_PATH: Final = f"{APPLICATION_PATH}/live"
 RESUME_CHOICE_PATH: Final = f"{APPLICATION_PATH}/resume"
