@@ -55,6 +55,15 @@ def known_facts(
     return tuple(chosen)
 
 
+def facts_about_work(
+    facts: Sequence[ConfirmedFact], *, today: date, max_bytes: int
+) -> tuple[KnownFact, ...]:
+    """What the person did and can do, without where they live and what they look for."""
+    work = [fact for fact in facts if not isinstance(fact.value, JobPreferences | Residence)]
+    known = known_facts(work, today=today, max_bytes=max_bytes)
+    return tuple(fact for fact in known if fact.fact_ids)
+
+
 def _most_telling_first(facts: Sequence[ConfirmedFact], today: date) -> Iterator[KnownFact]:
     yield KnownFact(FOUND_HERE)
     jobs = sorted(_held(facts, Job), key=lambda held: _latest_first(held[1]), reverse=True)
