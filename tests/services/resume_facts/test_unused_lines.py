@@ -96,7 +96,19 @@ def test_a_list_that_the_second_answer_did_not_read_is_reported() -> None:
 
 
 @pytest.mark.parametrize(
-    "line", ["", "  \t ", "-----", "3", "Page 2 of 3", "2 / 3", "INTERESTS", "Outside work:"]
+    "line",
+    [
+        "",
+        "  \t ",
+        "-----",
+        "3",
+        "Page 2 of 3",
+        "2 / 3",
+        "INTERESTS",
+        "Outside work:",
+        "Academic Details",
+        "TEACHING EXPERIENCE",
+    ],
 )
 def test_lines_that_state_nothing_are_not_reported(line: str) -> None:
     assert lines_left(f"Mira Holt\n{line}", full_name=stated("Mira Holt", 1)) == []
