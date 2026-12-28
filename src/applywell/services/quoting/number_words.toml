@@ -51,9 +51,31 @@ denials = [
 # Whoever helped, tried or asked has not done it alone, or not yet.
 modest = [
     "applied", "applying", "assist", "assisted", "assisting", "attempted", "contributed",
-    "contributing", "help", "helped", "helping", "joined", "nominated", "observed", "observing",
+    "contributing", "help", "helped", "helping", "nominated", "observed", "observing",
     "participated", "participating", "planned", "planning", "proposed", "shadowed", "shadowing",
-    "tried", "trying",
+    "tried", "trying", "watched", "watching",
+]
+
+# With a number right behind them they are the work itself, as in "Helped 200 customers".
+modest_before_a_verb = [
+    "help", "helped", "helping", "planned", "planning",
+]
+
+# What stands behind one of these is denied: "without errors".
+nothing_of = [
+    "no", "without", "none", "neither",
+]
+still_denied = [
+    "a", "an", "the", "of", "or", "nor", "our", "my",
+]
+
+# Improving one of these makes it less, and improving anything else makes it more.
+improves = [
+    "improve", "improved", "improving",
+]
+better_when_less = [
+    "time", "times", "latency", "duration", "cost", "costs", "spend", "error", "errors", "downtime",
+    "delay", "delays", "churn", "turnover", "waste", "defects", "incidents", "backlog", "absence",
 ]
 
 # Beside one of these an amount is the size of the change, unless it says "to" or "from".
@@ -85,6 +107,12 @@ opposites = [
     [
         ["gained", "gaining", "retained", "retaining", "acquired", "saved", "saving", "earned"],
         ["lost", "lose", "losing", "wasted", "wasting", "spent", "spending"],
+    ],
+    [["managed", "managing", "led", "leading", "supervised"], ["reported", "reporting"]],
+    [["got", "won", "landed", "secured"], ["interviewed", "interviewing"]],
+    [
+        ["finished", "finishing", "completed", "completing"],
+        ["started", "starting", "began", "beginning"],
     ],
     [["passed", "passing"], ["fail", "failed", "failing"]],
     [["opened", "opening"], ["closed", "closing"]],

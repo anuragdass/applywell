@@ -24,6 +24,7 @@ _BEFORE_A_NUMBER: Final = frozenset(
     (*_KNOWN.limits, *_KNOWN.directions, "at", "than", "the", "a", "of")
 )
 _SAYS_NOTHING: Final = frozenset(("full", "whole", "of", "the"))
+_NEVER_COUNTED: Final = _KNOWN.nothing_of.union(_KNOWN.how_often)
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +62,8 @@ class _Claim:
     """What stands right behind the number, such as "clients"."""
     how_often: str
     is_for_each: bool
+    is_modest: bool
+    """Whether the person only helped, tried or asked."""
     follows_on: bool
     """Whether nothing but "and" stands between it and the number before."""
     near: frozenset[str]
@@ -112,6 +115,8 @@ def changes_a_number(text: str, source: str) -> bool:
         return not any((one.value, one.unit) == (alone.value, alone.unit) for one in known)
     if not all(any(_same(claim, one, known) for one in known) for claim in _claims(pieces)):
         return True
+    if _says_what_was_denied(pieces, source_pieces):
+        return True
     said = _lists(pieces)
     lists = (one for one in _lists(source_pieces) if len(set(one.values)) > 1)
     return any(_mixes_up(one, listed) for listed in lists for one in said)
@@ -123,6 +128,33 @@ def keeps_all_numbers(text: str, original: str) -> bool:
         return False
     said, wanted = (sorted(one.value for one in _claims(_pieces(one))) for one in (text, original))
     return said == wanted and _names_with_digits(text) == _names_with_digits(original)
+
+
+def _says_what_was_denied(said: Sequence[_Piece], source: Sequence[_Piece]) -> bool:
+    """Such as "with errors" for "without errors". Leaving it out altogether is fine."""
+    if not any(isinstance(piece, _Number) for piece in said):
+        return False
+    stated, denied = _stated_and_denied(said)
+    source_stated, source_denied = _stated_and_denied(source)
+    return bool(stated & source_denied - source_stated or denied & source_stated - source_denied)
+
+
+def _stated_and_denied(pieces: Sequence[_Piece]) -> tuple[frozenset[str], frozenset[str]]:
+    stated, denied = set[str](), set[str]()
+    is_denied = False
+    for piece in pieces:
+        match piece:
+            case _Break():
+                is_denied = False
+            case _Word(text=text) if text in _KNOWN.nothing_of:
+                is_denied = True
+            case _Word(text=text) if piece.tells:
+                (denied if is_denied else stated).add(text.removesuffix("s"))
+            case _Word(text=text):
+                is_denied = is_denied and text in _KNOWN.still_denied
+            case _:
+                pass
+    return frozenset(stated), frozenset(denied)
 
 
 def _same(claim: _Claim, one: _Claim, known: Sequence[_Claim]) -> bool:
@@ -153,10 +185,7 @@ def _is_turned_round(claim: _Claim, one: _Claim) -> bool:
     or more, as in "Won 5 grants" for "Applied to 5 grants"."""
     if bool(claim.near & _KNOWN.denials) != bool(one.near & _KNOWN.denials):
         return True
-    if (
-        one.near & _KNOWN.modest
-        and not (claim.near | claim.all_before).union(claim.after) & _KNOWN.modest
-    ):
+    if one.is_modest and not (claim.near | claim.all_before).union(claim.after) & _KNOWN.modest:
         return True
     return any(
         claim.near & side and one.near & other and not one.near & side
@@ -268,7 +297,11 @@ def _claim(
         direction = "by"
     unit = (number.lead, number.suffix)
     words_between = {word.removesuffix("s") for part in told for word in part}
+    direct = next(
+        (word for word in _words_of_a_part(reversed(before)) if word not in _BEFORE_A_NUMBER), ""
+    )
     around = {*_part_right_before(before), *_words_of_a_part(after)}
+    everything = frozenset(around if told or previous is None else around | previous.near)
     return _Claim(
         value=number.value,
         unit=unit,
@@ -282,10 +315,17 @@ def _claim(
         and previous.unit == unit
         and previous.counted in ("", counted)
         and words_between <= {previous.counted},
-        near=frozenset(around if told or previous is None else around | previous.near),
+        is_modest=bool(everything & (_KNOWN.modest - ({direct} & _KNOWN.modest_before_a_verb))),
+        near=_with_what_improving_does(everything),
         before=told if told or previous is None else previous.before,
         after=tuple(_words_until_a_number(rest)),
     )
+
+
+def _with_what_improving_does(near: frozenset[str]) -> frozenset[str]:
+    if not near & _KNOWN.improves:
+        return near
+    return near | {"reduced" if near & _KNOWN.better_when_less else "increased"}
 
 
 def _is_for_each(before: Sequence[_Piece], rest: Sequence[_Piece]) -> bool:
@@ -356,7 +396,7 @@ def _what_it_counts(after: Sequence[_Piece]) -> tuple[str, str, Sequence[_Piece]
     counted = ""
     if position < len(after):
         match after[position]:
-            case _Word(text=text) as word if word.tells and text not in _KNOWN.how_often:
+            case _Word(text=text) as word if word.tells and text not in _NEVER_COUNTED:
                 counted = text.removesuffix("s")
                 position += 1
     match after[position : position + 2]:
