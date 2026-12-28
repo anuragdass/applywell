@@ -30,7 +30,10 @@ from tests.worker.test_worker_processes import celery_process
 
 __all__ = ["board_id", "job"]
 
-ENVIRONMENT = {"APPLICATION_LEASE_SECONDS": "25", "APPLICATION_SWEEP_INTERVAL_SECONDS": "1"}
+ENVIRONMENT = {
+    "APPLICATION_LEASE_SECONDS": LIMITS["RESUME_READING_LEASE_SECONDS"],
+    "APPLICATION_SWEEP_INTERVAL_SECONDS": "1",
+}
 
 
 @pytest.fixture
