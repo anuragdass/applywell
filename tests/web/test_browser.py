@@ -522,6 +522,11 @@ COUNT_NOTICES = """() => {
 }"""
 
 
+STATUS_AT_REST = """() =>
+  performance.getEntriesByType("resource").some(({ name }) => name.endsWith("/agent/status"))
+  && !document.querySelector(".htmx-request, .htmx-swapping, .htmx-settling")"""
+
+
 @pytest.mark.parametrize("ending", ["timeout", "failed connection"])
 @pytest.mark.parametrize("replaced", [True, False])
 async def test_a_missing_answer_is_reported_once_also_when_the_form_was_replaced(
@@ -529,6 +534,7 @@ async def test_a_missing_answer_is_reported_once_also_when_the_form_was_replaced
 ) -> None:
     page = await open_dashboard(browser, quiet_app)
     await open_streams(quiet_app, 1)
+    await page.wait_for_function(STATUS_AT_REST)
     held: list[Route] = []
 
     async def hold(route: Route) -> None:
