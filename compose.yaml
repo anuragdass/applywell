@@ -183,6 +183,8 @@ x-app: &app
     - BROWSER_PROVIDER
     - BROWSER_HOST
     - BROWSER_PORT
+    - LIGHTPANDA_HOST
+    - LIGHTPANDA_PORT
     - BROWSER_CONNECT_TIMEOUT_SECONDS
     - BROWSER_CONNECT_RETRY_SECONDS
     - BROWSER_SESSION_SECONDS
@@ -370,7 +372,7 @@ services:
 
   # Opens pages of strangers. It has a network of its own, and docker/browser/start.sh closes every
   # private address to it, the host included.
-  browser:
+  browser: &browser
     build:
       context: .
       target: browser
@@ -410,6 +412,21 @@ services:
         - python
         - -c
         - import urllib.request; urllib.request.urlopen("http://127.0.0.1:9223/json/version", timeout=5).read()
+
+  # Fills in applications in place of Chromium when BROWSER_PROVIDER says so. It draws nothing, so a
+  # person who takes over still does that in Chromium.
+  lightpanda:
+    <<: *browser
+    profiles:
+      - lightpanda
+    build:
+      context: .
+      target: lightpanda
+    image: applywell-lightpanda:local
+    shm_size: 64m
+    mem_limit: 768m
+    security_opt:
+      - no-new-privileges:true
 
 networks:
   browser:

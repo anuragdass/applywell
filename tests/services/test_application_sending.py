@@ -13,7 +13,7 @@ from applywell.clients.browser import BrowserSessions
 from applywell.clients.greenhouse import GreenhouseClient
 from applywell.clients.job_feed import BoardUnavailableError
 from applywell.clients.redis_client import create_redis
-from applywell.config import Settings
+from applywell.config import BrowserKind, Settings
 from applywell.db.agent_state import set_paused
 from applywell.db.application_forms import find_form
 from applywell.db.connection import Database
@@ -74,11 +74,11 @@ class PracticeBrowser(BrowserSessions):
         super().__init__(settings)
         self.browser = browser
         self._practice = practice
-        self.sessions = 0
+        self.sessions: list[BrowserKind] = []
 
     @asynccontextmanager
-    async def session(self) -> AsyncGenerator[BrowserContext]:
-        self.sessions += 1
+    async def session(self, kind: BrowserKind | None = None) -> AsyncGenerator[BrowserContext]:
+        self.sessions.append(kind or self._settings.browser_provider)
         context = await self.browser.new_context()
         await self._practice.serve(context)
         try:
@@ -109,7 +109,11 @@ async def tools(
     database: Database, settings: Settings, offline_browser: Browser, employer: Employer
 ) -> AsyncGenerator[SendingTools]:
     quick = settings.model_copy(
-        update={"application_page_step_seconds": 2, "application_page_load_seconds": 4}
+        update={
+            "application_page_step_seconds": 2,
+            "application_page_load_seconds": 4,
+            "browser_provider": "lightpanda",
+        }
     )
     async with (
         httpx2.AsyncClient(transport=httpx2.MockTransport(employer.answer)) as http,
@@ -148,9 +152,9 @@ async def prepared(database: Database, tools: SendingTools, account_id: UUID) ->
     return wanted
 
 
-def never_opened(tools: SendingTools) -> bool:
+def opened(tools: SendingTools) -> list[BrowserKind]:
     assert isinstance(tools.browsers, PracticeBrowser)
-    return tools.browsers.sessions == 0
+    return tools.browsers.sessions
 
 
 async def attempt(tools: SendingTools, approved: WantedJob) -> SubmissionClaim:
@@ -171,6 +175,7 @@ async def test_an_approved_application_is_filled_in_and_sent(
     assert [one.outcome.question_id for one in kept.settled] == ["first_name"]
     assert [fact.value for fact in kept.facts] == [FullName(name="Asha Testwell")]
     assert kept.resume_name is None
+    assert opened(tools) == ["lightpanda"]
 
 
 async def test_the_attempt_is_recorded_before_it_reaches_the_employer(
@@ -212,7 +217,7 @@ async def test_a_form_that_asks_something_else_now_is_prepared_anew_and_not_open
 
     await attempt(tools, approved)
 
-    assert never_opened(tools)
+    assert opened(tools) == []
     assert await due(database) == [approved]
     async with database.unit_of_work() as session:
         form = await find_form(session, approved.posting_id)
@@ -247,7 +252,7 @@ async def test_a_job_that_is_gone_stops_it(
     await attempt(tools, approved)
 
     assert (await shown(database, approved)).stop == Stop(reason="form_gone")
-    assert never_opened(tools)
+    assert opened(tools) == []
 
 
 async def test_a_page_without_its_form_stops_it(
@@ -306,7 +311,7 @@ async def test_answers_that_are_out_of_date_are_not_sent(
 
     await send_application(claimed, tools)
 
-    assert never_opened(tools)
+    assert opened(tools) == []
     assert (await only(database)).unfinished_claims == 0
 
 
@@ -319,7 +324,7 @@ async def test_a_feed_that_fails_is_left_to_the_next_attempt(
     with pytest.raises(BoardUnavailableError):
         await send_application(claimed, tools)
 
-    assert never_opened(tools)
+    assert opened(tools) == []
 
 
 async def test_attempts_are_counted_and_the_last_one_is_told(

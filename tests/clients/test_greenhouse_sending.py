@@ -10,7 +10,7 @@ from applywell.clients.greenhouse_page import GreenhousePage
 from applywell.schemas.form_entries import EntryProblem, TextEntry
 from applywell.schemas.submission_states import SendingOutcome, Stop
 from tests.conftest import eventually
-from tests.practice_form import Answer, PracticeForm
+from tests.practice_form import SUBMIT_ADDRESS, Answer, PracticeForm
 
 NAME: Mapping[str, JsonValue] = {
     "kind": "textField",
@@ -196,8 +196,8 @@ async def test_a_server_that_never_answers_leaves_it_unconfirmed(
 
 
 async def test_these_tests_cannot_reach_a_real_employer(page: Page) -> None:
-    with pytest.raises(Error, match="ERR_NAME_NOT_RESOLVED"):
-        await page.goto("http://db:5432/")
+    with pytest.raises(Error, match=r"ERR_NAME_NOT_RESOLVED|CouldntConnect"):
+        await page.goto(SUBMIT_ADDRESS)
 
 
 class Person:

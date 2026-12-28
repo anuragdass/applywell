@@ -8,7 +8,8 @@ from pathlib import Path
 
 from tests.browser_service.probe import Answer, Process, Question
 
-WATCHED = ("chrome", "Xvfb", "socat", "bash")
+BROWSERS = ("chrome", "lightpanda")
+WATCHED = (*BROWSERS, "Xvfb", "socat", "bash")
 WAIT_SECONDS = 3
 
 
@@ -88,8 +89,8 @@ def processes() -> list[Process]:
 
 
 def browser_process() -> int:
-    # The first one started; every other process of this name comes from it.
-    return min(numbers_of("chrome"))
+    # The first one started; every other process of its name comes from it.
+    return min(number for name in BROWSERS for number in numbers_of(name))
 
 
 async def stop_the_watch(seconds: float) -> None:

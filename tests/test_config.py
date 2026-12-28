@@ -19,6 +19,7 @@ VALID = {
 REQUIRED = tuple(VALID)
 SECRETS = ("POSTGRES_PASSWORD", "REDIS_PASSWORD", "SECRET_KEY")
 PUBLIC_HOST = "applywell.example.com"
+COMPOSE_ONLY = {"COMPOSE_PROFILES", "WEB_PORT"}
 NORMAL_ANSWER_SECONDS = 30
 NUMERIC = tuple(
     name.upper()
@@ -292,14 +293,24 @@ def test_an_unknown_sign_up_value_is_refused_by_name(
         load_settings()
 
 
-@pytest.mark.parametrize("value", ["lightpanda", "Chromium", "none"])
-def test_an_unknown_browser_is_refused_in_plain_words(
-    monkeypatch: pytest.MonkeyPatch, value: str
-) -> None:
+@pytest.mark.parametrize("value", ["obscura", "Chromium", "none"])
+def test_an_unknown_browser_is_refused_by_name(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
     monkeypatch.setenv("BROWSER_PROVIDER", value)
 
-    with pytest.raises(ConfigurationError, match=r"BROWSER_PROVIDER: use chromium"):
+    with pytest.raises(ConfigurationError, match=r"BROWSER_PROVIDER: .*'chromium' or 'lightpanda'"):
         load_settings()
+
+
+@pytest.mark.parametrize(
+    ("provider", "in_use"),
+    [("chromium", ("chromium",)), ("lightpanda", ("lightpanda", "chromium"))],
+)
+def test_chromium_is_always_there_for_the_person(
+    monkeypatch: pytest.MonkeyPatch, provider: str, in_use: tuple[str, ...]
+) -> None:
+    monkeypatch.setenv("BROWSER_PROVIDER", provider)
+
+    assert load_settings().browsers_in_use == in_use
 
 
 @pytest.mark.parametrize(
@@ -336,7 +347,7 @@ def test_example_file_lists_every_setting() -> None:
     example = (ROOT / ".env.example").read_text()
     listed = set(re.findall(r"^(?:# )?([A-Z_]+)=", example, re.MULTILINE))
 
-    assert listed == {name.upper() for name in Settings.model_fields} | {"WEB_PORT"}
+    assert listed == {name.upper() for name in Settings.model_fields} | COMPOSE_ONLY
 
 
 @pytest.mark.usefixtures("production")

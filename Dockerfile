@@ -22,19 +22,30 @@ RUN uv sync --locked --no-dev --no-editable --group browser
 FROM dependencies AS browser-client
 RUN uv sync --locked --no-install-project --only-group browser
 
-# Chromium comes from the same Playwright release as the client, so the two cannot drift apart.
-FROM base AS browser
-ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers
-RUN --mount=type=bind,from=browser-client,source=/app/.venv/lib/python3.14/site-packages,target=/opt/client \
-    apt-get update \
-    && apt-get install -y --no-install-recommends iproute2 iptables libatomic1 socat xvfb \
-    && PYTHONPATH=/opt/client python -m playwright install --with-deps --no-shell chromium \
-    && ln -s "$(find /opt/browsers -type f -name chrome -perm -u+x)" /usr/local/bin/chromium \
+FROM base AS walled-off
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends iproute2 iptables \
     && rm -rf /var/lib/apt/lists/*
 RUN useradd --uid 10002 --no-create-home --shell /usr/sbin/nologin browser \
     && useradd --uid 10003 --no-create-home --shell /usr/sbin/nologin relay
 COPY --chmod=755 docker/browser/start.sh /usr/local/bin/start-browser
-CMD ["start-browser"]
+
+FROM lightpanda/browser:1.0.11@sha256:a289d34334a95307e8143d3925cd1d5fe80c55321d0daac00dafba535147bb8d AS lightpanda-release
+
+FROM walled-off AS lightpanda
+COPY --from=lightpanda-release /bin/lightpanda /usr/local/bin/lightpanda
+CMD ["start-browser", "lightpanda"]
+
+# Chromium comes from the same Playwright release as the client, so the two cannot drift apart.
+FROM walled-off AS browser
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers
+RUN --mount=type=bind,from=browser-client,source=/app/.venv/lib/python3.14/site-packages,target=/opt/client \
+    apt-get update \
+    && apt-get install -y --no-install-recommends libatomic1 socat xvfb \
+    && PYTHONPATH=/opt/client python -m playwright install --with-deps --no-shell chromium \
+    && ln -s "$(find /opt/browsers -type f -name chrome -perm -u+x)" /usr/local/bin/chromium \
+    && rm -rf /var/lib/apt/lists/*
+CMD ["start-browser", "chromium"]
 
 FROM dependencies AS test
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers

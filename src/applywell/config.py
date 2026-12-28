@@ -35,6 +35,7 @@ HOST_NAME_PATTERN = re.compile(r"[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*")
 NUMERIC_LABEL_PATTERN = re.compile(r"[0-9]+|0[xX][0-9A-Fa-f]*")
 
 type SignUpPolicy = Literal["first_account", "open"]
+type BrowserKind = Literal["chromium", "lightpanda"]
 
 
 class ConfigurationError(Exception):
@@ -220,9 +221,11 @@ class Settings(BaseSettings):
     skill_match_sweep_interval_seconds: float = Field(default=5, ge=1, le=3600)
     skill_match_sweep_limit: int = Field(default=20, ge=1, le=1000)
 
-    browser_provider: Literal["chromium"] = "chromium"
+    browser_provider: BrowserKind = "chromium"
     browser_host: str = "browser"
     browser_port: int = Field(default=9223, ge=1, le=65535)
+    lightpanda_host: str = "lightpanda"
+    lightpanda_port: int = Field(default=9223, ge=1, le=65535)
     browser_connect_timeout_seconds: float = Field(default=30, ge=0.1, le=300)
     browser_connect_retry_seconds: float = Field(default=0.5, ge=0.1, le=60)
     browser_session_seconds: float = Field(default=600, ge=0.1, le=7200)
@@ -243,13 +246,6 @@ class Settings(BaseSettings):
     llm_temperature: float | None = Field(default=None, ge=0, le=2)
     llm_max_output_tokens: int | None = Field(default=None, ge=256, le=131_072)
     llm_reasoning_effort: ReasoningEffort | None = None
-
-    @field_validator("browser_provider", mode="before")
-    @classmethod
-    def require_known_browser(cls, provider: object) -> object:
-        if provider != "chromium":
-            raise ValueError("use chromium, the only browser there is for now")
-        return provider
 
     @field_validator("allowed_hosts", mode="before")
     @classmethod
@@ -496,6 +492,11 @@ class Settings(BaseSettings):
                 "POSTING_READING_RETRY_SECONDS must not exceed POSTING_READING_WAIT_SECONDS"
             )
         return self
+
+    @property
+    def browsers_in_use(self) -> tuple[BrowserKind, ...]:
+        """Whatever fills in the pages, a person who takes over sees them in Chromium."""
+        return tuple(dict.fromkeys((self.browser_provider, "chromium")))
 
     @model_validator(mode="after")
     def require_room_for_a_browser_session(self) -> Self:

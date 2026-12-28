@@ -3,6 +3,7 @@ import os
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
+from socket import gethostbyname
 from uuid import UUID, uuid4
 
 import pytest
@@ -164,7 +165,13 @@ async def account_id(database: Database) -> UUID:
 @pytest.fixture(scope="module")
 async def offline_browser() -> AsyncGenerator[Browser]:
     async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch(args=OFFLINE)
+        # The browser-tests containers run the same tests in Lightpanda.
+        remote = os.environ.get("PRACTICE_BROWSER")
+        browser = await (
+            playwright.chromium.connect_over_cdp(f"ws://{gethostbyname(remote)}:9223")
+            if remote
+            else playwright.chromium.launch(args=OFFLINE)
+        )
         yield browser
         await browser.close()
 

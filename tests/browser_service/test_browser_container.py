@@ -4,6 +4,7 @@ import os
 import socket
 import sys
 from collections.abc import AsyncGenerator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
@@ -21,7 +22,8 @@ from applywell.clients.browser import (
     BrowserSessionTimeoutError,
     BrowserUnreachableError,
 )
-from applywell.config import Settings
+from applywell.config import BrowserKind, Settings
+from applywell.web.file_rules import RESUME_FILE
 from tests.browser_service.probe import Answer, Question
 from tests.conftest import eventually
 
@@ -34,6 +36,7 @@ PRACTICE = "http://practice.test/"
 RESUME = b"%PDF-1.7 an invented resume"
 # A port the browser may use, so that only the address keeps it away.
 NEIGHBOUR_PORT = 443
+CONTROL_PORT = 9223
 PROBE_PORT = 9300
 HOST_PROBE_PORT = 9301
 WATCH_PROBE_PORT = 9302
@@ -75,9 +78,37 @@ asyncio.run(main())
 """
 
 
+@dataclass(frozen=True)
+class Box:
+    """A container that holds a browser."""
+
+    kind: BrowserKind
+    host: str
+    programs: frozenset[str]
+
+
+CHROMIUM = Box("chromium", "browser", frozenset({"Xvfb", "bash", "chrome", "socat"}))
+LIGHTPANDA = Box("lightpanda", "lightpanda", frozenset({"bash", "lightpanda"}))
+in_each_browser = pytest.mark.parametrize(
+    "box", [CHROMIUM, LIGHTPANDA], ids=["chromium", "lightpanda"], indirect=True
+)
+
+
 @pytest.fixture
-def sessions(settings: Settings) -> BrowserSessions:
-    return BrowserSessions(settings)
+def box(request: pytest.FixtureRequest) -> Box:
+    chosen = getattr(request, "param", CHROMIUM)
+    assert isinstance(chosen, Box)
+    return chosen
+
+
+@pytest.fixture
+def box_settings(settings: Settings, box: Box) -> Settings:
+    return settings.model_copy(update={"browser_provider": box.kind})
+
+
+@pytest.fixture
+def sessions(box_settings: Settings) -> BrowserSessions:
+    return BrowserSessions(box_settings)
 
 
 class Contents:
@@ -127,6 +158,7 @@ async def fill_and_send(form: Page | Frame, resume: FilePayload | Path) -> None:
     )
 
 
+@in_each_browser
 @pytest.mark.parametrize("as_path", [False, True], ids=["bytes", "path"])
 async def test_a_form_and_one_in_a_frame_of_another_origin_are_filled_and_sent(
     sessions: BrowserSessions, tmp_path: Path, as_path: bool
@@ -144,6 +176,7 @@ async def test_a_form_and_one_in_a_frame_of_another_origin_are_filled_and_sent(
         await fill_and_send(page.main_frame, resume)
 
 
+@in_each_browser
 async def test_two_sessions_share_nothing(sessions: BrowserSessions) -> None:
     async with sessions.session() as first, sessions.session() as second:
         one, other = await first.new_page(), await second.new_page()
@@ -222,17 +255,18 @@ async def ask(host: str, port: int, question: Question) -> Answer:
             await asyncio.sleep(0.5)
 
 
-async def from_the_browser(settings: Settings, question: Question) -> Answer:
-    return await ask(settings.browser_host, PROBE_PORT, question)
+async def from_the_browser(box: Box, question: Question) -> Answer:
+    return await ask(box.host, PROBE_PORT, question)
 
 
+@in_each_browser
 @pytest.mark.parametrize("as_path", [False, True], ids=["bytes", "path"])
 async def test_an_uploaded_file_is_not_left_in_the_browser(
-    sessions: BrowserSessions, settings: Settings, tmp_path: Path, as_path: bool
+    sessions: BrowserSessions, box: Box, tmp_path: Path, as_path: bool
 ) -> None:
     marker = f"uploaded-{uuid4().hex}"
     path = tmp_path / "resume.pdf"
-    path.write_text(marker * 100_000)
+    path.write_text(marker * (RESUME_FILE.max_bytes // len(marker)))
     resume = path if as_path else FilePayload(name=path.name, mimeType="", buffer=path.read_bytes())
     look = Question(ask="find", marker=marker)
 
@@ -242,19 +276,20 @@ async def test_an_uploaded_file_is_not_left_in_the_browser(
         await page.get_by_label("Resume").first.set_input_files(resume)
         await page.get_by_role("button", name="Send").first.click()
         await expect(page.get_by_role("listitem").last).to_contain_text("resume=resume.pdf")
-        assert (await from_the_browser(settings, look)).found == []
+        assert (await from_the_browser(box, look)).found == []
 
-    assert (await from_the_browser(settings, look)).found == []
+    assert (await from_the_browser(box, look)).found == []
 
 
-async def test_the_search_for_uploads_would_find_one(settings: Settings) -> None:
+async def test_the_search_for_uploads_would_find_one(box: Box) -> None:
     # The name of the browser's program is in the lock it writes into its profile.
-    found = await from_the_browser(settings, Question(ask="find", marker="chrome"))
+    found = await from_the_browser(box, Question(ask="find", marker="chrome"))
 
     assert found.found != []
 
 
-async def test_the_browser_refuses_every_private_range(settings: Settings) -> None:
+@in_each_browser
+async def test_the_browser_refuses_every_private_range(box: Box) -> None:
     questions = [
         Question(ask=way, host=address, port=port)
         for address in PRIVATE_ADDRESSES
@@ -263,7 +298,7 @@ async def test_the_browser_refuses_every_private_range(settings: Settings) -> No
     questions.append(Question(ask="udp", host=MULTICAST_ADDRESS, port=443))
     questions.append(Question(ask="tcp", host="::1", port=80))
 
-    answers = await asyncio.gather(*(from_the_browser(settings, each) for each in questions))
+    answers = await asyncio.gather(*(from_the_browser(box, each) for each in questions))
 
     assert [
         (each.ask, each.host, answer.outcome)
@@ -272,9 +307,10 @@ async def test_the_browser_refuses_every_private_range(settings: Settings) -> No
     ] == []
 
 
-async def test_only_the_web_ports_are_open_to_the_browser(settings: Settings) -> None:
+@in_each_browser
+async def test_only_the_web_ports_are_open_to_the_browser(box: Box) -> None:
     async def outcome(way: Literal["tcp", "udp"], host: str, port: int) -> str:
-        return (await from_the_browser(settings, Question(ask=way, host=host, port=port))).outcome
+        return (await from_the_browser(box, Question(ask=way, host=host, port=port))).outcome
 
     public = "practice.test"
 
@@ -287,28 +323,30 @@ async def test_only_the_web_ports_are_open_to_the_browser(settings: Settings) ->
     assert await outcome("tcp", "127.0.0.1", 9223) in REFUSED_BY_RULE
 
 
-async def test_the_host_cannot_take_control(settings: Settings) -> None:
+@in_each_browser
+async def test_the_host_cannot_take_control(box: Box) -> None:
     network = os.environ["BROWSER_TEST_NETWORK"]
-    browser = (await addresses_of(settings.browser_host))[0]
-    question = Question(ask="tcp", host=browser, port=settings.browser_port)
+    browser = (await addresses_of(box.host))[0]
+    question = Question(ask="tcp", host=browser, port=CONTROL_PORT)
 
     answer = await ask(f"{network}.1", HOST_PROBE_PORT, question)
 
     assert answer.outcome in REFUSED_BY_RULE
 
 
+@in_each_browser
 async def test_no_process_of_the_browser_has_a_capability(
-    sessions: BrowserSessions, settings: Settings
+    sessions: BrowserSessions, box: Box
 ) -> None:
     async with sessions.session() as context:
         page = await context.new_page()
         await page.goto(PRACTICE)
-        found = (await from_the_browser(settings, Question(ask="processes"))).processes
+        found = (await from_the_browser(box, Question(ask="processes"))).processes
 
-    assert {process.name for process in found} == {"Xvfb", "bash", "chrome", "socat"}
+    assert {process.name for process in found} == box.programs
     assert [process for process in found if process.capabilities] == []
     assert [process for process in found if not process.no_new_privileges] == []
-    assert {process.user for process in found if process.name != "bash"} == {10002, 10003}
+    assert {process.user for process in found if process.name != "bash"} <= {10002, 10003}
 
 
 async def test_a_download_is_refused(sessions: BrowserSessions) -> None:
@@ -320,6 +358,19 @@ async def test_a_download_is_refused(sessions: BrowserSessions) -> None:
 
         with pytest.raises(Error, match="accept_downloads"):
             await (await download.value).path()
+
+
+async def test_what_a_person_takes_over_is_always_in_chromium(settings: Settings) -> None:
+    both = BrowserSessions(settings.model_copy(update={"browser_provider": "lightpanda"}))
+
+    async with both.session() as filling, both.session("chromium") as shown:
+        agents = [
+            await (await context.new_page()).evaluate("navigator.userAgent")
+            for context in (filling, shown)
+        ]
+
+    assert "Lightpanda" in agents[0]
+    assert "Chrome" in agents[1]
 
 
 async def test_the_sandbox_of_the_browser_is_on(sessions: BrowserSessions) -> None:
@@ -354,8 +405,8 @@ async def addresses_of(host: str) -> list[str]:
     return sorted({str(entry[4][0]) for entry in found})
 
 
-async def forbidden_targets(settings: Settings) -> list[str]:
-    browser = (await addresses_of(settings.browser_host))[0]
+async def forbidden_targets(box: Box) -> list[str]:
+    browser = (await addresses_of(box.host))[0]
     subnet = browser.rsplit(".", 1)[0]
     hosts = [
         f"{address}:{port}"
@@ -364,7 +415,7 @@ async def forbidden_targets(settings: Settings) -> list[str]:
     ]
     for address in ("127.0.0.1", "[::1]", "localhost", "0.0.0.0", browser, "rebind.test"):  # noqa: S104
         hosts += [f"{address}:9222", f"{address}:9223"]
-    hosts += [f"{settings.browser_host}:9222", f"{settings.browser_host}:9223"]
+    hosts += [f"{box.host}:9222", f"{box.host}:9223"]
     # The gateway of the browser's network is the host; the others are cloud and private ranges.
     hosts += [f"{subnet}.1:80", f"{subnet}.1:8000", "169.254.169.254:80", "100.100.100.200:80"]
     hosts += ["practice.test:8080", "168.63.129.16:80"]
@@ -372,17 +423,18 @@ async def forbidden_targets(settings: Settings) -> list[str]:
     return [f"http://{host}/json/version" for host in hosts]
 
 
+@in_each_browser
 async def test_a_page_reaches_nothing_private(
-    sessions: BrowserSessions, settings: Settings, neighbour: Neighbour
+    sessions: BrowserSessions, box: Box, neighbour: Neighbour
 ) -> None:
-    targets = await forbidden_targets(settings)
+    targets = await forbidden_targets(box)
     reached = []
 
     async with sessions.session() as context:
         page = await context.new_page()
         for target in targets:
             with pytest.raises(
-                Error, match=r"net::ERR_(ADDRESS_UNREACHABLE|NETWORK_ACCESS_DENIED)"
+                Error, match=r"net::ERR_(ADDRESS_UNREACHABLE|NETWORK_ACCESS_DENIED)|CouldntConnect"
             ):
                 await page.goto(target, timeout=5000)
         page = await context.new_page()
@@ -400,11 +452,12 @@ async def test_a_page_reaches_nothing_private(
     assert neighbour.connections == 0
 
 
+@in_each_browser
 async def test_nothing_on_the_application_network_is_in_reach(
-    settings: Settings, neighbour: Neighbour
+    box: Box, neighbour: Neighbour
 ) -> None:
     async def outcome(host: str, port: int) -> str:
-        return (await from_the_browser(settings, Question(ask="tcp", host=host, port=port))).outcome
+        return (await from_the_browser(box, Question(ask="tcp", host=host, port=port))).outcome
 
     # This container stands where the browser's worker does: on both networks.
     services = [("db", 5432), ("redis", 6379), (socket.gethostname(), NEIGHBOUR_PORT)]
@@ -422,12 +475,10 @@ async def test_nothing_on_the_application_network_is_in_reach(
     assert neighbour.connections == 0
 
 
-async def test_a_page_cannot_open_the_control_channel(
-    sessions: BrowserSessions, settings: Settings
-) -> None:
-    address = (await addresses_of(settings.browser_host))[0]
+async def test_a_page_cannot_open_the_control_channel(sessions: BrowserSessions, box: Box) -> None:
+    address = (await addresses_of(box.host))[0]
     async with httpx2.AsyncClient() as http:
-        found = await http.get(f"http://{address}:{settings.browser_port}/json/version")
+        found = await http.get(f"http://{address}:{CONTROL_PORT}/json/version")
     path = found.json()["webSocketDebuggerUrl"].partition("/devtools/")[2]
 
     async with sessions.session() as context:
@@ -442,9 +493,9 @@ async def test_a_page_cannot_open_the_control_channel(
             assert opened is False, host
 
 
-async def test_the_browser_refuses_a_host_name_and_an_origin(settings: Settings) -> None:
-    address = (await addresses_of(settings.browser_host))[0]
-    url = f"http://{address}:{settings.browser_port}/json/version"
+async def test_the_browser_refuses_a_host_name_and_an_origin(box: Box) -> None:
+    address = (await addresses_of(box.host))[0]
+    url = f"http://{address}:{CONTROL_PORT}/json/version"
     async with httpx2.AsyncClient() as http:
         named = await http.get(url, headers={"Host": "rebind.test:9223"})
         control = (await http.get(url)).json()["webSocketDebuggerUrl"]
@@ -456,13 +507,13 @@ async def test_the_browser_refuses_a_host_name_and_an_origin(settings: Settings)
 
 
 async def test_an_open_session_goes_on_after_the_computer_slept(
-    sessions: BrowserSessions, settings: Settings
+    sessions: BrowserSessions, box: Box
 ) -> None:
     async with sessions.session() as context:
         page = await context.new_page()
         await page.goto(PRACTICE)
         nap = Question(ask="sleep", seconds=ASLEEP_SECONDS)
-        await ask(settings.browser_host, WATCH_PROBE_PORT, nap)
+        await ask(box.host, WATCH_PROBE_PORT, nap)
         # A watch that counts the time it slept would end the container about now.
         await asyncio.sleep(3)
 
@@ -471,10 +522,14 @@ async def test_an_open_session_goes_on_after_the_computer_slept(
 
 
 # The probe ends with the browser's container, so what replaces that container comes last.
-async def test_a_frozen_browser_is_replaced(settings: Settings) -> None:
-    quick = BrowserSessions(settings.model_copy(update={"browser_connect_timeout_seconds": 5}))
-    patient = BrowserSessions(settings.model_copy(update={"browser_connect_timeout_seconds": 90}))
-    await from_the_browser(settings, Question(ask="freeze"))
+@in_each_browser
+async def test_a_frozen_browser_is_replaced(box: Box, box_settings: Settings) -> None:
+    def waiting(seconds: float) -> BrowserSessions:
+        changes = {"browser_connect_timeout_seconds": seconds}
+        return BrowserSessions(box_settings.model_copy(update=changes))
+
+    quick, patient = waiting(5), waiting(90)
+    await from_the_browser(box, Question(ask="freeze"))
 
     with pytest.raises(BrowserUnreachableError):
         async with quick.session():

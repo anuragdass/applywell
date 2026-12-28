@@ -13,7 +13,7 @@ from playwright.async_api import (
 )
 from playwright.async_api._context_manager import PlaywrightContextManager
 
-from applywell.config import Settings
+from applywell.config import BrowserKind, Settings
 
 
 class BrowserError(Exception):
@@ -38,10 +38,12 @@ class BrowserSessions:
         self._stopping: set[asyncio.Task[None]] = set()
 
     @asynccontextmanager
-    async def session(self) -> AsyncGenerator[BrowserContext]:
+    async def session(self, kind: BrowserKind | None = None) -> AsyncGenerator[BrowserContext]:
+        """In the browser that the settings name, unless the work needs one of a certain kind."""
+        kind = kind or self._settings.browser_provider
         async with self._driver() as playwright:
-            browser = await self._connect(playwright)
-            async with self._context(browser) as context:
+            browser = await self._connect(playwright, kind)
+            async with self._context(browser, kind) as context:
                 yield context
 
     @asynccontextmanager
@@ -77,8 +79,8 @@ class BrowserSessions:
         else:
             starting.cancel()
 
-    async def _connect(self, playwright: Playwright) -> Browser:
-        host, port = self._settings.browser_host, self._settings.browser_port
+    async def _connect(self, playwright: Playwright, kind: BrowserKind) -> Browser:
+        scheme, host, port = self._place_of(kind)
         seconds = self._settings.browser_connect_timeout_seconds
         try:
             async with asyncio.timeout(seconds):
@@ -87,7 +89,7 @@ class BrowserSessions:
                         # Chrome refuses a host name in the request, against DNS rebinding.
                         address = await _address_of(host, port)
                         return await playwright.chromium.connect_over_cdp(
-                            f"http://{address}:{port}", timeout=seconds * 1000
+                            f"{scheme}://{address}:{port}", timeout=seconds * 1000
                         )
                     except OSError, Error:
                         await asyncio.sleep(self._settings.browser_connect_retry_seconds)
@@ -96,8 +98,14 @@ class BrowserSessions:
                 f"no browser answered at {host}:{port} within {seconds:g} seconds"
             ) from None
 
+    def _place_of(self, kind: BrowserKind) -> tuple[str, str, int]:
+        if kind == "lightpanda":
+            # Asked over HTTP, it would name an address that only its own container can reach.
+            return "ws", self._settings.lightpanda_host, self._settings.lightpanda_port
+        return "http", self._settings.browser_host, self._settings.browser_port
+
     @asynccontextmanager
-    async def _context(self, browser: Browser) -> AsyncGenerator[BrowserContext]:
+    async def _context(self, browser: Browser, kind: BrowserKind) -> AsyncGenerator[BrowserContext]:
         seconds = self._settings.browser_session_seconds
         lost = watching = False
         try:
@@ -115,7 +123,7 @@ class BrowserSessions:
                     context = await browser.new_context(accept_downloads=False)
                     context.on("page", lambda page: page.on("crash", lose))
                     yield context
-                    await self._require_alive(context)
+                    await self._require_alive(context, kind)
                 finally:
                     watching = False
         except Exception as error:
@@ -130,11 +138,14 @@ class BrowserSessions:
         if lost:
             raise _gone()
 
-    async def _require_alive(self, context: BrowserContext) -> None:
+    async def _require_alive(self, context: BrowserContext, kind: BrowserKind) -> None:
         # A death that was not yet reported when the block ended shows in the answers.
         try:
             async with asyncio.timeout(self._settings.browser_connect_timeout_seconds):
                 await context.cookies()
+                if kind == "lightpanda":
+                    # Its pages are in the process that has just answered.
+                    return
                 for page in context.pages:
                     await _require_answer(context, page)
         except Error, TimeoutError:

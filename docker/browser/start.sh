@@ -8,6 +8,8 @@ readonly RELAY_PORT=9223
 # Unanswered questions in a row, not elapsed time: the clock jumps when the computer sleeps.
 readonly MISSES_WHEN_STUCK=6
 readonly MISSES_WHILE_STARTING=30
+# A resume of the largest size that is accepted arrives as base64 in one message.
+readonly LARGEST_MESSAGE=$((32 * 1024 * 1024))
 readonly BLOCKED_RANGES=(
     0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.0.0.0/24
     192.0.2.0/24 192.88.99.0/24 192.168.0.0/16 198.18.0.0/15 198.51.100.0/24 203.0.113.0/24
@@ -53,7 +55,7 @@ close_the_private_network() {
 
 answers() (
     exec 3<>"/dev/tcp/127.0.0.1/$RELAY_PORT" || exit 1
-    printf 'GET /json/version HTTP/1.1\r\nHost: localhost\r\n\r\n' >&3
+    printf 'GET /json/version HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n\r\n' "$RELAY_PORT" >&3
     read -r -t 5 status <&3 && [[ $status == *" 200 "* ]] || exit 1
     # Read to the end: closing on unread data resets the connection, which socat logs each time.
     while IFS=$': \r' read -r -t 5 name value _ <&3 && [[ -n $name ]]; do
@@ -84,49 +86,68 @@ if [[ ${1:-} == watch ]]; then
     exit 1
 fi
 
+start_chromium() {
+    export DISPLAY=:99 HOME=/tmp/home
+    # Xvfb creates this only when it runs as root.
+    mkdir -m 1777 /tmp/.X11-unix
+
+    (drop_to "$BROWSER" Xvfb "$DISPLAY" -screen 0 1280x900x24 -nolisten tcp) &
+    started+=($!)
+    for _ in {1..100}; do
+        [[ -S /tmp/.X11-unix/X99 ]] && break
+        sleep 0.1
+    done
+
+    (drop_to "$BROWSER" chromium \
+        --remote-debugging-port="$CONTROL_PORT" \
+        --user-data-dir=/tmp/profile \
+        --window-size=1280,900 \
+        --enable-automation \
+        --no-first-run \
+        --no-startup-window \
+        --no-default-browser-check \
+        --password-store=basic \
+        --disable-background-networking \
+        --disable-breakpad \
+        --disable-component-extensions-with-background-pages \
+        --disable-component-update \
+        --disable-default-apps \
+        --disable-domain-reliability \
+        --disable-extensions \
+        --disable-gpu \
+        --disable-sync \
+        --metrics-recording-only \
+        --no-pings \
+        --disable-features=AutofillServerCommunication,InitialWebUI,MediaRouter,OptimizationHints,PreloadTopChromeWebUI,TopChromeWebUIPrerendering,Translate,WebUIOmniboxPopup,AimEnabled,NetworkTimeServiceQuerying,PreconnectToSearch \
+        --log-level=3) &
+    started+=($!)
+
+    (drop_to "$RELAY" socat \
+        "TCP-LISTEN:$RELAY_PORT,fork,reuseaddr,keepalive,keepidle=60,keepintvl=10,keepcnt=3" \
+        "TCP:127.0.0.1:$CONTROL_PORT") &
+    started+=($!)
+}
+
+# It needs no relay: other than Chromium, it answers other containers itself.
+start_lightpanda() {
+    export HOME=/tmp/home LIGHTPANDA_DISABLE_TELEMETRY=true
+    # What it logs of a page can quote what was typed into it.
+    (drop_to "$BROWSER" lightpanda serve \
+        --host 0.0.0.0 \
+        --port "$RELAY_PORT" \
+        --load-resources iframe \
+        --cdp-max-message-size "$LARGEST_MESSAGE" \
+        --disable-metrics \
+        --log-level fatal) &
+    started+=($!)
+}
+
+readonly KIND=${1:-chromium}
+started=()
 close_the_private_network
-
-export DISPLAY=:99 HOME=/tmp/home
-# Xvfb creates this only when it runs as root.
-mkdir -m 1777 /tmp/.X11-unix
-
-(drop_to "$BROWSER" Xvfb "$DISPLAY" -screen 0 1280x900x24 -nolisten tcp) &
-xvfb=$!
-for _ in {1..100}; do
-    [[ -S /tmp/.X11-unix/X99 ]] && break
-    sleep 0.1
-done
-
-(drop_to "$BROWSER" chromium \
-    --remote-debugging-port="$CONTROL_PORT" \
-    --user-data-dir=/tmp/profile \
-    --window-size=1280,900 \
-    --enable-automation \
-    --no-first-run \
-    --no-startup-window \
-    --no-default-browser-check \
-    --password-store=basic \
-    --disable-background-networking \
-    --disable-breakpad \
-    --disable-component-extensions-with-background-pages \
-    --disable-component-update \
-    --disable-default-apps \
-    --disable-domain-reliability \
-    --disable-extensions \
-    --disable-gpu \
-    --disable-sync \
-    --metrics-recording-only \
-    --no-pings \
-    --disable-features=AutofillServerCommunication,InitialWebUI,MediaRouter,OptimizationHints,PreloadTopChromeWebUI,TopChromeWebUIPrerendering,Translate,WebUIOmniboxPopup,AimEnabled,NetworkTimeServiceQuerying,PreconnectToSearch \
-    --log-level=3) &
-chromium=$!
-
-(drop_to "$RELAY" socat \
-    "TCP-LISTEN:$RELAY_PORT,fork,reuseaddr,keepalive,keepidle=60,keepintvl=10,keepcnt=3" \
-    "TCP:127.0.0.1:$CONTROL_PORT") &
-relay=$!
+"start_$KIND"
 
 # Nothing is left to do that needs a capability. The shell stays root, so that docker-init, which
 # can no longer signal other users, can still stop it.
 exec setpriv --inh-caps=-all --bounding-set=-all --no-new-privs \
-    bash "$0" watch "$xvfb" "$chromium" "$relay"
+    bash "$0" watch "${started[@]}"
