@@ -132,7 +132,7 @@ async def test_unknown_addresses_show_the_not_found_page(app: RunningApp) -> Non
 
 
 async def test_the_origin_must_use_the_scheme_the_dashboard_is_served_on(
-    app: RunningApp,
+    app: RunningApp, caplog: pytest.LogCaptureFixture
 ) -> None:
     async with app.signed_in_client() as (client, token):
         response = await client.post(
@@ -142,6 +142,7 @@ async def test_the_origin_must_use_the_scheme_the_dashboard_is_served_on(
         )
 
     assert response.status_code == 403
+    assert "set SESSION_COOKIE_SECURE=true" in caplog.text
 
 
 async def test_in_production_only_an_https_origin_is_accepted(
