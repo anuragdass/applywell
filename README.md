@@ -14,6 +14,14 @@ It runs in Docker, on your own machine or on a server.
 - **Fills in and sends applications**, once you have read and approved them. After ten that were sent with your approval, you can turn on autopilot, with a daily limit.
 - **Prepares the rest.** It can put your resume in the best order for one job, get you ready for an interview, write a short email to the recruiter from your own mailbox, and show which skills your best jobs ask for.
 
+<p>
+  <img src="docs/screenshots/home.png" width="32%" alt="The first page on a phone: one question from an application, with a box for the answer and a button to save it">
+  <img src="docs/screenshots/jobs.png" width="32%" alt="The list of jobs: each one says why it fits, with buttons to apply or skip">
+  <img src="docs/screenshots/approve.png" width="32%" alt="An application waiting for approval, with every answer and where it came from">
+</p>
+
+The person and the companies in these pictures are invented.
+
 ## What it doesn't do
 
 - **It doesn't guess.** Every answer comes from your resume or from something you told it. Questions about visas, work permission, pay and diversity are only ever answered by you.
