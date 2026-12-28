@@ -20,6 +20,7 @@ from applywell.web.live.feed import EventFeed
 from applywell.web.live.presence import WorkerPresence
 
 WEB_APPLICATION_NAME = "applywell-web"
+VIEWERS_APPLICATION_NAME = "applywell-web-viewers"
 LISTENER_APPLICATION_NAME = "applywell-web-listener"
 
 
@@ -30,6 +31,8 @@ class AppContext:
     accounts: AccountService
     csrf: CsrfSigner
     redis: Redis
+    viewers: Redis
+    """Has a connection for each person who looks at a page in the browser."""
     attempt_limits: AttemptLimits
     broker: Broker
     presence: WorkerPresence
@@ -57,6 +60,9 @@ def build_context(settings: Settings) -> AppContext:
         ),
         csrf=CsrfSigner(settings.secret_key),
         redis=redis,
+        viewers=create_redis(
+            settings, VIEWERS_APPLICATION_NAME, max_connections=settings.live_viewers_at_once
+        ),
         attempt_limits=AttemptLimits(redis, settings),
         broker=broker,
         presence=presence,

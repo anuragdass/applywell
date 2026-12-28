@@ -68,7 +68,11 @@ async def begin(database: Database, claimed: SubmissionClaim) -> None:
         basis = await load_submission(session, claimed)
         assert basis is not None
         sent = SentAnswers(
-            form=basis.form, settled=basis.settled, facts=basis.facts, resume_name="Robin.pdf"
+            form=basis.form,
+            settled=basis.settled,
+            facts=basis.facts,
+            resume_name="Robin.pdf",
+            finished_by_hand=claimed.attended,
         )
         assert await begin_sending(session, claimed, sent, per_day=10)
 
@@ -242,13 +246,15 @@ STOPS: Mapping[StopReason, str] = {
     "page_differs": "could not be filled in completely",
     "form_gone": "no longer has a form",
     "page_failed": "did not work",
-    "security_code": "sent a code to your email address",
+    "security_code": "a code that it sends to your email address",
     "captcha": "a check that only a person can do",
     "answers_refused": "did not accept every answer",
     "file_refused": "did not accept the file of your resume",
     "refused": "did not say why",
     "not_arrived": "has not arrived",
+    "not_finished": "was closed before the application was sent",
 }
+NOT_BY_THE_PERSON = ("form_gone", "page_failed", "file_refused", "not_arrived")
 
 
 @pytest.mark.parametrize(("reason", "words"), STOPS.items())
@@ -263,7 +269,8 @@ async def test_a_stop_says_what_happened_and_what_can_be_done(
     assert "Could not be sent" in page
     assert words in page
     assert "The employer has not received your application." in page
-    assert set(offered(page)) == {"approve", "by_hand"}
+    by_the_person = set() if reason in NOT_BY_THE_PERSON else {"finish"}
+    assert set(offered(page)) == {"approve", "by_hand"} | by_the_person
     assert ('href="/profile/resume"' in page) == (reason == "file_refused")
     assert "Being sent" in again
 

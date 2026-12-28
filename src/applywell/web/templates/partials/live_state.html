@@ -1,0 +1,8 @@
+{% import "macros/ui.html" as ui %}
+{% if paused %}
+<p>{{ product_name }} is paused, so no page is opened and nothing is sent. {{ ui.link("Resume it on the overview", "/", icon_name="arrow-right") }}</p>
+{% elif on_its_way %}
+<p>Your application is on its way. This takes up to a minute.</p>
+{% else %}
+<p class="live__opening">The employer's page is being opened and filled in. This takes about a minute, or longer while other applications are being sent.</p>
+{% endif %}

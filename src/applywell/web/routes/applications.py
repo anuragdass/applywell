@@ -24,9 +24,9 @@ from applywell.web.application_form import (
     filled_field,
     read_submitted,
 )
+from applywell.web.application_paths import APPLICATION_PATH, APPLICATIONS_PATH
 from applywell.web.application_standing import Surroundings
 from applywell.web.application_view import (
-    APPLICATIONS_PATH,
     ApplicationPage,
     application_page,
     grouped,
@@ -37,7 +37,6 @@ from applywell.web.routes.jobs import RequestedJob
 from applywell.web.templating import templates
 
 LIST_PATH: Final = f"{APPLICATIONS_PATH}/list"
-APPLICATION_PATH: Final = f"{APPLICATIONS_PATH}/{{job_id}}"
 CHANGE_PATH: Final = f"{APPLICATION_PATH}/change"
 NEWS_PATH: Final = f"{APPLICATION_PATH}/news"
 SAID: Final[Mapping[str, str]] = {

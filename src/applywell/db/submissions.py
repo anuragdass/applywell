@@ -130,6 +130,17 @@ async def record_applied_by_hand(session: AsyncSession, job: WantedJob) -> bool:
     return True
 
 
+async def find_attended(session: AsyncSession, job: WantedJob) -> UUID | None:
+    return await session.scalar(
+        select(_SUBMISSION.id).where(
+            _SUBMISSION.account_id == job.account_id,
+            _SUBMISSION.posting_id == job.posting_id,
+            _SUBMISSION.attended,
+            _SUBMISSION.state.in_(("approved", "sending")),
+        )
+    )
+
+
 async def find_what_was_sent(session: AsyncSession, job: WantedJob) -> SentAnswers | None:
     sent = await session.scalar(
         select(_SUBMISSION.sent).where(

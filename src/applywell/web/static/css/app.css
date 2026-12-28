@@ -2092,6 +2092,28 @@ html:not(.can-copy) .command .button {
   width: 100%;
 }
 
+.live__page {
+  display: block;
+  width: 100%;
+  border: var(--border-strong);
+  border-radius: var(--radius-sm);
+  touch-action: pinch-zoom;
+}
+
+.live__page:focus {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: var(--focus-offset);
+}
+
+.live:not(.live--shown) .live__shown,
+.live--shown .live__opening {
+  display: none;
+}
+
+.live--shown > :has(> .live__opening) {
+  position: absolute;
+}
+
 .exact {
   font-kerning: none;
 }

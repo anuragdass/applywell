@@ -41,6 +41,7 @@ from applywell.web.application_form import (
     empty_field,
     question_words,
 )
+from applywell.web.application_paths import application_path
 from applywell.web.application_standing import (
     GROUPS,
     GroupWords,
@@ -57,9 +58,6 @@ from applywell.web.sending_view import (
     sending_part,
 )
 from applywell.web.setup_steps import RESUME
-
-APPLICATIONS_PATH: Final = "/applications"
-
 
 _SOURCES: Final[Mapping[AnswerOrigin, str]] = {
     "profile": "From your profile",
@@ -133,10 +131,6 @@ class ApplicationPage:
     left_empty: tuple[SettledAnswer, ...]
 
 
-def application_path(application: WantedApplication) -> str:
-    return f"{APPLICATIONS_PATH}/{application.posting_id}"
-
-
 def grouped(
     applications: Sequence[WantedApplication], surroundings: Surroundings
 ) -> tuple[ApplicationGroup, ...]:
@@ -177,9 +171,7 @@ def application_page(
         sending=sending,
         choices=_choices(sending, standing),
         can_change=changes is not None,
-        settled_heading="What was sent"
-        if wanted.submission in SENT_OUT_STATES
-        else "Answers for this application",
+        settled_heading=_settled_heading(view),
         fields=tuple(empty_field(one) for one in asked if can_be_entered(one.question)),
         missing=tuple(_missing(one.question) for one in asked if not can_be_entered(one.question)),
         settled=tuple(
@@ -193,6 +185,12 @@ def application_page(
             if not isinstance(one.outcome, Answered | ForThePerson | ForTheModel)
         ),
     )
+
+
+def _settled_heading(view: ApplicationView) -> str:
+    if view.wanted.submission not in SENT_OUT_STATES:
+        return "Answers for this application"
+    return "What was filled in for you" if view.finished_by_hand else "What was sent"
 
 
 def _can_change(wanted: WantedApplication, standing: Standing) -> bool:

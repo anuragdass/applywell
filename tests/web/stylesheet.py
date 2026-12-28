@@ -105,6 +105,7 @@ LITERALS: Mapping[str, frozenset[str]] = {
     "padding": frozenset({"0"}),
     "top": frozenset({"0"}),
     "transform": frozenset({"0.5turn", "1turn"}),
+    "touch-action": frozenset({"pinch-zoom"}),
     "translate": frozenset({"0", "-100%", "100%", "100cqi"}),
     "width": frozenset({"100%"}),
 }

@@ -60,6 +60,7 @@ class ApplicationView:
     unreadable: tuple[str | None, ...] = ()
     """The labels of needed questions that cannot be read."""
     sent_resume: str | None = field(default=None, repr=False)
+    finished_by_hand: bool = False
 
     @property
     def version(self) -> str:
@@ -137,6 +138,12 @@ async def withdraw_approval(job: WantedJob, *, database: Database) -> bool:
         return await submissions.take_back(session, job, "approved")
 
 
+async def find_attended_submission(job: WantedJob, *, database: Database) -> UUID | None:
+    """The one whose page is open for the person, or is opened next."""
+    async with database.unit_of_work() as session:
+        return await submissions.find_attended(session, job)
+
+
 async def settle_unconfirmed(job: WantedJob, *, arrived: bool, database: Database) -> bool:
     async with database.unit_of_work() as session:
         return await submissions.settle_unconfirmed(session, job, arrived=arrived)
@@ -178,6 +185,7 @@ async def _view(
             wanted[0],
             _views(sent.form, sent.settled, sent.facts),
             sent_resume=sent.resume_name,
+            finished_by_hand=sent.finished_by_hand,
         )
     if stored is None:
         return ApplicationView(wanted[0], ())

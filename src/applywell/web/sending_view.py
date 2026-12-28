@@ -13,6 +13,7 @@ from applywell.schemas.submission_states import Stop, StopReason
 from applywell.services.application_standing import Standing
 from applywell.services.applications import ApplicationView, SettledView
 from applywell.web.application_form import can_be_entered, question_words
+from applywell.web.application_paths import live_path
 from applywell.web.application_standing import Surroundings
 from applywell.web.days import ShownDay
 from applywell.web.hidden_characters import clean_text
@@ -21,7 +22,7 @@ from applywell.web.reason import ReasonLink
 from applywell.web.setup_steps import RESUME
 
 type SendingAction = Literal[
-    "approve", "withdraw", "arrived", "not_arrived", "by_hand", "not_by_hand"
+    "approve", "finish", "withdraw", "arrived", "not_arrived", "by_hand", "not_by_hand"
 ]
 
 
@@ -55,20 +56,29 @@ class SendingPart:
 
 
 _OPEN_YOURSELF: Final = "You can apply on the job's own page."
+_FINISH_HERE: Final = (
+    "You can finish it here: the page opens with your answers filled in, and you do the rest."
+)
 _STOPS: Final[Mapping[StopReason, str]] = {
     "page_differs": "The form on the employer's page could not be filled in completely.",
     "form_gone": f"The employer's page no longer has a form that {PRODUCT_NAME} can fill in.",
     "page_failed": "The employer's page did not work.",
-    "security_code": (
-        "The employer's page sent a code to your email address and asks for it. "
-        f"{PRODUCT_NAME} cannot enter it yet."
-    ),
+    "security_code": "The employer's page asks for a code that it sends to your email address.",
     "captcha": "The employer's page asks for a check that only a person can do.",
     "answers_refused": "The employer's page did not accept every answer.",
     "file_refused": "The employer's page did not accept the file of your resume.",
     "refused": "The employer's page did not accept the application, and did not say why.",
     "not_arrived": "You said that this application has not arrived.",
+    "not_finished": "The employer's page was closed before the application was sent.",
 }
+_FOR_THE_PERSON: Final[tuple[StopReason, ...]] = (
+    "page_differs",
+    "security_code",
+    "captcha",
+    "answers_refused",
+    "refused",
+    "not_finished",
+)
 _WORTH_ANOTHER_TRY: Final[tuple[StopReason, ...]] = ("page_failed", "not_arrived")
 _OBSTACLES: Final[Mapping[EntryObstacle, str]] = {
     "not_on_page": "The page does not have this question.",
@@ -80,6 +90,7 @@ _OBSTACLES: Final[Mapping[EntryObstacle, str]] = {
 _APPROVE: Final = SendingChoice("approve", "Send this application", main=True)
 _SEND_AGAIN: Final = SendingChoice("approve", "Send it again", main=True)
 _TRY_AGAIN: Final = SendingChoice("approve", "Try again")
+_FINISH: Final = SendingChoice("finish", "Finish it yourself", main=True)
 _WITHDRAW: Final = SendingChoice("withdraw", "Do not send it yet")
 _ARRIVED: Final = SendingChoice("arrived", "It has arrived")
 _NOT_ARRIVED: Final = SendingChoice("not_arrived", "It has not arrived")
@@ -111,7 +122,7 @@ def sending_part(
                 choices=(_ARRIVED, _NOT_ARRIVED),
             )
         case Standing.SENT:
-            return _sent(wanted, surroundings)
+            return _sent(view, surroundings)
         case _:
             return None
 
@@ -121,16 +132,24 @@ def day_of(moment: AwareDatetime | None, surroundings: Surroundings) -> str | No
 
 
 def _stopped(stop: Stop, questions: Sequence[SettledView]) -> SendingPart:
-    again = stop.reason in _WORTH_ANOTHER_TRY
+    advice, choices = _ways_on(stop.reason)
     lead = f"{_STOPS[stop.reason]} The employer has not received your application."
     return SendingPart(
-        lead if again else f"{lead} {_OPEN_YOURSELF}",
+        f"{lead} {advice}" if advice else lead,
         problems=tuple(_shown(one, questions) for one in stop.problems),
         link=ReasonLink(words="Change your resume", path=Journey.PROFILE.path_of(RESUME))
         if stop.reason == "file_refused"
         else None,
-        choices=(_SEND_AGAIN, _BY_HAND) if again else (BY_HAND_FIRST, _TRY_AGAIN),
+        choices=choices,
     )
+
+
+def _ways_on(reason: StopReason) -> tuple[str | None, tuple[SendingChoice, ...]]:
+    if reason in _WORTH_ANOTHER_TRY:
+        return None, (_SEND_AGAIN, _BY_HAND)
+    if reason in _FOR_THE_PERSON:
+        return _FINISH_HERE, (_FINISH, _TRY_AGAIN, _BY_HAND)
+    return _OPEN_YOURSELF, (BY_HAND_FIRST, _TRY_AGAIN)
 
 
 def _shown(problem: EntryProblem, questions: Sequence[SettledView]) -> ShownProblem:
@@ -149,6 +168,12 @@ def _shown(problem: EntryProblem, questions: Sequence[SettledView]) -> ShownProb
 def _sending(wanted: WantedApplication, per_day: int) -> SendingPart:
     if wanted.submission == "sending":
         return SendingPart("It is being sent right now.")
+    if wanted.attended:
+        return SendingPart(
+            "You are finishing this application yourself, on the employer's page.",
+            link=ReasonLink(words="Go to the page", path=live_path(wanted)),
+            choices=(_WITHDRAW,),
+        )
     most = "one application is" if per_day == 1 else f"{per_day} applications are"
     return SendingPart(
         f"You have approved this application, and it is sent when its turn comes. At most {most} "
@@ -157,11 +182,17 @@ def _sending(wanted: WantedApplication, per_day: int) -> SendingPart:
     )
 
 
-def _sent(wanted: WantedApplication, surroundings: Surroundings) -> SendingPart:
+def _sent(view: ApplicationView, surroundings: Surroundings) -> SendingPart:
+    wanted = view.wanted
     day = _on(wanted.ended_at, surroundings)
     if wanted.submission == "by_hand":
         return SendingPart(
             f"You said{day} that you have applied yourself.", choices=(_NOT_BY_HAND,)
+        )
+    if view.finished_by_hand:
+        return SendingPart(
+            f"You finished this application on the employer's page, and it was sent{day}. "
+            "What you changed there is not shown below."
         )
     return SendingPart(f"This application was sent{day}. Below is what the employer received.")
 
