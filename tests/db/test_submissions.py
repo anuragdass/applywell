@@ -25,6 +25,7 @@ from applywell.db.submissions import (
     end_sending,
     load_submission,
     put_back_submission,
+    reopen_sending,
     stop_submission,
     submissions_to_send,
 )
@@ -96,12 +97,16 @@ async def approved(database: Database, ready: Ready) -> WantedJob:
     return wanted
 
 
-async def approve_as_shown(database: Database, wanted: WantedJob) -> bool:
+async def approve_as_shown(
+    database: Database, wanted: WantedJob, *, attended: bool = False
+) -> bool:
     try:
         view = await read_application(wanted.account_id, wanted.posting_id, database=database)
     except ApplicationNotFoundError:
         return False
-    return await approve_application(wanted, seen=view.version, database=database)
+    return await approve_application(
+        wanted, seen=view.version, attended=attended, database=database
+    )
 
 
 async def to_send(database: Database, *, limit: int = 10, per_day: int = PER_DAY) -> list[UUID]:
@@ -534,6 +539,106 @@ async def test_the_limit_of_a_day_holds_for_each_person(database: Database, read
         )
     [left] = await to_send(database, per_day=1)
     assert await try_submission(database, left, per_day=1) is not None
+
+
+async def test_an_attended_application_goes_first_and_past_the_daily_limit(
+    database: Database, ready: Ready
+) -> None:
+    sent, waiting, attended = [await ready(title) for title in ("Gardener", "Florist", "Forester")]
+    assert await approve_as_shown(database, sent)
+    await send(database, sent)
+    assert await approve_as_shown(database, waiting)
+    assert await approve_as_shown(database, attended, attended=True)
+
+    assert len(await to_send(database)) == 2
+    [first] = await to_send(database, per_day=1)
+    claimed = await try_submission(database, first, per_day=1)
+
+    assert claimed is not None
+    assert (claimed.posting_id, claimed.attended) == (attended.posting_id, True)
+    assert (await to_send(database))[0] != first
+    assert await begin(database, claimed, per_day=1)
+    assert (await shown(database, attended)).attended
+
+
+async def test_of_two_that_are_due_the_attended_one_is_first(
+    database: Database, ready: Ready
+) -> None:
+    waiting, attended = [await ready(title) for title in ("Gardener", "Florist")]
+    assert await approve_as_shown(database, waiting)
+    assert await approve_as_shown(database, attended, attended=True)
+
+    [first] = await to_send(database, limit=1)
+
+    claimed = await try_submission(database, first)
+    assert claimed is not None
+    assert claimed.posting_id == attended.posting_id
+
+
+async def test_an_attended_application_waits_while_the_agent_is_paused(
+    database: Database, ready: Ready
+) -> None:
+    wanted = await ready("Gardener")
+    assert await approve_as_shown(database, wanted, attended=True)
+    claimed = await claim(database, wanted)
+    await end_lease(database)
+    async with database.unit_of_work() as session:
+        await set_paused(session, wanted.account_id, paused=True)
+
+    assert await to_send(database) == []
+    assert not await begin(database, claimed)
+
+
+async def test_the_next_approval_says_anew_whether_the_person_attends(
+    database: Database, ready: Ready
+) -> None:
+    wanted = await ready("Gardener")
+    assert await approve_as_shown(database, wanted, attended=True)
+    async with database.unit_of_work() as session:
+        await stop_submission(session, await claim(database, wanted), CAPTCHA)
+
+    assert await approve_as_shown(database, wanted)
+
+    assert not (await claim(database, wanted)).attended
+
+
+async def reopen(database: Database, claimed: SubmissionClaim) -> bool:
+    async with database.unit_of_work() as session:
+        return await reopen_sending(session, claimed)
+
+
+async def test_a_refused_application_is_sent_again_under_the_same_claim(
+    database: Database, ready: Ready
+) -> None:
+    wanted = await ready("Gardener")
+    assert await approve_as_shown(database, wanted, attended=True)
+    claimed = await claim(database, wanted)
+    assert not await reopen(database, claimed)
+    assert await begin(database, claimed)
+
+    assert await reopen(database, claimed)
+
+    assert (await shown(database, wanted)).submission == "approved"
+    assert await to_send(database) == []
+    assert await try_submission(database, claimed.submission_id) is None
+    assert await begin(database, claimed)
+    await end(database, claimed, "sent")
+    assert (await shown(database, wanted)).submission == "sent"
+    assert not await reopen(database, claimed)
+
+
+async def test_nothing_is_opened_again_once_the_claim_has_run_out(
+    database: Database, ready: Ready
+) -> None:
+    wanted = await ready("Gardener")
+    assert await approve_as_shown(database, wanted, attended=True)
+    claimed = await claim(database, wanted)
+    assert await begin(database, claimed)
+
+    late = claimed.model_copy(update={"leased_until": claimed.leased_until - timedelta(days=1)})
+
+    assert not await reopen(database, late)
+    assert (await shown(database, wanted)).submission == "sending"
 
 
 async def test_what_was_sent_outlives_the_application(

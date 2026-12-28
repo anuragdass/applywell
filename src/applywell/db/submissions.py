@@ -2,7 +2,7 @@ from datetime import timedelta
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, delete, exists, func, select, true, update
+from sqlalchemy import ColumnElement, and_, delete, exists, func, or_, select, true, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, aliased
@@ -37,7 +37,7 @@ _APPLICATION = ApplicationRecord
 _LIMIT_PERIOD = timedelta(days=1)
 
 
-async def approve(session: AsyncSession, job: WantedJob) -> bool:
+async def approve(session: AsyncSession, job: WantedJob, *, attended: bool = False) -> bool:
     """False when there is nothing that can be approved as it stands."""
     ready = await session.scalar(
         select(_APPLICATION.id)
@@ -53,6 +53,7 @@ async def approve(session: AsyncSession, job: WantedJob) -> bool:
         "leased_until": None,
         "unfinished_claims": 0,
         "stop": None,
+        "attended": attended,
         "approved_at": func.now(),
     }
     approved = await session.scalar(
@@ -149,7 +150,8 @@ async def submissions_to_send(
             _SUBMISSION.next_step_at <= func.now(),
             _may_be_sent(per_day),
         )
-        .order_by(_SUBMISSION.approved_at, _SUBMISSION.id)
+        # Somebody sits and waits for those that are attended.
+        .order_by(_SUBMISSION.attended.desc(), _SUBMISSION.approved_at, _SUBMISSION.id)
         .limit(limit)
     )
     return tuple(due)
@@ -177,6 +179,7 @@ async def claim_submission(
             _SUBMISSION.posting_id,
             _SUBMISSION.leased_until,
             _SUBMISSION.unfinished_claims.label("attempt"),
+            _SUBMISSION.attended,
         )
     )
     row = claimed.mappings().one_or_none()
@@ -259,6 +262,29 @@ async def begin_sending(
         .returning(_SUBMISSION.id)
     )
     if begun is None:
+        return False
+    await publish_event(session, claim.account_id, ApplicationsChanged())
+    return True
+
+
+async def reopen_sending(session: AsyncSession, claim: SubmissionClaim) -> bool:
+    """After a refusal that is certain, while the page is still open under the same claim."""
+    reopened = await session.scalar(
+        update(_SUBMISSION)
+        .where(
+            _SUBMISSION.id == claim.submission_id,
+            _SUBMISSION.state == "sending",
+            claim.leased_until > func.clock_timestamp(),
+        )
+        .values(
+            state="approved",
+            next_step_at=claim.leased_until,
+            leased_until=claim.leased_until,
+            unfinished_claims=claim.attempt,
+        )
+        .returning(_SUBMISSION.id)
+    )
+    if reopened is None:
         return False
     await publish_event(session, claim.account_id, ApplicationsChanged())
     return True
@@ -354,7 +380,7 @@ def _may_be_sent(per_day: int) -> ColumnElement[bool]:
     return and_(
         _still_wanted(),
         ~_applied_to_a_copy(),
-        _begun_today(_SUBMISSION.account_id) < per_day,
+        or_(_SUBMISSION.attended, _begun_today(_SUBMISSION.account_id) < per_day),
     )
 
 

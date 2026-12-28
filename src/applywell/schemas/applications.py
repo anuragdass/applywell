@@ -75,3 +75,5 @@ class WantedApplication(FormModel):
     """None until the person approves the application."""
     stop: Stop | None = None
     ended_at: AwareDatetime | None = None
+    attended: bool = False
+    """Whether the person chose to finish it on the page of the employer."""

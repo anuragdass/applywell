@@ -17,6 +17,8 @@ class SubmissionClaim(FormModel):
     posting_id: UUID
     leased_until: AwareDatetime
     attempt: int = Field(ge=1)
+    attended: bool
+    """Whether the person finishes it on the page of the employer."""
 
 
 class SubmissionBasis(FormModel):
@@ -38,3 +40,5 @@ class SentAnswers(FormModel):
     facts: tuple[ConfirmedFact, ...] = Field(repr=False)
     """Those that the answers rest on, as they were."""
     resume_name: str | None = Field(repr=False)
+    finished_by_hand: bool = False
+    """The person may have changed it on the page of the employer before it was sent."""
