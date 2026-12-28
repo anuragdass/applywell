@@ -1,0 +1,102 @@
+"""Emails about an account that are still to be sent, at most one of each kind."""
+
+from uuid import UUID
+
+from sqlalchemy import and_, delete, func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
+
+from applywell.db.clock import from_now
+from applywell.db.deletes import delete_backlog
+from applywell.db.models import AccountEmailRecord, AccountRecord
+from applywell.schemas.account_emails import AccountEmailClaim, AccountEmailKind
+
+_EMAIL = AccountEmailRecord
+
+
+async def plan_account_email(
+    session: AsyncSession, account_id: UUID, kind: AccountEmailKind
+) -> None:
+    """One that is just being sent stands for this one too."""
+    statement = insert(_EMAIL).values(account_id=account_id, kind=kind, due_at=from_now(0))
+    await session.execute(
+        statement.on_conflict_do_update(
+            index_elements=[_EMAIL.account_id, _EMAIL.kind],
+            set_={"due_at": statement.excluded.due_at, "attempts": 0},
+            where=_is_free(),
+        )
+    )
+
+
+async def due_account_emails(session: AsyncSession, limit: int) -> tuple[UUID, ...]:
+    due = await session.scalars(
+        select(_EMAIL.id).where(_is_due()).order_by(_EMAIL.due_at).limit(limit)
+    )
+    return tuple(due)
+
+
+async def claim_account_email(
+    session: AsyncSession, email_id: UUID, lease_seconds: float
+) -> AccountEmailClaim | None:
+    claimed = await session.execute(
+        update(_EMAIL)
+        .where(_EMAIL.id == email_id, AccountRecord.id == _EMAIL.account_id, _is_due())
+        .values(leased_until=from_now(lease_seconds), attempts=_EMAIL.attempts + 1)
+        .returning(
+            _EMAIL.id,
+            _EMAIL.account_id,
+            AccountRecord.email.label("recipient"),
+            _EMAIL.kind,
+            _EMAIL.leased_until,
+            _EMAIL.attempts.label("attempt"),
+        )
+    )
+    row = claimed.one_or_none()
+    return AccountEmailClaim.model_validate(row) if row else None
+
+
+async def end_sent_email(session: AsyncSession, claim: AccountEmailClaim) -> None:
+    """Emails go out again, so those given up before no longer say that they do not."""
+    await session.execute(delete(_EMAIL).where(_is_held(claim)))
+    given_up = select(_EMAIL.id).where(_EMAIL.due_at.is_(None)).with_for_update(skip_locked=True)
+    await session.execute(delete_backlog(_EMAIL).where(_EMAIL.id.in_(given_up)))
+
+
+async def put_back_email(
+    session: AsyncSession, claim: AccountEmailClaim, delay_seconds: float
+) -> None:
+    await session.execute(
+        update(_EMAIL)
+        .where(_is_held(claim))
+        .values(due_at=from_now(delay_seconds), leased_until=None, failed_at=from_now(0))
+    )
+
+
+async def give_up_email(session: AsyncSession, claim: AccountEmailClaim) -> None:
+    await session.execute(
+        update(_EMAIL)
+        .where(_is_held(claim))
+        .values(due_at=None, leased_until=None, failed_at=from_now(0))
+    )
+
+
+async def emails_are_failing(session: AsyncSession) -> bool:
+    """Whether any email could not be sent since the last one that could."""
+    return bool(
+        await session.scalar(
+            select(select(_EMAIL.id).where(_EMAIL.failed_at.is_not(None)).exists())
+        )
+    )
+
+
+def _is_free() -> ColumnElement[bool]:
+    return or_(_EMAIL.leased_until.is_(None), _EMAIL.leased_until <= func.clock_timestamp())
+
+
+def _is_due() -> ColumnElement[bool]:
+    return and_(_EMAIL.due_at <= func.clock_timestamp(), _is_free())
+
+
+def _is_held(claim: AccountEmailClaim) -> ColumnElement[bool]:
+    return and_(_EMAIL.id == claim.id, _EMAIL.leased_until == claim.leased_until)
