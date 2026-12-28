@@ -17,6 +17,8 @@ from applywell.services.applications import (
     list_applications,
     read_application,
 )
+from applywell.services.recruiter_emails import list_emails
+from applywell.services.waiting_alerts import EMAILS_PATH
 from applywell.web.application_form import (
     QuestionField,
     Submitted,
@@ -33,6 +35,7 @@ from applywell.web.application_view import (
 )
 from applywell.web.context import AppContext
 from applywell.web.dependencies import Context, CurrentSession
+from applywell.web.email_list_view import waiting_emails
 from applywell.web.routes.jobs import RequestedJob
 from applywell.web.templating import templates
 
@@ -138,28 +141,31 @@ async def keep_answers(job: WantedJob, submitted: Submitted, context: AppContext
     return said_at(job.posting_id, "saved")
 
 
+async def list_fields(user: CurrentSession, context: AppContext) -> dict[str, object]:
+    account_id, database = user.account.id, context.database
+    applications = await list_applications(account_id, database=database)
+    emails = await list_emails(account_id, database=database)
+    return {
+        "groups": grouped(applications, surroundings_of(context)),
+        "emails_waiting": waiting_emails(emails.emails),
+        "emails_path": EMAILS_PATH,
+    }
+
+
 @router.get(APPLICATIONS_PATH)
 async def show_applications(request: Request, context: Context, user: CurrentSession) -> Response:
-    applications = await list_applications(user.account.id, database=context.database)
+    fields = await list_fields(user, context)
     return templates.TemplateResponse(
         request,
         "applications.html",
-        {
-            "groups": grouped(applications, surroundings_of(context)),
-            "list_path": LIST_PATH,
-            "insights_path": INSIGHTS_PATH,
-        },
+        {**fields, "list_path": LIST_PATH, "insights_path": INSIGHTS_PATH},
     )
 
 
 @router.get(LIST_PATH)
 async def show_list(request: Request, context: Context, user: CurrentSession) -> Response:
-    applications = await list_applications(user.account.id, database=context.database)
-    return templates.TemplateResponse(
-        request,
-        "partials/application_groups.html",
-        {"groups": grouped(applications, surroundings_of(context))},
-    )
+    fields = await list_fields(user, context)
+    return templates.TemplateResponse(request, "partials/application_groups.html", fields)
 
 
 @router.get(APPLICATION_PATH)

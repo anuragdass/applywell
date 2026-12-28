@@ -1,4 +1,5 @@
 {% import "macros/ui.html" as ui %}
+{% include "partials/emails_waiting.html" %}
 {% for group in groups %}
 <section aria-labelledby="group-{{ group.standing }}">
   <h2 class="job-list__heading" id="group-{{ group.standing }}">{{ group.words.heading }}</h2>

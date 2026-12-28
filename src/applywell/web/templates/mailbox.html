@@ -22,6 +22,31 @@
   {% endcall %}
 </section>
 {% endif %}
+{% if mailbox %}
+<section class="panel stack" aria-labelledby="sending-heading">
+  <h2 id="sending-heading">{{ "Emails are sent without asking you" if mailbox.sends_automatically else "You are asked before an email is sent" }}</h2>
+  {% if mailbox.sends_automatically %}
+  <p>When an application has been sent and an address is found, the email goes out by itself. You can read every email afterwards. An address that you wrote to before never gets a second one without you.</p>
+  {% call forms.form("sending-form", sending_path, session_csrf_token) %}
+    {{ forms.hidden_field("automatic", "false") }}
+    {{ ui.button("Ask me first again", variant="secondary", busy_label="Saving") }}
+  {% endcall %}
+  {% else %}
+  <p>Each email waits until you have read it and press “Send this email”.</p>
+  {% call ui.disclosure("Send them without asking me", open="understood" in errors) %}
+  {% call forms.form("sending-form", sending_path, session_csrf_token, class="form", attributes={"novalidate": ""}) %}
+    {{ forms.hidden_field("automatic", "true") }}
+    <p>New emails then go to recruiters as soon as they are written, at most {{ emails_per_day }} in 24 hours and none while the agent is paused. They say only what your profile proves. What was sent cannot be taken back.</p>
+    {{ forms.checkbox("understood", "Emails may be sent without me reading them first", errors=errors.get("understood", ())) }}
+    {% call ui.button_row() %}
+    {{ ui.button("Send without asking", variant="secondary", busy_label="Saving") }}
+    {% endcall %}
+  {% endcall %}
+  {% endcall %}
+  {% endif %}
+  <p>{{ ui.link("See your emails", emails_path, icon_name="arrow-right") }}</p>
+</section>
+{% endif %}
 {% if not offered %}
 {% if local_mode %}
 {{ ui.notice("Add ENCRYPTION_KEYS to the .env file and start " ~ product_name ~ " again. The file .env.example says how. Your app password is encrypted with it.", tone="warning", title="One setting is missing") }}

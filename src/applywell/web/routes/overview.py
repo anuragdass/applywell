@@ -15,13 +15,16 @@ from applywell.services.profile import (
     read_job_preferences,
     read_work_eligibility_questions,
 )
+from applywell.services.recruiter_emails import list_emails
 from applywell.services.resumes import find_resume
+from applywell.services.waiting_alerts import EMAILS_PATH
 from applywell.web import check_wording
 from applywell.web.application_standing import waiting_for_the_person
 from applywell.web.application_view import grouped
 from applywell.web.autopilot_words import summary_of
 from applywell.web.context import AppContext
 from applywell.web.dependencies import Context, CurrentSession, DatabaseSession
+from applywell.web.email_list_view import waiting_emails
 from applywell.web.journey import Journey
 from applywell.web.routes.applications import surroundings_of
 from applywell.web.routes.check import profile_link
@@ -108,7 +111,10 @@ async def show_profile_link(request: Request, context: Context, user: CurrentSes
 
 async def application_fields(account_id: UUID, context: AppContext) -> dict[str, object]:
     applications = await list_applications(account_id, database=context.database)
+    emails = await list_emails(account_id, database=context.database)
     return {
+        "emails_waiting": waiting_emails(emails.emails),
+        "emails_path": EMAILS_PATH,
         "application_groups": grouped(applications, surroundings_of(context)),
         "applications_waiting": waiting_for_the_person(applications),
         "applications_path": APPLICATIONS_SUMMARY_PATH,

@@ -115,8 +115,8 @@
 <section class="panel stack" aria-labelledby="mailbox-heading">
   <h2 id="mailbox-heading">Emails to recruiters</h2>
   {% if mailbox %}
-  <p>They are sent from <strong class="exact"><bdi>{{ mailbox.address }}</bdi></strong>.</p>
-  <p>{{ ui.link("Change or disconnect this mailbox", mailbox_path, icon_name="arrow-right") }}</p>
+  <p>They are sent from <strong class="exact"><bdi>{{ mailbox.address }}</bdi></strong>, {{ "without asking you" if mailbox.sends_automatically else "after you have read each one" }}.</p>
+  <p>{{ ui.link("Change this", mailbox_path, icon_name="arrow-right") }}</p>
   {% else %}
   <p>{{ product_name }} can write to recruiters for you once you connect your mailbox. Nothing is sent before that.</p>
   <p>{{ ui.link("Connect your mailbox", mailbox_path, icon_name="arrow-right") }}</p>

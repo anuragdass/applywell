@@ -12,10 +12,11 @@ from applywell.db.accounts import AccountNotFoundError
 from applywell.db.job_decisions import JobNotFoundError
 from applywell.schemas.application_answers import PERSON_TEXT_MAX_LENGTH
 from applywell.schemas.career import HIGHLIGHTS_MAX_CHARACTERS
+from applywell.schemas.recruiter_emails import BODY_MAX_LENGTH, SUBJECT_MAX_LENGTH
 from applywell.services.applications import ApplicationNotFoundError
 from applywell.services.open_jobs import NoMarketsChosenError
 from applywell.services.skill_plans import TooManyPlansError
-from applywell.web.application_paths import APPLICATIONS_PATH
+from applywell.web.application_paths import APPLICATIONS_PATH, EMAIL_PATH
 from applywell.web.career_form import NAME_BOXES, NAMES_FORM_MAX_LENGTH
 from applywell.web.career_page import ADD_PATH
 from applywell.web.context import AppContext
@@ -48,6 +49,7 @@ from applywell.web.routes import (
     mailbox,
     overview,
     profile,
+    recruiter_emails,
     resume,
     resume_choice,
     sending,
@@ -68,6 +70,7 @@ MAX_JOB_FORM_BYTES = HIGHLIGHTS_MAX_CHARACTERS * 12 + MAX_BODY_BYTES
 MAX_NAMES_FORM_BYTES = NAMES_FORM_MAX_LENGTH * 9 + MAX_BODY_BYTES
 # Room for ten of the longest answers, at nine bytes a letter.
 MAX_APPLICATION_FORM_BYTES = 10 * PERSON_TEXT_MAX_LENGTH * 9 + MAX_BODY_BYTES
+MAX_EMAIL_FORM_BYTES = (SUBJECT_MAX_LENGTH + BODY_MAX_LENGTH) * 12 + MAX_BODY_BYTES
 
 logger = logging.getLogger(__name__)
 
@@ -128,6 +131,7 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
             PathLimit(ADD_PATH.format(kind="job"), MAX_JOB_FORM_BYTES),
             PathLimit(f"{APPLICATIONS_PATH}/{{job_id:uuid}}", MAX_APPLICATION_FORM_BYTES),
             PathLimit(applications.CHANGE_PATH, MAX_APPLICATION_FORM_BYTES),
+            PathLimit(EMAIL_PATH.format(job_id="{job_id:uuid}"), MAX_EMAIL_FORM_BYTES),
             *(PathLimit(ADD_PATH.format(kind=kind), MAX_NAMES_FORM_BYTES) for kind in NAME_BOXES),
         ),
     )
@@ -155,6 +159,7 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
         companies,
         jobs,
         insights,
+        recruiter_emails,
         applications,
         sending,
         resume_choice,

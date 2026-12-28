@@ -384,7 +384,7 @@ async def test_live_news_replaces_a_page_only_when_nothing_is_typed_on_it(
     assert changed.headers["hx-retarget"] == "#application-body"
     assert typing["typing"] == "true"
     assert "hx-retarget" not in told.headers
-    assert "This application has changed since you opened it." in told.text
+    assert "This page has changed since you opened it." in told.text
 
 
 async def again(database: Database, job: WantedJob) -> WantedJob:

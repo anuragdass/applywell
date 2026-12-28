@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, exists, func, literal, select, update
+from sqlalchemy import ColumnElement, and_, exists, func, literal, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -61,6 +61,7 @@ async def find_recruiter_email(session: AsyncSession, job: WantedJob) -> Recruit
 
 
 async def list_recruiter_emails(session: AsyncSession, account_id: UUID) -> tuple[ListedEmail, ...]:
+    """Without those about an application that the person took back before they were sent."""
     found = await session.execute(
         select(
             _EMAIL.posting_id,
@@ -72,7 +73,7 @@ async def list_recruiter_emails(session: AsyncSession, account_id: UUID) -> tupl
         )
         .join(JobPostingRecord, JobPostingRecord.id == _EMAIL.posting_id)
         .join(JobBoardRecord, JobBoardRecord.id == JobPostingRecord.board_id)
-        .where(_EMAIL.account_id == account_id)
+        .where(_EMAIL.account_id == account_id, or_(_EMAIL.state.in_(LEFT_STATES), has_arrived()))
         .order_by(func.coalesce(_EMAIL.ended_at, _EMAIL.created_at).desc(), _EMAIL.posting_id)
     )
     return tuple(ListedEmail.model_validate(row) for row in found.mappings())

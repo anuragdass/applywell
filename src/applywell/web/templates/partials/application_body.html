@@ -51,6 +51,13 @@
     <p>{{ ui.link("Prepare for an interview", page.interview_path, icon_name="arrow-right") }}</p>
   </section>
   {% endif %}
+  {% if page.email_path %}
+  <section class="panel stack" aria-labelledby="email-heading">
+    <h2 id="email-heading">Email to the recruiter</h2>
+    <p>Introduce yourself to the people who hire for this job, with a short email from your own mailbox.</p>
+    <p>{{ ui.link("Email the recruiter", page.email_path, icon_name="arrow-right") }}</p>
+  </section>
+  {% endif %}
   {% if page.resume %}
   <section class="panel stack" aria-labelledby="resume-heading">
     <h2 id="resume-heading">Resume for this job</h2>

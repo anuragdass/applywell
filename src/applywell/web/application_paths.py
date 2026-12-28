@@ -9,6 +9,7 @@ LIVE_PATH: Final = f"{APPLICATION_PATH}/live"
 RESUME_CHOICE_PATH: Final = f"{APPLICATION_PATH}/resume"
 RESUME_FILE_PATH: Final = f"{APPLICATION_PATH}/resume.pdf"
 INTERVIEW_PATH: Final = f"{APPLICATION_PATH}/interview"
+EMAIL_PATH: Final = f"{APPLICATION_PATH}/email"
 
 
 def application_path(application: WantedApplication) -> str:

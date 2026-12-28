@@ -27,6 +27,7 @@ from applywell.services.passwords import (
 )
 from applywell.services.rate_limit import AttemptLimitsUnavailableError, TooManyAttemptsError
 from applywell.services.time_in_words import wait_in_words
+from applywell.services.waiting_alerts import EMAILS_PATH
 from applywell.web.access_forms import NOT_AN_ADDRESS, Notice
 from applywell.web.context import AppContext
 from applywell.web.dependencies import Context, CurrentSession
@@ -37,9 +38,11 @@ from applywell.web.settings_page import MAILBOX_PATH, Done, path_after
 from applywell.web.templating import templates
 
 DISCONNECT_PATH: Final = f"{MAILBOX_PATH}/disconnect"
+SENDING_PATH: Final = f"{MAILBOX_PATH}/sending"
 APP_PASSWORDS_URL: Final = "https://myaccount.google.com/apppasswords"
 MISSING_OWN_PASSWORD: Final = f"Enter the password of your {PRODUCT_NAME} account."
 WRONG_OWN_PASSWORD: Final = f"That is not the password of your {PRODUCT_NAME} account."
+NOT_UNDERSTOOD: Final = "Tick this box if emails may be sent without you reading them first."
 NOT_CONNECTED: Final = Notice(
     "Your mailbox was not connected. Try again in a moment.",
     tone="danger",
@@ -50,6 +53,15 @@ NOT_REACHED: Final = Notice(
     tone="danger",
     title="Your mailbox was not connected",
 )
+_DONE: Final[Mapping[str, Notice]] = {
+    "automatic": Notice(
+        "New emails to recruiters are now sent without asking you. Those that already wait for "
+        "you still wait."
+    ),
+    "asking": Notice(
+        "You are asked before an email is sent. Those that were not sent yet wait for you."
+    ),
+}
 _SERVER_PROBLEMS: Final[Mapping[SignInProblem, str]] = {
     "unknown_server": "There is no server with this name. Check the spelling.",
     "private_server": "This server is inside a private network, so it cannot be used here.",
@@ -75,6 +87,11 @@ class MailboxForm(BaseModel):
     host: str = Field(default="", repr=False)
     port: Literal["465", "587"] = "465"
     current_password: SecretStr = SecretStr("")
+
+
+class SendingForm(BaseModel):
+    automatic: bool
+    understood: bool = False
 
 
 @dataclass(frozen=True)
@@ -117,6 +134,9 @@ async def mailbox_page(
             "app_passwords_url": APP_PASSWORDS_URL,
             "action": MAILBOX_PATH,
             "disconnect_path": DISCONNECT_PATH,
+            "sending_path": SENDING_PATH,
+            "emails_path": EMAILS_PATH,
+            "emails_per_day": context.settings.recruiter_emails_per_day,
         },
         status_code=refusal.status_code,
     )
@@ -196,8 +216,11 @@ async def _connect(context: AppContext, user: LiveSession, form: MailboxForm) ->
 
 
 @router.get(MAILBOX_PATH)
-async def show_mailbox(request: Request, context: Context, user: CurrentSession) -> Response:
-    return await mailbox_page(request, context, user)
+async def show_mailbox(
+    request: Request, context: Context, user: CurrentSession, done: str = ""
+) -> Response:
+    said = Refusal({}, _DONE.get(done), 200)
+    return await mailbox_page(request, context, user, refusal=said)
 
 
 @router.post(MAILBOX_PATH)
@@ -222,3 +245,19 @@ async def connect_mailbox(
 async def disconnect_mailbox(context: Context, user: CurrentSession) -> Response:
     await context.mailboxes.disconnect(user.account.id)
     return RedirectResponse(path_after(Done.NO_MAILBOX), status_code=303)
+
+
+@router.post(SENDING_PATH)
+async def choose_sending(
+    request: Request,
+    context: Context,
+    user: CurrentSession,
+    form: Annotated[SendingForm, Form()],
+) -> Response:
+    """Whether emails wait for the person before they are sent."""
+    if form.automatic and not form.understood:
+        refusal = Refusal({"understood": (NOT_UNDERSTOOD,)})
+        return await mailbox_page(request, context, user, refusal=refusal)
+    done = await context.mailboxes.send_automatically(user.account.id, turned_on=form.automatic)
+    said = f"?done={'automatic' if form.automatic else 'asking'}" if done else ""
+    return RedirectResponse(f"{MAILBOX_PATH}{said}", status_code=303)
