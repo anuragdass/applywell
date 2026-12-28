@@ -158,14 +158,30 @@ async def read_best_jobs(
     """The first postings of the view "matching"; none for a person nothing is known of."""
     async with database.consistent_reads() as session:
         person = await _read_person(session, account_id, today)
-        if not person.can_be_matched:
-            return ()
-        rule = await _fit_rule_of(session, person)
-        job_filter = await job_filter_for(session, person.markets, person.preferences, fit=rule)
-        listing = await open_jobs.read_listing(
-            session, account_id, job_filter, after=None, limit=limit
-        )
-    return tuple(item.job.id for item in listing.jobs)
+        best = await _best_jobs(session, account_id, person, limit)
+    return tuple(job.id for job in best)
+
+
+async def read_best_fits(
+    account_id: UUID, *, today: date, limit: int, database: Database
+) -> tuple[ShownJob, ...]:
+    """The same jobs, each with what speaks for and against it."""
+    async with database.consistent_reads() as session:
+        person = await _read_person(session, account_id, today)
+        best = await _best_jobs(session, account_id, person, limit)
+        fits = await _read_fits(session, account_id, person, [job.id for job in best])
+    return tuple(ShownJob(job=job, fit=fits[job.id]) for job in best)
+
+
+async def _best_jobs(
+    session: AsyncSession, account_id: UUID, person: _Person, limit: int
+) -> tuple[JobSummary, ...]:
+    if not person.can_be_matched:
+        return ()
+    rule = await _fit_rule_of(session, person)
+    job_filter = await job_filter_for(session, person.markets, person.preferences, fit=rule)
+    listing = await open_jobs.read_listing(session, account_id, job_filter, after=None, limit=limit)
+    return tuple(item.job for item in listing.jobs)
 
 
 async def _fit_rule_of(session: AsyncSession, person: _Person) -> FitRule:
