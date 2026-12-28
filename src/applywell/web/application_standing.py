@@ -23,6 +23,10 @@ class Surroundings:
     per_day: int
 
 
+BY_HAND_ONLY: Final = (
+    "This employer wants you to have an account with it before it shows the form, so only you can "
+    "apply. Open the job, apply there, and come back to say so."
+)
 GROUPS: Final[Mapping[Standing, GroupWords]] = {
     Standing.NEEDS_YOU: GroupWords(
         "Needs your answers",

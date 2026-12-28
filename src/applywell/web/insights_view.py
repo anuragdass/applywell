@@ -20,6 +20,7 @@ _PLATFORMS: Final[Mapping[Platform, str]] = {
     "greenhouse": "Greenhouse",
     "ashby": "Ashby",
     "lever": "Lever",
+    "workday": "Workday",
 }
 _APPLIED_BY: Final[Mapping[AppliedBy, str]] = {
     "approved": "You approved it",

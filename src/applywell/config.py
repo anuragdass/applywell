@@ -188,6 +188,9 @@ class Settings(BaseSettings):
     feed_timeout_seconds: float = Field(default=20, ge=0.1, le=300)
     feed_max_response_bytes: int = Field(default=25_000_000, ge=1, le=200_000_000)
     feed_max_postings: int = Field(default=20_000, ge=1, le=100_000)
+    workday_jobs_per_company: int = Field(default=600, ge=20, le=2_000)
+    workday_details_seconds: float = Field(default=60, ge=0, le=3600)
+    workday_pause_seconds: float = Field(default=0.5, ge=0, le=60)
     board_sweep_interval_seconds: float = Field(default=60, ge=1, le=3600)
     board_sweep_limit: int = Field(default=20, ge=1, le=1000)
     board_refresh_interval_seconds: int = Field(default=14_400, ge=1, le=604_800)
@@ -557,6 +560,17 @@ class Settings(BaseSettings):
             )
         if self.feed_timeout_seconds >= self.slow_task_deadline_seconds:
             raise ValueError("FEED_TIMEOUT_SECONDS must be below SLOW_TASK_DEADLINE_SECONDS")
+        return self
+
+    @model_validator(mode="after")
+    def require_time_for_a_workday_site(self) -> Self:
+        # A job that is asked for just before the time is up may still take the whole timeout.
+        longest_details = self.workday_details_seconds + self.feed_timeout_seconds
+        if longest_details >= self.slow_task_deadline_seconds:
+            raise ValueError(
+                "SLOW_TASK_DEADLINE_SECONDS must exceed WORKDAY_DETAILS_SECONDS plus "
+                "FEED_TIMEOUT_SECONDS"
+            )
         return self
 
     @model_validator(mode="after")

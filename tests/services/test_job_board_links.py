@@ -15,6 +15,7 @@ GREENHOUSE = JobBoardAddress(platform="greenhouse", name="example-orchard")
 ASHBY = JobBoardAddress(platform="ashby", name="example-orchard")
 LEVER = JobBoardAddress(platform="lever", name="Example-Orchard", region="global")
 LEVER_EU = JobBoardAddress(platform="lever", name="Example-Orchard", region="eu")
+WORKDAY = JobBoardAddress(platform="workday", name="orchard/Orchard_Careers", region="wd12")
 
 
 @pytest.mark.parametrize(
@@ -46,6 +47,9 @@ LEVER_EU = JobBoardAddress(platform="lever", name="Example-Orchard", region="eu"
         ("HTTPS://Jobs.EU.Lever.CO/Example-Orchard", LEVER_EU),
         ("jobs.lever.co:443/Example-Orchard", LEVER),
         ("jobs.lever.co/Example%2DOrchard", LEVER),
+        ("https://orchard.wd12.myworkdayjobs.com/Orchard_Careers", WORKDAY),
+        ("https://orchard.wd12.myworkdayjobs.com/en-US/Orchard_Careers?q=garden", WORKDAY),
+        ("https://Orchard.wd12.myworkdayjobs.com/de/Orchard_Careers/job/Pune/A_R1", WORKDAY),
         ("jobs.lever.co/embed", JobBoardAddress(platform="lever", name="embed", region="global")),
     ],
 )
@@ -130,6 +134,8 @@ def test_text_that_is_not_a_link_is_refused(link: str) -> None:
         "jobs.ashbyhq.com/example-orchard/..",
         "https://jobs.lever.co/#example-orchard",
         "jobs.eu.lever.co",
+        "orchard.wd12.myworkdayjobs.com",
+        "orchard.wd12.myworkdayjobs.com/en-US/",
     ],
 )
 def test_a_job_board_link_without_a_company_is_refused(link: str) -> None:
@@ -159,6 +165,9 @@ def test_a_job_board_link_without_a_company_is_refused(link: str) -> None:
         "https://b\u00fccher.example/example-orchard",
         "http://127.0.0.1/example-orchard",
         "http://169.254.169.254/latest",
+        "https://wd12.myworkdayjobs.com/Orchard_Careers",
+        "https://orchard.other.myworkdayjobs.com/Orchard_Careers",
+        "https://orchard.wd12.myworkdayjobs.com.example.com/Orchard_Careers",
     ],
 )
 def test_a_link_to_any_other_site_is_refused(link: str) -> None:

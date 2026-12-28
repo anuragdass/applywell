@@ -53,7 +53,11 @@ def require_lever_site_name(site: str) -> None:
 
 
 def application_address(board: JobBoardAddress, job_id: str) -> str:
-    return f"https://{_PAGES[board.region or 'global']}/{board.name}/{job_id}/apply"
+    return f"https://{_PAGES[region_of(board)]}/{board.name}/{job_id}/apply"
+
+
+def region_of(board: JobBoardAddress) -> LeverRegion:
+    return "eu" if board.region == "eu" else "global"
 
 
 class LeverClient:

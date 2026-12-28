@@ -7,12 +7,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from applywell.clients.ashby import AshbyClient
 from applywell.clients.greenhouse import GreenhouseClient
 from applywell.clients.job_feed import JobFeedError
-from applywell.clients.lever import LeverClient
+from applywell.clients.lever import LeverClient, region_of
+from applywell.clients.workday import WorkdayClient
 from applywell.config import Settings
 from applywell.db.added_companies import tell_who_added
 from applywell.db.connection import Database
 from applywell.db.job_postings import (
     lock_job_board,
+    read_open_postings,
     record_read_failure,
     save_listing,
     start_board_read,
@@ -21,7 +23,7 @@ from applywell.db.job_postings import (
 from applywell.db.skill_matches import mark_postings_changed
 from applywell.schemas.job_boards import (
     BoardRead,
-    JobBoardAddress,
+    JobBoard,
     ReadListing,
     RefreshSummary,
 )
@@ -45,7 +47,7 @@ async def refresh_job_board(
     async with database.unit_of_work() as session:
         read = await start_board_read(session, board_id)
     try:
-        listing = await _list_jobs(read.board, http, settings)
+        listing = await _list_jobs(read.board, database, http, settings)
     except JobFeedError as error:
         async with database.unit_of_work() as session:
             await keep_failure(session, read, error.code)
@@ -53,7 +55,8 @@ async def refresh_job_board(
     listing_with_readings = await read_listing_details(listing)
     sketches = await sketch_listing(listing_with_readings)
     async with database.unit_of_work() as session:
-        return await _save(session, read, listing_with_readings, sketches, settings)
+        summary = await _save(session, read, listing_with_readings, sketches, settings)
+    return summary.model_copy(update={"unfinished": listing.unfinished})
 
 
 async def _save(
@@ -79,9 +82,16 @@ async def keep_failure(session: AsyncSession, read: BoardRead, failure: FeedFail
 
 
 async def _list_jobs(
-    board: JobBoardAddress, http: httpx2.AsyncClient, settings: Settings
+    board: JobBoard, database: Database, http: httpx2.AsyncClient, settings: Settings
 ) -> BoardListing:
-    if board.region is not None:
-        return await LeverClient(http, settings).list_jobs(board.name, region=board.region)
-    client = GreenhouseClient if board.platform == "greenhouse" else AshbyClient
-    return await client(http, settings).list_jobs(board.name)
+    match board.platform:
+        case "greenhouse":
+            return await GreenhouseClient(http, settings).list_jobs(board.name)
+        case "ashby":
+            return await AshbyClient(http, settings).list_jobs(board.name)
+        case "lever":
+            return await LeverClient(http, settings).list_jobs(board.name, region=region_of(board))
+        case "workday":
+            async with database.unit_of_work() as session:
+                known = await read_open_postings(session, board)
+            return await WorkdayClient(http, settings).list_jobs(board, known)

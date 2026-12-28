@@ -126,6 +126,14 @@ def test_a_job_that_was_applied_to_has_nothing_to_choose() -> None:
     assert {item.tag for item in elements(page)}.isdisjoint({"button", "form"})
 
 
+def test_a_job_only_the_person_can_apply_for_promises_nothing_else() -> None:
+    page = words(card(changed(state="undecided", by_hand_only=True)))
+
+    assert "You apply for this one yourself" in page
+    assert "I want this job" in page
+    assert "Apply for me" not in page
+
+
 def test_the_place_is_told_in_as_few_words_as_possible() -> None:
     assert "Remote Berlin Published" in words(card(BOTH))
     assert "Berlin or Pune Published" in words(card(changed(places=("Berlin", "Pune"))))

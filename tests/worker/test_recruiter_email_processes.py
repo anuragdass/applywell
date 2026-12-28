@@ -44,6 +44,7 @@ def environment(tmp_path: Path) -> dict[str, str]:
     return ENVIRONMENT | {
         "ENCRYPTION_KEYS": KEY.get_secret_value(),
         "RECRUITER_EMAIL_TIMEOUT_SECONDS": "1",
+        "WORKDAY_DETAILS_SECONDS": "0",
         "SLOW_TASK_DEADLINE_SECONDS": "40",
         "SLOW_TASK_SOFT_TIME_LIMIT_SECONDS": "41",
         "SLOW_TASK_TIME_LIMIT_SECONDS": "42",

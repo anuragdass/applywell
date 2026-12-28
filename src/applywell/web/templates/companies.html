@@ -20,7 +20,7 @@
   {% if errors %}{{ forms.error_summary(errors, "Add company", "Nothing has been added.") }}{% endif %}
   {% if said %}{{ ui.notice(said, announce=true) }}{% endif %}
   {% call forms.form("company-form", action, session_csrf_token, class="panel form", attributes={"novalidate": ""}) %}
-    {{ forms.text_field("link", "Link to its list of jobs", value=form.link, errors=errors.get("link", ()), hint="Open the jobs page of the company and copy its address. It has to be on greenhouse.io, ashbyhq.com or lever.co.", autocomplete="off") }}
+    {{ forms.text_field("link", "Link to its list of jobs", value=form.link, errors=errors.get("link", ()), hint="Open the jobs page of the company and copy its address. It has to be on greenhouse.io, ashbyhq.com, lever.co or myworkdayjobs.com.", autocomplete="off") }}
     {{ forms.name_field("company", "Name of the company", value=form.company, errors=errors.get("company", ()), autocomplete="off") }}
     {% call ui.button_row() %}{{ ui.button("Add company", busy_label="Adding") }}{% endcall %}
   {% endcall %}

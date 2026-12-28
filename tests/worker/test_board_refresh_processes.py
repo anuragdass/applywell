@@ -34,6 +34,7 @@ from tests.worker.test_worker_processes import (
 SLOW_NODE = "slow@probe"
 SHORT_LIMITS = {
     "FEED_TIMEOUT_SECONDS": "3",
+    "WORKDAY_DETAILS_SECONDS": "0",
     "SLOW_TASK_DEADLINE_SECONDS": "4",
     "SLOW_TASK_SOFT_TIME_LIMIT_SECONDS": "5",
     "SLOW_TASK_TIME_LIMIT_SECONDS": "20",
@@ -41,6 +42,7 @@ SHORT_LIMITS = {
 }
 PATIENT_LIMITS = {
     "FEED_TIMEOUT_SECONDS": "15",
+    "WORKDAY_DETAILS_SECONDS": "0",
     "SLOW_TASK_DEADLINE_SECONDS": "16",
     "SLOW_TASK_SOFT_TIME_LIMIT_SECONDS": "17",
     "SLOW_TASK_TIME_LIMIT_SECONDS": "18",
@@ -49,6 +51,7 @@ PATIENT_LIMITS = {
 # A killed read is made again only once its lease has ended, so these keep the lease short.
 KILLED_READ_LIMITS = {
     "FEED_TIMEOUT_SECONDS": "6",
+    "WORKDAY_DETAILS_SECONDS": "0",
     "SLOW_TASK_DEADLINE_SECONDS": "7",
     "SLOW_TASK_SOFT_TIME_LIMIT_SECONDS": "8",
     "SLOW_TASK_TIME_LIMIT_SECONDS": "9",

@@ -11,6 +11,7 @@ from sqlalchemy import delete, func, select, update
 from applywell.clients.job_feed import (
     BoardNameInvalidError,
     BoardNotFoundError,
+    BoardRefusedError,
     BoardUnavailableError,
     FeedResponseInvalidError,
     JobFeedError,
@@ -25,6 +26,8 @@ from applywell.services.board_refresh import (
     give_up_if_interrupted,
     refresh_claimed_board,
 )
+from tests.clients.workday_site import CHALLENGE, WorkdaySite
+from tests.clients.workday_site import ORCHARD as WORKDAY_ORCHARD
 from tests.conftest import database_time
 from tests.job_feeds import greenhouse_job
 from tests.services.test_job_boards import (
@@ -173,6 +176,39 @@ async def test_a_failed_read_is_scheduled_by_its_kind(
             await refresh(database, settings, taken, handler)
 
     await require_next_read_in(database, board_id, wait, fail)
+
+
+async def test_a_board_that_was_not_read_to_its_end_goes_on_soon(
+    database: Database, settings: Settings
+) -> None:
+    board_id = await add(database, WORKDAY_ORCHARD)
+    taken = await claimed(database, board_id)
+    site = WorkdaySite(instead={"R1": httpx2.Response(503)})
+    site.add("R2", "R1")
+
+    await require_next_read_in(
+        database,
+        board_id,
+        settings.board_retry_interval_seconds,
+        lambda: refresh(database, settings, taken, site),
+    )
+
+    assert await open_ids(database) == {"R2"}
+
+
+async def test_a_security_check_is_not_asked_again_before_the_usual_time(
+    database: Database, settings: Settings
+) -> None:
+    board_id = await add(database, WORKDAY_ORCHARD)
+    taken = await claimed(database, board_id)
+
+    async def fail() -> None:
+        with pytest.raises(BoardRefusedError):
+            await refresh(database, settings, taken, WorkdaySite(instead={"list": CHALLENGE}))
+
+    await require_next_read_in(database, board_id, settings.board_refresh_interval_seconds, fail)
+
+    assert (await stored_board(database, board_id)).last_failure == "board_refused"
 
 
 async def test_a_board_name_that_cannot_exist_waits_the_refresh_interval(

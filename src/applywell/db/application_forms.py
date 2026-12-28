@@ -18,7 +18,7 @@ from applywell.schemas.application_forms import (
     FormClaim,
 )
 from applywell.schemas.job_boards import JobBoardAddress
-from applywell.schemas.jobs import FeedFailure
+from applywell.schemas.jobs import APPLIED_BY_HAND, FeedFailure
 
 _FORM = ApplicationFormRecord
 
@@ -27,10 +27,12 @@ async def postings_with_a_form_to_read(session: AsyncSession, limit: int) -> Seq
     """Those someone wants to apply to."""
     due = await session.scalars(
         select(JobPostingRecord.id)
+        .join(JobBoardRecord, JobBoardRecord.id == JobPostingRecord.board_id)
         .join(JobDecisionRecord, JobDecisionRecord.posting_id == JobPostingRecord.id)
         .outerjoin(_FORM, _FORM.posting_id == JobPostingRecord.id)
         .where(
             wants_to_apply(),
+            JobBoardRecord.platform.not_in(APPLIED_BY_HAND),
             or_(_FORM.posting_id.is_(None), _FORM.next_reading_at <= func.now()),
         )
         .group_by(JobPostingRecord.id)

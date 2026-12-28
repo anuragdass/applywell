@@ -51,7 +51,7 @@ def years(comparison: YearsComparison) -> YearsAsked:
     )
 
 
-def shown(fit: JobFit, *, place_unclear: bool = False) -> ShownJob:
+def shown(fit: JobFit, *, place_unclear: bool = False, by_hand_only: bool = False) -> ShownJob:
     return ShownJob(
         job=JobSummary(
             id=uuid4(),
@@ -62,6 +62,7 @@ def shown(fit: JobFit, *, place_unclear: bool = False) -> ShownJob:
             workplace=None,
             published_at=None,
             url="https://jobs.example.com/1",
+            by_hand_only=by_hand_only,
         ),
         fit=fit,
     )
@@ -74,6 +75,7 @@ def test_a_job_that_nothing_speaks_against_suits() -> None:
     assert suits_for_certain(shown(FITS), may_miss=0)
     assert suits_for_certain(shown(FITS.model_copy(update={"years": None})), may_miss=0)
     assert not suits_for_certain(shown(FITS, place_unclear=True), may_miss=2)
+    assert not suits_for_certain(shown(FITS, by_hand_only=True), may_miss=2)
 
 
 @pytest.mark.parametrize(

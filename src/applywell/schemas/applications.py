@@ -73,6 +73,8 @@ class WantedApplication(FormModel):
     places: tuple[str, ...]
     url: str
     still_open: bool
+    by_hand_only: bool = False
+    """Whether the employer lets nobody but the person fill in its form."""
     state: ApplicationState | None
     """None until its form is read."""
     open_questions: int = Field(ge=0)

@@ -35,6 +35,8 @@ from applywell.services.job_boards import (
 )
 from applywell.services.job_places import read_job_places
 from applywell.services.starter_companies import starter_companies
+from tests.clients.workday_site import ORCHARD as WORKDAY_ORCHARD
+from tests.clients.workday_site import WorkdaySite
 from tests.conftest import eventually
 from tests.job_boards import add_job_board
 from tests.job_feeds import greenhouse_job
@@ -889,3 +891,43 @@ async def test_a_reader_that_breaks_fails_the_refresh_and_stores_nothing(
     assert raised.value is broken
     assert column_values(await stored_board(database, board_id)) == column_values(board)
     assert await stored_rows(database) == postings
+
+
+async def test_a_workday_site_opens_only_the_jobs_it_does_not_know(
+    database: Database, settings: Settings
+) -> None:
+    board_id = await add(database, WORKDAY_ORCHARD)
+    site = WorkdaySite()
+    site.add("R2", "R1")
+    first = await refresh(database, settings, board_id, site)
+    before = await stored_postings(database)
+    site.add("R3")
+    del site.jobs["R1"]
+    site.opened.clear()
+
+    second = await refresh(database, settings, board_id, site)
+
+    after = await stored_postings(database)
+    assert (first, second) == (
+        RefreshSummary(new=2, rejected=0),
+        RefreshSummary(new=1, closed=1, rejected=0),
+    )
+    assert sorted(site.opened) == ["R1", "R3"]
+    assert await open_ids(database) == {"R2", "R3"}
+    assert stored_fields(after["R2"]) == stored_fields(before["R2"])
+
+
+async def test_a_workday_site_that_was_not_read_to_its_end_says_so(
+    database: Database, settings: Settings
+) -> None:
+    board_id = await add(database, WORKDAY_ORCHARD)
+    site = WorkdaySite(instead={"R1": httpx2.Response(503)})
+    site.add("R2", "R1")
+
+    cut_short = await refresh(database, settings, board_id, site)
+    site.instead.clear()
+    complete = await refresh(database, settings, board_id, site)
+
+    assert (cut_short.new, cut_short.unfinished) == (1, True)
+    assert (complete.new, complete.unfinished) == (1, False)
+    assert await open_ids(database) == {"R1", "R2"}

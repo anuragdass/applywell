@@ -54,6 +54,7 @@ class JobCard(BaseModel):
     reasons_for: tuple[Reason, ...]
     reasons_against: tuple[Reason, ...]
     state: JobState
+    by_hand_only: bool = False
     decision_path: AppPath
 
     @property

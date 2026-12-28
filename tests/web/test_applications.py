@@ -2,11 +2,11 @@ from uuid import UUID, uuid4
 
 import httpx2
 import pytest
-from sqlalchemy import func, update
+from sqlalchemy import func, select, update
 
 from applywell.config import Settings
 from applywell.db.connection import Database
-from applywell.db.models import JobPostingRecord
+from applywell.db.models import JobBoardRecord, JobPostingRecord
 from applywell.schemas.application_answers import Answered, ChoiceAnswer, LeftEmpty, TextAnswer
 from applywell.schemas.application_forms import AnswerField, Choice, Question
 from applywell.schemas.applications import WantedJob
@@ -79,6 +79,20 @@ async def close(database: Database, job: WantedJob) -> None:
             update(JobPostingRecord)
             .where(JobPostingRecord.id == job.posting_id)
             .values(closed_at=func.now())
+        )
+
+
+async def move_to_workday(database: Database, job: WantedJob) -> None:
+    board_id = (
+        select(JobPostingRecord.board_id)
+        .where(JobPostingRecord.id == job.posting_id)
+        .scalar_subquery()
+    )
+    async with database.unit_of_work() as session:
+        await session.execute(
+            update(JobBoardRecord)
+            .where(JobBoardRecord.id == board_id)
+            .values(platform="workday", name="orchard/Careers", region="wd5")
         )
 
 

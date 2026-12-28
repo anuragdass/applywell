@@ -106,6 +106,8 @@ class JobSummary(BaseModel):
     workplace: Workplace | None
     published_at: AwareDatetime | None
     url: HttpsUrl
+    by_hand_only: bool = False
+    """Whether the person has to apply on the employer's own page."""
 
 
 class JobCopy(BaseModel):
