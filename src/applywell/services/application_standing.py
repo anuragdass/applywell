@@ -4,7 +4,6 @@ from collections.abc import Mapping
 from enum import StrEnum
 from typing import Final
 
-from applywell.schemas.application_forms import PLATFORMS_TO_APPLY_ON
 from applywell.schemas.applications import ApplicationState, WantedApplication
 from applywell.schemas.submission_states import BEGUN_STATES, SubmissionState
 
@@ -41,8 +40,7 @@ def standing_of(application: WantedApplication) -> Standing:
     if not application.still_open:
         return Standing.CLOSED
     if application.state is None:
-        readable = application.platform in PLATFORMS_TO_APPLY_ON
-        return Standing.PREPARING if readable else Standing.STUCK
+        return Standing.PREPARING
     if application.state == "ready":
         return _standing_of_ready(application.submission)
     return _NOT_READY[application.state]

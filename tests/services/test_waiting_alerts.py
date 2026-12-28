@@ -362,7 +362,6 @@ BASE = WantedApplication(
     company="Example Orchard",
     places=(),
     url="https://example.com/job",
-    platform="greenhouse",
     still_open=True,
     state="ready",
     open_questions=0,

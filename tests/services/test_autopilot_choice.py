@@ -127,10 +127,10 @@ def test_what_is_only_nice_to_have_does_not_count_against_the_person(standing: S
 
 
 def test_the_best_are_taken_as_far_as_the_day_and_each_company_allow() -> None:
-    first, second, third, unreadable, fourth, fifth = (uuid4() for _ in range(6))
+    first, second, third, gone, fourth, fifth = (uuid4() for _ in range(6))
     orchard, farm = JobOffer(company="orchard", room=2), JobOffer(company="farm", room=5)
     offers = {first: orchard, second: orchard, third: orchard, fourth: farm, fifth: farm}
-    ranked = [first, second, third, unreadable, fourth, fifth]
+    ranked = [first, second, third, gone, fourth, fifth]
 
     assert within_limits(ranked, offers, 3) == (first, second, fourth)
     assert within_limits(ranked, offers, 10) == (first, second, fourth, fifth)

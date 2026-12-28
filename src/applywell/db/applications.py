@@ -223,7 +223,6 @@ async def list_wanted(
             func.coalesce(JobBoardRecord.company, JobPostingRecord.company).label("company"),
             JobPostingRecord.locations.label("places"),
             JobPostingRecord.url,
-            JobBoardRecord.platform,
             decision_counts().label("still_open"),
             _APPLICATION.state,
             open_questions.label("open_questions"),

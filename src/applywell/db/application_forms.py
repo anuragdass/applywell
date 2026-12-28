@@ -14,7 +14,6 @@ from applywell.db.models import (
     JobPostingRecord,
 )
 from applywell.schemas.application_forms import (
-    PLATFORMS_TO_APPLY_ON,
     ApplicationForm,
     FormClaim,
 )
@@ -25,14 +24,12 @@ _FORM = ApplicationFormRecord
 
 
 async def postings_with_a_form_to_read(session: AsyncSession, limit: int) -> Sequence[UUID]:
-    """Those someone wants to apply to, whose form can be read."""
+    """Those someone wants to apply to."""
     due = await session.scalars(
         select(JobPostingRecord.id)
-        .join(JobBoardRecord, JobBoardRecord.id == JobPostingRecord.board_id)
         .join(JobDecisionRecord, JobDecisionRecord.posting_id == JobPostingRecord.id)
         .outerjoin(_FORM, _FORM.posting_id == JobPostingRecord.id)
         .where(
-            JobBoardRecord.platform.in_(PLATFORMS_TO_APPLY_ON),
             wants_to_apply(),
             or_(_FORM.posting_id.is_(None), _FORM.next_reading_at <= func.now()),
         )

@@ -24,13 +24,12 @@ from applywell.db.job_decisions import choose_for_the_person
 from applywell.db.models import (
     ApplicationRecord,
     AutopilotRecord,
-    JobBoardRecord,
     JobDecisionRecord,
     JobPostingRecord,
     SubmissionRecord,
 )
 from applywell.schemas.applications import WantedJob
-from applywell.schemas.autopilot import Autopilot, AutopilotRules, JobOffer
+from applywell.schemas.autopilot import Autopilot, AutopilotRules
 from applywell.schemas.profile import FullName
 from applywell.services.applications import record_applied_by_hand, withdraw_approval
 from applywell.services.job_decisions import decide_on_job
@@ -498,24 +497,6 @@ async def test_an_offer_counts_what_the_company_has_got_and_will_get(
     done = await left()
 
     assert (none_yet, chosen, done) == ([2, 2], [1, 2], [1, 2])
-
-
-async def test_only_a_form_that_can_be_read_is_offered(
-    database: Database, account_id: UUID, board_id: UUID
-) -> None:
-    readable = await add_job(database, board_id, "Gardener")
-    async with database.unit_of_work() as session:
-        offers = await read_offers(session, account_id, [readable], COMPANY_LIMIT)
-        assert offers == {readable: JobOffer(company=offers[readable].company, room=2)}
-
-    await make_unreadable(database)
-    async with database.unit_of_work() as session:
-        assert await read_offers(session, account_id, [readable], COMPANY_LIMIT) == {}
-
-
-async def make_unreadable(database: Database) -> None:
-    async with database.unit_of_work() as session:
-        await session.execute(update(JobBoardRecord).values(platform="ashby"))
 
 
 async def test_accounts_that_have_it_on_and_are_not_paused_are_found(

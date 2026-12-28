@@ -1,4 +1,4 @@
-from typing import Annotated, Final, Literal, Self
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, model_validator
@@ -37,9 +37,6 @@ type SectionKind = Literal[
     "demographic",
     "consent",
 ]
-
-PLATFORMS_TO_APPLY_ON: Final[tuple[Platform, ...]] = ("greenhouse", "lever")
-"""Those whose forms can be read and filled in."""
 
 
 def _storable(text: str) -> str:

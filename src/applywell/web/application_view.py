@@ -259,11 +259,6 @@ def _career_words(value: Job | Education | Skill | Certification | Language | Ac
 
 
 def _lead(view: ApplicationView, standing: Standing, open_questions: int) -> str:
-    if standing is Standing.STUCK and view.wanted.state is None:
-        return (
-            f"{PRODUCT_NAME} cannot read the forms of this site yet. "
-            "You can apply on the job's own page."
-        )
     if standing is Standing.STUCK:
         named = [clean_text(label) for label in (*view.unreadable, *_impossible(view)) if label]
         which = f"the question “{named[0]}”" if named else "one of its questions"
