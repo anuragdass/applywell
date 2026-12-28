@@ -8,7 +8,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.db.accounts import lock_account, require_account
-from applywell.db.clock import from_now
+from applywell.db.clock import from_now, lease_until
 from applywell.db.events import publish_event
 from applywell.db.models import ResumeRecord
 from applywell.db.profile_facts import discard_unconfirmed_resume_facts, replace_resume_facts
@@ -214,8 +214,7 @@ async def claim_resume_reading(
     )
     if account_id is None or not await lock_account(session, account_id):
         return None
-    # now() and not clock_timestamp(): both columns have to get the very same time.
-    lease_end = func.now(type_=DateTime(timezone=True)) + timedelta(seconds=lease_seconds)
+    lease_end = lease_until(lease_seconds)
     result = await session.execute(
         update(ResumeRecord)
         .where(

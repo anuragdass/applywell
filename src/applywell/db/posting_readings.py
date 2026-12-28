@@ -2,11 +2,11 @@ from collections.abc import Sequence
 from datetime import timedelta
 from uuid import UUID
 
-from sqlalchemy import DateTime, Uuid, any_, exists, func, literal, or_, select, update
+from sqlalchemy import Uuid, any_, exists, func, literal, or_, select, update
 from sqlalchemy.dialects.postgresql import ARRAY, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from applywell.db.clock import from_now
+from applywell.db.clock import from_now, lease_until
 from applywell.db.models import JobPostingRecord, PostingReadingRecord
 from applywell.schemas.requirements import (
     PostingClaim,
@@ -81,8 +81,7 @@ async def claim_posting_reading(
     posting = found.one_or_none()
     if posting is None or await is_waiting_for_ai(session):
         return None
-    # now() and not clock_timestamp(): both columns have to get the very same time.
-    lease_end = func.now(type_=DateTime(timezone=True)) + timedelta(seconds=lease_seconds)
+    lease_end = lease_until(lease_seconds)
     claimed = {
         "started_at": func.now(),
         "next_reading_at": lease_end,

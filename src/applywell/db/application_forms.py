@@ -5,7 +5,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from applywell.db.clock import from_now
+from applywell.db.clock import from_now, lease_until
 from applywell.db.job_decisions import wants_to_apply
 from applywell.db.models import (
     ApplicationFormRecord,
@@ -41,7 +41,7 @@ async def postings_with_a_form_to_read(session: AsyncSession, limit: int) -> Seq
 async def claim_form_reading(
     session: AsyncSession, posting_id: UUID, lease_seconds: float
 ) -> FormClaim | None:
-    lease_end = from_now(lease_seconds)
+    lease_end = lease_until(lease_seconds)
     claimed = await session.execute(
         insert(_FORM)
         .values(posting_id=posting_id, next_reading_at=lease_end, unfinished_claims=1)
