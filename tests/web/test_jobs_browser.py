@@ -389,6 +389,12 @@ async def make_the_choice_fail(
         monkeypatch.setattr(jobs, "decide_on_job", break_down)
 
 
+# On a phone the menu covers the end of the window.
+SPACE_BELOW = """item => {
+  const menu = document.querySelector(".nav").getBoundingClientRect();
+  const end = menu.left > 0 || menu.top < innerHeight / 2 ? innerHeight : menu.top;
+  return end - item.getBoundingClientRect().bottom;
+}"""
 SCREENS = ((320, 640), (390, 800), (1440, 800))
 
 
@@ -410,7 +416,7 @@ async def test_a_failed_choice_is_told_where_it_was_pressed(
     words = FAILURES[failure]
     await make_the_choice_fail(failure, card, database, monkeypatch)
     await skip.evaluate("item => item.scrollIntoView({ block: 'end' })")
-    assert await skip.evaluate("item => innerHeight - item.getBoundingClientRect().bottom") < 1
+    assert await skip.evaluate(SPACE_BELOW) < 12
 
     await skip.click()
 
@@ -419,6 +425,8 @@ async def test_a_failed_choice_is_told_where_it_was_pressed(
     # Scrolling stops on a fraction of a pixel.
     await expect(message).to_be_in_viewport(ratio=0.99)
     await expect(skip).to_be_in_viewport(ratio=0.99)
+    assert await skip.evaluate(SPACE_BELOW) > -1
+    assert await message.evaluate(SPACE_BELOW) > -1
     await expect(page.get_by_text(words)).to_have_count(1)
     await expect(page.locator("#notices")).to_be_empty()
     await expect(skip).to_be_focused()
