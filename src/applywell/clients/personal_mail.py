@@ -1,13 +1,21 @@
-"""Signs in to the mailbox of a person."""
+"""Signs in to the mailbox of a person and sends from it."""
 
 import asyncio
 import ssl
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager, suppress
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from typing import Final, Literal
 
-from aiosmtplib import SMTP, SMTPAuthenticationError, SMTPException
+from aiosmtplib import (
+    SMTP,
+    SMTPAuthenticationError,
+    SMTPException,
+    SMTPNotSupported,
+    SMTPRecipientsRefused,
+    SMTPResponseException,
+)
 
-from applywell.clients.mail import Connection
+from applywell.clients.mail import Connection, compose
 from applywell.clients.public_address import (
     MayReach,
     PrivateServerError,
@@ -16,6 +24,15 @@ from applywell.clients.public_address import (
     is_public,
 )
 from applywell.schemas.connected_mailbox import MailboxSignIn, SignInProblem
+from applywell.schemas.mail import Mailbox, OutgoingMessage
+
+type MailOutcome = Literal[
+    "sent", "not_begun", "later", "address_refused", "refused", "unconfirmed"
+]
+"""Only after `unconfirmed` can the message have arrived without a word of the mail server."""
+
+_REFUSED_FOR_NOW: Final = range(400, 500)
+_REFUSED_FOR_GOOD: Final = range(500, 600)
 
 
 class MailboxSignInError(Exception):
@@ -31,12 +48,47 @@ class PersonalMail:
         self._tls_context = ssl.create_default_context()
 
     async def check_sign_in(self, mailbox: MailboxSignIn) -> None:
+        async with self._open(mailbox):
+            pass
+
+    async def send(
+        self,
+        mailbox: MailboxSignIn,
+        sender_name: str,
+        message: OutgoingMessage,
+        begin: Callable[[], Awaitable[bool]],
+        *,
+        timeout_seconds: float,
+    ) -> MailOutcome:
+        """`begin` is asked once the mail server has let the app in, right before it gets the
+        message. When it says no, nothing is sent."""
+        email = compose(Mailbox(display_name=sender_name, address=mailbox.address), message)
+        async with self._open(mailbox) as smtp:
+            if not await begin():
+                return "not_begun"
+            try:
+                async with asyncio.timeout(timeout_seconds):
+                    await smtp.send_message(
+                        email,
+                        sender=mailbox.address,
+                        recipients=[message.recipient],
+                        timeout=timeout_seconds,
+                    )
+            except (SMTPException, OSError) as error:
+                return _outcome_of(error)
+        return "sent"
+
+    @asynccontextmanager
+    async def _open(self, mailbox: MailboxSignIn) -> AsyncGenerator[SMTP]:
         problem: SignInProblem | None = None
-        try:
-            async with asyncio.timeout(self._timeout_seconds), self._signed_in(mailbox):
-                pass
-        except (SMTPException, OSError, UnknownServerError, PrivateServerError) as error:
-            problem = _problem_of(error)
+        async with AsyncExitStack() as stack:
+            try:
+                async with asyncio.timeout(self._timeout_seconds):
+                    smtp = await stack.enter_async_context(self._signed_in(mailbox))
+            except (SMTPException, OSError, UnknownServerError, PrivateServerError) as error:
+                problem = _problem_of(error)
+            else:
+                yield smtp
         # Raised out here so that the library's error, which can hold the address, is not kept.
         if problem is not None:
             raise MailboxSignInError(problem)
@@ -84,3 +136,16 @@ def _problem_of(error: Exception) -> SignInProblem:
     if any(isinstance(cause, ssl.SSLError) for cause in (error, error.__cause__)):
         return "not_secure"
     return "no_answer"
+
+
+def _outcome_of(error: Exception) -> MailOutcome:
+    match error:
+        case SMTPNotSupported():
+            return "address_refused"
+        case SMTPRecipientsRefused(recipients=refused):
+            return "later" if refused[0].code in _REFUSED_FOR_NOW else "address_refused"
+        case SMTPResponseException(code=code) if code in _REFUSED_FOR_NOW:
+            return "later"
+        case SMTPResponseException(code=code) if code in _REFUSED_FOR_GOOD:
+            return "refused"
+    return "unconfirmed"

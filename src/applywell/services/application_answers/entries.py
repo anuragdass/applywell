@@ -35,15 +35,10 @@ from applywell.schemas.form_entries import (
 )
 from applywell.schemas.profile import ConfirmedFact
 from applywell.schemas.resume_facts import PartialDate
-from applywell.schemas.resumes import ResumeFormat
 from applywell.schemas.stored_resumes import ResumeFile
 from applywell.services.application_answers.degree_names import names_of_degree
 from applywell.services.places import place_spellings
 
-_MEDIA_TYPES: Final[Mapping[ResumeFormat, str]] = {
-    "pdf": "application/pdf",
-    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-}
 # What lists of schools and subjects offer to whoever does not find their own.
 _NOT_LISTED: Final = "Other"
 _BETWEEN_DIGITS: Final = re.compile(r"[\s().-]")
@@ -107,7 +102,7 @@ def _entries(
             yield FileEntry(
                 question_id=question.id,
                 name=resume.file_name,
-                media_type=_MEDIA_TYPES[resume.format],
+                media_type=resume.media_type,
                 content=resume.content,
             )
         case HistoryAnswer(fact_ids=fact_ids):

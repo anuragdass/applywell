@@ -45,6 +45,14 @@ def parse_mailbox(value: str) -> Mailbox:
     return Mailbox(display_name=display_name, address=address)
 
 
+class Attachment(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+    file_name: HeaderText = Field(min_length=1, repr=False)
+    media_type: str = Field(pattern=r"^[a-z]+/[a-z0-9.+-]+$")
+    content: bytes = Field(min_length=1, repr=False)
+
+
 class OutgoingMessage(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
@@ -52,3 +60,4 @@ class OutgoingMessage(BaseModel):
     subject: HeaderText = Field(min_length=1, repr=False)
     text: str = Field(min_length=1, repr=False)
     html: str | None = Field(default=None, min_length=1, repr=False)
+    attachment: Attachment | None = Field(default=None, repr=False)

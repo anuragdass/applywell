@@ -57,6 +57,14 @@ def compose(sender: Mailbox, message: OutgoingMessage) -> EmailMessage:
     email.set_content(message.text)
     if message.html is not None:
         email.add_alternative(message.html, subtype="html")
+    if message.attachment is not None:
+        main_type, _, sub_type = message.attachment.media_type.partition("/")
+        email.add_attachment(
+            message.attachment.content,
+            maintype=main_type,
+            subtype=sub_type,
+            filename=message.attachment.file_name,
+        )
     return email
 
 

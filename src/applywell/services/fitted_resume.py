@@ -38,11 +38,15 @@ def fitted_document(
     return resume_document(email, tailored(facts, tailoring))
 
 
+def resume_file_name(document: ResumeDocument) -> str:
+    return f"{document.name} - Resume.pdf"
+
+
 async def resume_file(document: ResumeDocument) -> ResumeFile:
     """Under a name that an employer can tell from others."""
     file = NewResume(
         format="pdf",
-        file_name=f"{document.name} - Resume.pdf",
+        file_name=resume_file_name(document),
         content=await write_resume_pdf(document),
     )
     return ResumeFile.model_validate(file)
