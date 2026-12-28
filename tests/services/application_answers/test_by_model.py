@@ -9,7 +9,8 @@ from applywell.config import Settings
 from applywell.schemas.application_answers import Answered, ChoiceAnswer, TextAnswer
 from applywell.schemas.application_forms import AnswerKind, Choice, Question
 from applywell.schemas.career import Job
-from applywell.schemas.profile import ConfirmedFact, Residence
+from applywell.schemas.profile import ConfirmedFact, JobPreferences, Residence
+from applywell.schemas.resume_facts import PartialDate
 from applywell.services.application_answers.by_model import answer_by_model
 from tests.services.application_answers.asking import asked, fact
 from tests.services.resume_facts.fake_model import FakeModel, UseModel, reply
@@ -292,6 +293,9 @@ async def test_a_provider_that_fails_is_not_taken_for_an_unknown_answer(
         "0 years",
         "Zero years",
         "Less than 1 year",
+        "I would need training",
+        "Still a beginner",
+        "Planned for next year",
     ],
 )
 @pytest.mark.parametrize(
@@ -300,6 +304,9 @@ async def test_a_provider_that_fails_is_not_taken_for_an_unknown_answer(
         ("Do you live in Dallas?", (WORKED,)),
         ("Do you live in Dallas?", (WORKED, PLANTED)),
         ("Have you used a plough?", (LIVES,)),
+        ("Do you hold a local driving permit?", (LIVES,)),
+        ("Do you live in Dallas and own a car?", (LIVES,)),
+        ("Are you located where a van can be parked?", (LIVES,)),
     ],
 )
 async def test_a_no_never_rests_on_what_does_not_settle_the_question(
@@ -323,7 +330,18 @@ async def test_a_no_can_rest_on_a_fact_that_settles_the_question(
 
 @pytest.mark.parametrize("kind", ["short_text", "long_text"])
 @pytest.mark.parametrize(
-    "no", ["No", "no.", "I have no experience", "I have never done this", "I do not", "none", "0"]
+    "no",
+    [
+        "No",
+        "no.",
+        "I have no experience",
+        "I have never done this",
+        "I do not",
+        "none",
+        "0",
+        "I would need training",
+        "Yes, after some training",
+    ],
 )
 async def test_a_written_no_needs_the_same_proof(
     settings: Settings, use_model: UseModel, no: str, kind: AnswerKind
@@ -343,3 +361,63 @@ async def test_a_no_that_stands_in_the_facts_can_be_repeated(
     questions = (asked("How was the move?"), asked("Any losses?", field="q2"))
 
     assert list(await ask(settings, *questions, facts=(HOME, fact(work)))) == ["question_1"]
+
+
+@pytest.mark.parametrize(
+    "said", ["Yes", "Yes, at Example Farm", "I have planted trees at Example Farm"]
+)
+async def test_a_yes_in_the_words_of_the_facts_passes(
+    settings: Settings, use_model: UseModel, said: str
+) -> None:
+    use_model(drafted(text(said, PLANTED)), reviewed(True))
+
+    assert list(await ask(settings, asked("Have you planted trees?"))) == ["question_1"]
+
+
+async def test_a_description_can_narrow_what_a_fact_settles(
+    settings: Settings, use_model: UseModel
+) -> None:
+    use_model(drafted(choice(2)), reviewed(True))
+    narrowed = choosing("Yes", "No").model_copy(
+        update={"label": "Do you live in Dallas?", "description": "Or have you ever lived there?"}
+    )
+
+    assert await ask(settings, narrowed) == {}
+
+
+WISHES = fact(
+    JobPreferences(roles=("Gardener",), workplaces=frozenset({"remote"}), open_to_relocation=False)
+)
+TEN_YEARS = fact(
+    Job(
+        title="Gardener",
+        start=PartialDate(year=2016, month=1),
+        end=PartialDate(year=2026, month=2),
+    )
+)
+ACCEPTS, MOVES, TOTAL = 4, 5, 6
+
+
+@pytest.mark.parametrize(
+    ("question", "number", "passes"),
+    [
+        ("Are you willing to work on site?", ACCEPTS, True),
+        ("Are you willing to relocate?", MOVES, True),
+        ("Do you have 15 years of work experience?", TOTAL, True),
+        ("Do you have experience with Microsoft Office?", ACCEPTS, False),
+        ("Have you led remote teams?", ACCEPTS, False),
+        ("Have you moved data between databases?", MOVES, False),
+        ("Are you willing to relocate?", ACCEPTS, False),
+        ("Do you have 5 years of experience with Kubernetes?", TOTAL, False),
+        ("How many years of Python experience do you have?", TOTAL, False),
+    ],
+)
+async def test_what_a_person_looks_for_and_worked_settles_only_that(
+    settings: Settings, use_model: UseModel, question: str, number: int, *, passes: bool
+) -> None:
+    use_model(drafted(choice(2, facts=(number,))), reviewed(True))
+    offered = choosing("5 years", "0 years, no").model_copy(update={"label": question})
+
+    found = await ask(settings, offered, facts=(HOME, WISHES, TEN_YEARS))
+
+    assert bool(found) is passes

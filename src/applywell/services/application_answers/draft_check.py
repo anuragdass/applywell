@@ -11,6 +11,7 @@ from applywell.schemas.application_forms import Choice, Question
 from applywell.schemas.form_draft import DraftedAnswer
 from applywell.services.application_answers.form_text import CHOOSING, lists_its_choices
 from applywell.services.application_answers.known_facts import KnownFact
+from applywell.services.application_answers.settled_questions import asks_only_about
 from applywell.services.application_answers.wording import plain_words
 from applywell.services.quoting.word_proof import adds_a_number_or_name
 
@@ -18,7 +19,22 @@ _MOST_CHARACTERS: Final = {"short_text": 200, "long_text": 1500}
 _NO: Final = re.compile(
     r"0|zero|no|non|none|nope|n|na|nil|not|nothing|nobody|never|neither|nor|without|yet|false"
     r"|(?:ai|are|ca|could|did|do|does|had|has|have|is|was|were|wo|would)nt|cannot|less|fewer"
-    r"|lack|lacks|lacking|unable|unfamiliar"
+    r"|lack|lacks|lacking|unable|unfamiliar|need|needs|learn|beginner|novice|barely|hardly"
+    r"|rarely|seldom|unsure"
+)
+_OPENING: Final = re.compile(
+    r"\b(?:what|which|where|when|who|whom|whose|why|how|describe|tell|list|explain"
+    r"|(?P<yes_or_no>(?:do|did|have|are|were|can|could|will|would|is|has) (?:you|your|there)))\b"
+)
+# "I would need training" says no without a word for it. So beside the words of the question and of
+# the facts, an answer to a question for a yes or a no may hold only these.
+_SAYS_YES: Final = frozenset(
+    (
+        *("yes", "i", "im", "ive", "my", "am", "was", "have", "had", "did", "do", "it", "there"),
+        *("a", "an", "the", "and", "of", "to", "in", "on", "at", "for", "from", "with", "as"),
+        *("by", "since", "until", "where", "which", "that", "this", "also", "currently", "now"),
+        *("work", "worked", "working", "used", "experience"),
+    )
 )
 _FIRST_PERSON: Final = frozenset(("i", "im", "ive", "id", "ill"))
 
@@ -68,12 +84,26 @@ def _written(
 
 
 def _says_no_without_proof(answer: ProposedAnswer) -> bool:
-    asked = set(plain_words(f"{answer.question.label} {answer.question.description}").split())
-    if any(fact.settles & asked for fact in answer.facts):
+    if any(
+        fact.settles and asks_only_about(fact.settles, answer.question) for fact in answer.facts
+    ):
         return False
-    stated = {pair for fact in answer.facts for pair in _pairs(fact.whole_text)}
+    stated = " ".join(fact.whole_text for fact in answer.facts)
     denials = {pair for pair in _pairs(answer.words) if _NO.fullmatch(pair[0])}
-    return not denials <= stated
+    if denials - {pair for fact in answer.facts for pair in _pairs(fact.whole_text)}:
+        return True
+    return _asks_for_yes_or_no(answer.question) and not _words(answer.words) <= (
+        _words(stated) | _words(answer.question.label) | _SAYS_YES
+    )
+
+
+def _asks_for_yes_or_no(question: Question) -> bool:
+    opening = _OPENING.search(plain_words(question.label))
+    return opening is not None and opening["yes_or_no"] is not None
+
+
+def _words(text: str) -> frozenset[str]:
+    return frozenset(plain_words(text).split())
 
 
 def _pairs(text: str) -> Iterator[tuple[str, str]]:
