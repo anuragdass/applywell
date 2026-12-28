@@ -35,6 +35,7 @@ CHANGES = {
     "change-work-eligibility": WORK_PATH,
     "change-job-preferences": PREFERENCES_PATH,
     "change-career": "/profile/check",
+    "change-skills": "/profile/skills",
 }
 
 

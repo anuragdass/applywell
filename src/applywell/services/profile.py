@@ -141,7 +141,7 @@ async def add_facts(
         new = [value for key, value in wanted.items() if key not in held]
         stored: tuple[ConfirmedFact, ...] = ()
         if new:
-            _require_room(kind, count, len(new))
+            require_room(kind, count, len(new))
             stored = await profile_facts.add_user_facts(session, account_id, new)
             await publish_event(session, account_id, ProfileChanged())
             held |= {repeat_key(fact.value): fact for fact in stored}
@@ -289,7 +289,7 @@ def _each_once(values: Sequence[CareerValue]) -> dict[Hashable, CareerValue]:
     return once
 
 
-def _require_room(kind: CareerKind, held: int, new: int) -> None:
+def require_room(kind: CareerKind, held: int, new: int) -> None:
     at_most = CAREER_FACTS_MAX[kind]
     if held + new > at_most:
         raise ProfileFullError(kind, at_most, held)

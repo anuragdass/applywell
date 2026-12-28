@@ -1,0 +1,50 @@
+{% extends "app.html" %}
+{% import "macros/skills.html" as skills %}
+{% block title %}Skills worth having{% endblock %}
+{% block heading %}
+<div class="page-heading">
+  <h1>Skills worth having</h1>
+  <p class="page-heading__reason">What the jobs that fit you ask for and your profile does not show. Add what you already have, and choose what you want to learn.</p>
+</div>
+{% endblock %}
+{% block content %}
+{% if said %}{{ ui.notice(said, announce=true) }}{% endif %}
+<section aria-labelledby="open-heading">
+  <h2 class="section-title" id="open-heading">Asked for by several jobs</h2>
+  {% if not page.jobs_read %}
+  <div class="panel">
+    {% call ui.empty_state("inbox", "No job that fits you has been read in full yet", what_comes) %}
+    {{ ui.button("See jobs", href=jobs_path) }}
+    {% endcall %}
+  </div>
+  {% elif page.open %}
+  <p class="job-list__lead">{{ page.basis }}</p>
+  <ul class="facts" role="list">
+    {% for card in page.open %}{{ skills.skill_card(card, plan_path, session_csrf_token) }}{% endfor %}
+  </ul>
+  {% else %}
+  <p class="job-list__lead">{{ page.basis }}</p>
+  <div class="panel">
+    {{ ui.empty_state("check", "Nothing to add right now", "No two of these jobs ask for the same thing that your profile does not show.") }}
+  </div>
+  {% endif %}
+</section>
+{% if page.to_learn %}
+<section aria-labelledby="learn-heading">
+  <h2 class="section-title" id="learn-heading">You want to learn</h2>
+  <p class="job-list__lead">These are never used in an application. Add one to your profile once you have learned it.</p>
+  <ul class="facts" role="list">
+    {% for card in page.to_learn %}{{ skills.skill_card(card, plan_path, session_csrf_token) }}{% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if page.not_wanted %}
+<section aria-labelledby="not-wanted-heading">
+  <h2 class="section-title" id="not-wanted-heading">Not for you</h2>
+  <ul class="facts" role="list">
+    {% for card in page.not_wanted %}{{ skills.skill_card(card, plan_path, session_csrf_token) }}{% endfor %}
+  </ul>
+</section>
+{% endif %}
+<div>{{ ui.button("Back to your profile", variant="secondary", href="/profile") }}</div>
+{% endblock %}

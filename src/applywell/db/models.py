@@ -49,6 +49,7 @@ from applywell.schemas.profile import (
     USER_ONLY_KINDS,
 )
 from applywell.schemas.requirements import POSTING_READING_FAILURES
+from applywell.schemas.skill_demand import PLANNED_NAME_MAX_LENGTH
 from applywell.schemas.stored_resumes import FILE_NAME_MAX_LENGTH, RESUME_FAILURES
 from applywell.schemas.submission_states import SENT_OUT_STATES, SUBMISSION_STATES
 
@@ -613,6 +614,25 @@ class GivenAnswerRecord(Base):
     label: Mapped[str] = mapped_column(Text)
     value: Mapped[dict[str, object]] = mapped_column(JSONB)
     given_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SkillPlanRecord(Base):
+    """What the person said about a skill that jobs ask for and the profile does not show."""
+
+    __tablename__ = "skill_plans"
+    __table_args__ = (
+        CheckConstraint("name <> ''", name="named"),
+        CheckConstraint("kind IN ('skill', 'certificate', 'language')", name="known_kind"),
+        CheckConstraint("plan IN ('learn', 'not_for_me')", name="known_plan"),
+    )
+
+    account_id: Mapped[UUID] = mapped_column(
+        ForeignKey(AccountRecord.id, ondelete="CASCADE"), primary_key=True
+    )
+    name: Mapped[str] = mapped_column(String(PLANNED_NAME_MAX_LENGTH), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    plan: Mapped[str] = mapped_column(String(16))
+    planned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class SkillMatchStateRecord(Base):

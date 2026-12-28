@@ -24,6 +24,7 @@
   </p>
   {% if page.view != "all" and unknown_cities_words %}<p class="muted">Your cities are not used, because {{ product_name }} does not know {{ unknown_cities_words }}. Check the spelling, or name the nearest large city.</p>{% endif %}
   {% if unread_words %}<p class="muted">{{ unread_words }}</p>{% endif %}
+  {% if page.view == "matching" and list.total %}<p class="muted">{{ ui.link("See which skills these jobs ask for", skills_path, icon_name="arrow-right") }}</p>{% endif %}
   {% if page.view != "matching" or list.total or page.left_out %}
   {% call ui.button_row() %}
     {% if page.view == "matching" %}

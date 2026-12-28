@@ -1,0 +1,74 @@
+{% import "macros/ui.html" as ui %}
+{% import "macros/forms.html" as forms %}
+
+{% macro skill_card(card, plan_path, csrf_token) %}
+<li class="fact" id="{{ card.element_id }}">
+  <div class="fact__head"><h3 class="fact__title"><bdi>{{ card.shown_name }}</bdi></h3></div>
+  {% if card.asked %}<p>{{ card.asked }}</p>{% endif %}
+  {% for note in card.notes %}
+  <p class="muted">{{ note }}</p>
+  {% endfor %}
+  {% if card.examples %}
+  {% call ui.disclosure("What the jobs say", about="about " ~ card.shown_name) %}
+    <ul class="facts__examples stack" role="list">
+      {% for example in card.examples %}
+      <li>
+        <p>{{ ui.link(example.title, example.path) }}{% if example.company %}, <bdi>{{ example.company }}</bdi>{% endif %}</p>
+        <blockquote class="fact__quote">“<bdi>{{ example.quote }}</bdi>”</blockquote>
+        {% if example.note %}<p class="muted">{{ example.note }}</p>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  {% endcall %}
+  {% endif %}
+  <div class="fact__notices" id="{{ card.element_id }}-notices" role="alert"></div>
+  {% call forms.form(card.element_id ~ "-form", plan_path, csrf_token, attributes={
+    "hx-post": plan_path, "hx-target": "#" ~ card.element_id, "hx-swap": "outerHTML", "hx-sync": "this:drop",
+    "data-notices": card.element_id ~ "-notices"
+  }) %}
+    {{ forms.hidden_field("name", card.name) }}
+    {{ forms.hidden_field("kind", card.kind) }}
+    {% if card.state == "open" %}
+    {% call ui.button_row() %}
+      {{ ui.button("I already have this", variant="secondary", href=card.add_path, about=card.shown_name) }}
+      {{ _choice(card, "learn", "I want to learn this", "Saving", card.shown_name) }}
+      {{ _choice(card, "not_for_me", "Not for me", "Saving", card.shown_name) }}
+    {% endcall %}
+    {% elif card.state == "learn" %}
+    {{ _outcome(card, "check", "On your list to learn") }}
+    {% call ui.button_row() %}
+      {{ ui.button("I have learned it", variant="secondary", href=card.add_path, about=card.shown_name) }}
+      {{ _undo(card, "learn", "Take it off the list", "Removing") }}
+    {% endcall %}
+    {% elif card.state == "not_for_me" %}
+    {{ _outcome(card, "x", "Not for you", _undo(card, "not_for_me", "Undo", "Undoing")) }}
+    {% else %}
+    {{ _outcome(card, "check", "Taken off the list") }}
+    {% endif %}
+  {% endcall %}
+</li>
+{% endmacro %}
+
+{% macro _choice(card, plan, label, busy_label, about) %}
+{{ ui.button(label, variant="quiet", busy_label=busy_label, about=about, id=card.element_id ~ "-" ~ plan, attributes={"name": "plan", "value": plan}) }}
+{% endmacro %}
+
+{# It takes the id of the button it answers, so that htmx moves the focus from one to the other. #}
+{% macro _undo(card, plan, label, busy_label) %}
+{{ ui.button(label, variant="quiet", busy_label=busy_label, about="for " ~ card.shown_name, id=card.element_id ~ "-" ~ plan, attributes={
+  "name": "plan", "value": "undecided", "aria-describedby": card.element_id ~ "-outcome"
+}) }}
+{% endmacro %}
+
+{# With nothing left to press it answers to the ids of both buttons, for the focus to go there. #}
+{% macro _outcome(card, icon_name, words, undo="") %}
+<div class="job__outcome">
+  {{ ui.icon(icon_name) }}
+  {% if card.state == "taken_off" %}
+  <p class="job__outcome-words" id="{{ card.element_id }}-learn" tabindex="-1"><span id="{{ card.element_id }}-not_for_me" tabindex="-1">{{ words }}</span></p>
+  {% else %}
+  <p class="job__outcome-words" id="{{ card.element_id }}-outcome">{{ words }}</p>
+  {% endif %}
+  {{ undo }}
+</div>
+{% endmacro %}

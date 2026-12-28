@@ -82,6 +82,11 @@ def given_answers_parts(given: Sequence[GivenAnswer]) -> tuple[ProfilePart, ...]
     )
 
 
+def skills_worth_having(path: str) -> ProfilePart:
+    note = "What the jobs that fit you ask for and your profile does not show."
+    return ProfilePart("skills", "Skills worth having", "See", path, note=note)
+
+
 def _change(
     step: SetupStep,
     title: str,

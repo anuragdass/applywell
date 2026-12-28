@@ -1,4 +1,4 @@
-from playwright.async_api import Browser, expect
+from playwright.async_api import Browser, Route, expect
 
 from applywell.config import Settings
 from applywell.db.connection import Database
@@ -43,6 +43,31 @@ async def test_an_application_is_approved_with_the_keyboard_and_followed_to_its_
     await expect(page.get_by_text("It is being sent right now.")).to_be_visible()
     await expect(page.get_by_role("button", name="Do not send it yet")).to_have_count(0)
     await end(database, claimed, "sent")
+    await expect(page.get_by_role("heading", name="Sent", exact=True)).to_be_visible()
+    await page.close()
+
+
+async def test_news_that_comes_while_earlier_news_is_drawn_is_not_lost(
+    chromium: Browser, app: RunningApp, database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask(database, ai, job, EMAIL)
+    assert await approve_as_shown(database, job)
+    claimed = await claim(database, job)
+    page = await open_signed_in(chromium, app, path(job))
+    await expect(page.get_by_role("button", name="Do not send it yet")).to_be_visible()
+
+    async def answer_late(route: Route) -> None:
+        response = await route.fetch()
+        async with page.expect_event("console", lambda message: message.text == "news"):
+            await end(database, claimed, "sent")
+        await route.fulfill(response=response)
+
+    await page.evaluate(
+        "document.body.addEventListener('sse:applications', () => console.info('news'))"
+    )
+    await page.route("**/news?*", answer_late, times=1)
+    await begin(database, claimed)
+
     await expect(page.get_by_role("heading", name="Sent", exact=True)).to_be_visible()
     await page.close()
 

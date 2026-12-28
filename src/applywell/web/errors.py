@@ -39,8 +39,8 @@ class AccessFormRejectedError(Exception):
     pass
 
 
-def error_response(request: Request, status_code: int) -> Response:
-    page = ERROR_PAGES.get(status_code, GENERIC_ERROR_PAGE)
+def error_response(request: Request, status_code: int, page: ErrorPage | None = None) -> Response:
+    page = page or ERROR_PAGES.get(status_code, GENERIC_ERROR_PAGE)
     if "hx-request" not in request.headers:
         return templates.TemplateResponse(
             request, "error.html", {"page": page}, status_code=status_code
