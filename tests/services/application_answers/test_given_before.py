@@ -16,7 +16,7 @@ from applywell.schemas.application_answers import (
     QuestionOutcome,
     TextAnswer,
 )
-from applywell.schemas.application_forms import AnswerKind, Choice, Question
+from applywell.schemas.application_forms import AnswerKind, Choice, Question, SectionKind
 from applywell.services.application_answers import (
     JobAsked,
     answer_to_keep,
@@ -81,6 +81,17 @@ def recalled(
         "How many years of Python experience do you have?",
         "Do you have at least 5 years of experience with Python?",
         "Are you willing to travel up to 25% of the time?",
+        "Current location",
+        "Current company",
+        "Current job title",
+        "Notice period",
+        "Are you 18 years of age or older?",
+        "Are you authorized to work in the US?",
+        "Are you fluent in English?",
+        "Do you speak Mandarin?",
+        "Do you have a bachelor's degree?",
+        "Do you have a PMP certification?",
+        "Do you have experience with Kubernetes and Docker?",
     ],
 )
 def test_a_question_about_the_person_is_the_same_everywhere(label: str) -> None:
@@ -104,6 +115,21 @@ def test_a_question_about_the_person_is_the_same_everywhere(label: str) -> None:
         "If yes, please explain",
         "If you selected other, write it down",
         "Do you have 5 years of relevant experience?",
+        "How many years of related experience do you have?",
+        "How many years of industry experience do you have?",
+        "How many years of direct experience do you have?",
+        "How many years of applicable experience do you have?",
+        "Do you have comparable experience?",
+        "Do you have experience in a related field?",
+        "Do you have experience with all technologies listed?",
+        "Do you have experience with competitors?",
+        "Do you have experience with Kubernetes and the tools listed?",
+        "Do you have a required certification?",
+        "Do you have a related degree?",
+        "Do you have experience with C++?",
+        "Do you speak the required language?",
+        "Location",
+        "Title",
         "What salary do you expect for this position?",
         "In-person attendance is required 3 days a week. Is that fine?",
         "What did you like about the application?",
@@ -150,10 +176,28 @@ def test_a_question_about_one_job_or_employer_is_not(label: str) -> None:
     assert question_key(asked(label), AMERICAN) is None
 
 
-def test_the_company_counts_only_where_it_is_the_one_that_asks() -> None:
-    question = asked("Do you have experience with Example Orchard?")
+@pytest.mark.parametrize("section", ["compliance", "demographic"])
+@pytest.mark.parametrize(
+    "label",
+    [
+        "Are you an internal candidate?",
+        "Do you have a conflict of interest?",
+        "Do you own stock in the entity?",
+        "Do you agree to the terms?",
+    ],
+)
+def test_no_section_of_a_form_makes_every_question_one_about_the_person(
+    label: str, section: SectionKind
+) -> None:
+    question = asked(label).model_copy(update={"section": section})
 
     assert question_key(question, AMERICAN) is None
+
+
+def test_the_company_counts_only_where_it_is_the_one_that_asks() -> None:
+    question = asked("Do you have experience with Kubernetes?")
+
+    assert question_key(question, JobAsked("Kubernetes, Inc.", "us")) is None
     assert question_key(question, INDIAN) is not None
 
 
@@ -165,10 +209,10 @@ def test_a_choice_can_be_about_one_employer_too() -> None:
 
 @pytest.mark.parametrize(
     "company",
-    ["Meadow, Inc.", "Meadow Ltd", "Meadow Pvt. Ltd.", "Meadow (P) Ltd.", "Meadow, L.L.C."],
+    ["Docker, Inc.", "Docker Ltd", "Docker Pvt. Ltd.", "Docker (P) Ltd.", "Docker, L.L.C."],
 )
 def test_a_company_is_known_without_its_legal_form(company: str) -> None:
-    question = asked("Do you have experience with Meadow?")
+    question = asked("Do you have experience with Docker?")
 
     assert question_key(question, JobAsked(company, "us")) is None
     assert question_key(question, AMERICAN) is not None
