@@ -842,6 +842,23 @@ class AlertMailboxRecord(Base):
     """When it was last told by email."""
 
 
+class ConnectedMailboxRecord(Base):
+    """The person's own mailbox, which emails to recruiters are sent from."""
+
+    __tablename__ = "connected_mailboxes"
+    __table_args__ = (CheckConstraint("port IN (465, 587)", name="encrypted_port"),)
+
+    account_id: Mapped[UUID] = mapped_column(
+        ForeignKey(AccountRecord.id, ondelete="CASCADE"), primary_key=True
+    )
+    address: Mapped[str] = mapped_column(Text)
+    host: Mapped[str] = mapped_column(String(253))
+    port: Mapped[int]
+    sealed_password: Mapped[bytes] = mapped_column(LargeBinary)
+    """Readable only with one of the encryption keys, and only for this account."""
+    connected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class PushKeyRecord(Base):
     """The key pair that local mode makes for itself."""
 
