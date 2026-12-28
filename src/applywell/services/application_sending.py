@@ -1,8 +1,12 @@
 """Takes an approved application to the page of the employer, and records what became of it."""
 
-from dataclasses import dataclass
+import asyncio
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 
 import httpx2
+from playwright.async_api import Page
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.clients.browser import BrowserSessions
@@ -21,7 +25,8 @@ from applywell.db.submissions import (
     stop_submission,
 )
 from applywell.schemas.application_answers import Answered
-from applywell.schemas.submission_states import Stop
+from applywell.schemas.form_entries import EntryProblem
+from applywell.schemas.submission_states import SendingOutcome, Stop
 from applywell.schemas.submissions import SentAnswers, SubmissionBasis, SubmissionClaim
 from applywell.services.alert_planning import plan_alert
 from applywell.services.application_answers.entries import entries_for, problems_that_matter
@@ -32,10 +37,37 @@ class SendingTools:
     database: Database
     browsers: BrowserSessions
     http: httpx2.AsyncClient
+    redis: Redis
     settings: Settings
 
 
+@dataclass(frozen=True, slots=True)
+class FilledPage:
+    page: Page
+    form: GreenhousePage
+    problems: tuple[EntryProblem, ...] = field(repr=False)
+    begin: Callable[[], Awaitable[bool]] = field(repr=False)
+    """To be asked right before the application leaves the browser."""
+    must_end_at: float
+    """By the clock of the event loop, with time left for an answer of the employer."""
+
+
+type Outcome = SendingOutcome | Stop | None
+type Finish = Callable[[FilledPage], Awaitable[Outcome]]
+
+
 async def send_application(claim: SubmissionClaim, tools: SendingTools) -> None:
+    await take_to_the_employer(claim, tools, _press_the_button)
+
+
+async def _press_the_button(filled: FilledPage) -> Outcome:
+    if filled.problems:
+        return Stop(reason="page_differs", problems=filled.problems)
+    return await filled.form.send(filled.begin)
+
+
+async def take_to_the_employer(claim: SubmissionClaim, tools: SendingTools, finish: Finish) -> None:
+    """Opens the page and fills it in, and records what `finish` makes of it."""
     async with tools.database.unit_of_work() as session:
         basis = await load_submission(session, claim)
     if basis is None:
@@ -44,15 +76,24 @@ async def send_application(claim: SubmissionClaim, tools: SendingTools) -> None:
     try:
         if await _form_has_changed(claim, basis, tools):
             return
-        await _fill_and_send(claim, basis, tools)
+        async with tools.browsers.session() as context:
+            ends_at = asyncio.get_running_loop().time() + tools.settings.browser_session_seconds
+            filled = await _filled(await context.new_page(), claim, basis, tools, ends_at)
+            await _record(claim, await finish(filled), tools)
     except JobNotFoundError, FormNotThereError:
-        await _stop(claim, Stop(reason="form_gone"), tools)
+        await _record(claim, Stop(reason="form_gone"), tools)
 
 
 async def put_back(claim: SubmissionClaim, *, database: Database, settings: Settings) -> None:
-    """Without counting an attempt: nothing went wrong with this application."""
+    """Without counting an attempt: nothing went wrong with this application. For one that is
+    attended it is over, since nobody sits there until the next attempt."""
     async with database.unit_of_work() as session:
-        await put_back_submission(session, claim, settings.submission_retry_seconds, counts=False)
+        if claim.attended:
+            await _record_stop(session, claim, Stop(reason="not_finished"), settings)
+        else:
+            await put_back_submission(
+                session, claim, settings.submission_retry_seconds, counts=False
+            )
 
 
 async def record_failed_attempt(
@@ -60,7 +101,7 @@ async def record_failed_attempt(
 ) -> None:
     """Changes nothing once the application may have left: that is no longer an attempt."""
     async with database.unit_of_work() as session:
-        if claim.attempt >= settings.submission_max_attempts:
+        if claim.attended or claim.attempt >= settings.submission_max_attempts:
             await _record_stop(session, claim, Stop(reason="page_failed"), settings)
         else:
             await put_back_submission(session, claim, settings.submission_retry_seconds)
@@ -91,35 +132,38 @@ async def _form_has_changed(
     return True
 
 
-async def _fill_and_send(
-    claim: SubmissionClaim, basis: SubmissionBasis, tools: SendingTools
-) -> None:
-    outcomes = [one.outcome for one in basis.settled]
-    entries = entries_for(basis.form, outcomes, basis.facts, basis.resume)
+async def _filled(
+    page: Page,
+    claim: SubmissionClaim,
+    basis: SubmissionBasis,
+    tools: SendingTools,
+    ends_at: float,
+) -> FilledPage:
     settings = tools.settings
-    async with tools.browsers.session() as context:
-        page = GreenhousePage(
-            await context.new_page(),
-            step_seconds=settings.application_page_step_seconds,
-            load_seconds=settings.application_page_load_seconds,
-        )
-        await page.open(basis.board, basis.job_id)
-        if problems := problems_that_matter(basis.form, await page.fill(entries)):
-            await _stop(claim, Stop(reason="page_differs", problems=problems), tools)
-            return
-        await _send(claim, page, _what_is_sent(basis), tools)
+    form = GreenhousePage(
+        page,
+        step_seconds=settings.application_page_step_seconds,
+        load_seconds=settings.application_page_load_seconds,
+    )
+    outcomes = [one.outcome for one in basis.settled]
+    await form.open(basis.board, basis.job_id)
+    problems = await form.fill(entries_for(basis.form, outcomes, basis.facts, basis.resume))
+    sent = _what_is_sent(claim, basis)
 
-
-async def _send(
-    claim: SubmissionClaim, page: GreenhousePage, sent: SentAnswers, tools: SendingTools
-) -> None:
     async def begin() -> bool:
         async with tools.database.unit_of_work() as session:
-            return await begin_sending(
-                session, claim, sent, per_day=tools.settings.applications_per_day
-            )
+            return await begin_sending(session, claim, sent, per_day=settings.applications_per_day)
 
-    outcome = await page.send(begin)
+    return FilledPage(
+        page,
+        form,
+        problems_that_matter(basis.form, problems),
+        begin,
+        must_end_at=ends_at - 2 * settings.application_page_load_seconds,
+    )
+
+
+async def _record(claim: SubmissionClaim, outcome: Outcome, tools: SendingTools) -> None:
     if outcome is None:
         await put_back(claim, database=tools.database, settings=tools.settings)
         return
@@ -128,22 +172,24 @@ async def _send(
             # Of these two, the one that fits how far it came changes something.
             await _record_stop(session, claim, outcome, tools.settings)
         if await end_sending(session, claim, outcome) and outcome != "sent":
-            await plan_alert(session, claim.account_id, tools.settings)
-
-
-async def _stop(claim: SubmissionClaim, stop: Stop, tools: SendingTools) -> None:
-    async with tools.database.unit_of_work() as session:
-        await _record_stop(session, claim, stop, tools.settings)
+            await _tell_the_absent(session, claim, tools.settings)
 
 
 async def _record_stop(
     session: AsyncSession, claim: SubmissionClaim, stop: Stop, settings: Settings
 ) -> None:
     if await stop_submission(session, claim, stop):
+        await _tell_the_absent(session, claim, settings)
+
+
+async def _tell_the_absent(
+    session: AsyncSession, claim: SubmissionClaim, settings: Settings
+) -> None:
+    if not claim.attended:
         await plan_alert(session, claim.account_id, settings)
 
 
-def _what_is_sent(basis: SubmissionBasis) -> SentAnswers:
+def _what_is_sent(claim: SubmissionClaim, basis: SubmissionBasis) -> SentAnswers:
     answered = [one.outcome for one in basis.settled if isinstance(one.outcome, Answered)]
     cited = {fact_id for answer in answered for fact_id in answer.fact_ids}
     return SentAnswers(
@@ -151,4 +197,5 @@ def _what_is_sent(basis: SubmissionBasis) -> SentAnswers:
         settled=basis.settled,
         facts=tuple(fact for fact in basis.facts if fact.id in cited),
         resume_name=basis.resume.file_name if basis.resume else None,
+        finished_by_hand=claim.attended,
     )

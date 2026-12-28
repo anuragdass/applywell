@@ -174,6 +174,11 @@ class Settings(BaseSettings):
     submission_retry_seconds: int = Field(default=300, ge=1, le=86_400)
     application_page_step_seconds: float = Field(default=15, ge=0.1, le=300)
     application_page_load_seconds: float = Field(default=60, ge=0.1, le=600)
+    live_view_absence_seconds: float = Field(default=30, ge=0.1, le=300)
+    live_view_quiet_seconds: float = Field(default=5, ge=0.1, le=60)
+    live_view_frames_per_second: float = Field(default=8, ge=0.1, le=30)
+    live_view_picture_quality: int = Field(default=60, ge=1, le=100)
+    live_viewers_at_once: int = Field(default=20, ge=1, le=1000)
     board_retry_interval_seconds: int = Field(default=900, ge=1, le=86_400)
     board_refresh_lease_seconds: int = Field(default=300, ge=2, le=86_400)
     starter_companies: bool = True
@@ -522,6 +527,12 @@ class Settings(BaseSettings):
             raise ValueError(
                 "BROWSER_SESSION_SECONDS must exceed five times APPLICATION_PAGE_LOAD_SECONDS"
             )
+        return self
+
+    @model_validator(mode="after")
+    def require_a_look_before_absence_is_certain(self) -> Self:
+        if self.live_view_quiet_seconds >= self.live_view_absence_seconds:
+            raise ValueError("LIVE_VIEW_ABSENCE_SECONDS must exceed LIVE_VIEW_QUIET_SECONDS")
         return self
 
     @model_validator(mode="after")

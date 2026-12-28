@@ -11,18 +11,24 @@ from celery import Celery
 from playwright.async_api import async_playwright
 from redis import Redis
 
+from applywell.clients.live_channel import LiveChannel
+from applywell.clients.redis_client import create_redis
 from applywell.config import Settings
 from applywell.db.connection import Database
+from applywell.schemas.applications import WantedJob
+from applywell.schemas.live_view import HandMoves, PageFrame
+from applywell.services.applications import withdraw_approval
 from applywell.worker.queues import BROWSER_QUEUE, SEND_APPLICATION_TASK
 from tests.browser_remote import free_port, launch
 from tests.conftest import eventually
-from tests.db.test_submissions import only
+from tests.db.test_submissions import approve_as_shown, only
 from tests.practice_form import OFFLINE
 from tests.services.test_application_sending import (
     approved,
     employer,
     tools,
 )
+from tests.services.test_attended_sending import SEND
 from tests.worker.practice_employer import (
     ARRIVED,
     BREAKS,
@@ -49,6 +55,8 @@ LIMITS = SHORT | {
     "SUBMISSION_LEASE_SECONDS": "22",
     "APPLICATION_PAGE_STEP_SECONDS": "1",
     "APPLICATION_PAGE_LOAD_SECONDS": "2",
+    "LIVE_VIEW_ABSENCE_SECONDS": "3",
+    "LIVE_VIEW_QUIET_SECONDS": "1",
 }
 
 
@@ -120,6 +128,25 @@ async def test_a_worker_killed_while_sending_leaves_it_unconfirmed_and_never_sen
         await asyncio.sleep(3)
 
     assert (await only(database)).state == "unconfirmed"
+    assert broker.get(ARRIVED) == "1"
+
+
+async def test_the_person_sends_it_themselves_through_the_worker(
+    database: Database, broker: Redis, workers: Workers, approved: WantedJob
+) -> None:
+    assert await withdraw_approval(approved, database=database)
+    assert await approve_as_shown(database, approved, attended=True)
+    record = await only(database)
+    async with create_redis(Settings(), "applywell-tests") as redis, workers.running():
+        channel = LiveChannel(redis, record.id)
+        async with channel.view() as view, asyncio.timeout(60):
+            async for message in view:
+                if isinstance(message, PageFrame):
+                    break
+            assert (await only(database)).state == "approved"
+            assert await channel.act(HandMoves(moves=SEND))
+            await ends_as(database, "sent")
+
     assert broker.get(ARRIVED) == "1"
 
 

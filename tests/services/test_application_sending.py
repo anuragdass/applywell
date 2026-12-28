@@ -12,6 +12,7 @@ from sqlalchemy import func, select, update
 from applywell.clients.browser import BrowserSessions
 from applywell.clients.greenhouse import GreenhouseClient
 from applywell.clients.job_feed import BoardUnavailableError
+from applywell.clients.redis_client import create_redis
 from applywell.config import Settings
 from applywell.db.agent_state import set_paused
 from applywell.db.application_forms import find_form
@@ -110,11 +111,15 @@ async def tools(
     quick = settings.model_copy(
         update={"application_page_step_seconds": 2, "application_page_load_seconds": 4}
     )
-    async with httpx2.AsyncClient(transport=httpx2.MockTransport(employer.answer)) as http:
+    async with (
+        httpx2.AsyncClient(transport=httpx2.MockTransport(employer.answer)) as http,
+        create_redis(quick, "applywell-tests") as redis,
+    ):
         yield SendingTools(
             database=database,
             browsers=PracticeBrowser(quick, offline_browser, employer.practice),
             http=http,
+            redis=redis,
             settings=quick,
         )
 

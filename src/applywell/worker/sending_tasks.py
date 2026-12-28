@@ -16,6 +16,7 @@ from applywell.services.application_sending import (
     send_application,
     stop_after_too_many_attempts,
 )
+from applywell.services.attended_sending import attend_application
 from applywell.worker.browser_runtime import (
     BrowserWorkBrokeError,
     BrowserWorkerRuntime,
@@ -49,9 +50,13 @@ async def _send(claim: SubmissionClaim, runtime: BrowserWorkerRuntime) -> None:
         database=runtime.database,
         browsers=runtime.browsers,
         http=runtime.http,
+        redis=runtime.redis,
         settings=runtime.settings,
     )
-    await send_application(claim, tools)
+    if claim.attended:
+        await attend_application(claim, tools)
+    else:
+        await send_application(claim, tools)
 
 
 async def _put_back(claim: SubmissionClaim, runtime: WorkerRuntime) -> None:
