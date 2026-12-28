@@ -518,14 +518,15 @@ async def test_production_marks_every_cookie_it_sets_or_clears_secure(
 ) -> None:
     async with running_app(production_settings) as app, app.client() as client:
         https = app.url.replace("http:", "https:")
-        page = await client.get("/signup")
+        await app.create_account()
+        page = await client.get("/login")
         login_cookie = f"applywell_login={page.cookies['applywell_login']}"
-        signed_up = await client.post(
-            "/signup",
+        signed_in = await client.post(
+            "/login",
             data={"email": EMAIL, "password": PASSWORD, "csrf_token": csrf_token(page.text)},
             headers={"Cookie": login_cookie, "Origin": https},
         )
-        session_cookie = f"applywell_session={signed_up.cookies['applywell_session']}"
+        session_cookie = f"applywell_session={signed_in.cookies['applywell_session']}"
         overview = await client.get("/", headers={"Cookie": session_cookie})
         signed_out = await client.post(
             "/logout",
@@ -536,7 +537,7 @@ async def test_production_marks_every_cookie_it_sets_or_clears_secure(
 
     cookies = [
         cookie
-        for response in (page, signed_up, signed_out, stale)
+        for response in (page, signed_in, signed_out, stale)
         for cookie in response.headers.get_list("set-cookie")
     ]
     names = [cookie.split("=", 1)[0] for cookie in cookies]

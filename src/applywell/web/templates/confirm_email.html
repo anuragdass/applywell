@@ -1,0 +1,19 @@
+{% extends "centered.html" %}
+{% import "macros/ui.html" as ui %}
+{% import "macros/forms.html" as forms %}
+{% block title %}{% if form.password_errors %}Check your details{% else %}Confirm your email address{% endif %}{% endblock %}
+{% block head %}
+<script src="/static/js/fields.js" defer></script>
+<script src="/static/js/buttons.js" defer></script>
+{% endblock %}
+{% block panel %}
+<h1>Confirm your email address</h1>
+<p class="muted">Enter the password you chose when you signed up.</p>
+{% if form.notice %}{{ ui.notice(form.notice.message, tone=form.notice.tone, title=form.notice.title, announce=true) }}{% endif %}
+{% call forms.form("confirm-email-form", "/confirm-email?link=" ~ link|urlencode, csrf_token, class="stack") %}
+  {{ forms.email_field("email", "Email address", value=form.email, readonly=true, autocomplete="username") }}
+  {{ forms.password_field("password", "Password", "current-password", errors=form.password_errors, autofocus=true) }}
+  {{ ui.link("Forgot your password?", "/forgot-password") }}
+  {{ ui.button("Confirm and sign in", busy_label="Confirming") }}
+{% endcall %}
+{% endblock %}

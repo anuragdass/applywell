@@ -1,9 +1,8 @@
 import logging
-import math
-import secrets
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
-from typing import Annotated, Literal
+from collections.abc import Callable
+from dataclasses import replace
+from functools import partial
+from typing import Annotated
 
 from fastapi import APIRouter, Form, Request
 from pydantic import ValidationError
@@ -11,106 +10,40 @@ from starlette.responses import RedirectResponse, Response
 
 from applywell import PRODUCT_NAME
 from applywell.db.accounts import AccountExistsError
-from applywell.schemas.accounts import (
-    AccessForm,
-    Credentials,
-    SignedIn,
-    SignUp,
-)
+from applywell.schemas.accounts import AccessForm, Credentials, SignUp
+from applywell.services.account_paths import LOGIN_PATH
 from applywell.services.accounts import InvalidCredentialsError, SignUpClosedError
-from applywell.services.password_rules import MIN_NEW_PASSWORD_LENGTH
-from applywell.services.passwords import (
-    PasswordHashingUnavailableError,
-    UnreadablePasswordHashError,
+from applywell.services.passwords import PasswordHashingUnavailableError
+from applywell.services.rate_limit import AttemptLimitsUnavailableError, TooManyAttemptsError
+from applywell.web.access_forms import (
+    MISSING_EMAIL,
+    NOT_AN_ADDRESS,
+    FormState,
+    Notice,
+    client_host,
+    form_page,
+    too_many_attempts,
 )
-from applywell.services.rate_limit import (
-    Attempt,
-    AttemptLimitsUnavailableError,
-    TooManyAttemptsError,
-)
-from applywell.web.context import AppContext, find_user_session, get_context
-from applywell.web.cookies import (
-    LOGIN_COOKIE,
-    SESSION_COOKIE,
-    alerts_browser,
-    clear_cookie,
-    set_cookie,
-)
+from applywell.web.check_email import REGISTERED, check_email_page
+from applywell.web.context import AppContext, find_user_session
+from applywell.web.cookies import SESSION_COOKIE, alerts_browser, clear_cookie
 from applywell.web.dependencies import Context, CurrentSession
-from applywell.web.middleware.access import LOGIN_PATH, SIGN_OUT_PATH, SIGN_UP_PATH
+from applywell.web.entering import PASSWORD_NOT_CHECKED, Entry, enter, signed_in_response
+from applywell.web.middleware.access import SIGN_OUT_PATH, SIGN_UP_PATH
 from applywell.web.new_password import new_password_errors
 from applywell.web.templating import templates
-from applywell.web.waiting import wait_in_words
-
-LOGIN_FORM_SECONDS = 3600
-# The browser keeps an expired session this long, so that signing in again can be explained.
-EXPIRED_NOTICE_SECONDS = 604_800
 
 WRONG_CREDENTIALS = "That email address or password is not right. Try again."
-NOT_AN_ADDRESS = "Enter a full email address, such as name@example.com."
-MISSING_EMAIL = "Enter your email address."
 EMAIL_TAKEN = "An account with this email address already exists. Sign in instead."
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-
-@dataclass(frozen=True)
-class Notice:
-    message: str
-    tone: Literal["info", "danger"] = "info"
-    title: str | None = None
-
-
-@dataclass(frozen=True)
-class FormState:
-    email: str = ""
-    email_errors: Sequence[str] = ()
-    password_errors: Sequence[str] = ()
-    notice: Notice | None = None
-    sign_in_offered: bool = False
-
-
-UNREADABLE_PASSWORD = Notice(
-    "The saved sign-in details for this account cannot be read. "
-    f"Whoever runs {PRODUCT_NAME} needs to repair them.",
-    tone="danger",
-    title="Sign-in is not working",
-)
-PASSWORD_NOT_CHECKED = Notice(
-    "Your password could not be checked just now. Try again in a moment.",
-    tone="danger",
-    title=f"{PRODUCT_NAME} is busy",
-)
 ACCOUNT_NOT_CREATED = Notice(
     "Your account was not created. Try again in a moment.",
     tone="danger",
     title=f"{PRODUCT_NAME} is busy",
 )
-
-
-def form_page(
-    request: Request,
-    context: AppContext,
-    template: str,
-    state: FormState,
-    status_code: int = 200,
-) -> Response:
-    nonce = request.cookies.get(LOGIN_COOKIE) or secrets.token_urlsafe(24)
-    response = templates.TemplateResponse(
-        request,
-        template,
-        {
-            "csrf_token": context.csrf.token(nonce),
-            "form": state,
-            "closed": False,
-            "sign_up_offered": context.settings.open_sign_up,
-            "min_password_length": MIN_NEW_PASSWORD_LENGTH,
-        },
-        status_code=status_code,
-    )
-    set_cookie(response, context.settings, LOGIN_COOKIE, nonce, LOGIN_FORM_SECONDS)
-    return response
 
 
 def closed_sign_up_page(request: Request, status_code: int = 200) -> Response:
@@ -119,41 +52,8 @@ def closed_sign_up_page(request: Request, status_code: int = 200) -> Response:
     )
 
 
-def too_many_attempts(
-    refused: Callable[[FormState, int], Response], email: str, retry_after: float
-) -> Response:
-    state = FormState(
-        email=email,
-        password_errors=(f"Too many attempts. Try again in {wait_in_words(retry_after)}.",),
-    )
-    response = refused(state, 429)
-    response.headers["Retry-After"] = str(math.ceil(retry_after))
-    return response
-
-
 def wrong_credentials(email: str) -> FormState:
     return FormState(email, password_errors=(WRONG_CREDENTIALS,))
-
-
-def client_host(request: Request) -> str | None:
-    return request.client.host if request.client else None
-
-
-async def signed_in_response(request: Request, signed_in: SignedIn) -> Response:
-    context = get_context(request)
-    response = RedirectResponse("/setup", status_code=303)
-    # Another account's alerts must not go on arriving in a browser that this one now uses.
-    if browser := alerts_browser(request):
-        await context.alerts.forget_other_accounts(browser, signed_in.account.id)
-    set_cookie(
-        response,
-        context.settings,
-        SESSION_COOKIE,
-        signed_in.token.get_secret_value(),
-        context.settings.session_lifetime_seconds + EXPIRED_NOTICE_SECONDS,
-    )
-    clear_cookie(response, context.settings, LOGIN_COOKIE)
-    return response
 
 
 def parse_credentials(form: AccessForm) -> Credentials:
@@ -177,6 +77,9 @@ async def register_and_sign_in(
     refused: Callable[[FormState, int], Response],
 ) -> Response:
     try:
+        if context.settings.confirms_addresses:
+            await context.accounts.register_unconfirmed(new)
+            return await check_email_page(request, context, REGISTERED, new.email)
         signed_in = await context.accounts.register(new)
     except SignUpClosedError:
         return closed_sign_up_page(request, 409)
@@ -190,46 +93,18 @@ async def register_and_sign_in(
     return await signed_in_response(request, signed_in)
 
 
-async def authenticate_and_sign_in(
-    request: Request,
-    form: AccessForm,
-    credentials: Credentials,
-    attempt: Attempt,
-    refused: Callable[[FormState, int], Response],
-) -> Response:
-    context = get_context(request)
-    try:
-        signed_in = await context.accounts.authenticate(credentials)
-    except InvalidCredentialsError:
-        return refused(wrong_credentials(form.email), 422)
-    except UnreadablePasswordHashError:
-        logger.error("Sign-in failed: a stored password hash is not readable")
-        return refused(FormState(form.email, notice=UNREADABLE_PASSWORD), 500)
-    except PasswordHashingUnavailableError:
-        logger.warning("Sign-in failed: a password could not be checked")
-        try:
-            await context.attempt_limits.withdraw(attempt)
-        except AttemptLimitsUnavailableError as error:
-            logger.warning("An unchecked sign-in stays counted (%s)", error)
-        return refused(FormState(form.email, notice=PASSWORD_NOT_CHECKED), 503)
-    try:
-        await context.attempt_limits.forgive(attempt)
-    except AttemptLimitsUnavailableError as error:
-        # The session exists by now, and a count that stays only limits sooner.
-        logger.warning("A successful sign-in stays counted (%s)", error)
-    return await signed_in_response(request, signed_in)
-
-
 @router.get(LOGIN_PATH)
 async def show_login(
-    request: Request, context: Context, expired: str = "", retry: str = ""
+    request: Request, context: Context, expired: str = "", retry: str = "", changed: str = ""
 ) -> Response:
     if find_user_session(request):
         return RedirectResponse("/", status_code=303)
     if not await context.accounts.has_accounts():
         return RedirectResponse(SIGN_UP_PATH, status_code=303)
     notice = None
-    if expired:
+    if changed:
+        notice = Notice("Your new password is saved. Sign in with it.")
+    elif expired:
         notice = Notice("Your session ended. Sign in again.")
     elif retry:
         notice = Notice("That sign-in page was too old to use. Enter your details again.")
@@ -259,7 +134,8 @@ async def sign_in(
     except AttemptLimitsUnavailableError as error:
         logger.warning("Sign-in refused: the attempt could not be counted (%s)", error)
         return refused(FormState(form.email, notice=PASSWORD_NOT_CHECKED), 503)
-    return await authenticate_and_sign_in(request, form, credentials, attempt, refused)
+    check = partial(context.accounts.authenticate, credentials)
+    return await enter(request, Entry(form.email, attempt, check, WRONG_CREDENTIALS), refused)
 
 
 @router.get(SIGN_UP_PATH)
@@ -296,6 +172,10 @@ async def sign_up(
         return refused(FormState(form.email, email_errors, password_errors))
     try:
         await context.attempt_limits.count_sign_up(client_host(request))
+        if context.settings.confirms_addresses:
+            await context.attempt_limits.count_account_email(
+                await context.accounts.stored_email(new), client_host(request)
+            )
     except TooManyAttemptsError as limit:
         return too_many_attempts(refused, form.email, limit.retry_after_seconds)
     except AttemptLimitsUnavailableError as error:

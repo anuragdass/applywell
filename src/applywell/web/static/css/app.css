@@ -2120,6 +2120,11 @@ html:not(.can-copy) .command .button {
   position: absolute;
 }
 
+.command {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 .exact {
   font-kerning: none;
 }

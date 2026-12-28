@@ -76,7 +76,9 @@ async def handle_invalid_request(request: Request, _: Exception) -> Response:
 
 
 async def handle_rejected_access_form(request: Request, _: Exception) -> Response:
-    return RedirectResponse(f"{request.url.path}?retry=1", status_code=303)
+    # The rest of the address stays: it can hold the link that the person opened from an email.
+    again = request.url.include_query_params(retry=1)
+    return RedirectResponse(f"{again.path}?{again.query}", status_code=303)
 
 
 async def handle_database_unavailable(request: Request, _: Exception) -> Response:

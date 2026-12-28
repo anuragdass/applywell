@@ -14,6 +14,7 @@ from applywell.schemas.push import PushSubscription, VapidKeys
 from applywell.services.accounts import SessionEndedError
 from applywell.services.push_alerts import AlertsNotOnError, OtherKeysError
 from applywell.services.rate_limit import AttemptLimitsUnavailableError, TooManyAttemptsError
+from applywell.services.time_in_words import wait_in_words
 from applywell.web.context import AppContext
 from applywell.web.cookies import alerts_browser
 from applywell.web.dependencies import Context, CurrentSession
@@ -28,7 +29,6 @@ from applywell.web.settings_page import (
     settings_page,
 )
 from applywell.web.templating import STATIC_DIRECTORY
-from applywell.web.waiting import wait_in_words
 
 ALERTS_PATH: Final = f"{SETTINGS_PATH}/alerts"
 

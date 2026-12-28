@@ -6,17 +6,26 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from applywell.db.connection import DATABASE_UNAVAILABLE
 from applywell.schemas.accounts import LiveSession
+from applywell.services.account_paths import FORGOTTEN_PATH, LINK_PATHS, LOGIN_PATH
 from applywell.web.context import get_context
 from applywell.web.cookies import SESSION_COOKIE, alerts_browser, clear_cookie, session_token
 from applywell.web.errors import error_response
 from applywell.web.live.outage import until_the_database_returns
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
-LOGIN_PATH = "/login"
 SIGN_UP_PATH = "/signup"
 SIGN_OUT_PATH = "/logout"
 SERVICE_WORKER_PATH = "/service-worker.js"
-ACCESS_PATHS = frozenset({LOGIN_PATH, SIGN_UP_PATH})
+NEW_CONFIRMATION_PATH = "/new-confirmation"
+ACCESS_PATHS = frozenset(
+    {
+        LOGIN_PATH,
+        SIGN_UP_PATH,
+        NEW_CONFIRMATION_PATH,
+        FORGOTTEN_PATH,
+        *LINK_PATHS.values(),
+    }
+)
 HEALTH_PATH = "/healthz"
 GALLERY_PATH = "/gallery"
 STATIC_PREFIX = "/static/"

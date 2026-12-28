@@ -27,6 +27,7 @@ from applywell.web.middleware.access import AccessMiddleware, handle_missing_acc
 from applywell.web.middleware.body_limit import BodyLimitMiddleware, PathLimit, UploadLimit
 from applywell.web.middleware.headers import SecurityHeadersMiddleware
 from applywell.web.routes import (
+    account_links,
     add,
     alerts,
     applications,
@@ -142,6 +143,7 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
     # The pages with a word in their address stand before those that take any id in its place.
     for module in (
         auth,
+        account_links,
         overview,
         profile,
         companies,

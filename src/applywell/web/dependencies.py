@@ -27,11 +27,17 @@ async def verify_csrf_token(request: Request, context: Context) -> None:
     if request.method in SAFE_METHODS:
         return
     session = find_user_session(request)
-    subject = str(session.session.id) if session else request.cookies.get(LOGIN_COOKIE)
+    before_sign_in = request.url.path in ACCESS_PATHS
+    # A link from an email can be opened in a browser that is signed in.
+    subject = (
+        request.cookies.get(LOGIN_COOKIE)
+        if before_sign_in or session is None
+        else str(session.session.id)
+    )
     token = (await request.form()).get("csrf_token")
     if subject and isinstance(token, str) and context.csrf.matches(subject, token):
         return
-    if request.url.path in ACCESS_PATHS:
+    if before_sign_in:
         raise AccessFormRejectedError
     raise HTTPException(status_code=403)
 

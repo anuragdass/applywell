@@ -115,6 +115,11 @@ class Broker:
             if session and session.account_id == kept.account_id and session.id != kept.id:
                 self._drop(subscription)
 
+    def close_account(self, account_id: UUID) -> None:
+        for subscription in tuple(self._subscriptions):
+            if subscription.session and subscription.session.account_id == account_id:
+                self._drop(subscription)
+
     def close(self) -> None:
         self._closed = True
         for subscription in tuple(self._subscriptions):
