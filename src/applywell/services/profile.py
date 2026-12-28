@@ -1,4 +1,4 @@
-from collections.abc import Hashable, Mapping, Sequence
+from collections.abc import Collection, Hashable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from typing import Final
@@ -14,6 +14,7 @@ from applywell.schemas.career import CareerKind, CareerValue, Education, Job
 from applywell.schemas.events import ProfileChanged
 from applywell.schemas.profile import (
     JOB_PREFERENCES_KIND,
+    SETUP_KINDS,
     BasicFact,
     Basics,
     ConfirmedFact,
@@ -75,10 +76,10 @@ async def read_facts_including_unconfirmed(
 
 
 async def read_confirmed_facts(
-    account_id: UUID, *, database: Database
+    account_id: UUID, *, kinds: Collection[str] | None = None, database: Database
 ) -> tuple[ConfirmedFact, ...]:
     async with database.unit_of_work() as session:
-        return await profile_facts.list_confirmed_facts(session, account_id)
+        return await profile_facts.list_confirmed_facts(session, account_id, kinds=kinds)
 
 
 async def save_user_fact(
@@ -188,13 +189,13 @@ async def save_job_preferences(
 
 
 async def read_job_preferences(account_id: UUID, *, database: Database) -> JobPreferences | None:
-    confirmed = await read_confirmed_facts(account_id, database=database)
+    confirmed = await read_confirmed_facts(account_id, kinds=SETUP_KINDS, database=database)
     return saved_job_preferences(confirmed)
 
 
 async def should_ask_for_job_preferences(account_id: UUID, *, database: Database) -> bool:
     async with database.consistent_reads() as session:
-        confirmed = await profile_facts.list_confirmed_facts(session, account_id)
+        confirmed = await profile_facts.list_confirmed_facts(session, account_id, kinds=SETUP_KINDS)
         skipped = await skipped_questions.list_skipped_questions(session, account_id)
     return saved_job_preferences(confirmed) is None and JOB_PREFERENCES_KIND not in skipped.kinds
 
@@ -223,7 +224,7 @@ async def remove_fact(account_id: UUID, fact_id: UUID, *, database: Database) ->
 
 
 async def find_missing_basics(account_id: UUID, *, database: Database) -> MissingBasics:
-    confirmed = await read_confirmed_facts(account_id, database=database)
+    confirmed = await read_confirmed_facts(account_id, kinds=SETUP_KINDS, database=database)
     known = {fact.value.kind for fact in confirmed}
     return MissingBasics(missing=tuple(basic for basic in BasicFact if basic not in known))
 
@@ -238,7 +239,7 @@ async def skip_questions(
 async def find_missing_work_eligibility(
     account_id: UUID, *, database: Database
 ) -> MissingWorkEligibility:
-    confirmed = await read_confirmed_facts(account_id, database=database)
+    confirmed = await read_confirmed_facts(account_id, kinds=SETUP_KINDS, database=database)
     return MissingWorkEligibility(missing=_unanswered_markets(confirmed))
 
 
@@ -246,7 +247,7 @@ async def read_work_eligibility_questions(
     account_id: UUID, *, database: Database
 ) -> WorkEligibilityQuestions:
     async with database.consistent_reads() as session:
-        confirmed = await profile_facts.list_confirmed_facts(session, account_id)
+        confirmed = await profile_facts.list_confirmed_facts(session, account_id, kinds=SETUP_KINDS)
         skipped = await skipped_questions.list_skipped_questions(session, account_id)
     return WorkEligibilityQuestions(
         markets=chosen_markets(confirmed),

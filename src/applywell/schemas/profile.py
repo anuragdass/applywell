@@ -357,6 +357,10 @@ class BasicFact(StrEnum):
     MARKETS = "markets"
 
 
+# What setup asks, which stays short however long the work history is.
+SETUP_KINDS: Final = (*BasicFact, *USER_ONLY_KINDS)
+
+
 class MissingBasics(ProfileModel):
     missing: tuple[BasicFact, ...]
 

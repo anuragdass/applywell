@@ -7,6 +7,7 @@ from starlette.responses import RedirectResponse, Response
 from applywell.db.connection import Database
 from applywell.schemas.profile import (
     JOB_PREFERENCES_KIND,
+    SETUP_KINDS,
     BasicsForm,
     JobPreferences,
     JobPreferencesForm,
@@ -171,7 +172,9 @@ async def continue_setup(context: Context, user: CurrentSession) -> Response:
 
 @steps.get(f"/{BASICS.key}")
 async def show_basics(request: Request, context: Context, user: CurrentSession) -> Response:
-    facts = await read_confirmed_facts(user.account.id, database=context.database)
+    facts = await read_confirmed_facts(
+        user.account.id, kinds=SETUP_KINDS, database=context.database
+    )
     return basics_page(request, user.account.email, filled_form(facts))
 
 

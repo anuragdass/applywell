@@ -109,9 +109,13 @@ async def find_equal_fact(
 
 
 async def list_confirmed_facts(
-    session: AsyncSession, account_id: UUID
+    session: AsyncSession, account_id: UUID, *, kinds: Collection[str] | None = None
 ) -> tuple[ConfirmedFact, ...]:
-    records = await session.scalars(_confirmed_facts(account_id))
+    """Those of every kind, unless only some kinds are asked for."""
+    facts = _confirmed_facts(account_id)
+    if kinds is not None:
+        facts = facts.where(ProfileFactRecord.kind.in_(kinds))
+    records = await session.scalars(facts)
     return tuple(_read(ConfirmedFact, record) for record in records)
 
 
