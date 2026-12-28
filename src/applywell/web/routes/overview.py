@@ -16,10 +16,12 @@ from applywell.services.profile import (
 )
 from applywell.services.resumes import find_resume
 from applywell.web import check_wording
-from applywell.web.application_view import grouped, waiting_sentence
+from applywell.web.application_standing import waiting_for_the_person
+from applywell.web.application_view import grouped
 from applywell.web.context import AppContext
 from applywell.web.dependencies import Context, CurrentSession, DatabaseSession
 from applywell.web.journey import Journey
+from applywell.web.routes.applications import surroundings_of
 from applywell.web.routes.check import profile_link
 from applywell.web.setup_steps import (
     BASICS,
@@ -68,7 +70,7 @@ async def show_overview(request: Request, context: Context, user: CurrentSession
                 else None
             ),
             **await profile_fields(user.account.id, context.database),
-            **await application_fields(user.account.id, context.database),
+            **await application_fields(user.account.id, context),
             "skipped_path": Journey.PROFILE.path_of(WORK_ELIGIBILITY),
             "skipped_places": [
                 MARKET_NAMES_IN_A_SENTENCE[market]
@@ -96,11 +98,11 @@ async def show_profile_link(request: Request, context: Context, user: CurrentSes
     return templates.TemplateResponse(request, "partials/overview_profile.html", fields)
 
 
-async def application_fields(account_id: UUID, database: Database) -> dict[str, object]:
-    applications = await list_applications(account_id, database=database)
+async def application_fields(account_id: UUID, context: AppContext) -> dict[str, object]:
+    applications = await list_applications(account_id, database=context.database)
     return {
-        "application_groups": grouped(applications),
-        "applications_waiting": waiting_sentence(applications),
+        "application_groups": grouped(applications, surroundings_of(context)),
+        "applications_waiting": waiting_for_the_person(applications),
         "applications_path": APPLICATIONS_SUMMARY_PATH,
     }
 
@@ -109,7 +111,7 @@ async def application_fields(account_id: UUID, database: Database) -> dict[str, 
 async def show_applications_summary(
     request: Request, context: Context, user: CurrentSession
 ) -> Response:
-    fields = await application_fields(user.account.id, context.database)
+    fields = await application_fields(user.account.id, context)
     return templates.TemplateResponse(request, "partials/overview_applications.html", fields)
 
 

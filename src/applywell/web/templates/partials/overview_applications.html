@@ -3,9 +3,9 @@
 <div class="stack">
   {% if applications_waiting %}
   <div>
-    <p class="empty__title">{{ applications_waiting }}</p>
+    <p class="empty__title">{{ applications_waiting.sentence }}</p>
   </div>
-  <div>{{ ui.button("Answer now", href="/applications") }}</div>
+  <div>{{ ui.button(applications_waiting.button, href="/applications") }}</div>
   {% endif %}
   <dl class="answers">
     {% for group in application_groups %}

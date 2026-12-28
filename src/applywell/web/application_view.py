@@ -1,9 +1,7 @@
 """What the pages about applications show, in words."""
 
-import hashlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from enum import StrEnum
 from typing import Final
 from urllib.parse import urlencode
 
@@ -32,6 +30,7 @@ from applywell.schemas.profile import (
     Residence,
     WorkEligibility,
 )
+from applywell.schemas.submission_states import BEGUN_STATES, SENT_OUT_STATES
 from applywell.services.application_answers import asks_for_the_resume
 from applywell.services.applications import ApplicationView, SettledView
 from applywell.services.countries import country_names
@@ -41,48 +40,28 @@ from applywell.web.application_form import (
     empty_field,
     question_words,
 )
+from applywell.web.application_standing import (
+    GROUPS,
+    GroupWords,
+    Standing,
+    Surroundings,
+    standing_of,
+)
 from applywell.web.career_page import CHECK_PATH
 from applywell.web.hidden_characters import clean_text
 from applywell.web.journey import Journey
+from applywell.web.sending_view import (
+    BY_HAND_FIRST,
+    SendingChoice,
+    SendingPart,
+    day_of,
+    sending_part,
+)
 from applywell.web.setup_steps import RESUME
 
 APPLICATIONS_PATH: Final = "/applications"
-_PUBLISHES_ITS_QUESTIONS: Final = "greenhouse"
 
 
-class Standing(StrEnum):
-    NEEDS_YOU = "needs-you"
-    PREPARING = "preparing"
-    READY = "ready"
-    STUCK = "stuck"
-    CLOSED = "closed"
-
-
-@dataclass(frozen=True)
-class GroupWords:
-    heading: str
-    lead: str
-
-
-GROUPS: Final[Mapping[Standing, GroupWords]] = {
-    Standing.NEEDS_YOU: GroupWords(
-        "Needs your answers",
-        f"{PRODUCT_NAME} asks what your profile does not say, and what only you can decide.",
-    ),
-    Standing.PREPARING: GroupWords(
-        "Being prepared",
-        "There is nothing for you to do. You are asked here if something is missing.",
-    ),
-    Standing.READY: GroupWords(
-        "Ready",
-        f"Every question has an answer. {PRODUCT_NAME} cannot send applications yet.",
-    ),
-    Standing.STUCK: GroupWords(
-        "You have to apply yourself",
-        f"{PRODUCT_NAME} cannot fill in the forms of these jobs. The job's own page has the form.",
-    ),
-    Standing.CLOSED: GroupWords("No longer open", "These jobs closed before you applied."),
-}
 _SOURCES: Final[Mapping[AnswerOrigin, str]] = {
     "profile": "From your profile",
     "account": "The email address of your account",
@@ -145,6 +124,10 @@ class ApplicationPage:
     heading: str
     lead: str
     version: str
+    sending: SendingPart | None = field(repr=False)
+    choices: tuple[SendingChoice, ...]
+    can_change: bool
+    settled_heading: str
     fields: tuple[QuestionField, ...] = field(repr=False)
     missing: tuple[MissingPart, ...]
     settled: tuple[SettledAnswer, ...] = field(repr=False)
@@ -155,41 +138,33 @@ def application_path(application: WantedApplication) -> str:
     return f"{APPLICATIONS_PATH}/{application.posting_id}"
 
 
-def standing_of(application: WantedApplication) -> Standing:
-    if not application.still_open:
-        return Standing.CLOSED
-    match application.state:
-        case "needs_you":
-            return Standing.NEEDS_YOU
-        case "ready":
-            return Standing.READY
-        case "cannot_continue":
-            return Standing.STUCK
-        case "preparing":
-            return Standing.PREPARING
-        case None:
-            readable = application.platform == _PUBLISHES_ITS_QUESTIONS
-            return Standing.PREPARING if readable else Standing.STUCK
-
-
-def grouped(applications: Sequence[WantedApplication]) -> tuple[ApplicationGroup, ...]:
+def grouped(
+    applications: Sequence[WantedApplication], surroundings: Surroundings
+) -> tuple[ApplicationGroup, ...]:
     """What waits for the person comes first. A group with nothing in it is left out."""
     groups = (
         ApplicationGroup(
             standing,
             words,
-            tuple(_listed(one) for one in applications if standing_of(one) is standing),
+            tuple(
+                _listed(one, surroundings) for one in applications if standing_of(one) is standing
+            ),
         )
         for standing, words in GROUPS.items()
     )
     return tuple(group for group in groups if group.items)
 
 
-def application_page(view: ApplicationView, change_path: str) -> ApplicationPage:
+def application_page(
+    view: ApplicationView, change_path: str, surroundings: Surroundings
+) -> ApplicationPage:
     wanted, standing = view.wanted, standing_of(view.wanted)
+    sending = sending_part(view, standing, surroundings)
+    changes = change_path if _can_change(wanted, standing) else None
     open_views = [one for one in view.questions if isinstance(one.outcome, ForThePerson)]
-    asks = standing is Standing.NEEDS_YOU
-    changes = None if standing in (Standing.STUCK, Standing.CLOSED) else change_path
+    asked = open_views if standing is Standing.NEEDS_YOU else []
+    # What stands in the profile was not sent, when the person applied without it.
+    shown = () if wanted.submission == "by_hand" else view.questions
     return ApplicationPage(
         title=clean_text(wanted.title),
         company=wanted.company and clean_text(wanted.company),
@@ -198,45 +173,40 @@ def application_page(view: ApplicationView, change_path: str) -> ApplicationPage
         path=application_path(wanted),
         standing=standing,
         heading=GROUPS[standing].heading,
-        lead=_lead(view, standing, len(open_views)),
-        version=version_of(view),
-        fields=tuple(empty_field(one) for one in open_views if can_be_entered(one.question))
-        if asks
-        else (),
-        missing=tuple(
-            _missing(one.question) for one in open_views if not can_be_entered(one.question)
-        )
-        if asks
-        else (),
+        lead=sending.lead if sending else _lead(view, standing, len(open_views)),
+        version=view.version,
+        sending=sending,
+        choices=_choices(sending, standing),
+        can_change=changes is not None,
+        settled_heading="What was sent"
+        if wanted.submission in SENT_OUT_STATES
+        else "Answers for this application",
+        fields=tuple(empty_field(one) for one in asked if can_be_entered(one.question)),
+        missing=tuple(_missing(one.question) for one in asked if not can_be_entered(one.question)),
         settled=tuple(
-            _settled(one, changes) for one in view.questions if isinstance(one.outcome, Answered)
+            _settled(one, changes, view.sent_resume)
+            for one in shown
+            if isinstance(one.outcome, Answered)
         ),
         left_empty=tuple(
             _settled(one, changes)
-            for one in view.questions
+            for one in shown
             if not isinstance(one.outcome, Answered | ForThePerson | ForTheModel)
         ),
     )
 
 
-def version_of(view: ApplicationView) -> str:
-    """Another one as soon as anything on the page is out of date."""
-    said = [
-        view.wanted.model_dump_json(),
-        *(one.outcome.model_dump_json() for one in view.questions),
-    ]
-    return hashlib.sha256("\n".join(said).encode()).hexdigest()[:32]
-
-
-def waiting_sentence(applications: Sequence[WantedApplication]) -> str | None:
-    waiting = sum(standing_of(one) is Standing.NEEDS_YOU for one in applications)
-    if not waiting:
-        return None
-    return (
-        "1 application needs your answers."
-        if waiting == 1
-        else f"{waiting} applications need your answers."
+def _can_change(wanted: WantedApplication, standing: Standing) -> bool:
+    return wanted.submission not in BEGUN_STATES and standing not in (
+        Standing.STUCK,
+        Standing.CLOSED,
     )
+
+
+def _choices(sending: SendingPart | None, standing: Standing) -> tuple[SendingChoice, ...]:
+    if standing is Standing.STUCK:
+        return (BY_HAND_FIRST,)
+    return sending.choices if sending else ()
 
 
 def fact_words(value: FactValue) -> str:
@@ -296,16 +266,27 @@ def _impossible(view: ApplicationView) -> list[str]:
     ]
 
 
-def _listed(application: WantedApplication) -> ListedApplication:
-    waiting = application.open_questions
-    asks = standing_of(application) is Standing.NEEDS_YOU
+def _listed(application: WantedApplication, surroundings: Surroundings) -> ListedApplication:
     return ListedApplication(
         title=clean_text(application.title),
         company=application.company and clean_text(application.company),
         places=_places(application),
         path=application_path(application),
-        note=(f"{waiting} question{'' if waiting == 1 else 's'}" if asks else None),
+        note=_note(application, surroundings),
     )
+
+
+def _note(application: WantedApplication, surroundings: Surroundings) -> str | None:
+    match standing_of(application):
+        case Standing.NEEDS_YOU:
+            waiting = application.open_questions
+            return f"{waiting} question{'' if waiting == 1 else 's'}"
+        case Standing.SENT:
+            day = day_of(application.ended_at, surroundings)
+            by_hand = "By you" if application.submission == "by_hand" else None
+            return ", ".join(filter(None, (by_hand, day))) or None
+        case _:
+            return None
 
 
 def _places(application: WantedApplication) -> str:
@@ -319,13 +300,15 @@ def _missing(question: Question) -> MissingPart:
     return MissingPart(label, "Add it to your profile", CHECK_PATH)
 
 
-def _settled(view: SettledView, change_path: str | None) -> SettledAnswer:
+def _settled(
+    view: SettledView, change_path: str | None, sent_resume: str | None = None
+) -> SettledAnswer:
     question, outcome = view.question, view.outcome
     answered = outcome if isinstance(outcome, Answered) else None
     by_the_model = answered is not None and answered.origin == "model"
     return SettledAnswer(
         label=question_words(question),
-        lines=_answer_lines(view, answered) if answered else (),
+        lines=_answer_lines(view, answered, sent_resume) if answered else (),
         source=_SOURCES[answered.origin] if answered else None,
         facts=tuple(clean_text(fact_words(fact.value)) for fact in view.facts)
         if by_the_model
@@ -341,7 +324,9 @@ def _place_to_change(question: Question, change_path: str) -> str:
     return _missing(question).path
 
 
-def _answer_lines(view: SettledView, answered: Answered) -> tuple[str, ...]:
+def _answer_lines(
+    view: SettledView, answered: Answered, sent_resume: str | None
+) -> tuple[str, ...]:
     match answered.value:
         case TextAnswer(text=text):
             return tuple(filter(None, map(clean_text, text.splitlines())))
@@ -351,7 +336,7 @@ def _answer_lines(view: SettledView, answered: Answered) -> tuple[str, ...]:
         case AgreedAnswer():
             return ("Agreed",)
         case ResumeAnswer():
-            return ("Your resume",)
+            return (clean_text(sent_resume or "") or "Your resume",)
         case HistoryAnswer():
             return _history_lines(view.facts)
 

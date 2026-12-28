@@ -40,6 +40,7 @@ from applywell.web.routes import (
     overview,
     profile,
     resume,
+    sending,
     settings,
     setup,
 )
@@ -138,6 +139,7 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
         profile,
         jobs,
         applications,
+        sending,
         given_answers,
         add,
         check,

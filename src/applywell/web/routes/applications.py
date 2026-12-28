@@ -1,4 +1,7 @@
+from collections.abc import Mapping
+from datetime import UTC, datetime
 from typing import Annotated, Final
+from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
@@ -7,6 +10,7 @@ from starlette.responses import RedirectResponse, Response
 from applywell.schemas.application_answers import ForThePerson
 from applywell.schemas.applications import WantedJob
 from applywell.services.applications import (
+    ApplicationSentError,
     ApplicationView,
     SettledView,
     answer_questions,
@@ -15,17 +19,19 @@ from applywell.services.applications import (
 )
 from applywell.web.application_form import (
     QuestionField,
+    Submitted,
     can_be_entered,
     filled_field,
     read_submitted,
 )
+from applywell.web.application_standing import Surroundings
 from applywell.web.application_view import (
     APPLICATIONS_PATH,
     ApplicationPage,
-    Standing,
     application_page,
     grouped,
 )
+from applywell.web.context import AppContext
 from applywell.web.dependencies import Context, CurrentSession
 from applywell.web.routes.jobs import RequestedJob
 from applywell.web.templating import templates
@@ -34,9 +40,18 @@ LIST_PATH: Final = f"{APPLICATIONS_PATH}/list"
 APPLICATION_PATH: Final = f"{APPLICATIONS_PATH}/{{job_id}}"
 CHANGE_PATH: Final = f"{APPLICATION_PATH}/change"
 NEWS_PATH: Final = f"{APPLICATION_PATH}/news"
-SAVED: Final = "Your answers are saved."
-NOTHING_ENTERED: Final = "Nothing was filled in, so nothing was saved."
-SETTLED_MEANWHILE: Final = "Nothing was saved, because these questions are no longer open."
+SAID: Final[Mapping[str, str]] = {
+    "saved": "Your answers are saved.",
+    "nothing": "Nothing was filled in, so nothing was saved.",
+    "settled": "Nothing was saved, because these answers can no longer be changed.",
+    "approve": "You have approved this application.",
+    "withdraw": "This application is not sent until you approve it again.",
+    "arrived": "Saved: this application has arrived.",
+    "not_arrived": "Saved: this application has not arrived.",
+    "by_hand": "Saved: you have applied yourself.",
+    "not_by_hand": "Saved: you have not applied.",
+    "changed": "Nothing was done, because this application has changed. Look at it again.",
+}
 
 router = APIRouter()
 
@@ -46,15 +61,18 @@ class NewsQuery(BaseModel):
     typing: bool = False
 
 
-def page_of(view: ApplicationView) -> ApplicationPage:
-    return application_page(view, CHANGE_PATH.format(job_id=view.wanted.posting_id))
+def surroundings_of(context: AppContext) -> Surroundings:
+    return Surroundings(now=datetime.now(UTC), per_day=context.settings.applications_per_day)
 
 
-def saved_at(page: ApplicationPage, said: str = "saved") -> Response:
-    return RedirectResponse(f"{page.path}?said={said}", status_code=303)
+def page_of(view: ApplicationView, context: AppContext) -> ApplicationPage:
+    change_path = CHANGE_PATH.format(job_id=view.wanted.posting_id)
+    return application_page(view, change_path, surroundings_of(context))
 
 
-_SAID: Final = {"saved": SAVED, "nothing": NOTHING_ENTERED, "settled": SETTLED_MEANWHILE}
+def said_at(job_id: UUID, said: str) -> Response:
+    path = APPLICATION_PATH.format(job_id=job_id)
+    return RedirectResponse(f"{path}?said={said}", status_code=303)
 
 
 def application_response(
@@ -80,8 +98,9 @@ def fields_of(
         "page": page,
         "fields": shown,
         "errors": {one.name: one.errors for one in shown if one.errors},
-        "said": _SAID.get(said) if said else None,
+        "said": SAID.get(said) if said else None,
         "news_path": f"{page.path}/news",
+        "sending_path": f"{page.path}/sending",
     }
 
 
@@ -102,11 +121,26 @@ def change_response(request: Request, page: ApplicationPage, entered: QuestionFi
     )
 
 
+async def keep_answers(job: WantedJob, submitted: Submitted, context: AppContext) -> Response:
+    try:
+        await answer_questions(
+            job,
+            submitted.answers,
+            for_all_jobs=submitted.for_all_jobs,
+            database=context.database,
+        )
+    except ApplicationSentError:
+        return said_at(job.posting_id, "settled")
+    return said_at(job.posting_id, "saved")
+
+
 @router.get(APPLICATIONS_PATH)
 async def show_applications(request: Request, context: Context, user: CurrentSession) -> Response:
     applications = await list_applications(user.account.id, database=context.database)
     return templates.TemplateResponse(
-        request, "applications.html", {"groups": grouped(applications), "list_path": LIST_PATH}
+        request,
+        "applications.html",
+        {"groups": grouped(applications, surroundings_of(context)), "list_path": LIST_PATH},
     )
 
 
@@ -114,7 +148,9 @@ async def show_applications(request: Request, context: Context, user: CurrentSes
 async def show_list(request: Request, context: Context, user: CurrentSession) -> Response:
     applications = await list_applications(user.account.id, database=context.database)
     return templates.TemplateResponse(
-        request, "partials/application_groups.html", {"groups": grouped(applications)}
+        request,
+        "partials/application_groups.html",
+        {"groups": grouped(applications, surroundings_of(context))},
     )
 
 
@@ -127,7 +163,7 @@ async def show_application(
     said: str | None = None,
 ) -> Response:
     view = await read_application(user.account.id, job_id, database=context.database)
-    return application_response(request, page_of(view), said=said)
+    return application_response(request, page_of(view, context), said=said)
 
 
 @router.get(NEWS_PATH)
@@ -139,7 +175,8 @@ async def show_application_news(
     query: Annotated[NewsQuery, Query()],
 ) -> Response:
     """Shows the page as it is now, but takes nothing away that the person may be filling in."""
-    page = page_of(await read_application(user.account.id, job_id, database=context.database))
+    view = await read_application(user.account.id, job_id, database=context.database)
+    page = page_of(view, context)
     if page.version == query.seen:
         return Response(status_code=204)
     if query.typing:
@@ -157,26 +194,21 @@ async def save_answers(
     request: Request, context: Context, user: CurrentSession, job_id: RequestedJob
 ) -> Response:
     view = await read_application(user.account.id, job_id, database=context.database)
-    page = page_of(view)
+    page = page_of(view, context)
     asked = [
         one
         for one in view.questions
         if isinstance(one.outcome, ForThePerson) and can_be_entered(one.question)
     ]
-    if page.standing is not Standing.NEEDS_YOU or not asked:
-        return saved_at(page, "settled")
+    if not page.fields:
+        return said_at(job_id, "settled")
     submitted = read_submitted(asked, await request.form(), all_at_once=True)
     if submitted.errors:
         return application_response(request, page, fields=submitted.fields)
     if not submitted.answers:
-        return saved_at(page, "nothing")
-    await answer_questions(
-        WantedJob(account_id=user.account.id, posting_id=job_id),
-        submitted.answers,
-        for_all_jobs=submitted.for_all_jobs,
-        database=context.database,
-    )
-    return saved_at(page)
+        return said_at(job_id, "nothing")
+    job = WantedJob(account_id=user.account.id, posting_id=job_id)
+    return await keep_answers(job, submitted, context)
 
 
 @router.get(CHANGE_PATH)
@@ -184,7 +216,9 @@ async def show_change(
     request: Request, context: Context, user: CurrentSession, job_id: RequestedJob, question: str
 ) -> Response:
     view = await read_application(user.account.id, job_id, database=context.database)
-    return change_response(request, page_of(view), filled_field(asked_about(view, question)))
+    return change_response(
+        request, page_of(view, context), filled_field(asked_about(view, question))
+    )
 
 
 @router.post(CHANGE_PATH)
@@ -192,17 +226,12 @@ async def save_change(
     request: Request, context: Context, user: CurrentSession, job_id: RequestedJob, question: str
 ) -> Response:
     view = await read_application(user.account.id, job_id, database=context.database)
-    page = page_of(view)
+    page = page_of(view, context)
     asked = asked_about(view, question)
-    if page.standing in (Standing.STUCK, Standing.CLOSED):
-        return saved_at(page, "settled")
+    if not page.can_change:
+        return said_at(job_id, "settled")
     submitted = read_submitted([asked], await request.form(), all_at_once=False)
     if submitted.errors:
         return change_response(request, page, submitted.fields[0])
-    await answer_questions(
-        WantedJob(account_id=user.account.id, posting_id=job_id),
-        submitted.answers,
-        for_all_jobs=submitted.for_all_jobs,
-        database=context.database,
-    )
-    return saved_at(page)
+    job = WantedJob(account_id=user.account.id, posting_id=job_id)
+    return await keep_answers(job, submitted, context)

@@ -136,7 +136,12 @@ async def test_applications_are_grouped_and_what_waits_for_the_person_comes_firs
         page = (await client.get("/applications")).text
         again = (await client.get("/applications/list")).text
 
-    assert headings(again) == ["Needs your answers", "Being prepared", "Ready", "No longer open"]
+    assert headings(again) == [
+        "Needs your answers",
+        "Waiting for your approval",
+        "Being prepared",
+        "No longer open",
+    ]
     assert "2 questions" in page
     for wanted in (job, ready, unread, closed):
         assert f'href="{path(wanted)}"' in page

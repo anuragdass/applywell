@@ -13,6 +13,22 @@
     {% for part in page.missing %}
     <p>{{ part.label }}: {{ ui.link(part.words, part.path, icon_name="arrow-right") }}</p>
     {% endfor %}
+    {% if page.sending and page.sending.problems %}
+    {{ questions.problems(page.sending.problems, page.path if page.can_change) }}
+    {% endif %}
+    {% if page.sending and page.sending.link %}
+    <p>{{ ui.link(page.sending.link.words, page.sending.link.path, icon_name="arrow-right") }}</p>
+    {% endif %}
+    {% if page.choices %}
+    {% call forms.form("sending-form", sending_path, session_csrf_token) %}
+      {{ forms.hidden_field("seen", page.version) }}
+      {% call ui.button_row() %}
+      {% for choice in page.choices %}
+      {{ ui.button(choice.label, variant="primary" if choice.main else "secondary", busy_label="Saving", attributes={"name": "action", "value": choice.action}) }}
+      {% endfor %}
+      {% endcall %}
+    {% endcall %}
+    {% endif %}
     {% if fields %}
     {% call forms.form("answers-form", page.path, session_csrf_token, class="panel form", attributes={"novalidate": ""}) %}
       {% for field in fields %}
@@ -27,7 +43,7 @@
   </section>
   {% if page.settled %}
   <section class="panel stack" aria-labelledby="settled-heading">
-    <h2 id="settled-heading">Answers for this application</h2>
+    <h2 id="settled-heading">{{ page.settled_heading }}</h2>
     {{ questions.settled(page.settled) }}
   </section>
   {% endif %}
