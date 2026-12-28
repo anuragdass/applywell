@@ -100,6 +100,24 @@ async def test_an_account_is_limited_over_all_addresses_without_locking_out_at_o
     assert await refused_for(limits.count_sign_in(EMAIL, HOME)) == 600
 
 
+async def test_strangers_cannot_use_up_the_attempts_of_a_known_device(
+    limits: AttemptLimits,
+) -> None:
+    for address in (ELSEWHERE, ELSEWHERE, "203.0.113.9", "203.0.113.9"):
+        await limits.count_sign_in(EMAIL, address)
+    await refused_for(limits.count_sign_in(EMAIL, HOME))
+
+    await limits.count_sign_in(EMAIL, HOME, known_device="laptop")
+
+
+async def test_a_known_device_is_limited_wherever_it_is(limits: AttemptLimits) -> None:
+    await limits.count_sign_in(EMAIL, HOME, known_device="laptop")
+    await limits.count_sign_in(EMAIL, ELSEWHERE, known_device="laptop")
+
+    await refused_for(limits.count_sign_in(EMAIL, "203.0.113.9", known_device="laptop"))
+    await limits.count_sign_in(EMAIL, "203.0.113.9", known_device="phone")
+
+
 async def test_an_address_is_limited_over_all_accounts(limits: AttemptLimits) -> None:
     for number in range(5):
         await limits.count_sign_in(f"person{number}@example.com", HOME)

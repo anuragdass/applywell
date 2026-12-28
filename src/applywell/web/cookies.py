@@ -10,8 +10,10 @@ SESSION_COOKIE = "applywell_session"
 LOGIN_COOKIE = "applywell_login"
 # Names the push subscription of this browser, so that signing out can remove it without a script.
 ALERTS_COOKIE = "applywell_alerts"
+# Shows that this browser signed in to an account before.
+DEVICE_COOKIE = "applywell_device"
 # The longest a browser keeps a cookie.
-ALERTS_COOKIE_SECONDS = 34_560_000
+LONGEST_COOKIE_SECONDS = 34_560_000
 
 
 def session_token(connection: HTTPConnection) -> SecretStr | None:

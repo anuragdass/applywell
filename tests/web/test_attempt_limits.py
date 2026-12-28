@@ -1,7 +1,8 @@
 import base64
 import logging
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from types import MappingProxyType
 
 import pytest
 from argon2.exceptions import HashingError, VerificationError
@@ -11,8 +12,17 @@ from applywell.config import Settings
 from applywell.db.connection import Database
 from applywell.db.models import AccountRecord
 from applywell.services.rate_limit import Attempt, AttemptLimits, AttemptLimitsUnavailableError
+from applywell.web.cookies import DEVICE_COOKIE
 from tests.hashing import watch_hashing
-from tests.web.conftest import EMAIL, PASSWORD, RunningApp, running_app, submit
+from tests.web.conftest import (
+    EMAIL,
+    PASSWORD,
+    RunningApp,
+    csrf_token,
+    running_app,
+    submit,
+    submit_access_form,
+)
 from tests.web.markup import element
 
 WRONG_PASSWORD = "not the password"
@@ -30,6 +40,22 @@ async def guess(
 
 async def status_of_a_guess(app: RunningApp, email: str = EMAIL) -> int:
     return (await submit(app, email=email, password=WRONG_PASSWORD)).status_code
+
+
+async def status_of_a_sign_in(
+    app: RunningApp,
+    password: str = PASSWORD,
+    *,
+    cookies: Mapping[str, str] = MappingProxyType({}),
+    forwarded_for: str | None = None,
+) -> int:
+    async with app.client() as client:
+        client.cookies.update(dict(cookies))
+        if forwarded_for:
+            client.headers["X-Forwarded-For"] = forwarded_for
+        page = await client.get("/login")
+        response = await submit_access_form(client, csrf_token(page.text), password=password)
+    return response.status_code
 
 
 @pytest.fixture
@@ -86,6 +112,45 @@ async def test_a_stranger_elsewhere_does_not_lock_the_owner_out_until_the_accoun
     assert stranger.status_code == 429
     assert owner.status_code == 303
     assert owner_after_the_account_limit.status_code == 429
+
+
+async def test_a_browser_that_signed_in_before_is_not_locked_out_by_strangers(
+    strict: Settings, database: Database
+) -> None:
+    async with running_app(strict) as app:
+        await app.create_account()
+        await app.create_account(OTHER_EMAIL)
+        own = (await submit(app)).cookies[DEVICE_COOKIE]
+        of_another_account = (await submit(app, email=OTHER_EMAIL)).cookies[DEVICE_COOKIE]
+        await guess(app, 3, address=ELSEWHERE)
+        await guess(app, 2, address="127.0.0.3")
+        statuses = [
+            await status_of_a_sign_in(app, cookies={DEVICE_COOKIE: mark})
+            for mark in (of_another_account, own + "x", own)
+        ]
+
+    assert statuses == [429, 429, 303]
+    assert EMAIL not in own
+
+
+@pytest.mark.parametrize(
+    ("proxies", "refused_elsewhere"),
+    [("127.0.0.0/8", False), ("", True), ("10.0.0.0/8", True)],
+    ids=["own-proxy", "none", "another"],
+)
+async def test_only_an_own_proxy_is_believed_about_where_a_visitor_is(
+    monkeypatch: pytest.MonkeyPatch, database: Database, proxies: str, refused_elsewhere: bool
+) -> None:
+    monkeypatch.setenv("TRUSTED_PROXIES", proxies)
+    monkeypatch.setenv("LOGIN_MAX_ATTEMPTS", "1")
+    async with running_app(Settings()) as app:
+        await app.create_account()
+        guessed = await status_of_a_sign_in(app, WRONG_PASSWORD, forwarded_for="192.0.2.1")
+        again = await status_of_a_sign_in(app, forwarded_for="192.0.2.1")
+        elsewhere = await status_of_a_sign_in(app, forwarded_for="198.51.100.7")
+
+    assert (guessed, again) == (422, 429)
+    assert elsewhere == (429 if refused_elsewhere else 303)
 
 
 @pytest.mark.parametrize("email", [EMAIL, "nobody@example.com"], ids=["known", "unknown"])

@@ -51,11 +51,40 @@ This is local mode (`DEBUG=true`): the passwords in `.env.example` are public, a
 
 `docker compose stop` stops everything and keeps your data.
 
+## On a server
+
+You need a server with Docker, a domain name that points to it, ports 80 and 443 open, and a mail server that sends for you. In `.env`:
+
+```sh
+COMPOSE_FILE=compose.yaml:compose.production.yaml
+DEBUG=false
+PUBLIC_URL=https://jobs.example.com
+ALLOWED_HOSTS=jobs.example.com
+POSTGRES_PASSWORD='...'
+REDIS_PASSWORD='...'
+SECRET_KEY='...'
+SMTP_HOST=smtp.example.com
+SMTP_USERNAME='...'
+SMTP_PASSWORD='...'
+SMTP_FROM=applywell@example.com
+```
+
+`openssl rand -hex 32` makes a good value for each password and key. Then start it and print the setup code, which the first account needs:
+
+```sh
+docker compose up --build --detach --wait
+docker compose exec web python -m applywell.show_setup_code
+```
+
+Open your address and create your account. The certificate is fetched and renewed by itself, and nothing but the HTTPS proxy can be reached from outside.
+
+If you already run a proxy of your own, leave `COMPOSE_FILE` out, let it pass requests to `127.0.0.1:8080`, and set `TRUSTED_PROXIES=172.16.0.0/12,192.168.0.0/16`, since Docker hands its requests on from a private network of its own.
+
 ## Configuration
 
 All settings are environment variables, read from `.env`. The app refuses to start if one is missing or invalid, and names the variable.
 
-`DEBUG=true` is local mode. Unset or `false` is production mode, which also refuses `local-only-` secrets, refuses `SESSION_COOKIE_SECURE=false`, and needs `ALLOWED_HOSTS`, `PUBLIC_URL`, `SMTP_HOST` and `SMTP_FROM`. New accounts there confirm their email address first, and the first one also needs the setup code that `docker compose exec web python -m applywell.show_setup_code` prints. Production mode expects HTTPS in front of the dashboard, which the Compose file does not provide yet.
+`DEBUG=true` is local mode. Unset or `false` is production mode, which also refuses `local-only-` secrets, refuses `SESSION_COOKIE_SECURE=false`, and needs `ALLOWED_HOSTS`, `PUBLIC_URL`, `SMTP_HOST` and `SMTP_FROM`. New accounts there confirm their email address first, and the first one also needs the setup code that `docker compose exec web python -m applywell.show_setup_code` prints. Production mode needs HTTPS in front of the dashboard: see [On a server](#on-a-server).
 
 **Required**, with your own values in production
 
@@ -74,6 +103,7 @@ All settings are environment variables, read from `.env`. The app refuses to sta
 | `WEB_PORT` | `8080` | Dashboard port on your machine |
 | `DEBUG` | `false` | `true` for local mode; `.env.example` sets it |
 | `ALLOWED_HOSTS` | `localhost,127.0.0.1` in local mode, none in production | Host names the dashboard answers to. Local mode allows only `localhost`, `127.0.0.1` and `[::1]` |
+| `TRUSTED_PROXIES` | none | Your own HTTPS proxies, as comma-separated IP addresses or networks. They are believed about a visitor's address |
 | `SESSION_COOKIE_SECURE` | `false` in local mode, `true` in production | Cookies are sent over HTTPS only |
 | `SESSION_LIFETIME_SECONDS` | `43200` | How long a sign-in lasts (12 hours) |
 | `SIGN_UP` | `open` in local mode, `first_account` in production | Who can create an account: `first_account` or `open` |

@@ -1,3 +1,4 @@
+import logging
 from urllib.parse import urlsplit
 
 from starlette.requests import Request
@@ -11,6 +12,8 @@ from applywell.web.context import get_context
 from applywell.web.cookies import SESSION_COOKIE, alerts_browser, clear_cookie, session_token
 from applywell.web.errors import error_response
 from applywell.web.live.outage import until_the_database_returns
+
+logger = logging.getLogger(__name__)
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 SIGN_UP_PATH = "/signup"
@@ -42,6 +45,10 @@ def is_same_origin(request: Request) -> bool:
         return False
     # A TLS proxy hands requests on as http; secure cookies say the browser is on https.
     secure = get_context(request).settings.secure_cookies
+    if parts.scheme == "https" and not secure:
+        logger.warning(
+            "A page opened over https was refused: set SESSION_COOKIE_SECURE=true, or DEBUG=false"
+        )
     scheme = "https" if secure else request.url.scheme
     return parts.scheme == scheme and parts.netloc.lower() == (
         request.headers.get("host", "").lower()

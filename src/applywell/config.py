@@ -1,5 +1,13 @@
 import re
-from ipaddress import AddressValueError, IPv4Address, IPv6Address, ip_address
+from ipaddress import (
+    AddressValueError,
+    IPv4Address,
+    IPv4Network,
+    IPv6Address,
+    IPv6Network,
+    ip_address,
+    ip_network,
+)
 from typing import Annotated, Literal, Self
 
 from pydantic import (
@@ -85,6 +93,7 @@ class Settings(BaseSettings):
     secret_key: SecretStr = Field(min_length=MIN_SECRET_KEY_LENGTH)
 
     allowed_hosts: Annotated[tuple[str, ...], NoDecode] = Field(default=(), validate_default=True)
+    trusted_proxies: Annotated[tuple[IPv4Network | IPv6Network, ...], NoDecode] = ()
     session_cookie_secure: bool | None = None
     session_lifetime_seconds: int = Field(default=43_200, ge=1, le=2_592_000)
     login_max_attempts: int = Field(default=5, ge=1, le=100)
@@ -309,6 +318,19 @@ class Settings(BaseSettings):
                 "set DEBUG=false to serve any other name"
             )
         return hosts
+
+    @field_validator("trusted_proxies", mode="before")
+    @classmethod
+    def split_networks(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        try:
+            return tuple(ip_network(part.strip()) for part in value.split(",") if part.strip())
+        except ValueError:
+            raise ValueError(
+                "list the IP addresses or networks of your own proxies, separated by commas, "
+                "such as 172.16.0.0/12"
+            ) from None
 
     @field_validator("session_cookie_secure")
     @classmethod

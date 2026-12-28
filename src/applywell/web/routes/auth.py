@@ -29,7 +29,13 @@ from applywell.web.check_email import REGISTERED, check_email_page
 from applywell.web.context import AppContext, find_user_session
 from applywell.web.cookies import SESSION_COOKIE, alerts_browser, clear_cookie
 from applywell.web.dependencies import Context, CurrentSession
-from applywell.web.entering import PASSWORD_NOT_CHECKED, Entry, enter, signed_in_response
+from applywell.web.entering import (
+    PASSWORD_NOT_CHECKED,
+    Entry,
+    count_attempt,
+    enter,
+    signed_in_response,
+)
 from applywell.web.middleware.access import SIGN_OUT_PATH, SIGN_UP_PATH
 from applywell.web.new_password import new_password_errors
 from applywell.web.templating import templates
@@ -133,8 +139,8 @@ async def sign_in(
         return refused(FormState(form.email, email_errors, password_errors))
     try:
         credentials = parse_credentials(form)
-        attempt = await context.attempt_limits.count_sign_in(
-            await context.accounts.stored_email(credentials), client_host(request)
+        attempt = await count_attempt(
+            request, context, await context.accounts.stored_email(credentials)
         )
     except InvalidCredentialsError:
         return refused(wrong_credentials(form.email))

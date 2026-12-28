@@ -99,7 +99,13 @@ class AttemptLimits:
             digest_method=hashlib.sha256,
         )
 
-    async def count_sign_in(self, email: str, host: str | None) -> Attempt:
+    async def count_sign_in(
+        self, email: str, host: str | None, *, known_device: str | None = None
+    ) -> Attempt:
+        """A device that signed in before has a count of its own in place of the account's.
+
+        Strangers who use up the account's attempts would otherwise lock its owner out.
+        """
         network = client_network(host)
         settings = self._settings
         own = _Limit(
@@ -107,10 +113,18 @@ class AttemptLimits:
             settings.login_max_attempts,
             settings.login_window_seconds,
         )
-        account = _Limit(
-            self._key("sign-in:account", email),
-            settings.login_account_max_attempts,
-            settings.login_account_window_seconds,
+        account = (
+            _Limit(
+                self._key("sign-in:account", email),
+                settings.login_account_max_attempts,
+                settings.login_account_window_seconds,
+            )
+            if known_device is None
+            else _Limit(
+                self._key("sign-in:device", email, known_device),
+                settings.login_max_attempts,
+                settings.login_window_seconds,
+            )
         )
         address = _Limit(
             self._key("sign-in:address", network),

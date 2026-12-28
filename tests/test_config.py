@@ -1,4 +1,5 @@
 import re
+from ipaddress import ip_network
 
 import pytest
 
@@ -21,7 +22,7 @@ SECRETS = ("POSTGRES_PASSWORD", "REDIS_PASSWORD", "SECRET_KEY")
 PUBLIC_HOST = "applywell.example.com"
 MAIL = {"SMTP_HOST": "smtp.example.com", "SMTP_FROM": "Applywell <jobs@example.com>"}
 PRODUCTION = MAIL | {"ALLOWED_HOSTS": PUBLIC_HOST, "PUBLIC_URL": f"https://{PUBLIC_HOST}"}
-COMPOSE_ONLY = {"COMPOSE_PROFILES", "WEB_PORT"}
+COMPOSE_ONLY = {"COMPOSE_FILE", "COMPOSE_PROFILES", "WEB_PORT"}
 NORMAL_ANSWER_SECONDS = 30
 NUMERIC = tuple(
     name.upper()
@@ -162,6 +163,27 @@ def test_an_unreadable_debug_value_is_the_only_problem_reported(
         load_settings()
 
     assert re.fullmatch(r"Invalid configuration:\n  DEBUG: [^\n]+", str(raised.value))
+
+
+def test_trusted_proxies_are_addresses_and_networks(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert load_settings().trusted_proxies == ()
+    monkeypatch.setenv("TRUSTED_PROXIES", "10.0.0.0/8, 192.0.2.7,, fd00::/8")
+
+    assert load_settings().trusted_proxies == (
+        ip_network("10.0.0.0/8"),
+        ip_network("192.0.2.7"),
+        ip_network("fd00::/8"),
+    )
+
+
+@pytest.mark.parametrize("value", ["*", "proxy.example.com", "10.0.0.1/8"])
+def test_a_proxy_that_is_no_address_stops_the_start(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("TRUSTED_PROXIES", value)
+
+    with pytest.raises(ConfigurationError, match="TRUSTED_PROXIES: list the IP addresses"):
+        load_settings()
 
 
 @pytest.mark.parametrize("secure", ["true", "false"])
