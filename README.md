@@ -80,6 +80,17 @@ Open your address and create your account. The certificate is fetched and renewe
 
 If you already run a proxy of your own, leave `COMPOSE_FILE` out, let it pass requests to `127.0.0.1:8080`, and set `TRUSTED_PROXIES=172.16.0.0/12,192.168.0.0/16`, since Docker hands its requests on from a private network of its own.
 
+## Backup and restore
+
+```sh
+sh scripts/backup.sh
+sh scripts/restore.sh backups/applywell-20270101-030000.dump
+```
+
+A backup is one file with all accounts, resumes and applications, readable by anyone who has it. Keep a copy of `.env` too, since a new server needs the same settings. To save one every night, call `backup.sh` from cron with a folder on another disk.
+
+Restoring first saves the present data, then replaces it. Applications sent after the backup are not known any more, so nothing is sent until each person looks: the agent is paused, autopilot is off, approvals are taken back, and everybody signs in again.
+
 ## Configuration
 
 All settings are environment variables, read from `.env`. The app refuses to start if one is missing or invalid, and names the variable.
