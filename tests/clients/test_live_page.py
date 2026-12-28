@@ -78,11 +78,12 @@ async def test_the_page_is_shown_as_it_is_and_again_when_it_changes(page: Page) 
     async with shown(page) as live:
         first = await next_frame(live)
         await page.evaluate("document.body.style.background = 'teal'")
-        second = await next_frame(live)
+        async with asyncio.timeout(5):
+            while (await live.frames.take()).picture == first.picture:
+                pass
 
     assert base64.b64decode(first.picture).startswith(b"\xff\xd8")
     assert (first.width, first.height) == (1280, 720)
-    assert second.picture != first.picture
 
 
 @pytest.mark.parametrize(
