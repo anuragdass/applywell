@@ -1,0 +1,42 @@
+{% extends "app.html" %}
+{% import "macros/ui.html" as ui %}
+{% import "macros/forms.html" as forms %}
+{% block title %}Your answers to employers{% endblock %}
+{% block heading %}
+<div class="page-heading">
+  <h1>Your answers to employers</h1>
+  <p class="page-heading__reason">{{ product_name }} uses these again when another application asks the same question. To change one, change it in an application and keep “Use this answer for other applications too” ticked.</p>
+</div>
+{% endblock %}
+{% block content %}
+<div class="stack">
+  {% if said %}{{ ui.notice(said, announce=true) }}{% endif %}
+  {% if answers %}
+  <ul class="facts">
+    {% for answer in answers %}
+    <li class="fact" id="{{ answer.element_id }}">
+      <h2 class="fact__title"><bdi>{{ answer.label }}</bdi></h2>
+      {% for line in answer.lines %}
+      <p><bdi>{{ line }}</bdi></p>
+      {% endfor %}
+      <div class="fact__tools">
+        {% call ui.disclosure("Remove", about=answer.label) %}
+          {% call forms.form(answer.element_id ~ "-remove", answer.remove_path, session_csrf_token, class="fact__remove") %}
+            <p>Applications that used this answer ask you again. What you answered in an application yourself stays there.</p>
+            {{ ui.button("Yes, remove it", variant="destructive", busy_label="Removing", about="for " ~ answer.label) }}
+          {% endcall %}
+        {% endcall %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <div class="panel">
+    {% call ui.empty_state("inbox", "No answers yet", "What you answer in an application can be used for others too, and is then listed here.") %}
+    {{ ui.button("See applications", href="/applications") }}
+    {% endcall %}
+  </div>
+  {% endif %}
+  <div>{{ ui.button("Back to your profile", variant="secondary", href="/profile") }}</div>
+</div>
+{% endblock %}

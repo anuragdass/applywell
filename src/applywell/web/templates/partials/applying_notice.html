@@ -1,2 +1,8 @@
 {% import "macros/ui.html" as ui %}
-{{ ui.notice("Your choices are kept. " ~ product_name ~ " does not apply to jobs yet.", title="Applying is still to come") }}
+<div class="notice notice--info">
+  {{ ui.icon("info") }}
+  <div class="notice__body">
+    <p class="notice__title">Sending is still to come</p>
+    <p>{{ product_name }} prepares an application for each job you choose, but does not send it yet. {{ ui.link("See your applications", "/applications") }}</p>
+  </div>
+</div>

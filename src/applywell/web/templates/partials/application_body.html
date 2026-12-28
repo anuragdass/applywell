@@ -1,0 +1,41 @@
+{% import "macros/ui.html" as ui %}
+{% import "macros/forms.html" as forms %}
+{% import "macros/questions.html" as questions %}
+<div class="stack" id="application-body">
+  <div class="check-news" id="application-news" role="status" hx-get="{{ news_path }}?seen={{ page.version }}{{ "&typing=true" if fields }}" hx-trigger="sse:applications, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body"></div>
+  {% if said %}{{ ui.notice(said, announce=true) }}{% endif %}
+  {% if errors %}{{ forms.error_summary(errors, "Save answers", "Nothing has been saved.") }}{% endif %}
+  <section class="stack" aria-labelledby="standing-heading">
+    <div>
+      <h2 class="job-list__heading" id="standing-heading">{{ page.heading }}</h2>
+      <p class="job-list__lead">{{ page.lead }}</p>
+    </div>
+    {% for part in page.missing %}
+    <p>{{ part.label }}: {{ ui.link(part.words, part.path, icon_name="arrow-right") }}</p>
+    {% endfor %}
+    {% if fields %}
+    {% call forms.form("answers-form", page.path, session_csrf_token, class="panel form", attributes={"novalidate": ""}) %}
+      {% for field in fields %}
+      {{ questions.question(field) }}
+      {% endfor %}
+      {% call ui.button_row() %}
+      {{ ui.button("Save answers", busy_label="Saving") }}
+      {% endcall %}
+      <p class="muted">You can save now and answer the rest later.</p>
+    {% endcall %}
+    {% endif %}
+  </section>
+  {% if page.settled %}
+  <section class="panel stack" aria-labelledby="settled-heading">
+    <h2 id="settled-heading">Answers for this application</h2>
+    {{ questions.settled(page.settled) }}
+  </section>
+  {% endif %}
+  {% if page.left_empty %}
+  <section class="panel stack" aria-labelledby="empty-heading">
+    <h2 id="empty-heading">Not needed, and left empty</h2>
+    {{ questions.settled(page.left_empty) }}
+  </section>
+  {% endif %}
+  <div>{{ ui.button("All applications", variant="secondary", href="/applications") }}</div>
+</div>

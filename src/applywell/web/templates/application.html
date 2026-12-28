@@ -1,0 +1,20 @@
+{% extends "app.html" %}
+{% import "macros/ui.html" as ui %}
+{% block title %}{% if errors %}Not saved{% else %}{{ page.title }}{% endif %}{% endblock %}
+{% block head %}
+{{ super() }}
+<script src="/static/js/fields.js" defer></script>
+{% endblock %}
+{% block heading %}
+<div class="page-heading">
+  <h1><bdi>{{ page.title }}</bdi></h1>
+  <p class="page-heading__place"><bdi>{{ [page.company, page.places]|select|join(", ") }}</bdi></p>
+  <p class="page-heading__link">{{ ui.external_link("See the job", page.url, "opens in a new tab") }}</p>
+</div>
+{% endblock %}
+{% block content %}
+<div class="stack" hx-ext="sse" sse-connect="/events" sse-close="session-expired">
+  {% include "partials/connection_notice.html" %}
+  {% include "partials/application_body.html" %}
+</div>
+{% endblock %}

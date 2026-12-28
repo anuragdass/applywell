@@ -1,0 +1,223 @@
+"""The fields for questions of an application form, and what the person entered in them."""
+
+import hashlib
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from typing import Final
+
+from starlette.datastructures import FormData
+
+from applywell.schemas.application_answers import (
+    PERSON_TEXT_MAX_LENGTH,
+    AgreedAnswer,
+    Answered,
+    ChoiceAnswer,
+    PersonAnswer,
+    TextAnswer,
+)
+from applywell.schemas.application_forms import Choice, Question
+from applywell.services.application_answers import asks_for_the_resume
+from applywell.services.applications import SettledView
+from applywell.web.hidden_characters import clean_text
+
+LEAVE_EMPTY: Final = "leave-empty"
+AGREED: Final = "yes"
+MOST_CHOICES_IN_VIEW: Final = 8
+NOT_ANSWERED: Final = "This question needs an answer."
+NOT_OFFERED: Final = "Choose one of the answers in the list."
+SHORT_TEXT_MAX_LENGTH: Final = 1000
+_CHOOSING: Final = ("single_choice", "multiple_choice", "yes_no")
+_WRITING: Final = ("short_text", "long_text", "location")
+_LINE_END: Final = re.compile(r"\r\n|\r|\n")
+
+
+@dataclass(frozen=True)
+class QuestionField:
+    question: Question
+    counts_elsewhere: bool
+    text: str = field(default="", repr=False)
+    chosen: tuple[str, ...] = field(default=(), repr=False)
+    beside: str = field(default="", repr=False)
+    for_all_jobs: bool = True
+    errors: tuple[str, ...] = ()
+
+    @property
+    def name(self) -> str:
+        return field_name(self.question)
+
+    @property
+    def label(self) -> str:
+        return question_words(self.question)
+
+    @property
+    def hint(self) -> str | None:
+        return clean_text(self.question.description) or None
+
+    @property
+    def way(self) -> str:
+        kind = self.question.kind
+        if kind == "consent":
+            return "tick"
+        if kind == "multiple_choice":
+            return "several"
+        if kind in _CHOOSING:
+            in_view = 1 < len(self.question.choices) <= MOST_CHOICES_IN_VIEW
+            return "one" if in_view else "list"
+        return "line" if kind in ("short_text", "location") else "text"
+
+    @property
+    def options(self) -> dict[str, str]:
+        offered = {one.id: clean_text(one.label) or one.id for one in self.question.choices}
+        if self.way == "one" and not self.question.required:
+            offered[LEAVE_EMPTY] = "Leave this empty"
+        return offered
+
+    @property
+    def beside_label(self) -> str | None:
+        """What to write next to a choice such as "Other"."""
+        named = [f"“{clean_text(one.label)}”" for one in _with_words(self.question)]
+        return f"If you chose {' or '.join(named)}, write it here" if named else None
+
+
+@dataclass(frozen=True)
+class Submitted:
+    fields: tuple[QuestionField, ...] = field(repr=False)
+    answers: Mapping[str, PersonAnswer | None] = field(repr=False)
+    for_all_jobs: frozenset[str]
+
+    @property
+    def errors(self) -> dict[str, tuple[str, ...]]:
+        return {one.name: one.errors for one in self.fields if one.errors}
+
+
+def question_words(question: Question) -> str:
+    return clean_text(question.label) or "A question without words"
+
+
+def can_be_entered(question: Question) -> bool:
+    if question.kind == "file":
+        return not asks_for_the_resume(question) and any(
+            other.kind == "long_text" for other in question.alternatives
+        )
+    return question.kind in (*_CHOOSING, *_WRITING, "consent")
+
+
+def field_name(question: Question) -> str:
+    """Ids of a form can hold any characters, and a field's name is also its place in the page."""
+    return f"question-{hashlib.sha256(question.id.encode()).hexdigest()[:16]}"
+
+
+def empty_field(view: SettledView) -> QuestionField:
+    return QuestionField(view.question, view.counts_elsewhere)
+
+
+def filled_field(view: SettledView) -> QuestionField:
+    entered = empty_field(view)
+    if not isinstance(view.outcome, Answered):
+        return replace(entered, chosen=() if view.question.required else (LEAVE_EMPTY,))
+    match view.outcome.value:
+        case TextAnswer(text=text):
+            return replace(entered, text=text)
+        case ChoiceAnswer(choice_ids=chosen, free_text=beside):
+            return replace(entered, chosen=chosen, beside=beside or "")
+        case AgreedAnswer():
+            return replace(entered, chosen=(AGREED,))
+        case _:
+            return entered
+
+
+def read_submitted(views: Sequence[SettledView], form: FormData, *, all_at_once: bool) -> Submitted:
+    """With all at once, what is not filled in yet stays open. A single question needs an answer
+    unless it is optional, and is then left empty."""
+    fields: list[QuestionField] = []
+    answers: dict[str, PersonAnswer | None] = {}
+    for view in views:
+        entered = _entered(view, form)
+        answer = _answer(entered)
+        errors = _problems(entered, answer, may_stay_open=all_at_once)
+        fields.append(replace(entered, errors=errors))
+        stays_open = all_at_once and answer is None and LEAVE_EMPTY not in entered.chosen
+        if not errors and not stays_open:
+            answers[view.question.id] = answer
+    kept = frozenset(one.question.id for one in fields if one.for_all_jobs)
+    return Submitted(tuple(fields), answers, kept)
+
+
+def _entered(view: SettledView, form: FormData) -> QuestionField:
+    name = field_name(view.question)
+    values = [value for value in form.getlist(name) if isinstance(value, str)]
+    chooses = view.question.kind in (*_CHOOSING, "consent")
+    return QuestionField(
+        view.question,
+        view.counts_elsewhere,
+        text="" if chooses else _clean("\n".join(values)),
+        chosen=tuple(dict.fromkeys(filter(None, values))) if chooses else (),
+        beside=clean_text(_typed(form, f"{name}-beside")),
+        for_all_jobs=view.counts_elsewhere and bool(form.getlist(f"{name}-everywhere")),
+    )
+
+
+def _typed(form: FormData, name: str) -> str:
+    value = form.get(name)
+    return value if isinstance(value, str) else ""
+
+
+def _clean(text: str) -> str:
+    return "\n".join(clean_text(line) for line in _LINE_END.split(text)).strip()
+
+
+def _answer(entered: QuestionField) -> PersonAnswer | None:
+    match entered.way:
+        case "tick":
+            return AgreedAnswer() if entered.chosen else None
+        case "one" | "list" | "several":
+            chosen = tuple(one for one in entered.chosen if one != LEAVE_EMPTY)
+            if not chosen:
+                return None
+            return ChoiceAnswer(choice_ids=chosen, free_text=entered.beside or None)
+        case _:
+            return TextAnswer(text=entered.text) if entered.text else None
+
+
+def _problems(
+    entered: QuestionField, answer: PersonAnswer | None, *, may_stay_open: bool
+) -> tuple[str, ...]:
+    if entered.beside and not _chose_words(entered):
+        named = " or ".join(f"“{clean_text(one.label)}”" for one in _with_words(entered.question))
+        return (f"You wrote something beside {named}. Choose it too, or clear what you wrote.",)
+    match answer:
+        case None:
+            needed = entered.question.required and not may_stay_open
+            return (NOT_ANSWERED,) if needed else ()
+        case ChoiceAnswer(choice_ids=chosen):
+            return _problems_of_choices(entered, chosen)
+        case TextAnswer(text=text):
+            limit = SHORT_TEXT_MAX_LENGTH if entered.way == "line" else PERSON_TEXT_MAX_LENGTH
+            return _too_long(text, limit)
+        case AgreedAnswer():
+            return ()
+
+
+def _problems_of_choices(entered: QuestionField, chosen: Sequence[str]) -> tuple[str, ...]:
+    offered = {one.id for one in entered.question.choices}
+    if not offered.issuperset(chosen) or (len(chosen) > 1 and entered.way != "several"):
+        return (NOT_OFFERED,)
+    missing = [one for one in _with_words(entered.question) if one.id in chosen]
+    if missing and not entered.beside:
+        return (f"Write what you mean by “{clean_text(missing[0].label)}”.",)
+    return _too_long(entered.beside, SHORT_TEXT_MAX_LENGTH)
+
+
+def _chose_words(entered: QuestionField) -> bool:
+    return any(one.id in entered.chosen for one in _with_words(entered.question))
+
+
+def _with_words(question: Question) -> list[Choice]:
+    return [one for one in question.choices if one.takes_free_text]
+
+
+def _too_long(text: str, limit: int) -> tuple[str, ...]:
+    if len(text) <= limit:
+        return ()
+    return (f"This is {len(text) - limit} characters too long. Shorten it to {limit}.",)

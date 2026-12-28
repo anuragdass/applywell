@@ -1,0 +1,25 @@
+{% import "macros/ui.html" as ui %}
+{% for group in groups %}
+<section aria-labelledby="group-{{ group.standing }}">
+  <h2 class="job-list__heading" id="group-{{ group.standing }}">{{ group.words.heading }}</h2>
+  <p class="job-list__lead">{{ group.words.lead }}</p>
+  <ul class="facts applications">
+    {% for item in group.items %}
+    <li class="fact">
+      <div class="fact__head">
+        <h3 class="fact__title">{{ ui.link(item.title, item.path) }}</h3>
+        {% if item.note %}{{ ui.badge(item.note) }}{% endif %}
+      </div>
+      {% if item.company %}<p class="fact__line"><bdi>{{ item.company }}</bdi></p>{% endif %}
+      {% if item.places %}<p class="fact__line"><bdi>{{ item.places }}</bdi></p>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% else %}
+<div class="panel">
+  {% call ui.empty_state("inbox", "No applications yet", "Choose “Apply for me” on a job, and it is listed here.") %}
+  {{ ui.button("Look at jobs", href="/jobs") }}
+  {% endcall %}
+</div>
+{% endfor %}

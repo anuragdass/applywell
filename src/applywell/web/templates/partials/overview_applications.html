@@ -1,0 +1,24 @@
+{% import "macros/ui.html" as ui %}
+{% if application_groups %}
+<div class="stack">
+  {% if applications_waiting %}
+  <div>
+    <p class="empty__title">{{ applications_waiting }}</p>
+  </div>
+  <div>{{ ui.button("Answer now", href="/applications") }}</div>
+  {% endif %}
+  <dl class="answers">
+    {% for group in application_groups %}
+    <div class="answers__one">
+      <dt>{{ group.words.heading }}</dt>
+      <dd>{{ group.items|length }}</dd>
+    </div>
+    {% endfor %}
+  </dl>
+  {% if not applications_waiting %}
+  <div>{{ ui.button("See applications", variant="secondary", href="/applications") }}</div>
+  {% endif %}
+</div>
+{% else %}
+{{ ui.empty_state("inbox", "Nothing has been applied for yet", "Each application will be listed here.") }}
+{% endif %}
