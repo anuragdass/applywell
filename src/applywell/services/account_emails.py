@@ -19,7 +19,6 @@ from applywell.db.account_emails import (
 )
 from applywell.db.account_links import create_link
 from applywell.db.alert_mailboxes import record_alert_email
-from applywell.db.applications import list_wanted
 from applywell.db.connection import Database
 from applywell.schemas.account_emails import (
     AccountEmailClaim,
@@ -36,7 +35,7 @@ from applywell.services.account_paths import (
 )
 from applywell.services.secret_tokens import new_secret_token
 from applywell.services.time_in_words import wait_in_words
-from applywell.services.waiting_alerts import waiting_alert
+from applywell.services.waiting_alerts import read_waiting_alert
 
 CONFIRMATION = """\
 Welcome to {product}.
@@ -188,7 +187,7 @@ async def _message(
 async def _applications_wait(
     session: AsyncSession, claim: AccountEmailClaim, settings: Settings
 ) -> OutgoingMessage | None:
-    alert = waiting_alert(await list_wanted(session, claim.account_id))
+    alert = await read_waiting_alert(session, claim.account_id)
     if alert is None:
         return None
     text = APPLICATIONS_WAIT.format(

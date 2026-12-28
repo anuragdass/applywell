@@ -1,8 +1,8 @@
 import re
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from enum import StrEnum
-from typing import Self
+from typing import Final, Self
 from uuid import UUID
 
 from pydantic import (
@@ -19,6 +19,10 @@ from applywell.schemas.resume_facts import CheckedResume, DroppedFact, UnusedLin
 from applywell.schemas.resumes import ResumeFormat, ResumeProblem
 
 FILE_NAME_MAX_LENGTH = 200
+_MEDIA_TYPES: Final[Mapping[ResumeFormat, str]] = {
+    "pdf": "application/pdf",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
 DEFAULT_FILE_STEM = "resume"
 _LONGEST_KEPT_EXTENSION = 10
 _PATH_SEPARATOR = re.compile(r"[/\\]")
@@ -112,6 +116,10 @@ class ResumeFile(StoredResumeModel):
     file_name: str = Field(repr=False)
     format: ResumeFormat
     content: bytes = Field(repr=False)
+
+    @property
+    def media_type(self) -> str:
+        return _MEDIA_TYPES[self.format]
 
 
 class ResumeReading(StoredResumeModel):

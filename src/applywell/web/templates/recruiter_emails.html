@@ -1,0 +1,18 @@
+{% extends "app.html" %}
+{% block title %}Emails to recruiters{% endblock %}
+{% block heading %}
+<div class="page-heading">
+  <h1>Emails to recruiters</h1>
+  <p class="page-heading__reason">Once an application is sent, the people who hire for the job can get a short email from you.</p>
+  {% if mailbox %}<p class="page-heading__link">{{ ui.link("Change your mailbox or how emails are sent", mailbox_path) }}</p>{% endif %}
+</div>
+{% endblock %}
+{% block content %}
+<div class="stack" hx-ext="sse" sse-connect="/events" sse-close="session-expired">
+  {% include "partials/connection_notice.html" %}
+  <div class="stack" id="email-groups" hx-get="{{ list_path }}" hx-trigger="sse:applications, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body" hx-sync="this:replace" hx-disinherit="hx-sync">
+    {% include "partials/recruiter_email_groups.html" %}
+  </div>
+  <div>{{ ui.button("All applications", variant="secondary", href=applications_path) }}</div>
+</div>
+{% endblock %}

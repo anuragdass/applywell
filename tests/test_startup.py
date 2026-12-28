@@ -39,6 +39,7 @@ async def test_the_settings_check_says_which_mode_runs(debug: str, mode: str) ->
             "PUBLIC_URL": "https://localhost",
             "SMTP_HOST": "smtp.example.com",
             "SMTP_FROM": "jobs@example.com",
+            "ENCRYPTION_KEYS": "an-encryption-key-for-production-tests",
             "POSTGRES_PASSWORD": password,
             "LOG_LEVEL": "INFO",
         }

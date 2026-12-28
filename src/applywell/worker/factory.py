@@ -23,6 +23,11 @@ from applywell.worker.queues import (
     SEND_APPLICATION_TASK,
     SLOW_QUEUE,
 )
+from applywell.worker.recruiter_email_tasks import (
+    PREPARE_RECRUITER_EMAIL_TASK,
+    SEND_RECRUITER_EMAIL_TASK,
+    SWEEP_RECRUITER_EMAILS_TASK,
+)
 from applywell.worker.resume_tasks import READ_RESUME_TASK, SWEEP_RESUMES_TASK
 from applywell.worker.skill_tasks import SWEEP_SKILL_MATCHES_TASK
 from applywell.worker.submission_tasks import SWEEP_SUBMISSIONS_TASK
@@ -57,6 +62,7 @@ def create_celery(settings: Settings) -> Celery:
             "applywell.worker.alert_tasks",
             "applywell.worker.submission_tasks",
             "applywell.worker.autopilot_tasks",
+            "applywell.worker.recruiter_email_tasks",
         ],
         set_as_current=True,
     )
@@ -85,6 +91,8 @@ def create_celery(settings: Settings) -> Celery:
             READ_POSTING_TASK: slow_limits,
             PREPARE_APPLICATION_TASK: slow_limits,
             PREPARE_INTERVIEW_TASK: slow_limits,
+            PREPARE_RECRUITER_EMAIL_TASK: slow_limits,
+            SEND_RECRUITER_EMAIL_TASK: slow_limits,
         },
         task_routes={
             REFRESH_BOARD_TASK: {"queue": SLOW_QUEUE},
@@ -92,6 +100,8 @@ def create_celery(settings: Settings) -> Celery:
             READ_POSTING_TASK: {"queue": POSTING_QUEUE},
             PREPARE_APPLICATION_TASK: {"queue": APPLICATION_QUEUE},
             PREPARE_INTERVIEW_TASK: {"queue": APPLICATION_QUEUE},
+            PREPARE_RECRUITER_EMAIL_TASK: {"queue": APPLICATION_QUEUE},
+            SEND_RECRUITER_EMAIL_TASK: {"queue": APPLICATION_QUEUE},
             CHECK_BROWSER_TASK: {"queue": BROWSER_QUEUE},
             SEND_APPLICATION_TASK: {"queue": BROWSER_QUEUE},
         },
@@ -142,6 +152,9 @@ def create_celery(settings: Settings) -> Celery:
             ),
             "sweep-account-emails": periodic(
                 SWEEP_ACCOUNT_EMAILS_TASK, settings.account_email_sweep_interval_seconds
+            ),
+            "sweep-recruiter-emails": periodic(
+                SWEEP_RECRUITER_EMAILS_TASK, settings.submission_sweep_interval_seconds
             ),
             "sweep-alerts": periodic(SWEEP_ALERTS_TASK, settings.alert_sweep_interval_seconds),
             "prune-events": periodic(PRUNE_EVENTS_TASK, settings.events_prune_interval_seconds),

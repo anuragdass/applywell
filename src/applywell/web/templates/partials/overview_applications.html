@@ -7,6 +7,7 @@
   </div>
   <div>{{ ui.button(applications_waiting.button, href="/applications") }}</div>
   {% endif %}
+  {% include "partials/emails_waiting.html" %}
   <dl class="answers">
     {% for group in application_groups %}
     <div class="answers__one">

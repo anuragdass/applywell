@@ -4,6 +4,7 @@ from contextlib import suppress
 from email.headerregistry import Address
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
+from typing import Protocol, runtime_checkable
 
 from aiosmtplib import (
     SMTP,
@@ -56,6 +57,14 @@ def compose(sender: Mailbox, message: OutgoingMessage) -> EmailMessage:
     email.set_content(message.text)
     if message.html is not None:
         email.add_alternative(message.html, subtype="html")
+    if message.attachment is not None:
+        main_type, _, sub_type = message.attachment.media_type.partition("/")
+        email.add_attachment(
+            message.attachment.content,
+            maintype=main_type,
+            subtype=sub_type,
+            filename=message.attachment.file_name,
+        )
     return email
 
 
@@ -134,10 +143,17 @@ def describe_failure(error: SMTPException | OSError) -> MailError:
     )
 
 
+@runtime_checkable
+class Abortable(Protocol):
+    """Not every transport of an event loop is one of asyncio's own."""
+
+    def abort(self) -> None: ...
+
+
 class Connection(SMTP):
     # A graceful close waits for the peer: a stalled server would keep the socket open long after.
     def close(self) -> None:
-        if isinstance(self.transport, asyncio.WriteTransport):
+        if isinstance(self.transport, Abortable):
             self.transport.abort()
         super().close()
 

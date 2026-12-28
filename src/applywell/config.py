@@ -91,6 +91,19 @@ class Settings(BaseSettings):
     redis_pool_size: int = Field(default=10, ge=1, le=100)
 
     secret_key: SecretStr = Field(min_length=MIN_SECRET_KEY_LENGTH)
+    encryption_keys: Annotated[tuple[SecretStr, ...], NoDecode] = Field(
+        default=(), validate_default=True
+    )
+
+    contact_lookup_provider: Literal["hunter"] | None = None
+    contact_lookup_api_key: SecretStr | None = None
+    contact_lookup_timeout_seconds: float = Field(default=15, ge=0.1, le=60)
+    contact_lookup_days: int = Field(default=30, ge=1, le=365)
+    recruiter_emails_per_day: int = Field(default=20, ge=1, le=200)
+    recruiter_email_gap_seconds: int = Field(default=120, ge=0, le=86_400)
+    recruiter_email_timeout_seconds: float = Field(default=120, ge=0.1, le=1800)
+    recruiter_email_max_attempts: int = Field(default=6, ge=1, le=20)
+    recruiter_email_retry_seconds: int = Field(default=300, ge=1, le=86_400)
 
     allowed_hosts: Annotated[tuple[str, ...], NoDecode] = Field(default=(), validate_default=True)
     trusted_proxies: Annotated[tuple[IPv4Network | IPv6Network, ...], NoDecode] = ()
@@ -361,6 +374,29 @@ class Settings(BaseSettings):
             raise ValueError("its host name must be one of ALLOWED_HOSTS")
         return bare
 
+    @field_validator("encryption_keys", mode="before")
+    @classmethod
+    def split_keys(cls, value: object) -> object:
+        return tuple(key.strip() for key in value.split(",")) if isinstance(value, str) else value
+
+    @field_validator("encryption_keys")
+    @classmethod
+    def require_usable_keys(
+        cls, keys: tuple[SecretStr, ...], info: ValidationInfo
+    ) -> tuple[SecretStr, ...]:
+        if not keys and info.data.get("debug") is False:
+            raise ValueError("production encrypts what people entrust to it; set your own key")
+        values = [key.get_secret_value() for key in keys]
+        if any(len(value) < MIN_SECRET_KEY_LENGTH for value in values):
+            raise ValueError(
+                f"write keys of at least {MIN_SECRET_KEY_LENGTH} characters with a comma between"
+            )
+        if any(
+            value.lower().startswith((PLACEHOLDER_PREFIX, LOCAL_ONLY_PREFIX)) for value in values
+        ):
+            raise ValueError("replace the placeholder with your own value")
+        return keys
+
     @field_validator("smtp_host")
     @classmethod
     def require_bare_host(cls, host: str | None) -> str | None:
@@ -435,6 +471,7 @@ class Settings(BaseSettings):
         "llm_api_key",
         "llm_fallback_api_key",
         "llm_vision_api_key",
+        "contact_lookup_api_key",
     )
     @classmethod
     def refuse_unusable_secret(
@@ -446,7 +483,7 @@ class Settings(BaseSettings):
         if secret != secret.strip():
             raise ValueError("remove the spaces at the start or end")
         # A model key is sent as a header; the client reports a bad one as a network failure.
-        is_model_key = str(info.field_name).startswith("llm_")
+        is_model_key = str(info.field_name).startswith(("llm_", "contact_lookup_"))
         if is_model_key and not (secret.isascii() and secret.isprintable()):
             raise ValueError("copy the key again: it has a line break or another odd character")
         if secret.lower().startswith(PLACEHOLDER_PREFIX):
@@ -528,6 +565,22 @@ class Settings(BaseSettings):
             raise ValueError("APPLICATION_FORM_TIMEOUT_SECONDS must be below TASK_DEADLINE_SECONDS")
         if self.application_form_lease_seconds <= self.task_time_limit_seconds:
             raise ValueError("APPLICATION_FORM_LEASE_SECONDS must exceed TASK_TIME_LIMIT_SECONDS")
+        return self
+
+    @model_validator(mode="after")
+    def require_a_whole_contact_lookup(self) -> Self:
+        if (self.contact_lookup_provider is None) != (self.contact_lookup_api_key is None):
+            raise ValueError("CONTACT_LOOKUP_PROVIDER and CONTACT_LOOKUP_API_KEY go together")
+        return self
+
+    @model_validator(mode="after")
+    def require_time_for_an_email_to_a_recruiter(self) -> Self:
+        longest = self.recruiter_email_timeout_seconds + 2 * self.smtp_timeout_seconds
+        if self.encryption_keys and longest >= self.slow_task_deadline_seconds:
+            raise ValueError(
+                "SLOW_TASK_DEADLINE_SECONDS must exceed RECRUITER_EMAIL_TIMEOUT_SECONDS plus "
+                "twice SMTP_TIMEOUT_SECONDS"
+            )
         return self
 
     @model_validator(mode="after")

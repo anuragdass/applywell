@@ -1607,6 +1607,11 @@ html:not(.can-upload) .file[data-view="empty"]:not([data-state]) .file__body {
   border-radius: var(--radius-sm);
 }
 
+.disclosure__label > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .disclosure__summary:hover .disclosure__label {
   text-decoration-line: underline;
   text-underline-offset: var(--space-1);
@@ -1783,6 +1788,11 @@ html:not(.can-upload) .file[data-view="empty"]:not([data-state]) .file__body {
   border-inline-start: var(--border-width-strong) solid var(--color-border-strong);
   color: var(--color-text-muted);
   font: var(--type-small);
+  white-space: pre-wrap;
+}
+
+.letter {
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 

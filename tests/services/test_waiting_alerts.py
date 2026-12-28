@@ -16,6 +16,7 @@ from applywell.schemas.application_forms import Question
 from applywell.schemas.applications import WantedApplication, WantedJob
 from applywell.schemas.profile import FullName
 from applywell.schemas.push import PushMessage, new_vapid_private_key
+from applywell.schemas.recruiter_emails import EmailState, ListedEmail
 from applywell.services.job_decisions import decide_on_job
 from applywell.services.profile import save_user_fact
 from applywell.services.push_alerts import PushAlerts
@@ -389,8 +390,42 @@ def test_the_most_pressing_thing_is_told(applications: list[WantedApplication], 
     assert message.title == title
 
 
+def email(state: EmailState) -> ListedEmail:
+    return ListedEmail(
+        posting_id=uuid4(),
+        title="Gardener",
+        company="Example Orchard",
+        state=state,
+        address="meera@orchard.example",
+        ended_at=None,
+    )
+
+
 def test_what_goes_on_by_itself_is_not_told() -> None:
-    assert waiting_alert([APPROVED, SENT]) is None
+    going_on: tuple[EmailState, ...] = ("preparing", "approved", "sending", "sent", "not_wanted")
+
+    assert waiting_alert([APPROVED, SENT], [email(state) for state in going_on]) is None
+
+
+def test_emails_are_told_after_the_applications() -> None:
+    waiting = [email("to_check"), email("not_sent"), email("unconfirmed")]
+
+    first = waiting_alert([BASE], waiting)
+    one = waiting_alert([], waiting[:1])
+    many = waiting_alert([], waiting)
+
+    assert first
+    assert first.title == "An application waits for your approval"
+    assert one
+    assert (one.title, one.path) == (
+        "An email to a recruiter waits for you",
+        f"/applications/{waiting[0].posting_id}/email",
+    )
+    assert many
+    assert (many.title, many.path) == (
+        "3 emails to recruiters wait for you",
+        "/applications/emails",
+    )
 
 
 async def test_what_autopilot_approves_needs_no_alert(world: Alerting) -> None:

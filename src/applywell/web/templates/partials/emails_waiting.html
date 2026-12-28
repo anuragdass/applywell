@@ -1,0 +1,9 @@
+{% import "macros/ui.html" as ui %}
+{% if emails_waiting %}
+<div class="notice notice--info">
+  {{ ui.icon("info") }}
+  <div class="notice__body">
+    <p>{{ "An email to a recruiter waits" if emails_waiting == 1 else emails_waiting ~ " emails to recruiters wait" }} for you. {{ ui.link("See your emails", emails_path) }}</p>
+  </div>
+</div>
+{% endif %}

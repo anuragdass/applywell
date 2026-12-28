@@ -1,0 +1,109 @@
+{% import "macros/ui.html" as ui %}
+{% import "macros/forms.html" as forms %}
+{% set wrong_address = errors.get("address") or errors.get("first_name") %}
+{% macro address_form(button) %}
+{% call forms.form("address-form", address_path, session_csrf_token, class="form", attributes={"novalidate": ""}) %}
+  {{ forms.email_field("address", "Email address", value=address.address, errors=errors.get("address", ()), autocomplete="off", autofocus=errors|length == 1 and "address" in errors) }}
+  {{ forms.text_field("first_name", "First name", value=address.first_name, errors=errors.get("first_name", ()), hint="If you know who reads it. The email greets them with it.", optional=true, autocomplete="off", autofocus=errors|length == 1 and "first_name" in errors) }}
+  {% call ui.button_row() %}
+  {{ ui.button(button, variant="primary" if page.asks_for_address == "first" else "secondary", busy_label="Saving") }}
+  {% endcall %}
+{% endcall %}
+{% endmacro %}
+<div class="stack" id="email-body">
+  <div id="email-shown" hidden>
+    {{ forms.hidden_field("seen", page.version) }}
+    {% if page.can_be_typed_into %}{{ forms.hidden_field("typing", "true") }}{% endif %}
+  </div>
+  {% if said %}{{ ui.notice(said, announce=true) }}{% endif %}
+  {% if warning %}{{ ui.notice(warning, tone="warning", announce=true) }}{% endif %}
+  {% if errors|length > 1 %}{{ forms.error_summary(errors, "Write to this address" if wrong_address else "Send this email", "Nothing has been sent.") }}{% endif %}
+  <div>
+    <h2 class="job-list__heading">{{ page.heading }}</h2>
+    <p class="job-list__lead">{{ page.lead }}</p>
+  </div>
+  {% if page.link %}
+  <p>{{ ui.link(page.link.words, page.link.path, icon_name="arrow-right") }}</p>
+  {% endif %}
+  {% if page.written_to_before %}
+  {{ ui.notice("They have already had an email from you about another job, or are about to get one. If they asked you not to write again, do not send this.", tone="warning", title="You have written to this address before") }}
+  {% endif %}
+  {% if page.recipient %}
+  <section class="panel stack" aria-labelledby="who-heading">
+    <h2 id="who-heading">Who gets it</h2>
+    <dl class="answers">
+      <div class="answers__one">
+        <dt>To</dt>
+        <dd>
+          <p><strong class="exact"><bdi>{{ page.recipient.address }}</bdi></strong>{% if page.recipient.name %} (<bdi>{{ page.recipient.name }}</bdi>){% endif %}</p>
+          <p class="fact__line">{{ page.recipient.source }}{% if page.recipient.quote %}: “<bdi>{{ page.recipient.quote }}</bdi>”{% else %}.{% endif %}</p>
+          {% if page.recipient.page %}<p class="page-heading__link">{{ ui.external_link("See that page", page.recipient.page, "opens in a new tab") }}</p>{% endif %}
+        </dd>
+      </div>
+      {% if draft and page.content %}
+      <div class="answers__one">
+        <dt>From</dt>
+        <dd><bdi>{{ page.content.sender_name }}</bdi>, <span class="exact"><bdi>{{ page.content.sender_address }}</bdi></span></dd>
+      </div>
+      <div class="answers__one">
+        <dt>With it</dt>
+        <dd><bdi>{{ page.content.resume_name|shown_name }}</bdi>{% if page.content.written_resume %}, the resume that was fitted to this job{% endif %}</dd>
+      </div>
+      {% endif %}
+    </dl>
+    {% if page.asks_for_address == "beside" %}
+    {% call ui.disclosure("Write to another address", open=wrong_address) %}
+    <p>The email is then written anew.</p>
+    {{ address_form("Write to this address") }}
+    {% endcall %}
+    {% endif %}
+  </section>
+  {% elif page.asks_for_address == "first" %}
+  <section class="panel stack" aria-labelledby="address-heading">
+    <h2 id="address-heading">Whom to write to</h2>
+    {{ address_form("Write to this address") }}
+  </section>
+  {% elif page.asks_for_address == "beside" %}
+  <div>
+    {% call ui.disclosure("I know whom to write to", open=wrong_address) %}
+    {{ address_form("Write to this address") }}
+    {% endcall %}
+  </div>
+  {% endif %}
+  {% if draft %}
+  {% call forms.form("email-form", page.path, session_csrf_token, class="panel form", attributes={"novalidate": ""}) %}
+    <h2>Your email</h2>
+    {{ forms.hidden_field("seen", draft.seen) }}
+    {{ forms.text_field("subject", "Subject", value=draft.subject, errors=errors.get("subject", ()), autocomplete="off", autofocus=errors|length == 1 and "subject" in errors) }}
+    {{ forms.long_text("body", "Text", value=draft.body, rows=14, errors=errors.get("body", ()), autofocus=errors|length == 1 and "body" in errors) }}
+    {% if page.content %}
+    <div>
+      <p class="muted">This stands below your text, so that they know where you found them and how to say no:</p>
+      <p>{{ page.content.note }}</p>
+    </div>
+    {% endif %}
+    {% call ui.button_row() %}
+    {{ ui.button("Send this email", busy_label="Saving") }}
+    {% endcall %}
+  {% endcall %}
+  {% elif page.text %}
+  <section class="panel stack" aria-labelledby="text-heading">
+    <h2 id="text-heading"><bdi>{{ page.text.subject }}</bdi></h2>
+    <p class="letter" dir="auto">{{ page.text.body }}</p>
+    {% if page.content %}<p>{{ page.content.note }}</p>{% endif %}
+  </section>
+  {% endif %}
+  {% if page.choices %}
+  {% call forms.form("step-form", step_path, session_csrf_token) %}
+    {% call ui.button_row() %}
+    {% for choice in page.choices %}
+    {{ ui.button(choice.label, variant="primary" if choice.main else "secondary", busy_label="Saving", attributes={"name": "action", "value": choice.action}) }}
+    {% endfor %}
+    {% endcall %}
+  {% endcall %}
+  {% endif %}
+  {% call ui.button_row() %}
+  {{ ui.button("Back to the application", variant="quiet", href=page.application_path) }}
+  {{ ui.button("All emails", variant="quiet", href=emails_path) }}
+  {% endcall %}
+</div>

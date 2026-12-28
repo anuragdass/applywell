@@ -5,6 +5,7 @@ import httpx2
 from redis.asyncio import Redis
 from starlette.requests import HTTPConnection
 
+from applywell.clients.personal_mail import PersonalMail
 from applywell.clients.redis_client import create_redis
 from applywell.config import Settings
 from applywell.db.connection import Database
@@ -14,10 +15,12 @@ from applywell.schemas.accounts import LiveSession
 from applywell.services.account_links import AccountLinks
 from applywell.services.accounts import AccountService
 from applywell.services.address_change import AddressChange
+from applywell.services.connected_mailboxes import ConnectedMailboxes
 from applywell.services.csrf import CsrfSigner
 from applywell.services.known_devices import KnownDevices
 from applywell.services.push_alerts import PushAlerts
 from applywell.services.rate_limit import AttemptLimits
+from applywell.services.secret_storage import SecretStorage
 from applywell.web.live.broker import Broker
 from applywell.web.live.feed import EventFeed
 from applywell.web.live.presence import WorkerPresence
@@ -34,6 +37,7 @@ class AppContext:
     accounts: AccountService
     links: AccountLinks
     address_change: AddressChange
+    mailboxes: ConnectedMailboxes
     csrf: CsrfSigner
     known_devices: KnownDevices
     redis: Redis
@@ -69,6 +73,12 @@ def build_context(settings: Settings) -> AppContext:
         links=AccountLinks(database, accounts),
         address_change=AddressChange(
             database, accounts, confirmed_addresses_only=settings.confirms_addresses
+        ),
+        mailboxes=ConnectedMailboxes(
+            database,
+            accounts,
+            SecretStorage(settings.encryption_keys),
+            PersonalMail(settings.smtp_timeout_seconds),
         ),
         csrf=CsrfSigner(settings.secret_key),
         known_devices=KnownDevices(settings.secret_key),

@@ -13,16 +13,14 @@ from applywell.chains.interview import interview_questions_chain
 from applywell.config import Settings
 from applywell.schemas.interview_draft import InterviewDraft
 from applywell.schemas.interviews import InterviewBasis, InterviewQuestion
-from applywell.schemas.profile import ConfirmedFact, JobPreferences, Residence
 from applywell.schemas.requirements import Requirement
-from applywell.services.application_answers.known_facts import KnownFact, known_facts
+from applywell.services.application_answers.known_facts import KnownFact, facts_about_work
 from applywell.services.quoting.instructions import POSTING_ORDERS, find_orders
 from applywell.services.quoting.word_proof import adds_a_number_or_name
 from applywell.services.written_requirement import written_requirement
 
 _LONGEST_QUESTION: Final = 300
 _MOST_FACTS: Final = 3
-_NOT_WORK: Final = (JobPreferences, Residence)
 
 
 async def write_interview_questions(
@@ -36,7 +34,9 @@ async def write_interview_questions(
     ]
     if not wanted or find_orders(basis.title, POSTING_ORDERS):
         return ()
-    known = _what_the_person_did(basis.facts, today, settings)
+    known = facts_about_work(
+        basis.facts, today=today, max_bytes=settings.application_facts_max_bytes
+    )
     draft = await interview_questions_chain(settings).ainvoke(
         {
             "job": "\n".join(
@@ -47,14 +47,6 @@ async def write_interview_questions(
         }
     )
     return tuple(_sound(draft, basis.title, wanted, known))
-
-
-def _what_the_person_did(
-    facts: Sequence[ConfirmedFact], today: date, settings: Settings
-) -> tuple[KnownFact, ...]:
-    work = [fact for fact in facts if not isinstance(fact.value, _NOT_WORK)]
-    known = known_facts(work, today=today, max_bytes=settings.application_facts_max_bytes)
-    return tuple(fact for fact in known if fact.fact_ids)
 
 
 def _numbered(texts: Iterable[str]) -> Iterator[str]:

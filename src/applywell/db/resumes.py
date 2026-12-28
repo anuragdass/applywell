@@ -129,6 +129,13 @@ async def load_resume_file(session: AsyncSession, account_id: UUID) -> ResumeFil
     return None if row is None else _stored(ResumeFile, row, account_id)
 
 
+async def find_resume_hash(session: AsyncSession, account_id: UUID) -> str | None:
+    found = await session.scalar(
+        select(ResumeRecord.sha256).where(ResumeRecord.account_id == account_id)
+    )
+    return None if found is None else found.hex()
+
+
 async def load_resume_reading(session: AsyncSession, account_id: UUID) -> ResumeReading | None:
     result = await session.execute(
         select(ResumeRecord.extracted_text.label("text"), ResumeRecord.facts).where(

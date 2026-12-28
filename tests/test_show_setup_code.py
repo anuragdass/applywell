@@ -11,6 +11,7 @@ PRODUCTION = {
     "PUBLIC_URL": "https://applywell.example.com",
     "SMTP_HOST": "smtp.example.com",
     "SMTP_FROM": "jobs@example.com",
+    "ENCRYPTION_KEYS": "an-encryption-key-for-production-tests",
 }
 
 

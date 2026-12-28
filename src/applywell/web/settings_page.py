@@ -26,6 +26,7 @@ from applywell.web.cookies import (
 from applywell.web.templating import templates
 
 EMAIL_PATH: Final = f"{SETTINGS_PATH}/email"
+MAILBOX_PATH: Final = f"{SETTINGS_PATH}/mailbox"
 AUTOPILOT_PATH: Final = f"{SETTINGS_PATH}/autopilot"
 SCANS_PATH: Final = f"{SETTINGS_PATH}/scans"
 SCANS_OFF_PATH: Final = f"{SCANS_PATH}/off"
@@ -55,6 +56,8 @@ class Done(StrEnum):
     NOT_BY_EMAIL = "not-by-email"
     PASSWORD = "password"  # noqa: S105
     EMAIL = "email"
+    MAILBOX = "mailbox"
+    NO_MAILBOX = "no-mailbox"
     SIGNED_OUT = "signed-out"
     SCANS_ALLOWED = "scans-allowed"
     SCANS_FORBIDDEN = "scans-forbidden"
@@ -78,6 +81,10 @@ DONE_NOTICES = {
     ),
     Done.EMAIL: SettingsNotice(
         "Your email address is changed. Sign in with the new one from now on.", tone="info"
+    ),
+    Done.MAILBOX: SettingsNotice("Your mailbox is connected.", tone="info"),
+    Done.NO_MAILBOX: SettingsNotice(
+        "Your mailbox is disconnected, and its app password is deleted.", tone="info"
     ),
     Done.SIGNED_OUT: SettingsNotice(
         "You are signed out everywhere else. You are still signed in here.", tone="info"
@@ -150,6 +157,8 @@ async def settings_page(
             "notice": notice,
             "email": user.account.email,
             "email_path": EMAIL_PATH,
+            "mailbox": await context.mailboxes.find(user.account.id),
+            "mailbox_path": MAILBOX_PATH,
             "password_errors": password_errors,
             "min_password_length": MIN_NEW_PASSWORD_LENGTH,
         },

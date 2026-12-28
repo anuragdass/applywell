@@ -1,0 +1,38 @@
+{% import "macros/ui.html" as ui %}
+{% if groups and not mailbox %}
+<div class="notice notice--warning">
+  {{ ui.icon("circle-alert") }}
+  <div class="notice__body">
+    <p class="notice__title">Your mailbox is not connected</p>
+    <p>No emails are written or sent before it is. {{ ui.link("Connect your mailbox", mailbox_path) }}</p>
+  </div>
+</div>
+{% endif %}
+{% for group in groups %}
+<section aria-labelledby="group-{{ group.key }}">
+  <h2 class="job-list__heading" id="group-{{ group.key }}">{{ group.heading }}</h2>
+  <p class="job-list__lead">{{ group.lead }}</p>
+  <ul class="facts applications">
+    {% for item in group.items %}
+    <li class="fact">
+      <div class="fact__head">
+        <h3 class="fact__title">{{ ui.link(item.title, item.path) }}</h3>
+        {% if item.note %}{{ ui.badge(item.note) }}{% endif %}
+      </div>
+      {% if item.company %}<p class="fact__line"><bdi>{{ item.company }}</bdi></p>{% endif %}
+      {% if item.address %}<p class="fact__line exact"><bdi>{{ item.address }}</bdi></p>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% else %}
+<div class="panel">
+  {% if mailbox %}
+  {% call ui.empty_state("inbox", "No emails yet", "When your next application is sent, " ~ product_name ~ " looks for somebody to write to. For one that was sent before, open it and choose “Email the recruiter”.") %}{% endcall %}
+  {% else %}
+  {% call ui.empty_state("inbox", "Your mailbox is not connected", "The emails are sent from your own address, so that the answers go to you.") %}
+  {{ ui.button("Connect your mailbox", href=mailbox_path) }}
+  {% endcall %}
+  {% endif %}
+</div>
+{% endfor %}

@@ -21,7 +21,12 @@ REQUIRED = tuple(VALID)
 SECRETS = ("POSTGRES_PASSWORD", "REDIS_PASSWORD", "SECRET_KEY")
 PUBLIC_HOST = "applywell.example.com"
 MAIL = {"SMTP_HOST": "smtp.example.com", "SMTP_FROM": "Applywell <jobs@example.com>"}
-PRODUCTION = MAIL | {"ALLOWED_HOSTS": PUBLIC_HOST, "PUBLIC_URL": f"https://{PUBLIC_HOST}"}
+ENCRYPTION_KEY = "a-real-encryption-key-of-sufficient-length"
+PRODUCTION = MAIL | {
+    "ALLOWED_HOSTS": PUBLIC_HOST,
+    "PUBLIC_URL": f"https://{PUBLIC_HOST}",
+    "ENCRYPTION_KEYS": ENCRYPTION_KEY,
+}
 COMPOSE_ONLY = {"COMPOSE_FILE", "COMPOSE_PROFILES", "WEB_PORT"}
 NORMAL_ANSWER_SECONDS = 30
 NUMERIC = tuple(
@@ -263,6 +268,46 @@ def test_every_production_problem_is_reported_together(monkeypatch: pytest.Monke
         assert f"{name}: " in str(raised.value)
 
 
+@pytest.mark.usefixtures("production")
+def test_production_needs_a_key_to_encrypt_with(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ENCRYPTION_KEYS")
+
+    with pytest.raises(ConfigurationError, match="ENCRYPTION_KEYS: "):
+        load_settings()
+
+
+def test_encryption_keys_are_listed_newest_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert load_settings().encryption_keys == ()
+    newer = ENCRYPTION_KEY.replace("a-real", "a-newer")
+    monkeypatch.setenv("ENCRYPTION_KEYS", f"{newer}, {ENCRYPTION_KEY}")
+
+    settings = load_settings()
+
+    assert [key.get_secret_value() for key in settings.encryption_keys] == [newer, ENCRYPTION_KEY]
+    assert newer not in repr(settings)
+
+
+@pytest.mark.parametrize(
+    "keys",
+    [
+        "short",
+        f"{ENCRYPTION_KEY},",
+        f"{ENCRYPTION_KEY},short",
+        "change-me-encryption-key-of-sufficient-length",
+        "Local-Only-encryption-key-of-sufficient-length",
+    ],
+)
+def test_unusable_encryption_keys_are_refused_without_being_echoed(
+    monkeypatch: pytest.MonkeyPatch, keys: str
+) -> None:
+    monkeypatch.setenv("ENCRYPTION_KEYS", keys)
+
+    with pytest.raises(ConfigurationError, match="ENCRYPTION_KEYS: ") as raised:
+        load_settings()
+
+    assert keys not in str(raised.value)
+
+
 @pytest.mark.parametrize("hosts", ["localhost", "LocalHost,127.0.0.1,[::1]"])
 def test_local_mode_allows_loopback_names(monkeypatch: pytest.MonkeyPatch, hosts: str) -> None:
     monkeypatch.setenv("ALLOWED_HOSTS", hosts)
@@ -453,6 +498,43 @@ def test_example_file_lists_every_setting() -> None:
     listed = set(re.findall(r"^(?:# )?([A-Z_]+)=", example, re.MULTILINE))
 
     assert listed == {name.upper() for name in Settings.model_fields} | COMPOSE_ONLY
+
+
+def test_a_contact_lookup_needs_a_provider_and_its_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert load_settings().contact_lookup_provider is None
+    monkeypatch.setenv("CONTACT_LOOKUP_PROVIDER", "hunter")
+    with pytest.raises(ConfigurationError, match="go together"):
+        load_settings()
+
+    monkeypatch.setenv("CONTACT_LOOKUP_API_KEY", "a-key")
+    settings = load_settings()
+
+    assert settings.contact_lookup_provider == "hunter"
+    assert "a-key" not in repr(settings)
+
+
+def test_an_email_with_its_resume_has_to_fit_into_its_task(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ENCRYPTION_KEYS", ENCRYPTION_KEY)
+    monkeypatch.setenv("RECRUITER_EMAIL_TIMEOUT_SECONDS", "330")
+
+    with pytest.raises(ConfigurationError, match="must exceed RECRUITER_EMAIL_TIMEOUT_SECONDS"):
+        load_settings()
+
+    monkeypatch.setenv("RECRUITER_EMAIL_TIMEOUT_SECONDS", "329")
+    assert load_settings().recruiter_email_timeout_seconds == 329
+
+
+@pytest.mark.parametrize("key", ["change-me", "a key\nof two lines", " a-key"])
+def test_an_unusable_lookup_key_is_refused_without_being_echoed(
+    monkeypatch: pytest.MonkeyPatch, key: str
+) -> None:
+    monkeypatch.setenv("CONTACT_LOOKUP_PROVIDER", "hunter")
+    monkeypatch.setenv("CONTACT_LOOKUP_API_KEY", key)
+
+    with pytest.raises(ConfigurationError, match="CONTACT_LOOKUP_API_KEY: ") as raised:
+        load_settings()
+
+    assert key not in str(raised.value)
 
 
 @pytest.mark.usefixtures("production")

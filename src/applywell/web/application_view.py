@@ -45,6 +45,8 @@ from applywell.services.application_standing import Standing, standing_of
 from applywell.services.applications import ApplicationView, SettledView
 from applywell.services.interviews import can_prepare_for_interview
 from applywell.services.places import place_words
+from applywell.services.recruiter_emails import may_write_about
+from applywell.services.waiting_alerts import email_path
 from applywell.web.application_form import (
     QuestionField,
     can_be_entered,
@@ -149,6 +151,7 @@ class ApplicationPage:
     can_change: bool
     resume: ResumePart | None
     interview_path: str | None
+    email_path: str | None
     settled_heading: str
     fields: tuple[QuestionField, ...] = field(repr=False)
     missing: tuple[MissingPart, ...]
@@ -201,6 +204,7 @@ def application_page(
         can_change=changes is not None,
         resume=resume_part(view, can_change=changes is not None),
         interview_path=interview_path(wanted) if can_prepare_for_interview(view) else None,
+        email_path=email_path(wanted.posting_id) if may_write_about(view) else None,
         settled_heading=_settled_heading(view),
         fields=tuple(empty_field(one) for one in asked if can_be_entered(one.question)),
         missing=tuple(_missing(one.question) for one in asked if not can_be_entered(one.question)),
