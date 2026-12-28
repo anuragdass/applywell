@@ -567,6 +567,8 @@ class SubmissionRecord(Base):
     leased_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     unfinished_claims: Mapped[int] = mapped_column(server_default=text("0"))
     stop: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
+    attended: Mapped[bool] = mapped_column(server_default=false())
+    """Whether the person finishes it on the page of the employer."""
     approved_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

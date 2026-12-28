@@ -17,6 +17,7 @@ type StopReason = Literal[
     "file_refused",
     "refused",
     "not_arrived",
+    "not_finished",
 ]
 
 SUBMISSION_STATES: Final[tuple[SubmissionState, ...]] = get_args(SubmissionState.__value__)

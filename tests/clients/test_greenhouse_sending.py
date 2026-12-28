@@ -1,3 +1,4 @@
+import asyncio
 import json
 from collections.abc import Mapping
 
@@ -8,6 +9,7 @@ from pydantic import JsonValue
 from applywell.clients.greenhouse_page import GreenhousePage
 from applywell.schemas.form_entries import EntryProblem, TextEntry
 from applywell.schemas.submission_states import SendingOutcome, Stop
+from tests.conftest import eventually
 from tests.practice_form import Answer, PracticeForm
 
 NAME: Mapping[str, JsonValue] = {
@@ -196,3 +198,117 @@ async def test_a_server_that_never_answers_leaves_it_unconfirmed(
 async def test_these_tests_cannot_reach_a_real_employer(page: Page) -> None:
     with pytest.raises(Error, match="ERR_NAME_NOT_RESOLVED"):
         await page.goto("http://db:5432/")
+
+
+class Person:
+    """Presses the button themselves, and leaves when they want to."""
+
+    def __init__(self, page: Page, form: GreenhousePage, record: Record) -> None:
+        self.page = page
+        self.left = asyncio.Event()
+        self.reopened = 0
+        self.can_reopen = True
+        self.result = asyncio.ensure_future(
+            form.follow_the_person(record.begin, self._reopen, self.left)
+        )
+
+    async def _reopen(self) -> bool:
+        self.reopened += 1
+        return self.can_reopen
+
+    async def press(self) -> None:
+        await self.page.locator("[type=submit]").click(no_wait_after=True)
+
+    async def outcome(self) -> SendingOutcome | Stop | None:
+        async with asyncio.timeout(5):
+            return await self.result
+
+    async def has_been_refused(self, times: int) -> None:
+        async def reached() -> bool:
+            return self.reopened == times
+
+        await eventually(reached, 5)
+
+
+async def test_the_person_sends_it_with_the_code_that_the_page_asks_for(
+    page: Page, practice: PracticeForm
+) -> None:
+    form, record = await filled(page, practice, ASHA), Record()
+    person = Person(page, form, record)
+    practice.answer = Answer(
+        422, {"code": "captcha-failed", "security_code_recipient": "asha@example.org"}
+    )
+    await person.press()
+    await person.has_been_refused(1)
+    await page.locator("#security-input-0").wait_for()
+    await page.keyboard.type("AB12CD34")
+    practice.answer = Answer()
+    await person.press()
+
+    assert await person.outcome() == "sent"
+    assert record.asked == 2
+    sent = json.loads(practice.applications[1])["job_application"]
+    assert "".join(sent[f"security-input-{number}"] for number in range(8)) == "AB12CD34"
+
+
+async def test_every_press_of_the_person_is_recorded_first(
+    page: Page, practice: PracticeForm
+) -> None:
+    form, record = await filled(page, practice, ASHA), Record(allows=False)
+    person = Person(page, form, record)
+    await person.press()
+
+    assert await person.outcome() is None
+    assert (record.asked, practice.applications) == (1, [])
+
+
+async def test_nothing_goes_through_once_the_person_has_left(
+    page: Page, practice: PracticeForm
+) -> None:
+    form, record = await filled(page, practice, ASHA), Record()
+    person = Person(page, form, record)
+    person.left.set()
+
+    assert await person.outcome() is None
+    await person.press()
+    await asyncio.sleep(0.3)
+    assert (record.asked, practice.applications) == (0, [])
+
+
+async def test_what_was_on_its_way_when_the_person_left_is_waited_for(
+    page: Page, practice: PracticeForm
+) -> None:
+    form = await filled(page, practice, ASHA)
+    person = Person(page, form, Record())
+
+    async def leave() -> None:
+        person.left.set()
+        await asyncio.sleep(0.3)
+
+    practice.before_answering = leave
+    await person.press()
+
+    assert await person.outcome() == "sent"
+
+
+async def test_a_refusal_that_cannot_be_followed_by_another_try_ends_it(
+    page: Page, practice: PracticeForm
+) -> None:
+    form = await filled(page, practice, ASHA)
+    person = Person(page, form, Record())
+    person.can_reopen = False
+    practice.answer = Answer(422, {"code": "captcha-failed"})
+    await person.press()
+
+    assert await person.outcome() == Stop(reason="captcha")
+
+
+async def test_an_answer_that_never_comes_ends_it_as_unconfirmed(
+    page: Page, practice: PracticeForm
+) -> None:
+    form = await filled(page, practice, ASHA)
+    person = Person(page, form, Record())
+    practice.answer = None
+    await person.press()
+
+    assert await person.outcome() == "unconfirmed"

@@ -5,7 +5,7 @@ import json
 import re
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from importlib.resources import files
-from typing import Final
+from typing import Final, Literal
 from urllib.parse import parse_qsl, urlsplit
 
 from playwright.async_api import Error as PlaywrightError
@@ -148,6 +148,31 @@ class GreenhousePage:
                 await route.abort()
                 return None
             return await self._outcome_of(route)
+
+    async def follow_the_person(
+        self,
+        begin: Callable[[], Awaitable[bool]],
+        reopen: Callable[[], Awaitable[bool]],
+        left: asyncio.Event,
+    ) -> SendingOutcome | Stop | None:
+        """The person presses the button, again after each refusal, until it is sent or they have
+        left. What has gone through the gate by then is waited for. None means that nothing was."""
+        refusal: Stop | None = None
+        while True:
+            # Listens before anything else, as the page may try again by itself.
+            async with self._gate.expecting() as application:
+                if refusal and not await reopen():
+                    return refusal
+                if not await _came_before(application, left):
+                    return None
+                route = application.result()
+                if not await begin():
+                    await route.abort()
+                    return None
+                outcome = await self._outcome_of(route)
+            if not isinstance(outcome, Stop):
+                return outcome
+            refusal = outcome
 
     async def _wait_for_a_reaction(self, application: asyncio.Future[Route]) -> None:
         marked = self._page.locator("#application-form [aria-invalid=true]").first
@@ -428,6 +453,19 @@ class GreenhousePage:
     def _chosen(self, box: Locator) -> Locator:
         control = self._page.locator(".select__control").filter(has=box)
         return control.locator(".select__single-value, .select__multi-value__label")
+
+
+async def _came_before(application: asyncio.Future[Route], left: asyncio.Event) -> bool:
+    leaving = asyncio.ensure_future(left.wait())
+    reactions: set[asyncio.Future[Route] | asyncio.Future[Literal[True]]] = {
+        application,
+        leaving,
+    }
+    try:
+        await asyncio.wait(reactions, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        leaving.cancel()
+    return application.done()
 
 
 def _question_of(field_id: str) -> str:

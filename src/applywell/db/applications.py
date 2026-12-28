@@ -7,6 +7,7 @@ from sqlalchemy import (
     and_,
     cast,
     delete,
+    false,
     func,
     literal,
     or_,
@@ -222,6 +223,7 @@ async def list_wanted(
             SubmissionRecord.state.label("submission"),
             SubmissionRecord.stop,
             SubmissionRecord.ended_at,
+            func.coalesce(SubmissionRecord.attended, false()).label("attended"),
         )
         .select_from(JobDecisionRecord)
         .join(JobPostingRecord, JobPostingRecord.id == JobDecisionRecord.posting_id)

@@ -195,6 +195,14 @@ const KINDS = { textField, menu, boxes, box, phone, upload, jobs, studies, place
 const submit = build("button", { type: "submit", "aria-disabled": String(SENDS.disabled) }, "Submit application");
 const missing = () => [...form.querySelectorAll("input[aria-required=true], textarea[aria-required=true]")]
   .filter((input) => !input.value && !input.closest(".select__control")?.querySelector(".select__single-value, .select__multi-value"));
+// One letter a field, and each letter moves on to the next.
+const askForCode = () => {
+  if (document.getElementById("email-verification")) return;
+  const fields = [...Array(8).keys()].map((number) => build("input", { id: `security-input-${number}`, maxlength: "1", size: 1 }));
+  fields.forEach((field, number) => field.addEventListener("input", () => fields[number + 1]?.focus()));
+  submit.before(build("fieldset", { id: "email-verification" }, build("legend", {}, "Security code"), ...fields));
+  fields[0].focus();
+};
 // Sends by script, as the real one: what is missing is marked, and only the answer moves the page on.
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -206,7 +214,10 @@ form.addEventListener("submit", async (event) => {
   const body = SENDS.unknown ? new URLSearchParams({ "job_application[first_name]": "Asha" }) : JSON.stringify({ job_application: application, fingerprint: "f" });
   for (let time = 0; time < SENDS.times; time += 1) {
     fetch("https://boards.greenhouse.io/embed/acme/jobs/42", { method: "POST", body, headers: SENDS.unknown ? {} : { "Content-Type": "application/json" } })
-      .then((answer) => { if (answer.ok) window.location.assign("https://job-boards.greenhouse.io/embed/job_app/confirmation?for=acme&token=42"); });
+      .then(async (answer) => {
+        if (answer.ok) window.location.assign("https://job-boards.greenhouse.io/embed/job_app/confirmation?for=acme&token=42");
+        else if ((await answer.json())?.security_code_recipient) askForCode();
+      });
   }
 });
 

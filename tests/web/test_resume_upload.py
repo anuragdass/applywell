@@ -29,6 +29,7 @@ from applywell.services.resume_facts import NoFactsFoundError
 from applywell.services.resume_reading import read_claimed_resume, record_breakage
 from applywell.services.resumes import keep_resume
 from applywell.web.app import MAX_UPLOAD_BYTES, create_app
+from applywell.web.application_paths import APPLICATION_PATH
 from applywell.web.career_form import NAME_BOXES
 from applywell.web.file_rules import RESUME_FILE, shown_size
 from applywell.web.journey import Journey
@@ -745,7 +746,7 @@ async def test_every_other_path_keeps_the_small_body_limit(app: RunningApp) -> N
         *(journey.path_of(step) for journey in Journey for step in (RESUME, JOB_PREFERENCES)),
         CORRECT_PATH,
         *(f"/profile/check/add/{kind}" for kind in ("job", *NAME_BOXES)),
-        applications.APPLICATION_PATH,
+        APPLICATION_PATH,
         applications.CHANGE_PATH,
         applications.LIST_PATH,
     }

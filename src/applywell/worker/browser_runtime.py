@@ -5,8 +5,9 @@ from collections.abc import Callable, Coroutine, Mapping
 from celery.exceptions import SoftTimeLimitExceeded
 
 from applywell.clients.browser import BrowserError, BrowserSessions
+from applywell.clients.redis_client import create_redis
 from applywell.config import Settings
-from applywell.worker.runtime import WorkerRuntime, process_runtime
+from applywell.worker.runtime import WORKER_APPLICATION_NAME, WorkerRuntime, process_runtime
 from applywell.worker.withheld import WithheldError, withheld
 
 logger = logging.getLogger(__name__)
@@ -38,8 +39,13 @@ class BrowserWorkerRuntime(WorkerRuntime):
     def __init__(self, settings: Settings) -> None:
         super().__init__(settings)
         self.browsers = BrowserSessions(settings)
+        self.redis = create_redis(settings, WORKER_APPLICATION_NAME)
         withhold_playwright_log()
         self._loop.set_exception_handler(_report_without_message)
+
+    def close(self) -> None:
+        self.run(self.redis.aclose(), self.settings.task_deadline_seconds)
+        super().close()
 
 
 def _report_without_message(_: asyncio.AbstractEventLoop, context: Mapping[str, object]) -> None:
