@@ -10,6 +10,7 @@ from sqlalchemy import (
     case,
     delete,
     exists,
+    false,
     func,
     literal,
     select,
@@ -147,6 +148,9 @@ async def load_left_out(session: AsyncSession, account_id: UUID) -> LeftOutOfRea
             func.coalesce(ResumeRecord.facts["unused_lines"], literal([], JSONB)).label(
                 "unused_lines"
             ),
+            func.coalesce(ResumeRecord.facts["from_pictures"].as_boolean(), false()).label(
+                "from_pictures"
+            ),
         ).where(ResumeRecord.account_id == account_id, ResumeRecord.read_at.is_not(None))
     )
     row = result.one_or_none()
@@ -170,9 +174,17 @@ async def remove_resume(session: AsyncSession, account_id: UUID, resume_id: UUID
 
 
 async def read_resume_again(
-    session: AsyncSession, account_id: UUID, resume_id: UUID, uploaded_at: datetime
+    session: AsyncSession,
+    account_id: UUID,
+    resume_id: UUID,
+    uploaded_at: datetime,
+    *,
+    as_scan: bool = False,
 ) -> ReadAgainOutcome:
-    """The upload time, which reading again keeps, tells another file from an older page."""
+    """The upload time, which reading again keeps, tells another file from an older page.
+
+    `as_scan`: pictures of the pages may be read, so a file without text can be tried again.
+    """
     await require_account(session, account_id)
     result = await session.execute(
         select(*_SUMMARY).where(ResumeRecord.account_id == account_id).with_for_update()
@@ -185,7 +197,7 @@ async def read_resume_again(
         if stored.uploaded_at != uploaded_at:
             return ReadAgainOutcome.REPLACED
         return ReadAgainOutcome.UNCHANGED if stored.is_unfinished else ReadAgainOutcome.OUTDATED
-    if not stored.can_be_read_again:
+    if not (stored.can_be_read_again or (as_scan and stored.is_scan)):
         return ReadAgainOutcome.UNCHANGED
     # A new id, so that a reading of the earlier one finds nothing to write to. The facts it
     # gave stay until another reading replaces them.

@@ -57,6 +57,23 @@ def confirmed(value: ProposableValue, *former_values: ProposableValue) -> Settle
     return SettledFact(value=value, former_values=former_values)
 
 
+@pytest.mark.parametrize(
+    "resume",
+    [
+        checked(skills=(skill("[?] pruning"),)),
+        checked(experience=(employment("Orchard [?]", position()),)),
+        checked(experience=(employment("Orchard", position(highlights=("Led [?] people",))),)),
+        checked(education=(study("Hillside College", degree="B.[?]"),)),
+        checked(certifications=(named("First [?]"),)),
+    ],
+    ids=["skill", "employer", "point", "degree", "course"],
+)
+def test_a_value_with_a_word_that_could_not_be_read_is_in_doubt(resume: CheckedResume) -> None:
+    [proposal] = resume_proposals(resume).facts
+
+    assert Doubt.UNREADABLE_WORD in proposal.doubts
+
+
 def test_each_thing_in_a_resume_is_one_proposal_in_the_resumes_order() -> None:
     resume = checked(
         experience=(

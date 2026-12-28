@@ -23,7 +23,10 @@ from tests.worker.test_worker_processes import celery_process
 
 POSTING = "Requirements\n\n- Knife skills\n\nBenefits\n\n- Staff meals"
 ANSWER = {"requirements": [{"lines": [5], "kind": "skill", "any_of": [{"name": "Knife skills"}]}]}
-ENVIRONMENT = {"POSTING_READING_LEASE_SECONDS": "25", "POSTING_SWEEP_INTERVAL_SECONDS": "1"}
+ENVIRONMENT = {
+    "POSTING_READING_LEASE_SECONDS": LIMITS["RESUME_READING_LEASE_SECONDS"],
+    "POSTING_SWEEP_INTERVAL_SECONDS": "1",
+}
 
 
 @pytest.fixture

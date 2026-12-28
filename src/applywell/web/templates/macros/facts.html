@@ -36,6 +36,7 @@
     <h2 id="check-summary-heading" tabindex="-1">{{ heading }}</h2>
     {% if page.doubtful %}<p class="muted">{{ doubtful_words }}</p>{% endif %}
   </div>
+  {% if page.from_pictures %}{{ ui.notice(page.from_pictures, tone="warning", title="Read from pictures") }}{% endif %}
   {% if page.certain %}
   {% call forms.form("confirm-all-form", confirm_all_path, csrf_token, attributes={
     "hx-post": confirm_all_path, "hx-target": "#check", "hx-swap": "outerHTML", "hx-include": "#check-shown"
@@ -88,13 +89,13 @@
     "hx-include": "#check-shown", "data-notices": item.element_id ~ "-notices"
   } %}
   <div class="fact__tools">
-    {% if not item.confirmed %}
+    {% if not item.confirmed and not item.incomplete %}
     {% set path = check_path ~ "/" ~ item.id ~ "/confirm" %}
     {% call forms.form(item.element_id ~ "-confirm", path, csrf_token, attributes=dict(attributes, **{"hx-post": path})) %}
       {{ ui.button("This is right", variant="secondary", busy_label="Confirming", about="for " ~ item.spoken_name) }}
     {% endcall %}
     {% endif %}
-    {{ ui.button("Correct", variant="quiet", href=check_path ~ "/" ~ item.id ~ "/correct", about=item.spoken_name) }}
+    {{ ui.button("Correct", variant="secondary" if item.incomplete else "quiet", href=check_path ~ "/" ~ item.id ~ "/correct", about=item.spoken_name) }}
     {% if item.evidence %}
     {% call ui.disclosure("From your resume", about="for " ~ item.spoken_name, open=item.doubts|length > 0) %}
       <blockquote class="fact__quote"><bdi>{{ item.evidence }}</bdi></blockquote>

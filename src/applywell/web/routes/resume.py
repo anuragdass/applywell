@@ -15,7 +15,8 @@ from starlette.exceptions import HTTPException
 from starlette.responses import RedirectResponse, Response
 
 from applywell.db.resumes import remove_resume
-from applywell.schemas.stored_resumes import ReadAgainOutcome, ResumeSummary, safe_file_name
+from applywell.schemas.scans import ScanToRead
+from applywell.schemas.stored_resumes import ReadAgainOutcome, safe_file_name
 from applywell.services.rate_limit import AttemptLimitsUnavailableError, TooManyAttemptsError
 from applywell.services.resume_text.errors import ResumeTextError
 from applywell.services.resumes import (
@@ -23,6 +24,11 @@ from applywell.services.resumes import (
     keep_resume,
     read_resume_again,
     skip_resume_unless_stored,
+)
+from applywell.services.scan_permissions import (
+    OtherRecipientError,
+    allow_and_read_scan,
+    find_scan_reading,
 )
 from applywell.web.context import AppContext, get_context
 from applywell.web.dependencies import (
@@ -40,6 +46,7 @@ from applywell.web.resume_wording import (
     FIRST_FILE,
     NEW_FILE,
     NO_FILE,
+    NOT_READ_OTHER_RECIPIENT,
     NOT_READ_OUTDATED,
     NOT_READ_REMOVED,
     NOT_READ_REPLACED,
@@ -51,6 +58,7 @@ from applywell.web.resume_wording import (
     UNRECEIVED,
     failure_sentence,
     refusal_sentence,
+    scan_sentence,
     state_sentence,
     too_many_sentence,
 )
@@ -71,6 +79,7 @@ class PageNotice(StrEnum):
     NOT_READ_REPLACED = "not_read_replaced"
     NOT_READ_OUTDATED = "not_read_outdated"
     NOT_READ_REMOVED = "not_read_removed"
+    NOT_READ_OTHER_RECIPIENT = "not_read_other_recipient"
 
 
 NOTICES = {
@@ -78,6 +87,7 @@ NOTICES = {
     PageNotice.NOT_READ_REPLACED: NOT_READ_REPLACED,
     PageNotice.NOT_READ_OUTDATED: NOT_READ_OUTDATED,
     PageNotice.NOT_READ_REMOVED: NOT_READ_REMOVED,
+    PageNotice.NOT_READ_OTHER_RECIPIENT: NOT_READ_OTHER_RECIPIENT,
 }
 READ_AGAIN_NOTICES = {
     ReadAgainOutcome.REPLACED: PageNotice.NOT_READ_REPLACED,
@@ -101,12 +111,24 @@ class Notice:
     of_stored: bool | None = None
 
 
-def panel_fields(journey: Journey, stored: ResumeSummary | None) -> dict[str, object]:
+async def panel_fields(
+    context: AppContext, journey: Journey, account_id: UUID
+) -> dict[str, object]:
+    stored = await find_resume(account_id, database=context.database)
+    scan = (
+        await find_scan_reading(account_id, database=context.database, settings=context.settings)
+        if stored and stored.is_scan
+        else None
+    )
     path = journey.path_of(RESUME)
     in_setup = journey is Journey.SETUP
     first_file = FIRST_FILE if in_setup else ADDED_FILE
     return {
         "stored": stored,
+        "profile_link": await resume_profile_link(account_id, stored, context.database),
+        "scan": scan,
+        "scan_says": scan_sentence(scan) if scan else None,
+        "read_scan_path": f"{path}/read-scan",
         "size": shown_size(stored.size_bytes) if stored else None,
         "status": state_sentence(stored) if stored else None,
         "remove_path": f"{path}/remove",
@@ -128,14 +150,12 @@ async def resume_page(
     notice: Notice | None = None,
 ) -> Response:
     journey = journey_of(request)
-    stored = await find_resume(account_id, database=context.database)
+    panel = await panel_fields(context, journey, account_id)
+    has_resume = panel["stored"] is not None
     replaces_only_the_form = refused is not None and "hx-request" in request.headers
     fields: dict[str, object] = {
-        **panel_fields(journey, stored),
-        "profile_link": await resume_profile_link(account_id, stored, context.database),
-        "notice": notice.message
-        if notice and notice.of_stored in (None, stored is not None)
-        else None,
+        **panel,
+        "notice": notice.message if notice and notice.of_stored in (None, has_resume) else None,
         "rules": RESUME_FILE,
         "not_kept": safe_file_name(refused.file_name) if refused else "",
     }
@@ -146,7 +166,7 @@ async def resume_page(
     return templates.TemplateResponse(
         request,
         FORM_TEMPLATE if replaces_only_the_form else RESUME.template,
-        step_context(journey, RESUME, errors, fields, can_skip=stored is None),
+        step_context(journey, RESUME, errors, fields, can_skip=not has_resume),
         status_code=answered.status_code if answered else HTTPStatus.OK,
         headers=retarget if replaces_only_the_form else None,
     )
@@ -211,19 +231,19 @@ async def show_stored_resume(
     shown: bool,
 ) -> Response:
     journey = journey_of(request)
-    stored = await find_resume(user.account.id, database=context.database)
-    changed = shown != (stored is not None)
+    panel = await panel_fields(context, journey, user.account.id)
+    has_resume = panel["stored"] is not None
+    changed = shown != has_resume
     if changed:
         headers = {"HX-Retarget": "#stored-resume", "HX-Reswap": "outerHTML"}
-    elif stored:
+    elif has_resume:
         headers = {"HX-Retarget": "#stored-resume-details", "HX-Reswap": "innerHTML"}
     else:
         headers = {"HX-Reswap": "none"}
     fields = {
-        **panel_fields(journey, stored),
-        "profile_link": await resume_profile_link(user.account.id, stored, context.database),
+        **panel,
         "changed": changed,
-        "skip_path": None if stored else journey.skip_path_of(RESUME),
+        "skip_path": None if has_resume else journey.skip_path_of(RESUME),
     }
     return templates.TemplateResponse(
         request, UPDATE_TEMPLATE, {**fields, "step": RESUME}, headers=headers
@@ -289,6 +309,34 @@ async def ask_to_read_again(
     uploaded_at: Annotated[AwareDatetime, Form()],
 ) -> Response:
     account_id = user.account.id
+    if refused := await refusal_to_count(request, context, account_id):
+        return refused
+    outcome = await read_resume_again(account_id, resume_id, uploaded_at, database=context.database)
+    return after_asking(request, READ_AGAIN_NOTICES.get(outcome))
+
+
+@steps.post(f"{RESUME_ROUTE}/read-scan")
+async def allow_and_ask_to_read_scan(
+    request: Request, context: Context, user: CurrentSession, form: Annotated[ScanToRead, Form()]
+) -> Response:
+    account_id = user.account.id
+    if refused := await refusal_to_count(request, context, account_id):
+        return refused
+    try:
+        outcome = await allow_and_read_scan(
+            account_id,
+            form,
+            database=context.database,
+            settings=context.settings,
+        )
+    except OtherRecipientError:
+        return after_asking(request, PageNotice.NOT_READ_OTHER_RECIPIENT)
+    return after_asking(request, READ_AGAIN_NOTICES.get(outcome))
+
+
+async def refusal_to_count(
+    request: Request, context: AppContext, account_id: UUID
+) -> Response | None:
     try:
         await context.attempt_limits.count_resume_reading(account_id)
     except TooManyAttemptsError as limit:
@@ -301,8 +349,10 @@ async def ask_to_read_again(
         logger.warning("Reading again refused: the attempt could not be counted (%s)", error)
         uncounted = Notice(READ_AGAIN_NOT_COUNTED, HTTPStatus.SERVICE_UNAVAILABLE)
         return await resume_page(request, context, account_id, notice=uncounted)
-    outcome = await read_resume_again(account_id, resume_id, uploaded_at, database=context.database)
-    notice = READ_AGAIN_NOTICES.get(outcome)
+    return None
+
+
+def after_asking(request: Request, notice: PageNotice | None) -> Response:
     journey = journey_of(request)
     path = notice_path(journey, notice) if notice else journey.path_of(RESUME)
     return RedirectResponse(path, status_code=303)

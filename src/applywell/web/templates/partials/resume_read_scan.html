@@ -1,0 +1,20 @@
+{% import "macros/ui.html" as ui %}
+{% import "macros/forms.html" as forms %}
+<div id="stored-resume-read-scan"{% if not scan %} hidden{% endif %}{% if out_of_band|default(false) %} hx-swap-oob="true"{% endif %}>
+  {% if scan %}
+  {% call forms.form("resume-read-scan-form", read_scan_path, session_csrf_token, class="stack") %}
+    {{ forms.hidden_field("resume_id", stored.id, attributes={"id": "read-scan-resume"}) }}
+    {{ forms.hidden_field("uploaded_at", stored.uploaded_at.isoformat(), attributes={"id": "read-scan-uploaded"}) }}
+    {{ forms.hidden_field("recipient", scan.recipient) }}
+    <div class="stack" id="resume-read-scan-says">
+      <p>{{ scan_says }}</p>
+      {% if scan.allowed %}
+      <p class="muted">You allowed this. You can stop it in Settings.</p>
+      {% else %}
+      <p class="muted">Your yes also counts for a scan you send later. You can take it back in Settings.</p>
+      {% endif %}
+    </div>
+    {{ ui.button("Read it from pictures" if scan.allowed else "Allow this and read it", variant="secondary", busy_label="Asking", id="resume-read-scan", attributes={"aria-describedby": "resume-read-scan-says"}) }}
+  {% endcall %}
+  {% endif %}
+</div>

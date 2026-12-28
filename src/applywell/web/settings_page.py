@@ -13,6 +13,7 @@ from applywell.schemas.accounts import LiveSession
 from applywell.services.autopilot import read_autopilot_state
 from applywell.services.password_rules import MIN_NEW_PASSWORD_LENGTH
 from applywell.services.push_alerts import BrowserAlerts
+from applywell.services.scan_permissions import find_scan_reading
 from applywell.web.autopilot_words import summary_of
 from applywell.web.context import AppContext
 from applywell.web.cookies import (
@@ -25,6 +26,8 @@ from applywell.web.templating import templates
 
 SETTINGS_PATH: Final = "/settings"
 AUTOPILOT_PATH: Final = f"{SETTINGS_PATH}/autopilot"
+SCANS_PATH: Final = f"{SETTINGS_PATH}/scans"
+SCANS_OFF_PATH: Final = f"{SCANS_PATH}/off"
 
 
 @dataclass(frozen=True)
@@ -49,6 +52,9 @@ class Done(StrEnum):
     OFF = "off"
     PASSWORD = "password"  # noqa: S105
     SIGNED_OUT = "signed-out"
+    SCANS_ALLOWED = "scans-allowed"
+    SCANS_FORBIDDEN = "scans-forbidden"
+    SCANS_UNCHANGED = "scans-unchanged"
 
 
 DONE_NOTICES = {
@@ -64,6 +70,20 @@ DONE_NOTICES = {
     ),
     Done.SIGNED_OUT: SettingsNotice(
         "You are signed out everywhere else. You are still signed in here.", tone="info"
+    ),
+    Done.SCANS_ALLOWED: SettingsNotice(
+        "A scanned resume can now be read from pictures. If one could not be read before, "
+        "open your resume in your profile and have it read.",
+        tone="info",
+    ),
+    Done.SCANS_FORBIDDEN: SettingsNotice(
+        "No more pictures of your resume are sent. What was read before stays in your profile.",
+        tone="info",
+    ),
+    Done.SCANS_UNCHANGED: SettingsNotice(
+        "The AI service that reads pictures has changed, so nothing was saved. "
+        "It is named here as it is now.",
+        tone="warning",
     ),
 }
 SET_UP_AGAIN = SettingsNotice(
@@ -108,6 +128,11 @@ async def settings_page(
             "alerts_on": state is BrowserAlerts.ON,
             "autopilot": summary_of(autopilot),
             "autopilot_path": AUTOPILOT_PATH,
+            "scan": await find_scan_reading(
+                user.account.id, database=context.database, settings=context.settings
+            ),
+            "scans_path": SCANS_PATH,
+            "scans_off_path": SCANS_OFF_PATH,
             "local_mode": context.settings.debug,
             "notice": notice,
             "email": user.account.email,

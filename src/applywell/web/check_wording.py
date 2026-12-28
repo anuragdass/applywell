@@ -6,6 +6,7 @@ from typing import Final, assert_never
 
 from applywell.schemas.career import CareerKind
 from applywell.schemas.check_page import Said
+from applywell.schemas.page_copy import UNREADABLE_WORD
 from applywell.schemas.resume_facts import Doubt, FactPart, LinkKind, PartialDate
 
 CONFIRMED = "Confirmed"
@@ -36,6 +37,15 @@ CHANGED = "What was read from your resume has changed."
 GONE = "That is no longer there."
 MAY_BE_OFFERED_AGAIN = "A later reading of your resume can offer it again."
 NO_LONGER_THERE = "The one you removed is no longer in your profile."
+UNREADABLE = (
+    f"A word here could not be read and stands as {UNREADABLE_WORD}. "
+    "Choose “Correct” and type the word."
+)
+TYPE_THE_WORD = f"Type the word that stands as {UNREADABLE_WORD}, or take it out."
+FROM_PICTURES = (
+    "Your resume was copied from pictures of its pages, so a letter or a number can be wrong. "
+    "Compare names, numbers and dates with your resume before you confirm them."
+)
 REPEATED = (
     "Your profile already has this, so it was not confirmed. If it is there twice, remove one."
 )
@@ -62,6 +72,8 @@ def said_sentence(said: Said, *, confirmed: int = 0, doubtful: int = 0) -> str:
             sentence = f"{NO_LONGER_THERE} {MAY_BE_OFFERED_AGAIN}"
         case Said.REPEATED:
             sentence = REPEATED
+        case Said.UNREADABLE:
+            sentence = UNREADABLE
         case Said.CORRECTED:
             sentence = f"{CORRECTED}."
         case Said.ADDED:
@@ -172,6 +184,7 @@ DOUBT_SENTENCES: Final[Mapping[Doubt, str]] = {
         "This looks like education you already confirmed. "
         "If it is the same course, remove the one that is not right."
     ),
+    Doubt.UNREADABLE_WORD: UNREADABLE,
 }
 
 CORRECT_HEADINGS: Final[Mapping[str, str]] = {

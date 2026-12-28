@@ -1,4 +1,5 @@
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
 from ctypes import byref, c_int, create_string_buffer
 
 import pypdfium2
@@ -17,8 +18,17 @@ _HYPHENATED_BREAK = "\x02"
 
 
 def read_pdf(data: bytes, limits: ResumeLimits) -> Document:
+    with opened_pdf(data, limits) as pdf:
+        return _read(pdf, limits)
+
+
+@contextmanager
+def opened_pdf(data: bytes, limits: ResumeLimits) -> Generator[pypdfium2.PdfDocument]:
     try:
-        return _read(pypdfium2.PdfDocument(data), limits)
+        pdf = pypdfium2.PdfDocument(data)
+        if len(pdf) > limits.max_pages:
+            raise ResumeTextError(ResumeProblem.TOO_MANY_PAGES)
+        yield pdf
     except pypdfium2.PdfiumError as error:
         encrypted = error.err_code in _PASSWORD_ERRORS
         problem = ResumeProblem.ENCRYPTED if encrypted else ResumeProblem.DAMAGED
@@ -27,8 +37,6 @@ def read_pdf(data: bytes, limits: ResumeLimits) -> Document:
 
 def _read(pdf: pypdfium2.PdfDocument, limits: ResumeLimits) -> Document:
     page_count = len(pdf)
-    if page_count > limits.max_pages:
-        raise ResumeTextError(ResumeProblem.TOO_MANY_PAGES)
     body = ""
     unclear: list[UnclearPage] = []
     links: list[str] = []

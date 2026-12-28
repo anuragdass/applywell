@@ -56,6 +56,20 @@ class ResumeText(BaseModel):
     unclear_pages: tuple[UnclearPage, ...] = ()
 
 
+class ResumePictures(BaseModel):
+    """The pages of a resume as JPEG files, in order."""
+
+    model_config = ConfigDict(
+        frozen=True,
+        extra="forbid",
+        hide_input_in_errors=True,
+        ser_json_bytes="base64",
+        val_json_bytes="base64",
+    )
+
+    pages: tuple[bytes, ...] = Field(repr=False, min_length=1)
+
+
 class ResumeRejection(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 

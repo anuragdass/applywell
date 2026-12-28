@@ -23,7 +23,12 @@ from applywell.services.career_facts import (
     count_facts,
     read_career_facts,
 )
-from applywell.services.profile import RepeatedFactError, confirm_fact, remove_fact
+from applywell.services.profile import (
+    RepeatedFactError,
+    UnreadableWordError,
+    confirm_fact,
+    remove_fact,
+)
 from applywell.web.career_page import ADD_PATH, CHECK_PATH
 from applywell.web.check_view import CheckPage, Item, check_page, digest_of
 from applywell.web.check_wording import (
@@ -40,7 +45,6 @@ from applywell.web.check_wording import (
     HOW_IT_IS_NOW,
     MAY_BE_OFFERED_AGAIN,
     REMOVED,
-    REPEATED,
     YOUR_FACTS,
     added_sentence,
     check_page_words,
@@ -171,7 +175,7 @@ def is_supported(said: Said, of: UUID | None, page: CheckPage) -> bool:
     match said:
         case Said.CONFIRMED | Said.CORRECTED | Said.ADDED:
             return item is not None and item.confirmed
-        case Said.REPEATED:
+        case Said.REPEATED | Said.UNREADABLE:
             return item is not None and not item.confirmed
         case Said.GONE | Said.REMOVED:
             return of is not None and item is None
@@ -346,6 +350,8 @@ async def confirm_one(
             said = Said.GONE
         except RepeatedFactError:
             said = Said.REPEATED
+        except UnreadableWordError:
+            said = Said.UNREADABLE
     if not is_htmx(request):
         # One that needed a look moves down the page, so the person stays where they were.
         moved = said is Said.CONFIRMED and any(item.id == fact_id for item in before.look_first)
@@ -365,11 +371,11 @@ async def confirm_one(
             "item": item,
             "looked_at_all": looked_at_all(before, read.page),
             "look_first_ids": [item.id for item in before.look_first],
-            "problem": REPEATED if said is Said.REPEATED else None,
+            "problem": None if said is Said.CONFIRMED else said_sentence(said),
             "announce": (
                 f"{item.spoken_name}: confirmed. {summary_heading(read.page.waiting)}."
                 if said is Said.CONFIRMED
-                else REPEATED
+                else said_sentence(said)
             ),
         },
     )

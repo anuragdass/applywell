@@ -4,19 +4,16 @@ from langchain_core.runnables import Runnable
 
 from applywell.clients.chat_model import QuotaUsedUpError
 from applywell.config import Settings
-from applywell.schemas.resumes import ResumeLimits
 
 # A limit that asks for longer is left to the next reading.
 LONGEST_SHORT_WAIT_SECONDS = 60
 
 
 class ResumeQuestions:
-    """The model calls of one reading, which share the time that is left to it."""
+    """The model calls of one reading, which share its time. Made when the reading begins."""
 
     def __init__(self, settings: Settings) -> None:
-        # The file may already have taken as long as reading one is allowed to.
-        left = settings.slow_task_deadline_seconds - ResumeLimits().timeout_seconds
-        self._give_up_at = get_running_loop().time() + left
+        self._give_up_at = get_running_loop().time() + settings.slow_task_deadline_seconds
         self._answer_seconds = settings.llm_timeout_seconds
         self._has_an_answer = False
 

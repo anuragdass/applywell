@@ -3,6 +3,7 @@ from typing import Literal, assert_never
 
 from applywell import PRODUCT_NAME
 from applywell.schemas.resumes import ResumeLimits, ResumeProblem
+from applywell.schemas.scans import ScanReading
 from applywell.schemas.stored_resumes import (
     ReadingFailure,
     ResumeFailure,
@@ -33,6 +34,10 @@ NOT_READ_OUTDATED = (
 READ_AGAIN = "Read it again"
 READ_AGAIN_SAYS = (
     "Reading it again keeps what you confirmed and replaces what you have not confirmed yet."
+)
+NOT_READ_OTHER_RECIPIENT = (
+    "The AI service that reads pictures has changed, so nothing was sent. "
+    "It is named here as it is now."
 )
 READ_AGAIN_NOT_COUNTED = "Reading it again could not be started. Try again in a moment."
 _TO_TRY_AGAIN = f"Choose “{READ_AGAIN}” to try once more."
@@ -126,6 +131,16 @@ def _reading_failure_sentence(failure: ReadingFailure) -> str:
 def state_sentence(resume: ResumeSummary) -> str:
     sentence = STATE_SENTENCES[resume.state]
     return f"{sentence} {failure_sentence(resume.failure)}" if resume.failure else sentence
+
+
+def scan_sentence(scan: ScanReading) -> str:
+    """What is sent to whom, before the person allows it."""
+    pages = "one page" if scan.max_pages == 1 else f"up to {scan.max_pages} pages"
+    return (
+        f"{PRODUCT_NAME} can still read it from pictures of its pages, for {pages}. "
+        f"The pictures go to {scan.recipient}, the AI service set up for this. They show "
+        "everything on the page, also a photo, your address or your date of birth."
+    )
 
 
 def too_many_sentence(wait_seconds: float) -> str:

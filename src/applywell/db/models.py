@@ -49,6 +49,7 @@ from applywell.schemas.profile import (
     USER_ONLY_KINDS,
 )
 from applywell.schemas.requirements import POSTING_READING_FAILURES
+from applywell.schemas.scans import RECIPIENT_MAX_LENGTH
 from applywell.schemas.skill_demand import PLANNED_NAME_MAX_LENGTH
 from applywell.schemas.stored_resumes import FILE_NAME_MAX_LENGTH, RESUME_FAILURES
 from applywell.schemas.submission_states import SENT_OUT_STATES, SUBMISSION_STATES
@@ -113,6 +114,18 @@ class AutopilotRecord(Base):
     per_day: Mapped[int]
     may_miss: Mapped[int]
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ScanPermissionRecord(Base):
+    """A person's yes to pictures of their scanned resume going to one named recipient."""
+
+    __tablename__ = "scan_permissions"
+
+    account_id: Mapped[UUID] = mapped_column(
+        ForeignKey(AccountRecord.id, ondelete="CASCADE"), primary_key=True
+    )
+    recipient: Mapped[str] = mapped_column(String(RECIPIENT_MAX_LENGTH))
+    allowed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class EventRecord(Base):

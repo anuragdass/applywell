@@ -24,6 +24,7 @@ class Said(StrEnum):
     GONE = "gone"
     REMOVED = "removed"
     REPEATED = "repeated"
+    UNREADABLE = "unreadable"
     CORRECTED = "corrected"
     ADDED = "added"
 

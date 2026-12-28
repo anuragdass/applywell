@@ -19,6 +19,14 @@ class Provider(StrEnum):
 
 SUPPORTED_PROVIDERS = ", ".join(Provider)
 PROVIDERS_WITHOUT_JSON_MODE = frozenset({Provider.ANTHROPIC, Provider.OPENROUTER})
+PROVIDER_NAMES = {
+    Provider.GROQ: "Groq",
+    Provider.GOOGLE_GENAI: "Google",
+    Provider.OPENAI: "OpenAI",
+    Provider.ANTHROPIC: "Anthropic",
+    Provider.OPENROUTER: "OpenRouter",
+    Provider.OLLAMA: "Ollama",
+}
 PATHS_ADDED_BY_THE_CLIENT = {
     Provider.GROQ: "/openai/v1",
     Provider.GOOGLE_GENAI: "/v1beta",
@@ -40,6 +48,12 @@ class ModelChoice(BaseModel):
     name: str
     api_key: SecretStr | None
     base_url: str | None
+
+    @property
+    def recipient(self) -> str:
+        """Who receives what the model is sent, in words for the person it is about."""
+        host = urlsplit(self.base_url).hostname if self.base_url else None
+        return host or PROVIDER_NAMES[self.provider]
 
     @classmethod
     def from_variables(

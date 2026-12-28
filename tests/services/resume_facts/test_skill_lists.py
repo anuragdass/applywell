@@ -857,7 +857,7 @@ async def test_a_wait_that_the_deadline_has_no_room_for_is_not_taken(
     monkeypatch.setenv("SLOW_TASK_DEADLINE_SECONDS", "80")
     with model_server() as server:
         configured = items_server(server, monkeypatch)
-        limited_once(server, "50")
+        limited_once(server, "60")
 
         with pytest.raises(QuotaUsedUpError):
             await extract_resume_facts(resume(LISTING), configured)

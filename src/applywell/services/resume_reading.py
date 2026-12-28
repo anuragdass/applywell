@@ -18,12 +18,15 @@ from applywell.schemas.stored_resumes import (
     ReadingWait,
     ResumeClaim,
     ResumeFailure,
+    ResumeFile,
     ResumeReading,
 )
 from applywell.services.resume_facts import (
     NoFactsFoundError,
     ResumeQuestions,
     ResumeTooLongError,
+    TooManyPagesToCopyError,
+    copy_scanned_resume,
     extract_resume_facts,
     require_readable_length,
     text_behind_evidence,
@@ -33,10 +36,12 @@ from applywell.services.resume_proposals import not_yet_confirmed, resume_propos
 from applywell.services.resume_text.errors import ResumeTextError
 from applywell.services.resume_text.reader import read_resume
 from applywell.services.resumes import retry_failed_resume_reading
+from applywell.services.scan_permissions import are_scans_allowed
 
 READING_PROBLEMS = (
     ResumeTextError,
     ResumeTooLongError,
+    TooManyPagesToCopyError,
     NoFactsFoundError,
     AiNotConfiguredError,
     ModelProviderError,
@@ -52,10 +57,11 @@ async def read_claimed_resume(
     """Records every outcome; a reading that gave no facts is raised after it is recorded."""
     async with database.unit_of_work() as session:
         file = await resumes.load_claimed_resume_file(session, claim)
+        may_copy_scan = await are_scans_allowed(session, claim.account_id, settings)
     if file is None:
         return
     try:
-        reading = await _reading_of(file.content, settings)
+        reading = await _reading_of(file, settings, may_copy_scan=may_copy_scan)
     except ResumeTextError as error:
         # The time a file takes also depends on how busy the machine is.
         if error.problem is ResumeProblem.TOOK_TOO_LONG:
@@ -63,7 +69,7 @@ async def read_claimed_resume(
         else:
             await _fail(claim, error.problem, database)
         raise
-    except ResumeTooLongError:
+    except ResumeTooLongError, TooManyPagesToCopyError:
         await _fail(claim, ReadingFailure.TOO_LONG_FOR_AI, database)
         raise
     except NoFactsFoundError:
@@ -107,12 +113,24 @@ async def record_breakage(claim: ResumeClaim, *, database: Database, settings: S
     await _retry(claim, ReadingFailure.INTERNAL_ERROR, database=database, settings=settings)
 
 
-async def _reading_of(content: bytes, settings: Settings) -> ResumeReading:
-    resume = await read_resume(content)
-    require_readable_length(resume, settings)
+async def _reading_of(
+    file: ResumeFile, settings: Settings, *, may_copy_scan: bool
+) -> ResumeReading:
     questions = ResumeQuestions(settings)
+    from_pictures = False
+    try:
+        resume = await read_resume(file.content)
+    except ResumeTextError as error:
+        is_scan = error.problem is ResumeProblem.NO_TEXT and file.format == "pdf"
+        if not (is_scan and may_copy_scan):
+            raise
+        from_pictures = True
+    if from_pictures:
+        resume = await copy_scanned_resume(file.content, settings, questions)
+    require_readable_length(resume, settings)
     resume = await with_settled_pages(resume, settings, questions)
     facts = await extract_resume_facts(resume, settings, questions)
+    facts = facts.model_copy(update={"from_pictures": from_pictures})
     try:
         return ResumeReading(text=text_behind_evidence(resume), facts=facts)
     except ValidationError:
