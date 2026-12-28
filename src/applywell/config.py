@@ -163,7 +163,7 @@ class Settings(BaseSettings):
     application_retry_seconds: int = Field(default=60, ge=1, le=86_400)
     application_wait_seconds: int = Field(default=900, ge=1, le=86_400)
     application_form_timeout_seconds: float = Field(default=15, ge=0.1, le=300)
-    application_form_max_response_bytes: int = Field(default=2_000_000, ge=1, le=25_000_000)
+    application_form_max_response_bytes: int = Field(default=5_000_000, ge=1, le=25_000_000)
     application_form_lease_seconds: int = Field(default=60, ge=2, le=86_400)
     application_form_retry_seconds: int = Field(default=900, ge=1, le=604_800)
     application_form_sweep_interval_seconds: float = Field(default=5, ge=1, le=3600)
