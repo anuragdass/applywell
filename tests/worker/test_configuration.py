@@ -9,6 +9,10 @@ from kombu.exceptions import OperationalError
 from pydantic import SecretStr
 
 from applywell.config import Settings
+from applywell.worker.application_tasks import (
+    PREPARE_APPLICATION_TASK,
+    SWEEP_APPLICATIONS_TASK,
+)
 from applywell.worker.broker import broker_url
 from applywell.worker.comparison_tasks import SWEEP_COMPARISONS_TASK
 from applywell.worker.factory import create_celery
@@ -78,6 +82,7 @@ def test_beat_schedules_each_task_at_its_interval_and_lets_it_expire(settings: S
             "posting_sweep_interval_seconds": 25,
             "posting_comparison_sweep_interval_seconds": 6,
             "application_form_sweep_interval_seconds": 4,
+            "application_sweep_interval_seconds": 3,
         }
     )
 
@@ -94,6 +99,7 @@ def test_beat_schedules_each_task_at_its_interval_and_lets_it_expire(settings: S
         SWEEP_POSTINGS_TASK: (timedelta(seconds=25), {"expires": 25}),
         SWEEP_COMPARISONS_TASK: (timedelta(seconds=6), {"expires": 6}),
         SWEEP_FORMS_TASK: (timedelta(seconds=4), {"expires": 4}),
+        SWEEP_APPLICATIONS_TASK: (timedelta(seconds=3), {"expires": 3}),
     }
 
 
@@ -112,6 +118,7 @@ def test_slow_work_has_its_own_queues_and_limits(
     assert app.amqp.router.route({}, REFRESH_BOARD_TASK)["queue"].name == "slow"
     assert app.amqp.router.route({}, READ_RESUME_TASK)["queue"].name == "resumes"
     assert app.amqp.router.route({}, READ_POSTING_TASK)["queue"].name == "postings"
+    assert app.amqp.router.route({}, PREPARE_APPLICATION_TASK)["queue"].name == "applications"
     for task in (
         HEARTBEAT_TASK,
         SWEEP_BOARDS_TASK,
@@ -121,10 +128,16 @@ def test_slow_work_has_its_own_queues_and_limits(
         SWEEP_POSTINGS_TASK,
         SWEEP_FORMS_TASK,
         READ_FORM_TASK,
+        SWEEP_APPLICATIONS_TASK,
         PRUNE_EVENTS_TASK,
     ):
         assert app.amqp.router.route({}, task)["queue"].name == "celery"
-    for name in (REFRESH_BOARD_TASK, READ_RESUME_TASK, READ_POSTING_TASK):
+    for name in (
+        REFRESH_BOARD_TASK,
+        READ_RESUME_TASK,
+        READ_POSTING_TASK,
+        PREPARE_APPLICATION_TASK,
+    ):
         slow = app.tasks[name]
         assert (slow.soft_time_limit, slow.time_limit, slow.max_retries) == (200, 250, 0)
     assert app.tasks[HEARTBEAT_TASK].time_limit == settings.task_time_limit_seconds

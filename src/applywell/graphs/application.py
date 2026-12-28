@@ -1,0 +1,137 @@
+"""Prepares one application: code answers first, then the model, and the rest waits for the person.
+
+It keeps no checkpoints: the wait for the person is the row of the application, and a run that was
+stopped starts again.
+"""
+
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Final, Literal, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+from langgraph.runtime import Runtime
+
+from applywell.config import Settings
+from applywell.db.applications import finish_preparation, load_basis
+from applywell.db.connection import Database
+from applywell.schemas.application_answers import QuestionOutcome
+from applywell.schemas.applications import ApplicationBasis, ApplicationClaim
+from applywell.services.application_answers import (
+    Applicant,
+    JobAsked,
+    answer_by_code,
+    answer_by_model,
+    keep_settled,
+    leave_the_rest,
+    questions_for_the_model,
+    state_of,
+    with_facts_keys,
+)
+from applywell.services.job_places import read_only_market
+
+
+@dataclass(frozen=True, slots=True)
+class PreparationContext:
+    database: Database
+    settings: Settings = field(repr=False)
+    today: date
+    may_ask_the_model: bool
+
+
+class _Claimed(TypedDict):
+    claim: ApplicationClaim
+
+
+class _Loaded(_Claimed):
+    basis: ApplicationBasis | None
+
+
+class _WithBasis(_Claimed):
+    basis: ApplicationBasis
+
+
+class _Settled(_WithBasis):
+    outcomes: tuple[QuestionOutcome, ...]
+
+
+class _FoundBasis(TypedDict):
+    basis: ApplicationBasis | None
+
+
+class _FoundOutcomes(TypedDict):
+    outcomes: tuple[QuestionOutcome, ...]
+
+
+class _State(_Loaded):
+    outcomes: tuple[QuestionOutcome, ...]
+
+
+async def _load(state: _Claimed, runtime: Runtime[PreparationContext]) -> _FoundBasis:
+    async with runtime.context.database.consistent_reads() as session:
+        return {"basis": await load_basis(session, state["claim"])}
+
+
+def _unless_withdrawn(state: _Loaded) -> Literal["settle_by_code", "__end__"]:
+    return "__end__" if state["basis"] is None else "settle_by_code"
+
+
+def _settle_by_code(state: _WithBasis) -> _FoundOutcomes:
+    basis = state["basis"]
+    outcomes = answer_by_code(
+        basis.form,
+        Applicant(basis.email, basis.resume_format, basis.facts),
+        JobAsked(basis.company, read_only_market(basis.locations)),
+    )
+    return {"outcomes": keep_settled(outcomes, basis.settled, basis.facts)}
+
+
+def _if_the_model_can_help(state: _Settled) -> Literal["settle_by_model", "keep"]:
+    # A form that cannot be filled in is not worth asking the model about.
+    open_to_it = state_of(state["basis"].form, state["outcomes"]) == "preparing"
+    return "settle_by_model" if open_to_it else "keep"
+
+
+async def _settle_by_model(state: _Settled, runtime: Runtime[PreparationContext]) -> _FoundOutcomes:
+    context, basis, outcomes = runtime.context, state["basis"], state["outcomes"]
+    answered = (
+        await answer_by_model(
+            questions_for_the_model(basis.form, outcomes),
+            basis.facts,
+            today=context.today,
+            settings=context.settings,
+        )
+        if context.may_ask_the_model
+        else {}
+    )
+    return {"outcomes": leave_the_rest(basis.form, outcomes, answered)}
+
+
+async def _keep(state: _Settled, runtime: Runtime[PreparationContext]) -> None:
+    basis, outcomes = state["basis"], state["outcomes"]
+    async with runtime.context.database.unit_of_work() as session:
+        await finish_preparation(
+            session,
+            state["claim"],
+            basis.basis_key,
+            with_facts_keys(outcomes, basis.facts),
+            state_of(basis.form, outcomes),
+        )
+
+
+PREPARATION: Final = (
+    StateGraph(_State, context_schema=PreparationContext, input_schema=_Claimed)
+    .add_node("load", _load)
+    .add_node("settle_by_code", _settle_by_code)
+    .add_node("settle_by_model", _settle_by_model)
+    .add_node("keep", _keep)
+    .add_edge(START, "load")
+    .add_conditional_edges("load", _unless_withdrawn)
+    .add_conditional_edges("settle_by_code", _if_the_model_can_help)
+    .add_edge("settle_by_model", "keep")
+    .add_edge("keep", END)
+    .compile()
+)
+
+
+async def prepare_application(claim: ApplicationClaim, context: PreparationContext) -> None:
+    await PREPARATION.ainvoke({"claim": claim}, context=context)

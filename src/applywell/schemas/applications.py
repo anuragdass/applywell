@@ -1,0 +1,44 @@
+from typing import Final, Literal, get_args
+from uuid import UUID
+
+from pydantic import AwareDatetime, Field
+
+from applywell.schemas.application_answers import QuestionOutcome
+from applywell.schemas.application_forms import ApplicationForm, FormModel
+from applywell.schemas.profile import ConfirmedFact
+from applywell.schemas.resumes import ResumeFormat
+
+type ApplicationState = Literal["preparing", "needs_you", "ready", "cannot_continue"]
+
+APPLICATION_STATES: Final[tuple[ApplicationState, ...]] = get_args(ApplicationState.__value__)
+
+
+class WantedJob(FormModel):
+    account_id: UUID
+    posting_id: UUID
+
+
+class ApplicationClaim(FormModel):
+    application_id: UUID
+    account_id: UUID
+    posting_id: UUID
+    leased_until: AwareDatetime
+    attempt: int = Field(ge=1)
+
+
+class SettledQuestion(FormModel):
+    outcome: QuestionOutcome
+    facts_key: str
+
+
+class ApplicationBasis(FormModel):
+    """All that the answers of one application rest on, as it was at one moment."""
+
+    basis_key: str
+    form: ApplicationForm
+    company: str | None
+    locations: tuple[str, ...]
+    email: str = Field(repr=False)
+    resume_format: ResumeFormat | None
+    facts: tuple[ConfirmedFact, ...] = Field(repr=False)
+    settled: tuple[SettledQuestion, ...] = Field(repr=False)

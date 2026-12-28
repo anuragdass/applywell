@@ -4,7 +4,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-type EventKind = Literal["agent_state_changed", "resume_changed", "profile_changed"]
+type EventKind = Literal[
+    "agent_state_changed", "resume_changed", "profile_changed", "applications_changed"
+]
 
 
 class _Payload(BaseModel):
@@ -27,7 +29,11 @@ class ProfileChanged(_Payload):
     kind: ClassVar[EventKind] = "profile_changed"
 
 
-type EventPayload = AgentStateChanged | ResumeChanged | ProfileChanged
+class ApplicationsChanged(_Payload):
+    kind: ClassVar[EventKind] = "applications_changed"
+
+
+type EventPayload = AgentStateChanged | ResumeChanged | ProfileChanged | ApplicationsChanged
 
 
 class _RecordedEvent(BaseModel):
@@ -53,8 +59,16 @@ class ProfileEvent(_RecordedEvent):
     payload: ProfileChanged
 
 
-type Event = AgentStateEvent | ResumeEvent | ProfileEvent
+class ApplicationsEvent(_RecordedEvent):
+    kind: Literal["applications_changed"]
+    payload: ApplicationsChanged
+
+
+type Event = AgentStateEvent | ResumeEvent | ProfileEvent | ApplicationsEvent
 
 EVENT: TypeAdapter[Event] = TypeAdapter(
-    Annotated[AgentStateEvent | ResumeEvent | ProfileEvent, Field(discriminator="kind")]
+    Annotated[
+        AgentStateEvent | ResumeEvent | ProfileEvent | ApplicationsEvent,
+        Field(discriminator="kind"),
+    ]
 )

@@ -5,7 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from applywell.schemas.job_places import PlaceNames
-from applywell.services.job_places import read_job_places
+from applywell.services.job_places import read_job_places, read_only_market
 
 US = "us"
 INDIA = "india"
@@ -304,3 +304,24 @@ def test_a_usual_country_has_to_be_one_the_name_is_shared_by() -> None:
 
     with pytest.raises(ValidationError):
         PlaceNames.model_validate(data)
+
+
+@pytest.mark.parametrize(
+    ("locations", "market"),
+    [
+        (("Austin, TX",), "us"),
+        (("Austin, TX", "Remote - US"), "us"),
+        (("Bengaluru, India",), "india"),
+        (("Austin, TX", "Bengaluru, India"), None),
+        (("Austin, TX", "London, United Kingdom"), None),
+        (("Austin, TX | Toronto, Canada",), None),
+        (("London, United Kingdom",), None),
+        (("Austin, TX", "Orchard Hall"), None),
+        (("Remote",), None),
+        ((), None),
+    ],
+)
+def test_only_a_job_in_one_certain_country_has_an_only_market(
+    locations: tuple[str, ...], market: str | None
+) -> None:
+    assert read_only_market(locations) == market

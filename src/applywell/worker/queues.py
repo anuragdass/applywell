@@ -6,6 +6,7 @@ SLOW_QUEUE = "slow"
 RESUME_QUEUE = "resumes"
 # Its own for the same reason: a worker takes turns between its queues.
 POSTING_QUEUE = "postings"
+APPLICATION_QUEUE = "applications"
 # Served by a worker of its own, the only one that can open the browser.
 BROWSER_QUEUE = "browser"
 # Named here, because its module needs the browser client, which only that worker has.
