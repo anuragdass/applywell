@@ -1,0 +1,54 @@
+# How a degree may start, in plain words, and what lists of employers call its level, the most exact
+# first. The first level that fits counts.
+
+# A degree with one of these was not reached.
+unfinished = ["incomplete", "unfinished", "discontinued", "dropped", "partial", "not completed"]
+
+[[level]]
+starts = ["mba", "m b a", "master of business administration", "masters of business administration"]
+called = [
+  "Master of Business Administration (M.B.A.)",
+  "Master of Business Administration",
+  "MBA",
+  "Master's Degree",
+  "Master's",
+  "Masters",
+  "Master",
+]
+
+[[level]]
+starts = ["phd", "ph d", "dphil", "d phil", "doctor of philosophy", "doctorate"]
+called = [
+  "Doctor of Philosophy (Ph.D.)",
+  "Doctor of Philosophy",
+  "PhD",
+  "Ph.D.",
+  "Doctorate",
+  "Doctoral",
+  "Doctoral Degree",
+]
+
+[[level]]
+starts = [
+  "master of", "master in", "master degree", "masters", "mtech", "m tech", "msc", "m sc", "ms", "m s", "ma", "m a", "mca", "m c a",
+  "mcom", "m com", "meng", "m eng", "me", "m e",
+]
+except = ["ms office", "ms excel", "ms word", "ms project", "ms access"]
+called = ["Master's Degree", "Master's", "Masters", "Master", "Masters Degree", "Master Degree"]
+
+[[level]]
+starts = [
+  "bachelor of", "bachelor in", "bachelor degree", "bachelors", "btech", "b tech", "bsc", "b sc", "bs", "b s", "ba", "b a", "bca",
+  "b c a", "bcom", "b com", "bba", "b b a", "beng", "b eng", "be", "b e",
+]
+called = [
+  "Bachelor's Degree", "Bachelor's", "Bachelors", "Bachelor", "Bachelors Degree", "Bachelor Degree",
+]
+
+[[level]]
+starts = ["associate of", "associate in", "associate degree", "associates"]
+called = ["Associate's Degree", "Associate's", "Associates", "Associate", "Associate Degree"]
+
+[[level]]
+starts = ["high school", "higher secondary", "senior secondary", "ged"]
+called = ["High School", "High School Diploma", "High School Diploma or GED"]
