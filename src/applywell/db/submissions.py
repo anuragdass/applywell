@@ -11,8 +11,10 @@ from applywell.db.accounts import require_account
 from applywell.db.applications import basis_key, is_due, read_answers
 from applywell.db.clock import from_now, lease_until
 from applywell.db.events import publish_event
+from applywell.db.fitted_resumes import find_fitted_resume
 from applywell.db.job_decisions import wants_to_apply
 from applywell.db.models import (
+    AccountRecord,
     ApplicationFormRecord,
     ApplicationRecord,
     AutopilotRecord,
@@ -226,6 +228,7 @@ async def load_submission(session: AsyncSession, claim: SubmissionClaim) -> Subm
             ResumeRecord.file_name,
             ResumeRecord.format,
             ResumeRecord.content,
+            AccountRecord.email,
         )
         .select_from(_SUBMISSION)
         .join(
@@ -235,6 +238,7 @@ async def load_submission(session: AsyncSession, claim: SubmissionClaim) -> Subm
                 _APPLICATION.posting_id == _SUBMISSION.posting_id,
             ),
         )
+        .join(AccountRecord, AccountRecord.id == _SUBMISSION.account_id)
         .join(JobPostingRecord, JobPostingRecord.id == _SUBMISSION.posting_id)
         .join(JobBoardRecord, JobBoardRecord.id == JobPostingRecord.board_id)
         .join(ApplicationFormRecord, ApplicationFormRecord.posting_id == JobPostingRecord.id)
@@ -245,6 +249,7 @@ async def load_submission(session: AsyncSession, claim: SubmissionClaim) -> Subm
     if row is None:
         return None
     resume = {name: row[name] for name in ("file_name", "format", "content")}
+    fitted = await find_fitted_resume(session, row["id"])
     return SubmissionBasis.model_validate(
         {
             "board": {name: row[name] for name in ("platform", "name", "region")},
@@ -253,6 +258,8 @@ async def load_submission(session: AsyncSession, claim: SubmissionClaim) -> Subm
             "settled": await read_answers(session, row["id"]),
             "facts": await list_confirmed_facts(session, claim.account_id),
             "resume": resume if row["content"] is not None else None,
+            "email": row["email"],
+            "tailoring": fitted.tailoring if fitted and fitted.state == "in_use" else None,
         }
     )
 

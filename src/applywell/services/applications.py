@@ -16,6 +16,7 @@ from applywell.db.given_answers import (
     keep_given_answer,
     list_given_answers,
 )
+from applywell.db.posting_readings import read_requirements
 from applywell.db.profile_facts import list_confirmed_facts
 from applywell.db.submission_guard import has_begun
 from applywell.schemas.application_answers import (
@@ -24,11 +25,19 @@ from applywell.schemas.application_answers import (
     LeftEmpty,
     PersonAnswer,
     QuestionOutcome,
+    ResumeAnswer,
 )
 from applywell.schemas.application_forms import ApplicationForm, Question
-from applywell.schemas.applications import SettledQuestion, WantedApplication, WantedJob
+from applywell.schemas.applications import (
+    SettledQuestion,
+    StoredApplication,
+    WantedApplication,
+    WantedJob,
+)
 from applywell.schemas.autopilot import CompanyLimit
+from applywell.schemas.fitted_resumes import FittedResume
 from applywell.schemas.profile import ConfirmedFact
+from applywell.schemas.resume_document import ResumeDocument
 from applywell.services.application_answers import (
     JobAsked,
     answer_to_keep,
@@ -63,6 +72,10 @@ class ApplicationView:
     """The labels of needed questions that cannot be read."""
     sent_resume: str | None = field(default=None, repr=False)
     finished_by_hand: bool = False
+    fitted: FittedResume | None = field(default=None, repr=False)
+    can_fit_the_resume: bool = False
+    written_resume: ResumeDocument | None = field(default=None, repr=False)
+    """The one that was sent, when it was written for this application."""
 
     @property
     def version(self) -> str:
@@ -70,6 +83,7 @@ class ApplicationView:
         said = [
             self.wanted.model_dump_json(),
             *(one.outcome.model_dump_json() for one in self.questions),
+            self.fitted.model_dump_json() if self.fitted else "",
         ]
         return hashlib.sha256("\n".join(said).encode()).hexdigest()[:32]
 
@@ -84,8 +98,9 @@ async def list_applications(
 async def read_application(
     account_id: UUID, posting_id: UUID, *, database: Database
 ) -> ApplicationView:
+    job = WantedJob(account_id=account_id, posting_id=posting_id)
     async with database.consistent_reads() as session:
-        return await _view(session, WantedJob(account_id=account_id, posting_id=posting_id))
+        return await view_application(session, job)
 
 
 async def answer_questions(
@@ -134,7 +149,7 @@ async def approve_application(
 ) -> bool:
     """False when it is not what the person saw any more, or cannot be sent as it stands."""
     async with database.unit_of_work() as session:
-        view = await _view(session, job, to_change=True)
+        view = await view_application(session, job, to_change=True)
         return view.version == seen and await submissions.approve(session, job, attended=attended)
 
 
@@ -178,7 +193,7 @@ async def forget_answer_for_all_jobs(account_id: UUID, key: str, *, database: Da
         await forget_given_answer(session, account_id, key)
 
 
-async def _view(
+async def view_application(
     session: AsyncSession, job: WantedJob, *, to_change: bool = False
 ) -> ApplicationView:
     stored = await applications.find_application(session, job, to_change=to_change)
@@ -191,6 +206,7 @@ async def _view(
             _views(sent.form, sent.settled, sent.facts),
             sent_resume=sent.resume_name,
             finished_by_hand=sent.finished_by_hand,
+            written_resume=sent.written_resume,
         )
     if stored is None:
         return ApplicationView(wanted[0], ())
@@ -200,6 +216,16 @@ async def _view(
         wanted[0],
         _views(stored.form, stored.settled, facts, asked),
         tuple(one.label for one in stored.form.unreadable if one.required is not False),
+        fitted=stored.fitted,
+        can_fit_the_resume=_sends_the_resume(stored)
+        and bool(await read_requirements(session, [job.posting_id])),
+    )
+
+
+def _sends_the_resume(stored: StoredApplication) -> bool:
+    return stored.state == "ready" and any(
+        isinstance(one.outcome, Answered) and isinstance(one.outcome.value, ResumeAnswer)
+        for one in stored.settled
     )
 
 
