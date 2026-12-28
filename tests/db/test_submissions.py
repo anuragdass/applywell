@@ -198,7 +198,7 @@ async def test_an_approved_application_is_due_and_carries_all_that_is_sent(
     assert claimed.submission_id == submission_id
     assert (claimed.posting_id, claimed.attempt) == (approved.posting_id, 1)
     assert basis is not None
-    assert (basis.board, basis.form.questions, basis.resume) == (
+    assert (basis.board.name, basis.form.questions, basis.resume) == (
         "example-orchard",
         (EMAIL,),
         None,

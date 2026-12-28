@@ -198,6 +198,7 @@ class Phone(ProfileModel):
 class Residence(ProfileModel):
     kind: Literal["residence"] = "residence"
     city: ShortName = Field(repr=False)
+    region: ShortName | None = Field(default=None, repr=False)
     country: CountryCode = Field(repr=False)
 
 
@@ -265,6 +266,7 @@ class BasicsForm(BaseModel):
     full_name: str = Field(default="", repr=False)
     country: str = Field(default="", repr=False)
     city: str = Field(default="", repr=False)
+    region: str = Field(default="", repr=False)
     phone_code: str = Field(default="", repr=False)
     phone: str = Field(default="", repr=False)
     markets: tuple[str, ...] = Field(default=(), repr=False)

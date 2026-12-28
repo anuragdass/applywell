@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -8,16 +9,23 @@ from pydantic import ConfigDict, JsonValue, TypeAdapter, ValidationError
 from applywell.clients.html_text import html_to_text
 from applywell.clients.job_feed import (
     FeedResponseInvalidError,
+    JobIdInvalidError,
+    JobNotFoundError,
+    ResponseLimits,
     fetch_feed,
     listing_limits,
     read_listing,
     require_board_name,
 )
+from applywell.clients.lever_form import parse_application_form
 from applywell.config import Settings
+from applywell.schemas.application_forms import ApplicationForm
+from applywell.schemas.job_boards import JobBoardAddress
 from applywell.schemas.jobs import BoardListing, JobPosting, Workplace
 from applywell.schemas.lever import (
     LeverCategories,
     LeverFeed,
+    LeverJobId,
     LeverList,
     LeverPosting,
     LeverRegion,
@@ -26,9 +34,11 @@ from applywell.schemas.lever import (
 
 _HOSTS: dict[LeverRegion, str] = {"global": "api.lever.co", "eu": "api.eu.lever.co"}
 _POSTINGS_URL = "https://{host}/v0/postings/{site}"
+_PAGES: dict[LeverRegion, str] = {"global": "jobs.lever.co", "eu": "jobs.eu.lever.co"}
 _SITE_NAME: TypeAdapter[str] = TypeAdapter(
     LeverSiteName, config=ConfigDict(hide_input_in_errors=True)
 )
+_JOB_ID: TypeAdapter[str] = TypeAdapter(LeverJobId)
 _WORKPLACES: dict[str, Workplace] = {
     "remote": "remote",
     "hybrid": "hybrid",
@@ -40,6 +50,10 @@ _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 def require_lever_site_name(site: str) -> None:
     require_board_name(site, rule=_SITE_NAME, allowed="letters, digits, ., - or _")
+
+
+def application_address(board: JobBoardAddress, job_id: str) -> str:
+    return f"https://{_PAGES[board.region or 'global']}/{board.name}/{job_id}/apply"
 
 
 class LeverClient:
@@ -61,6 +75,24 @@ class LeverClient:
             partial(_parse_job, site),
             max_postings=self._settings.feed_max_postings,
         )
+
+    async def read_application_form(self, board: JobBoardAddress, job_id: str) -> ApplicationForm:
+        require_lever_site_name(board.name)
+        try:
+            _JOB_ID.validate_python(job_id)
+        except ValidationError as error:
+            raise JobIdInvalidError("a job id is a UUID in lower case") from error
+        body = await fetch_feed(
+            self._http,
+            application_address(board, job_id),
+            params={},
+            limits=ResponseLimits(
+                self._settings.application_form_timeout_seconds,
+                self._settings.application_form_max_response_bytes,
+            ),
+            not_found=JobNotFoundError("the job does not exist or is closed"),
+        )
+        return await asyncio.to_thread(parse_application_form, body, site=board.name, job_id=job_id)
 
 
 def _listed_postings(body: bytes) -> tuple[JsonValue, ...]:

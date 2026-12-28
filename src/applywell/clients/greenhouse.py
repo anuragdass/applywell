@@ -25,6 +25,7 @@ from applywell.schemas.greenhouse import (
     GreenhouseJob,
     GreenhouseJobId,
 )
+from applywell.schemas.job_boards import JobBoardAddress
 from applywell.schemas.jobs import BoardListing, JobPosting
 
 _JOBS_URL = "https://boards-api.greenhouse.io/v1/boards/{board}/jobs"
@@ -59,15 +60,15 @@ class GreenhouseClient:
             max_postings=self._settings.feed_max_postings,
         )
 
-    async def read_application_form(self, board: str, job_id: str) -> ApplicationForm:
-        require_greenhouse_board_name(board)
+    async def read_application_form(self, board: JobBoardAddress, job_id: str) -> ApplicationForm:
+        require_greenhouse_board_name(board.name)
         try:
             _JOB_ID.validate_python(job_id)
         except ValidationError as error:
             raise JobIdInvalidError("a job id is a number of up to 18 digits") from error
         body = await fetch_feed(
             self._http,
-            f"{_JOBS_URL.format(board=board)}/{job_id}",
+            f"{_JOBS_URL.format(board=board.name)}/{job_id}",
             params={"questions": "true"},
             limits=ResponseLimits(
                 self._settings.application_form_timeout_seconds,
@@ -75,7 +76,9 @@ class GreenhouseClient:
             ),
             not_found=JobNotFoundError("the job does not exist or is closed"),
         )
-        return await asyncio.to_thread(parse_application_form, body, board=board, job_id=job_id)
+        return await asyncio.to_thread(
+            parse_application_form, body, board=board.name, job_id=job_id
+        )
 
 
 def _listed_jobs(body: bytes) -> tuple[JsonValue, ...]:

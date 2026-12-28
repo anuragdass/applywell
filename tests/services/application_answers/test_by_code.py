@@ -21,10 +21,11 @@ from tests.services.application_answers.asking import applicant, asked, fact, fo
 US_JOB = JobAsked("Example Orchard", "us")
 NAME = fact(FullName(name="Robin Sample"))
 PHONE = fact(Phone(number="+12025550123"))
-HOME = fact(Residence(city="Austin", country="US"))
+HOME = fact(Residence(city="Austin", region="Texas", country="US"))
 LINKEDIN = fact(Link(link_kind="linkedin", url="https://linkedin.com/in/robin-sample"))
 STUDY = fact(Education(institution="Hillside College", degree="BSc"))
 WORK = fact(Job(employer="Example Farm", title="Gardener"))
+PRESENT = fact(Job(employer="Example Mill", title="Miller", current=True))
 
 
 def settle(question: Question, person: Applicant) -> QuestionOutcome:
@@ -36,9 +37,19 @@ def settle(question: Question, person: Applicant) -> QuestionOutcome:
     ("question", "source", "value"),
     [
         (asked("First Name", field="first_name"), NAME, TextAnswer(text="Robin")),
+        (asked("Full name", field="name"), NAME, TextAnswer(text="Robin Sample")),
         (asked("Last Name", field="last_name"), NAME, TextAnswer(text="Sample")),
         (asked("Phone", field="phone"), PHONE, TextAnswer(text="+12025550123")),
-        (asked("Location", field="location"), HOME, TextAnswer(text="Austin, United States")),
+        (
+            asked("Location", field="location"),
+            HOME,
+            TextAnswer(text="Austin, Texas, United States"),
+        ),
+        (
+            asked("Where do you live?", "location", field="location"),
+            HOME,
+            TextAnswer(text="Austin, Texas, United States"),
+        ),
         (
             asked("LinkedIn Profile:"),
             LINKEDIN,
@@ -208,3 +219,32 @@ def test_a_missing_resume_is_asked_for_even_where_it_is_optional() -> None:
     question = asked("Resume", "file", field="resume", required=False)
 
     assert settle(question, applicant(resume=None)) == ForThePerson(question_id="resume")
+
+
+@pytest.mark.parametrize("others", [(), (WORK,)])
+def test_the_present_company_is_the_one_where_the_person_works_now(
+    others: tuple[ConfirmedFact, ...],
+) -> None:
+    question = asked("Current company", field="org")
+
+    assert settle(question, applicant(PRESENT, *others)) == Answered(
+        question_id="org",
+        value=TextAnswer(text="Example Mill"),
+        origin="profile",
+        fact_ids=(PRESENT.id,),
+    )
+    assert settle(question, applicant(*others)) == ForThePerson(question_id="org")
+
+
+def test_with_two_present_jobs_the_person_says_which_company_counts() -> None:
+    second = fact(Job(employer="Example Bakery", title="Baker", current=True))
+    question = asked("Current company", field="org")
+
+    assert settle(question, applicant(PRESENT, second)) == ForThePerson(question_id="org")
+
+
+@pytest.mark.parametrize("field", ["urls[Twitter]", "urls[Other]", "comments"])
+def test_an_extra_that_the_profile_does_not_hold_is_not_made_up(field: str) -> None:
+    question = asked("Other website", field=field, required=False)
+
+    assert settle(question, applicant(NAME)) == LeftEmpty(question_id=field)

@@ -1,6 +1,7 @@
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from typing import Protocol
 from uuid import UUID, uuid4
 
 import httpx2
@@ -18,6 +19,7 @@ from applywell.db.agent_state import set_paused
 from applywell.db.application_forms import find_form
 from applywell.db.connection import Database
 from applywell.db.models import ApplicationFormRecord, SubmissionRecord, WaitingAlertRecord
+from applywell.schemas.application_answers import TextAnswer
 from applywell.schemas.applications import WantedJob
 from applywell.schemas.form_entries import EntryProblem
 from applywell.schemas.profile import FullName
@@ -30,6 +32,7 @@ from applywell.services.application_sending import (
     send_application,
     stop_after_too_many_attempts,
 )
+from applywell.services.applications import answer_questions
 from tests.clients.test_greenhouse_form import application, question
 from tests.clients.test_greenhouse_form import field as form_field
 from tests.db.test_connection import checked_out
@@ -43,8 +46,8 @@ from tests.db.test_submissions import (
     shown,
     to_send,
 )
-from tests.graphs.test_application import due, prepare, state
-from tests.practice_form import Answer, PracticeForm
+from tests.graphs.test_application import due, outcomes, prepare, state
+from tests.practice_form import ACME, Answer, PracticeForm
 from tests.push_service import Browser as AlertedBrowser
 from tests.services.test_open_jobs import Job, add_board, add_job, decide
 
@@ -69,8 +72,12 @@ REFUSAL = Answer(422, {"code": "captcha-failed"})
 type Told = Callable[[], Awaitable[bool]]
 
 
+class Practice(Protocol):
+    async def serve(self, context: BrowserContext) -> None: ...
+
+
 class PracticeBrowser(BrowserSessions):
-    def __init__(self, settings: Settings, browser: Browser, practice: PracticeForm) -> None:
+    def __init__(self, settings: Settings, browser: Browser, practice: Practice) -> None:
         super().__init__(settings)
         self.browser = browser
         self._practice = practice
@@ -138,7 +145,7 @@ async def approved(database: Database, tools: SendingTools, account_id: UUID) ->
 async def prepared(database: Database, tools: SendingTools, account_id: UUID) -> WantedJob:
     board_id = await add_board(database, "acme", "Acme")
     posting_id = await add_job(database, board_id, "Gardener", Job(external_id="42"))
-    form = await GreenhouseClient(tools.http, tools.settings).read_application_form("acme", "42")
+    form = await GreenhouseClient(tools.http, tools.settings).read_application_form(ACME, "42")
     async with database.unit_of_work() as session:
         session.add(
             ApplicationFormRecord(
@@ -225,6 +232,35 @@ async def test_a_form_that_asks_something_else_now_is_prepared_anew_and_not_open
     assert [one.id for one in form.questions] == ["first_name", "question_7"]
     await prepare(database, tools.settings, approved, with_model=False)
     assert await records(database) == []
+
+
+async def test_an_answer_goes_with_its_question_when_the_form_changes(
+    database: Database, tools: SendingTools, account_id: UUID, employer: Employer
+) -> None:
+    bird = question("Favourite bird?", form_field("question_8"), required=True)
+    tree = question("Favourite tree?", form_field("question_7"), required=True)
+    employer.asks = application(FIRST_NAME, tree, bird, id=42)
+    wanted = await prepared(database, tools, account_id)
+    await answer_questions(
+        wanted,
+        {"question_7": TextAnswer(text="Oak"), "question_8": TextAnswer(text="Owl")},
+        for_all_jobs=set(),
+        database=database,
+        company_limit=tools.settings.company_limit,
+    )
+    assert await approve_as_shown(database, wanted)
+    river = question("Favourite river?", form_field("question_7"), required=True)
+    employer.asks = application(FIRST_NAME, river, bird, id=42)
+
+    await attempt(tools, wanted)
+
+    assert opened(tools) == []
+    await prepare(database, tools.settings, wanted, with_model=False)
+    assert await outcomes(database) == {
+        "first_name": "answered",
+        "question_7": "for_the_person",
+        "question_8": "answered",
+    }
 
 
 async def test_what_the_page_asks_besides_stops_it_before_anything_is_sent(

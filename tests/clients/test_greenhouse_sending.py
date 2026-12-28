@@ -10,7 +10,7 @@ from applywell.clients.greenhouse_page import GreenhousePage
 from applywell.schemas.form_entries import EntryProblem, TextEntry
 from applywell.schemas.submission_states import SendingOutcome, Stop
 from tests.conftest import eventually
-from tests.practice_form import SUBMIT_ADDRESS, Answer, PracticeForm
+from tests.practice_form import ACME, SUBMIT_ADDRESS, Answer, PracticeForm
 
 NAME: Mapping[str, JsonValue] = {
     "kind": "textField",
@@ -41,7 +41,7 @@ def practice() -> PracticeForm:
 async def filled(page: Page, practice: PracticeForm, *entries: TextEntry) -> GreenhousePage:
     await practice.serve(page.context)
     form = GreenhousePage(page, step_seconds=1, load_seconds=2)
-    await form.open("acme", "42")
+    await form.open(ACME, "42")
     await form.fill(entries)
     return form
 

@@ -19,6 +19,7 @@ from applywell.clients.job_feed import (
 )
 from applywell.config import Settings
 from applywell.schemas.application_forms import AnswerField, ApplicationForm, Choice
+from applywell.schemas.job_boards import JobBoardAddress
 
 type Handler = Callable[[httpx2.Request], httpx2.Response]
 type Payload = dict[str, JsonValue]
@@ -68,7 +69,9 @@ async def read(
     settings: Settings, handler: Handler, board: str = "example-orchard", job_id: str = "101"
 ) -> ApplicationForm:
     async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as http:
-        return await GreenhouseClient(http, settings).read_application_form(board, job_id)
+        return await GreenhouseClient(http, settings).read_application_form(
+            JobBoardAddress(platform="greenhouse", name=board), job_id
+        )
 
 
 async def test_the_job_is_asked_for_with_its_questions(settings: Settings) -> None:
@@ -449,7 +452,7 @@ async def test_a_job_id_that_is_not_a_number_is_refused_before_any_request(
 
 async def test_an_unsafe_board_name_is_refused(settings: Settings) -> None:
     with pytest.raises(BoardNameInvalidError):
-        await read(settings, answer(application()), board="a/b")
+        await read(settings, answer(application()), board="a.b")
 
 
 @pytest.mark.parametrize(

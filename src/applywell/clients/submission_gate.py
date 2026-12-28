@@ -1,27 +1,36 @@
 """Stands between a page and the employer: an application passes once, when it is let through."""
 
 import asyncio
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from typing import Final
 from urllib.parse import urlsplit
 
 from playwright.async_api import Page, Request, Route
-from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 
 _READS: Final = frozenset({"GET", "HEAD", "OPTIONS"})
-_EMPLOYERS_SERVERS: Final = "greenhouse.io"
 
 
-class _SentApplication(BaseModel):
-    model_config = ConfigDict(hide_input_in_errors=True)
+async def keep_back(route: Route) -> None:
+    # Any other failure of a form that is sent as a page replaces the page with an error.
+    await route.abort("aborted")
 
-    job_application: dict[str, JsonValue]
+
+@dataclass(frozen=True, slots=True)
+class SiteTraffic:
+    """How the requests of a site are told apart."""
+
+    servers: str
+    is_an_application: Callable[[Request], bool]
+    is_an_upload: Callable[[Request], bool]
+    """What the page sends to those servers while it is filled in."""
 
 
 class SubmissionGate:
-    def __init__(self, page: Page) -> None:
+    def __init__(self, page: Page, traffic: SiteTraffic) -> None:
         self._context = page.context
+        self._traffic = traffic
         self._expected: asyncio.Future[Route] | None = None
 
     async def close(self) -> None:
@@ -41,26 +50,19 @@ class SubmissionGate:
         request = route.request
         if request.method in _READS:
             await route.fallback()
-        elif _is_an_application(request):
+        elif self._traffic.is_an_application(request):
             if self._expected is None or self._expected.done():
-                await route.abort()
+                await keep_back(route)
             else:
                 self._expected.set_result(route)
         # An application in a form that is not known here must not slip through either.
-        elif self._expected is not None and _goes_to_the_employer(request):
-            await route.abort()
+        elif self._expected is not None and self._goes_to_the_employer(request):
+            await keep_back(route)
         else:
             await route.fallback()
 
-
-def _is_an_application(request: Request) -> bool:
-    try:
-        _SentApplication.model_validate_json(request.post_data_buffer or b"")
-    except ValidationError:
-        return False
-    return True
-
-
-def _goes_to_the_employer(request: Request) -> bool:
-    host = urlsplit(request.url).hostname or ""
-    return host == _EMPLOYERS_SERVERS or host.endswith(f".{_EMPLOYERS_SERVERS}")
+    def _goes_to_the_employer(self, request: Request) -> bool:
+        servers = self._traffic.servers
+        host = urlsplit(request.url).hostname or ""
+        is_theirs = host == servers or host.endswith(f".{servers}")
+        return is_theirs and not self._traffic.is_an_upload(request)

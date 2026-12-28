@@ -36,6 +36,7 @@ from applywell.schemas.resume_facts import PartialDate
 from applywell.schemas.resumes import ResumeFormat
 from applywell.schemas.stored_resumes import ResumeFile
 from applywell.services.application_answers.degree_names import names_of_degree
+from applywell.services.places import place_spellings
 
 _MEDIA_TYPES: Final[Mapping[ResumeFormat, str]] = {
     "pdf": "application/pdf",
@@ -116,7 +117,7 @@ def _written(question: Question, text: str) -> FormEntry:
         case "file":
             return TextForFileEntry(question_id=question.id, text=text)
         case "location":
-            return PlaceEntry(question_id=question.id, place=text)
+            return PlaceEntry(question_id=question.id, parts=place_spellings(text))
         case _ if question.id == "phone" and _WHOLE_NUMBER.fullmatch(
             number := _BETWEEN_DIGITS.sub("", text)
         ):

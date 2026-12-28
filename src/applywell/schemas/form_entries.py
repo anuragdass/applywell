@@ -30,11 +30,14 @@ class PhoneEntry(FormModel):
 
 
 class PlaceEntry(FormModel):
-    """Looked for in the list of places that the page offers, from the city to the country."""
+    """Looked for in the list of places that the page offers: the parts of the place from the city
+    to the country, each with the spellings that mean the same."""
 
     kind: Literal["place"] = "place"
     question_id: ExternalId
-    place: str = Field(min_length=1, repr=False)
+    parts: tuple[Annotated[tuple[str, ...], Field(min_length=1)], ...] = Field(
+        min_length=1, repr=False
+    )
 
 
 class ChoiceEntry(FormModel):

@@ -42,7 +42,7 @@ from applywell.schemas.submission_states import BEGUN_STATES, SENT_OUT_STATES
 from applywell.services.application_answers import asks_for_the_resume
 from applywell.services.application_standing import Standing, standing_of
 from applywell.services.applications import ApplicationView, SettledView
-from applywell.services.countries import country_names
+from applywell.services.places import place_words
 from applywell.web.application_form import (
     QuestionField,
     can_be_entered,
@@ -235,8 +235,8 @@ def fact_words(value: FactValue) -> str:
             return url
         case Phone(number=number):
             return number
-        case Residence(city=city, country=country):
-            return f"{city}, {country_names()[country]}"
+        case Residence():
+            return place_words(value)
         case WorkEligibility() | JobPreferences() | Markets():
             return _WHOLE_PARTS[type(value)]
 

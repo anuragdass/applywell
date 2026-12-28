@@ -9,6 +9,7 @@
   {{ forms.name_field("full_name", "Full name", value=form.full_name, errors=errors.get("full_name", ()), autocomplete="name") }}
   {{ forms.select("country", "Country you live in", countries, "Choose a country", value=form.country, errors=errors.get("country", ()), autocomplete="country") }}
   {{ forms.name_field("city", "City you live in", value=form.city, errors=errors.get("city", ()), autocomplete="address-level2") }}
+  {{ forms.name_field("region", "State or region", value=form.region, errors=errors.get("region", ()), autocomplete="address-level1", optional=true, hint="Tells your city apart from others with the same name.") }}
 {% endcall %}
 {% call forms.field_group("contact", "Phone", hint="A number that starts with + keeps the country code you type.", side_by_side=true) %}
   {{ forms.select("phone_code", "Country code", dialing_codes, "Choose a country code", value=form.phone_code, errors=errors.get("phone_code", ()), autocomplete="tel-country-code", follows="country") }}

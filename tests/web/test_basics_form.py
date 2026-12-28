@@ -48,6 +48,15 @@ def test_names_and_cities_in_any_script_are_accepted(name: str) -> None:
     assert (checked.full_name.name, checked.residence.city) == (name, name)
 
 
+def test_a_state_or_region_is_kept_and_may_be_left_out() -> None:
+    with_region, without = check(region=" Maharashtra "), check(region="  ")
+
+    assert isinstance(with_region, Basics)
+    assert isinstance(without, Basics)
+    assert with_region.residence.region == "Maharashtra"
+    assert without.residence.region is None
+
+
 @pytest.mark.parametrize(
     ("phone_code", "written", "stored"),
     [
@@ -129,7 +138,7 @@ def test_every_problem_is_reported_at_once_in_screen_order() -> None:
     checked = check_basics(BasicsForm())
 
     assert isinstance(checked, RefusedForm)
-    assert list(checked.errors) == list(BasicsForm.model_fields)
+    assert list(checked.errors) == [name for name in BasicsForm.model_fields if name != "region"]
     assert checked.errors == {
         "full_name": (MISSING["full_name"],),
         "country": (CHOOSE_COUNTRY,),
@@ -151,6 +160,8 @@ def test_every_problem_is_reported_at_once_in_screen_order() -> None:
         ({"city": "a" * 101}, {"city": (TOO_LONG["city"],)}),
         ({"city": "a" * 5000}, {"city": (TOO_LONG["city"],)}),
         ({"city": " \u200b "}, {"city": (UNUSABLE["city"],)}),
+        ({"region": "a" * 101}, {"region": (TOO_LONG["region"],)}),
+        ({"region": "1234"}, {"region": (UNUSABLE["region"],)}),
         ({"country": "ZZ"}, {"country": (CHOOSE_COUNTRY,)}),
         ({"country": "<script>"}, {"country": (CHOOSE_COUNTRY,)}),
         ({"markets": ("mars",)}, {"markets": (CHOOSE_MARKET,)}),

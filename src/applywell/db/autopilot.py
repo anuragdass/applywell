@@ -38,9 +38,11 @@ from applywell.db.models import (
 )
 from applywell.db.submission_guard import begun_for
 from applywell.db.submissions import approve
+from applywell.schemas.application_forms import PLATFORMS_TO_APPLY_ON
 from applywell.schemas.applications import WantedJob
 from applywell.schemas.autopilot import Autopilot, AutopilotRules, CompanyLimit, JobOffer
 from applywell.schemas.events import ApplicationsChanged
+from applywell.schemas.jobs import Platform
 from applywell.schemas.submission_states import BEGUN_STATES
 
 _AUTOPILOT = AutopilotRecord
@@ -187,7 +189,7 @@ async def read_offers(
     session: AsyncSession, account_id: UUID, posting_ids: Sequence[UUID], limit: CompanyLimit
 ) -> dict[UUID, JobOffer]:
     """Those whose form can be read, each with how many more its company may get."""
-    companies = await _companies_of(session, posting_ids, platform="greenhouse")
+    companies = await _companies_of(session, posting_ids, platforms=PLATFORMS_TO_APPLY_ON)
     chosen = and_(wants_to_apply(), SubmissionRecord.id.is_(None))
     taken = await _count_by_company(session, account_id, or_(_applied(limit), chosen))
     return {
@@ -225,15 +227,18 @@ def _is_running() -> ColumnElement[bool]:
 
 
 async def _companies_of(
-    session: AsyncSession, posting_ids: Sequence[UUID], *, platform: str | None = None
+    session: AsyncSession,
+    posting_ids: Sequence[UUID],
+    *,
+    platforms: Sequence[Platform] | None = None,
 ) -> dict[UUID, str]:
     query = (
         select(JobPostingRecord.id, _COMPANY)
         .join(JobBoardRecord, JobBoardRecord.id == JobPostingRecord.board_id)
         .where(JobPostingRecord.id.in_(posting_ids))
     )
-    if platform is not None:
-        query = query.where(JobBoardRecord.platform == platform)
+    if platforms is not None:
+        query = query.where(JobBoardRecord.platform.in_(platforms))
     return dict((await session.execute(query)).all())
 
 

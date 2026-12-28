@@ -9,10 +9,11 @@ from playwright.async_api import Page
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from applywell.clients.application_page import ApplicationPage, FormNotThereError
 from applywell.clients.browser import BrowserSessions
-from applywell.clients.greenhouse import GreenhouseClient
-from applywell.clients.greenhouse_page import FormNotThereError, GreenhousePage
+from applywell.clients.greenhouse_page import GreenhousePage
 from applywell.clients.job_feed import JobNotFoundError
+from applywell.clients.lever_page import LeverPage
 from applywell.config import Settings
 from applywell.db.application_forms import replace_form
 from applywell.db.applications import prepare_anew
@@ -25,11 +26,13 @@ from applywell.db.submissions import (
     stop_submission,
 )
 from applywell.schemas.application_answers import Answered
+from applywell.schemas.application_forms import ApplicationForm
 from applywell.schemas.form_entries import EntryProblem
 from applywell.schemas.submission_states import SendingOutcome, Stop
 from applywell.schemas.submissions import SentAnswers, SubmissionBasis, SubmissionClaim
 from applywell.services.alert_planning import plan_alert
 from applywell.services.application_answers.entries import entries_for, problems_that_matter
+from applywell.services.form_reading import read_form
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,7 +47,7 @@ class SendingTools:
 @dataclass(frozen=True, slots=True)
 class FilledPage:
     page: Page
-    form: GreenhousePage
+    form: ApplicationPage
     problems: tuple[EntryProblem, ...] = field(repr=False)
     begin: Callable[[], Awaitable[bool]] = field(repr=False)
     """To be asked right before the application leaves the browser."""
@@ -123,14 +126,18 @@ async def _form_has_changed(
     claim: SubmissionClaim, basis: SubmissionBasis, tools: SendingTools
 ) -> bool:
     """What was approved answers the form as it was, so another form is prepared anew."""
-    client = GreenhouseClient(tools.http, tools.settings)
-    form = await client.read_application_form(basis.board, basis.job_id)
+    form = await read_form(basis.board, basis.job_id, http=tools.http, settings=tools.settings)
     if form == basis.form:
         return False
     async with tools.database.unit_of_work() as session:
         await replace_form(session, claim.posting_id, form)
-        await prepare_anew(session, claim.posting_id)
+        await prepare_anew(session, claim.posting_id, _changed_questions(basis.form, form))
     return True
+
+
+def _changed_questions(before: ApplicationForm, now: ApplicationForm) -> set[str]:
+    asked = {question.id: question for question in before.questions}
+    return {question.id for question in now.questions if asked.get(question.id) != question}
 
 
 async def _filled(
@@ -141,7 +148,8 @@ async def _filled(
     must_end_at: float,
 ) -> FilledPage:
     settings = tools.settings
-    form = GreenhousePage(
+    site = LeverPage if basis.board.platform == "lever" else GreenhousePage
+    form: ApplicationPage = site(
         page,
         step_seconds=settings.application_page_step_seconds,
         load_seconds=settings.application_page_load_seconds,

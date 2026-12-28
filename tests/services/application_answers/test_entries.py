@@ -37,6 +37,7 @@ from applywell.services.application_answers.entries import (
     entries_for,
     problems_that_matter,
 )
+from applywell.services.places import place_spellings
 from tests.services.application_answers.asking import asked, fact, form
 
 RESUME = ResumeFile(file_name="robin.docx", format="docx", content=b"PK invented")
@@ -61,7 +62,7 @@ def entered(
             "location",
             "location",
             "Pune, India",
-            PlaceEntry(question_id="location", place="Pune, India"),
+            PlaceEntry(question_id="location", parts=place_spellings("Pune, India")),
         ),
         (
             "file",

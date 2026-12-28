@@ -7,6 +7,7 @@ from typing import Final, Literal
 from pydantic import AwareDatetime, BaseModel
 
 from applywell import PRODUCT_NAME
+from applywell.schemas.application_forms import Question
 from applywell.schemas.applications import WantedApplication
 from applywell.schemas.form_entries import EntryObstacle, EntryProblem
 from applywell.schemas.submission_states import Stop, StopReason
@@ -87,6 +88,10 @@ _OBSTACLES: Final[Mapping[EntryObstacle, str]] = {
     "not_taken": "The page did not accept your answer.",
     "unanswered": "The page needs an answer to this.",
 }
+_UNCERTAIN_PLACE: Final = (
+    "The page does not show for certain which place is yours. It helps to add your state or region "
+    "to your profile."
+)
 _APPROVE: Final = SendingChoice("approve", "Send this application", main=True)
 _SEND_AGAIN: Final = SendingChoice("approve", "Send it again", main=True)
 _TRY_AGAIN: Final = SendingChoice("approve", "Try again")
@@ -159,9 +164,20 @@ def _shown(problem: EntryProblem, questions: Sequence[SettledView]) -> ShownProb
     label = question_words(asked) if asked else clean_text(problem.asked)
     return ShownProblem(
         label=label or "A question without words",
-        words=_OBSTACLES[problem.obstacle],
+        words=_UNCERTAIN_PLACE
+        if _is_uncertain_place(problem, asked)
+        else _OBSTACLES[problem.obstacle],
         offered=tuple(filter(None, map(clean_text, problem.offered))),
         question_id=asked.id if asked and can_be_entered(asked) else None,
+    )
+
+
+def _is_uncertain_place(problem: EntryProblem, asked: Question | None) -> bool:
+    return (
+        asked is not None
+        and asked.kind == "location"
+        and problem.obstacle == "not_offered"
+        and bool(problem.offered)
     )
 
 

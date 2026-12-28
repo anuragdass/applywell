@@ -218,7 +218,9 @@ async def load_submission(session: AsyncSession, claim: SubmissionClaim) -> Subm
     found = await session.execute(
         select(
             _APPLICATION.id,
-            JobBoardRecord.name.label("board"),
+            JobBoardRecord.platform,
+            JobBoardRecord.name,
+            JobBoardRecord.region,
             JobPostingRecord.external_id.label("job_id"),
             ApplicationFormRecord.form,
             ResumeRecord.file_name,
@@ -245,7 +247,7 @@ async def load_submission(session: AsyncSession, claim: SubmissionClaim) -> Subm
     resume = {name: row[name] for name in ("file_name", "format", "content")}
     return SubmissionBasis.model_validate(
         {
-            "board": row["board"],
+            "board": {name: row[name] for name in ("platform", "name", "region")},
             "job_id": row["job_id"],
             "form": row["form"],
             "settled": await read_answers(session, row["id"]),

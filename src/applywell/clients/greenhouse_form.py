@@ -3,6 +3,7 @@ from typing import NamedTuple
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
 
+from applywell.clients.form_parts import FormParts, choice_kind, usable_id
 from applywell.clients.html_text import UnreadableMarkupError, html_to_text
 from applywell.clients.job_feed import FeedResponseInvalidError, rejection_reason
 from applywell.schemas.application_forms import (
@@ -10,10 +11,8 @@ from applywell.schemas.application_forms import (
     AnswerKind,
     ApplicationForm,
     Choice,
-    FormNotice,
     Question,
     SectionKind,
-    UnreadableQuestion,
 )
 from applywell.schemas.greenhouse import (
     GreenhouseAnswerOption,
@@ -24,7 +23,7 @@ from applywell.schemas.greenhouse import (
     GreenhouseQuestion,
     GreenhouseValue,
 )
-from applywell.schemas.jobs import ExternalId, FeedText
+from applywell.schemas.jobs import FeedText
 
 _KINDS: dict[str, AnswerKind] = {
     "input_text": "short_text",
@@ -38,7 +37,6 @@ _VALUES: TypeAdapter[tuple[GreenhouseValue, ...]] = TypeAdapter(tuple[Greenhouse
 _ANSWER_OPTIONS: TypeAdapter[tuple[GreenhouseAnswerOption, ...]] = TypeAdapter(
     tuple[GreenhouseAnswerOption, ...]
 )
-_ID: TypeAdapter[str] = TypeAdapter(ExternalId)
 _TEXT: TypeAdapter[str] = TypeAdapter(FeedText)
 
 
@@ -81,22 +79,12 @@ def parse_application_form(body: bytes, *, board: str, job_id: str) -> Applicati
     for rules in response.data_compliance or ():
         form.add_consents(rules)
     form.add_notice("application", None, response.ai_disclaimer)
-    return ApplicationForm(
-        platform="greenhouse",
-        board=board,
-        job_id=job_id,
-        questions=tuple(form.questions),
-        notices=tuple(form.notices),
-        unreadable=tuple(form.unreadable),
-    )
+    return form.parts.as_form("greenhouse", board, job_id)
 
 
 class _FormBuilder:
     def __init__(self) -> None:
-        self.questions: list[Question] = []
-        self.notices: list[FormNotice] = []
-        self.unreadable: list[UnreadableQuestion] = []
-        self._field_ids: set[str] = set()
+        self.parts = FormParts()
 
     def add_questions(self, section: SectionKind, items: Sequence[JsonValue]) -> None:
         for item in items:
@@ -105,7 +93,7 @@ class _FormBuilder:
             except (ValidationError, UnreadableMarkupError) as error:
                 self._reject(section, item, _reason(error))
                 continue
-            self._add(question, item)
+            self.parts.add(question)
 
     def add_demographic_questions(self, items: Sequence[JsonValue]) -> None:
         for item in items:
@@ -114,7 +102,7 @@ class _FormBuilder:
             except (ValidationError, UnreadableMarkupError) as error:
                 self._reject("demographic", item, _reason(error))
                 continue
-            self._add(question, item)
+            self.parts.add(question)
 
     def add_history(self, history: _History, setting: str | None) -> None:
         if setting is None:
@@ -134,7 +122,7 @@ class _FormBuilder:
             required=setting.endswith("_required"),
             section=section,
         )
-        self._add(question, question.model_dump(mode="json"))
+        self.parts.add(question)
 
     def add_unknown_parts(self, parts: dict[str, JsonValue]) -> None:
         for key, value in parts.items():
@@ -151,7 +139,7 @@ class _FormBuilder:
             if value is True:
                 self._report_unknown("consent", key)
         for question in _consents(rules):
-            self._add(question, question.model_dump(mode="json"))
+            self.parts.add(question)
 
     def add_notice(
         self,
@@ -164,18 +152,9 @@ class _FormBuilder:
         try:
             title = html_to_text(heading or "")
             text = html_to_text(markup or "", entity_escaped=entity_escaped)
-            if title or text:
-                self.notices.append(FormNotice(section=section, heading=title or None, text=text))
+            self.parts.add_notice(section, title, text)
         except (ValidationError, UnreadableMarkupError) as error:
             self._reject(section, {}, _reason(error))
-
-    def _add(self, question: Question, item: JsonValue) -> None:
-        ids = [question.id, *(alternative.id for alternative in question.alternatives)]
-        if len(set(ids)) < len(ids) or not self._field_ids.isdisjoint(ids):
-            self._reject(question.section, item, "the field name repeats an earlier one")
-            return
-        self._field_ids.update(ids)
-        self.questions.append(question)
 
     def _report_unknown(self, section: SectionKind, key: str) -> None:
         self._reject(section, {}, f"{key[:80]}: a part of the form that is not known")
@@ -183,14 +162,12 @@ class _FormBuilder:
     def _reject(self, section: SectionKind, item: JsonValue, reason: str) -> None:
         seen = item if isinstance(item, dict) else {}
         required = seen.get("required")
-        self.unreadable.append(
-            UnreadableQuestion(
-                section=section,
-                id=_first_field_name(seen.get("fields")) or _glimpse_id(seen.get("id")),
-                label=_glimpse_label(seen.get("label")),
-                required=required if isinstance(required, bool) else None,
-                reason=reason,
-            )
+        self.parts.report(
+            section,
+            reason,
+            field_id=_first_field_name(seen.get("fields")) or _glimpse_id(seen.get("id")),
+            label=_glimpse_label(seen.get("label")),
+            required=required if isinstance(required, bool) else None,
         )
 
 
@@ -226,7 +203,7 @@ def _answer_field(section: SectionKind, field: GreenhouseField) -> AnswerField:
         Choice(id=str(value.value), label=_choice_label(value.label))
         for value in _VALUES.validate_python(field.values)
     )
-    return AnswerField(id=field.name, kind=_narrowed(kind, choices), choices=choices)
+    return AnswerField(id=field.name, kind=choice_kind(kind, choices), choices=choices)
 
 
 def _demographic_question(source: GreenhouseDemographicQuestion) -> Question:
@@ -253,7 +230,7 @@ def _demographic_answer(source: GreenhouseDemographicQuestion) -> AnswerField:
         )
         for option in _ANSWER_OPTIONS.validate_python(source.answer_options)
     )
-    return AnswerField(id=field_id, kind=_narrowed(kind, choices), choices=choices)
+    return AnswerField(id=field_id, kind=choice_kind(kind, choices), choices=choices)
 
 
 def _choice_label(markup: str) -> str:
@@ -261,11 +238,6 @@ def _choice_label(markup: str) -> str:
     if markup.strip() and not label:
         raise UnreadableMarkupError("a choice label would be lost")
     return label
-
-
-def _narrowed(kind: AnswerKind, choices: tuple[Choice, ...]) -> AnswerKind:
-    labels = sorted(choice.label.casefold() for choice in choices)
-    return "yes_no" if kind == "single_choice" and labels == ["no", "yes"] else kind
 
 
 def _consents(rules: GreenhouseDataCompliance) -> Iterator[Question]:
@@ -327,10 +299,11 @@ def _first_field_name(fields: JsonValue) -> str | None:
 
 
 def _glimpse_id(value: JsonValue) -> str | None:
-    try:
-        return _ID.validate_python(str(value) if isinstance(value, int) else value)
-    except ValidationError:
-        return None
+    match value:
+        case int() | str():
+            return usable_id(str(value))
+        case _:
+            return None
 
 
 def _glimpse_label(value: JsonValue) -> str | None:

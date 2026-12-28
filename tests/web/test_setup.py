@@ -84,6 +84,7 @@ async def test_a_new_person_is_led_to_an_empty_form(app: RunningApp) -> None:
         ("full_name", "name"),
         ("country", "country"),
         ("city", "address-level2"),
+        ("region", "address-level1"),
         ("phone_code", "tel-country-code"),
         ("phone", "tel"),
     ):
@@ -119,6 +120,18 @@ async def test_saving_what_the_form_shows_changes_no_fact(app: RunningApp) -> No
 
     assert again.status_code == 303
     assert await facts(app) == before
+
+
+async def test_a_state_can_be_added_later_and_is_shown_in_the_profile(app: RunningApp) -> None:
+    async with app.signed_in_client() as (client, token):
+        await submit(client, token)
+        await submit(client, token, region="Maharashtra")
+        form = (await client.get(PATH)).text
+        profile = (await client.get("/profile")).text
+
+    assert element(form, "region").attributes["value"] == "Maharashtra"
+    assert "Nashik, Maharashtra, India" in profile
+    assert len(await facts(app)) == 4
 
 
 async def test_two_submits_at_once_save_once(app: RunningApp) -> None:

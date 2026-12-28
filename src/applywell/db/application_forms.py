@@ -13,21 +13,26 @@ from applywell.db.models import (
     JobDecisionRecord,
     JobPostingRecord,
 )
-from applywell.schemas.application_forms import ApplicationForm, FormClaim
+from applywell.schemas.application_forms import (
+    PLATFORMS_TO_APPLY_ON,
+    ApplicationForm,
+    FormClaim,
+)
+from applywell.schemas.job_boards import JobBoardAddress
 from applywell.schemas.jobs import FeedFailure
 
 _FORM = ApplicationFormRecord
 
 
 async def postings_with_a_form_to_read(session: AsyncSession, limit: int) -> Sequence[UUID]:
-    """Those someone wants to apply to, whose platform publishes its questions."""
+    """Those someone wants to apply to, whose form can be read."""
     due = await session.scalars(
         select(JobPostingRecord.id)
         .join(JobBoardRecord, JobBoardRecord.id == JobPostingRecord.board_id)
         .join(JobDecisionRecord, JobDecisionRecord.posting_id == JobPostingRecord.id)
         .outerjoin(_FORM, _FORM.posting_id == JobPostingRecord.id)
         .where(
-            JobBoardRecord.platform == "greenhouse",
+            JobBoardRecord.platform.in_(PLATFORMS_TO_APPLY_ON),
             wants_to_apply(),
             or_(_FORM.posting_id.is_(None), _FORM.next_reading_at <= func.now()),
         )
@@ -60,14 +65,19 @@ async def claim_form_reading(
         return None
     leased_until, attempt = row
     found = await session.execute(
-        select(JobBoardRecord.name, JobPostingRecord.external_id)
+        select(
+            JobBoardRecord.platform,
+            JobBoardRecord.name,
+            JobBoardRecord.region,
+            JobPostingRecord.external_id,
+        )
         .join(JobPostingRecord, JobPostingRecord.board_id == JobBoardRecord.id)
         .where(JobPostingRecord.id == posting_id)
     )
-    board, job_id = found.one()
+    platform, name, region, job_id = found.one()
     return FormClaim(
         posting_id=posting_id,
-        board=board,
+        board=JobBoardAddress(platform=platform, name=name, region=region),
         job_id=job_id,
         leased_until=leased_until,
         attempt=attempt,
