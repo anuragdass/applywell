@@ -500,6 +500,32 @@ def test_example_file_lists_every_setting() -> None:
     assert listed == {name.upper() for name in Settings.model_fields} | COMPOSE_ONLY
 
 
+def test_a_contact_lookup_needs_a_provider_and_its_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert load_settings().contact_lookup_provider is None
+    monkeypatch.setenv("CONTACT_LOOKUP_PROVIDER", "hunter")
+    with pytest.raises(ConfigurationError, match="go together"):
+        load_settings()
+
+    monkeypatch.setenv("CONTACT_LOOKUP_API_KEY", "a-key")
+    settings = load_settings()
+
+    assert settings.contact_lookup_provider == "hunter"
+    assert "a-key" not in repr(settings)
+
+
+@pytest.mark.parametrize("key", ["change-me", "a key\nof two lines", " a-key"])
+def test_an_unusable_lookup_key_is_refused_without_being_echoed(
+    monkeypatch: pytest.MonkeyPatch, key: str
+) -> None:
+    monkeypatch.setenv("CONTACT_LOOKUP_PROVIDER", "hunter")
+    monkeypatch.setenv("CONTACT_LOOKUP_API_KEY", key)
+
+    with pytest.raises(ConfigurationError, match="CONTACT_LOOKUP_API_KEY: ") as raised:
+        load_settings()
+
+    assert key not in str(raised.value)
+
+
 @pytest.mark.usefixtures("production")
 def test_allowed_hosts_are_comma_separated(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ALLOWED_HOSTS", "localhost, host.docker.internal")

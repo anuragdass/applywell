@@ -95,6 +95,11 @@ class Settings(BaseSettings):
         default=(), validate_default=True
     )
 
+    contact_lookup_provider: Literal["hunter"] | None = None
+    contact_lookup_api_key: SecretStr | None = None
+    contact_lookup_timeout_seconds: float = Field(default=15, ge=0.1, le=60)
+    contact_lookup_days: int = Field(default=30, ge=1, le=365)
+
     allowed_hosts: Annotated[tuple[str, ...], NoDecode] = Field(default=(), validate_default=True)
     trusted_proxies: Annotated[tuple[IPv4Network | IPv6Network, ...], NoDecode] = ()
     session_cookie_secure: bool | None = None
@@ -461,6 +466,7 @@ class Settings(BaseSettings):
         "llm_api_key",
         "llm_fallback_api_key",
         "llm_vision_api_key",
+        "contact_lookup_api_key",
     )
     @classmethod
     def refuse_unusable_secret(
@@ -472,7 +478,7 @@ class Settings(BaseSettings):
         if secret != secret.strip():
             raise ValueError("remove the spaces at the start or end")
         # A model key is sent as a header; the client reports a bad one as a network failure.
-        is_model_key = str(info.field_name).startswith("llm_")
+        is_model_key = str(info.field_name).startswith(("llm_", "contact_lookup_"))
         if is_model_key and not (secret.isascii() and secret.isprintable()):
             raise ValueError("copy the key again: it has a line break or another odd character")
         if secret.lower().startswith(PLACEHOLDER_PREFIX):
@@ -554,6 +560,12 @@ class Settings(BaseSettings):
             raise ValueError("APPLICATION_FORM_TIMEOUT_SECONDS must be below TASK_DEADLINE_SECONDS")
         if self.application_form_lease_seconds <= self.task_time_limit_seconds:
             raise ValueError("APPLICATION_FORM_LEASE_SECONDS must exceed TASK_TIME_LIMIT_SECONDS")
+        return self
+
+    @model_validator(mode="after")
+    def require_a_whole_contact_lookup(self) -> Self:
+        if (self.contact_lookup_provider is None) != (self.contact_lookup_api_key is None):
+            raise ValueError("CONTACT_LOOKUP_PROVIDER and CONTACT_LOOKUP_API_KEY go together")
         return self
 
     @model_validator(mode="after")

@@ -135,6 +135,13 @@ All settings are environment variables, read from `.env`. The app refuses to sta
 | `SMTP_SECURITY` | `starttls` | `starttls`, `tls` (encrypted from the start) or `none`, which only local mode allows |
 | `SMTP_TIMEOUT_SECONDS` | `15` | Longest one email may take to send |
 
+**Emails to recruiters.** A person connects their own mailbox in Settings. The address to write to comes from the job post, from the person, or from this optional lookup:
+
+| Variable | Default | What it is |
+|---|---|---|
+| `CONTACT_LOOKUP_PROVIDER` | none | `hunter` looks up the hiring team of an employer at [hunter.io](https://hunter.io). It is told the employer's name, nothing about you |
+| `CONTACT_LOOKUP_API_KEY` | none | Your key for it |
+
 To check the mail settings, send yourself a test email. It prints whether the server accepted it, or which variable to check:
 
 ```sh
