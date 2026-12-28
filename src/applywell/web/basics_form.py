@@ -31,10 +31,12 @@ MISSING = {
 TOO_LONG = {
     "full_name": f"Use no more than {NAME_MAX_LENGTH} characters for your name.",
     "city": f"Use no more than {SHORT_NAME_MAX_LENGTH} characters for your city.",
+    "region": f"Use no more than {SHORT_NAME_MAX_LENGTH} characters for your state or region.",
 }
 UNUSABLE = {
     "full_name": "Enter your name in letters, as you would write it on an application.",
     "city": "Enter the name of your city in letters.",
+    "region": "Enter the name of your state or region in letters.",
 }
 UNREADABLE_PHONE = "Enter a phone number that can be called, or start with + and the country code."
 WRONG_INTERNATIONAL_PHONE = (
@@ -48,7 +50,11 @@ _FORM_FIELDS = {"name": "full_name", "number": "phone"}
 def check_basics(form: BasicsForm) -> Basics | RefusedForm:
     errors: dict[str, tuple[str, ...]] = {}
     full_name = _checked(form, errors, lambda: FullName(name=form.full_name))
-    residence = _checked(form, errors, lambda: Residence(city=form.city, country=form.country))
+    residence = _checked(
+        form,
+        errors,
+        lambda: Residence(city=form.city, region=form.region.strip() or None, country=form.country),
+    )
     phone = _checked(form, errors, lambda: Phone.in_country(form.phone, form.phone_code))
     markets = _checked(form, errors, lambda: Markets.model_validate({"markets": form.markets}))
     if _lacks_a_phone_code(form):
@@ -65,8 +71,8 @@ def filled_form(facts: Sequence[ConfirmedFact]) -> BasicsForm:
         match fact.value:
             case FullName(name=name):
                 saved["full_name"] = name
-            case Residence(city=city, country=country):
-                saved |= {"city": city, "country": country}
+            case Residence(city=city, region=region, country=country):
+                saved |= {"city": city, "region": region or "", "country": country}
             case Phone(number=number):
                 saved |= _phone_fields(number)
             case Markets(markets=markets):
@@ -109,7 +115,12 @@ def _message(form: BasicsForm, field: str, error_type: str) -> str | None:
         return CHOOSE_MARKET
     if field == "country":
         return CHOOSE_COUNTRY
-    typed = {"full_name": form.full_name, "city": form.city, "phone": form.phone}[field]
+    typed = {
+        "full_name": form.full_name,
+        "city": form.city,
+        "region": form.region,
+        "phone": form.phone,
+    }[field]
     if not typed.strip():
         return MISSING[field]
     if field == "phone":

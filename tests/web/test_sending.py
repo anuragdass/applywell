@@ -299,6 +299,26 @@ async def test_a_stop_names_the_questions_and_what_the_page_offers(
     assert page.count(f'href="{change_path(job, GENDER)}"') == 2
 
 
+async def test_an_uncertain_place_leads_to_the_state_in_the_profile(
+    app: RunningApp, database: Database, ai: Settings, job: WantedJob
+) -> None:
+    home = asked("Location", kind="location", field="location", required=False)
+    await ask(database, ai, job, EMAIL, home)
+    assert await approve_as_shown(database, job)
+    austins = ("Austin, TX, USA", "Austin, MN, USA")
+    unclear = EntryProblem(question_id="location", obstacle="not_offered", offered=austins)
+    async with database.unit_of_work() as session:
+        await stop_submission(
+            session, await claim(database, job), Stop(reason="page_differs", problems=(unclear,))
+        )
+    async with app.signed_in_client() as (client, _):
+        page = (await client.get(path(job))).text
+
+    assert "It helps to add your state or region to your profile. It offers:" in page
+    assert all(austin in page for austin in austins)
+    assert page.count(f'href="{change_path(job, home)}"') == 2
+
+
 async def test_an_application_by_hand_is_recorded_and_undone(
     app: RunningApp, ready_job: WantedJob
 ) -> None:

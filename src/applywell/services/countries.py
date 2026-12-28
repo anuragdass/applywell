@@ -28,6 +28,7 @@ class Country(BaseModel):
     model_config = ConfigDict(from_attributes=True, frozen=True)
 
     alpha_2: str
+    alpha_3: str
     name: str
     common_name: str | None = None
     official_name: str | None = None

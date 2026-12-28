@@ -12,7 +12,7 @@ from uuid import UUID
 from applywell.schemas.career import Achievement, Certification, Education, Job, Language, Skill
 from applywell.schemas.profile import ConfirmedFact, JobPreferences, Residence
 from applywell.schemas.resume_facts import PartialDate
-from applywell.services.countries import country_names
+from applywell.services.places import place_words
 from applywell.services.time_worked import time_worked
 
 FOUND_HERE: Final = "This job was found on the careers page of the employer's own website."
@@ -60,10 +60,8 @@ def _most_telling_first(facts: Sequence[ConfirmedFact], today: date) -> Iterator
     jobs = sorted(_held(facts, Job), key=lambda held: _latest_first(held[1]), reverse=True)
     for fact in facts:
         match fact.value:
-            case Residence(city=city, country=country):
-                yield KnownFact(
-                    f"Lives in {city}, {country_names()[country]}.", (fact.id,), rules_out=True
-                )
+            case Residence() as home:
+                yield KnownFact(f"Lives in {place_words(home)}.", (fact.id,), rules_out=True)
             case JobPreferences() as wanted:
                 yield from _preferences(fact.id, wanted)
             case _:

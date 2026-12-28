@@ -18,7 +18,7 @@ from applywell.schemas.profile import (
     WorkEligibilityQuestions,
 )
 from applywell.schemas.stored_resumes import ResumeSummary
-from applywell.services.countries import country_names
+from applywell.services.places import place_words
 from applywell.services.profile import chosen_markets, saved_job_preferences
 from applywell.web.basics_form import MARKET_NAMES
 from applywell.web.check_wording import ADD_YOUR_FACTS, CHECK_WHAT_WAS_READ, waiting_sentence
@@ -104,8 +104,8 @@ def _about_you(confirmed: Sequence[ConfirmedFact]) -> ProfilePart:
         match fact.value:
             case FullName(name=full_name):
                 name = full_name
-            case Residence(city=city, country=country):
-                home = f"{city}, {country_names()[country]}"
+            case Residence() as residence:
+                home = place_words(residence)
             case Phone(number=number):
                 phone = _shown_phone(number)
     markets = tuple(MARKET_NAMES[market] for market in chosen_markets(confirmed))
