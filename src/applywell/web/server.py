@@ -4,7 +4,7 @@ import socket
 import uvicorn
 
 from applywell.config import Settings
-from applywell.web.access_log import client_address_filter
+from applywell.web.access_log import private_access_filter
 from applywell.web.app import create_app
 from applywell.web.context import build_context
 
@@ -25,7 +25,7 @@ class LiveAwareServer(uvicorn.Server):
                 timeout_graceful_shutdown=settings.shutdown_timeout_seconds,
             )
         )
-        logging.getLogger("uvicorn.access").addFilter(client_address_filter)
+        logging.getLogger("uvicorn.access").addFilter(private_access_filter)
 
     def _stop_after_listener_failure(self) -> None:
         self.listener_failed = True
