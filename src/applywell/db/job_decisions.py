@@ -12,6 +12,7 @@ from applywell.db.models import (
     JobDecisionRecord,
     JobPostingRecord,
 )
+from applywell.db.submission_guard import has_applied, withdraw_unsent
 from applywell.schemas.job_decisions import Decision, JobState
 
 # Any number will do, as long as nothing else takes the same advisory lock namespace.
@@ -60,8 +61,9 @@ async def record_decision(
     session: AsyncSession, account_id: UUID, posting_id: UUID, decision: Decision
 ) -> JobState:
     job_id = await _take_turn(session, account_id, posting_id)
+    await _withdraw_unsent_copies(session, account_id, job_id)
     state = await read_job_state(session, account_id, posting_id)
-    if state == "closed" and decision == "apply":
+    if state == "applied" or (state == "closed" and decision == "apply"):
         return state
     statement = insert(JobDecisionRecord).values(
         account_id=account_id,
@@ -109,8 +111,11 @@ async def _forget_application(session: AsyncSession, account_id: UUID, posting_i
 
 
 async def undo_decision(session: AsyncSession, account_id: UUID, posting_id: UUID) -> JobState:
+    """An application that is on its way cannot be taken back, so its yes stays."""
     job_id = await _take_turn(session, account_id, posting_id)
-    await _forget_decisions(session, account_id, job_id)
+    await _withdraw_unsent_copies(session, account_id, job_id)
+    if not await has_applied(session, account_id, job_id):
+        await _forget_decisions(session, account_id, job_id)
     return await read_job_state(session, account_id, posting_id)
 
 
@@ -127,6 +132,18 @@ async def _forget_decisions(
             JobDecisionRecord.posting_id.in_(copies),
         )
     )
+
+
+async def _withdraw_unsent_copies(session: AsyncSession, account_id: UUID, job_id: UUID) -> None:
+    copies = select(JobPostingRecord.id).where(JobPostingRecord.same_job_id == job_id)
+    # The application first, as everywhere: a sending that begins takes them in this order too.
+    await session.execute(
+        select(ApplicationRecord.id)
+        .where(ApplicationRecord.account_id == account_id, ApplicationRecord.posting_id.in_(copies))
+        .order_by(ApplicationRecord.id)
+        .with_for_update()
+    )
+    await withdraw_unsent(session, account_id, copies)
 
 
 async def _take_turn(session: AsyncSession, account_id: UUID, posting_id: UUID) -> UUID:
@@ -154,6 +171,8 @@ async def read_job_state(session: AsyncSession, account_id: UUID, posting_id: UU
     ).one_or_none()
     if posting is None:
         raise JobNotFoundError
+    if await has_applied(session, account_id, posting.same_job_id):
+        return "applied"
     if posting.closed_at is not None:
         return "closed"
     latest = (

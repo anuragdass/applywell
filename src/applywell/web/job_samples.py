@@ -143,6 +143,7 @@ def job_card_samples(theme: str) -> dict[str, JobCard]:
         "skipped": job("skipped", state="skipped"),
         "saving_undo": job("saving_undo", state="skipped"),
         "closed": job("closed", state="closed"),
+        "applied": job("applied", state="applied"),
         "no_company": job("no_company", company=None),
         "many_places": job("many_places", company="Brambleworks", places=MANY_PLACES),
         "no_place": job("no_place", company="Tidewell", places=(), workplace=None),

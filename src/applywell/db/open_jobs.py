@@ -41,6 +41,7 @@ from applywell.db.models import (
     PostingVerdictRecord,
     SkillMatchRecord,
 )
+from applywell.db.submission_guard import jobs_applied_to
 from applywell.schemas.job_fit import PostingSignals
 from applywell.schemas.job_traits import AcceptedTraits
 from applywell.schemas.open_jobs import (
@@ -408,6 +409,7 @@ def _open_and_undecided(account_id: UUID, job_filter: JobFilter) -> tuple[Column
     conditions = [
         *_open_in(job_filter.markets),
         JobPostingRecord.same_job_id.not_in(decided_jobs(account_id)),
+        JobPostingRecord.same_job_id.not_in(jobs_applied_to(account_id)),
     ]
     if job_filter.avoided_companies:
         conditions.append(_company_not_in(job_filter.avoided_companies))

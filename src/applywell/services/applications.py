@@ -13,6 +13,8 @@ from applywell.db.given_answers import (
     list_given_answers,
 )
 from applywell.db.profile_facts import list_confirmed_facts
+from applywell.db.submission_guard import has_begun
+from applywell.db.submissions import approve
 from applywell.schemas.application_answers import (
     Answered,
     GivenAnswer,
@@ -33,6 +35,10 @@ from applywell.services.application_answers import (
 
 
 class ApplicationNotFoundError(Exception):
+    pass
+
+
+class ApplicationSentError(Exception):
     pass
 
 
@@ -92,6 +98,8 @@ async def answer_questions(
         stored = await applications.find_application(session, job, to_change=True)
         if stored is None:
             raise ApplicationNotFoundError
+        if await has_begun(session, job.account_id, job.posting_id):
+            raise ApplicationSentError
         given = {
             question.id: _said(question, answers[question.id])
             for question in stored.form.questions
@@ -102,7 +110,7 @@ async def answer_questions(
         state = "preparing" if stored.state == "preparing" else state_of(stored.form, outcomes)
         await applications.change_answers(
             session,
-            job.account_id,
+            job,
             stored.application_id,
             with_facts_keys(tuple(given.values()), ()),
             state,
@@ -114,6 +122,12 @@ async def answer_questions(
                 continue
             if kept := answer_to_keep(question, answer, asked):
                 await keep_given_answer(session, job.account_id, kept)
+
+
+async def approve_application(job: WantedJob, *, database: Database) -> bool:
+    """False when it cannot be sent as it stands, or is approved already."""
+    async with database.unit_of_work() as session:
+        return await approve(session, job)
 
 
 async def list_answers_for_all_jobs(

@@ -162,6 +162,13 @@ def test_a_closed_job_has_nothing_to_press() -> None:
     assert {item.tag for item in elements(page)}.isdisjoint({"a", "button", "form"})
 
 
+def test_a_job_that_was_applied_to_has_nothing_to_choose() -> None:
+    page = card(SAMPLES["applied"])
+
+    assert "Your application is on its way or sent" in words(page)
+    assert {item.tag for item in elements(page)}.isdisjoint({"button", "form"})
+
+
 def test_the_place_is_told_in_as_few_words_as_possible() -> None:
     assert "Remote Berlin Published" in words(card(BOTH))
     assert "Berlin or Pune Published" in words(card(changed(places=("Berlin", "Pune"))))

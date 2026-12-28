@@ -4,7 +4,7 @@ from pydantic import BaseModel, ConfigDict
 
 type Decision = Literal["apply", "skip"]
 type DecisionAction = Decision | Literal["undo"]
-type JobState = Literal["undecided", "will_apply", "skipped", "closed"]
+type JobState = Literal["undecided", "will_apply", "skipped", "closed", "applied"]
 
 
 class DecisionForm(BaseModel):
