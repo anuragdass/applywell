@@ -28,9 +28,7 @@
   {% endif %}
   <section aria-labelledby="applications-heading">
     <h2 class="section-title" id="applications-heading">Applications</h2>
-    <div class="panel">
-      {{ ui.empty_state("inbox", "Nothing has been applied for yet", "Each application will be listed here.") }}
-    </div>
+    <div class="panel" id="overview-applications" hx-get="{{ applications_path }}" hx-trigger="sse:applications, sse:refresh, htmx:sseOpen from:body" hx-sync="this:replace" hx-disinherit="hx-sync">{% include "partials/overview_applications.html" %}</div>
   </section>
 </div>
 {% endblock %}

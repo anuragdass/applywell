@@ -8,13 +8,15 @@ from applywell.db.agent_state import get_agent_state, set_paused
 from applywell.db.connection import Database
 from applywell.schemas.accounts import LiveSession
 from applywell.schemas.agent import AgentState
+from applywell.services.applications import list_applications
 from applywell.services.career_facts import count_facts
 from applywell.services.profile import (
     read_job_preferences,
     read_work_eligibility_questions,
 )
 from applywell.services.resumes import find_resume
-from applywell.web.check_wording import waiting_sentence
+from applywell.web import check_wording
+from applywell.web.application_view import grouped, waiting_sentence
 from applywell.web.context import AppContext
 from applywell.web.dependencies import Context, CurrentSession, DatabaseSession
 from applywell.web.journey import Journey
@@ -29,6 +31,7 @@ from applywell.web.templating import templates
 from applywell.web.work_eligibility_form import MARKET_NAMES_IN_A_SENTENCE
 
 PROFILE_LINK_PATH: Final = "/overview/profile"
+APPLICATIONS_SUMMARY_PATH: Final = "/overview/applications"
 
 router = APIRouter()
 
@@ -65,6 +68,7 @@ async def show_overview(request: Request, context: Context, user: CurrentSession
                 else None
             ),
             **await profile_fields(user.account.id, context.database),
+            **await application_fields(user.account.id, context.database),
             "skipped_path": Journey.PROFILE.path_of(WORK_ELIGIBILITY),
             "skipped_places": [
                 MARKET_NAMES_IN_A_SENTENCE[market]
@@ -80,7 +84,9 @@ async def profile_fields(account_id: UUID, database: Database) -> dict[str, obje
     return {
         "profile_link": link,
         "profile_link_path": PROFILE_LINK_PATH,
-        "waiting_words": waiting_sentence(link.to_check) if link and link.to_check else None,
+        "waiting_words": check_wording.waiting_sentence(link.to_check)
+        if link and link.to_check
+        else None,
     }
 
 
@@ -88,6 +94,23 @@ async def profile_fields(account_id: UUID, database: Database) -> dict[str, obje
 async def show_profile_link(request: Request, context: Context, user: CurrentSession) -> Response:
     fields = await profile_fields(user.account.id, context.database)
     return templates.TemplateResponse(request, "partials/overview_profile.html", fields)
+
+
+async def application_fields(account_id: UUID, database: Database) -> dict[str, object]:
+    applications = await list_applications(account_id, database=database)
+    return {
+        "application_groups": grouped(applications),
+        "applications_waiting": waiting_sentence(applications),
+        "applications_path": APPLICATIONS_SUMMARY_PATH,
+    }
+
+
+@router.get(APPLICATIONS_SUMMARY_PATH)
+async def show_applications_summary(
+    request: Request, context: Context, user: CurrentSession
+) -> Response:
+    fields = await application_fields(user.account.id, context.database)
+    return templates.TemplateResponse(request, "partials/overview_applications.html", fields)
 
 
 @router.get("/agent/status")

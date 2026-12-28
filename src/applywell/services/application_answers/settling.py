@@ -13,6 +13,10 @@ from applywell.schemas.application_answers import (
 from applywell.schemas.application_forms import ApplicationForm, Question
 from applywell.schemas.applications import ApplicationState, SettledQuestion
 from applywell.schemas.profile import ConfirmedFact
+from applywell.services.application_answers.contact import (
+    asks_for_the_resume,
+    takes_text_instead,
+)
 
 
 def keep_settled(
@@ -20,16 +24,29 @@ def keep_settled(
     settled: Sequence[SettledQuestion],
     facts: Sequence[ConfirmedFact],
 ) -> tuple[QuestionOutcome, ...]:
-    """The model is asked once about a question, unless the facts of its answer have changed."""
+    """What the person said stays. The model is asked once about a question, unless the facts of its
+    answer have changed."""
     before = {one.outcome.question_id: one for one in settled}
     return tuple(
         kept.outcome
-        if isinstance(outcome, ForTheModel)
-        and (kept := before.get(outcome.question_id))
-        and _still_holds(kept, facts)
+        if (kept := before.get(outcome.question_id))
+        and (
+            is_of_the_person(kept.outcome)
+            or (isinstance(outcome, ForTheModel) and _still_holds(kept, facts))
+        )
         else outcome
         for outcome in outcomes
     )
+
+
+def is_of_the_person(outcome: QuestionOutcome) -> bool:
+    match outcome:
+        case Answered(origin=origin):
+            return origin == "person"
+        case LeftEmpty(by_the_person=chosen):
+            return chosen
+        case _:
+            return False
 
 
 def questions_for_the_model(
@@ -57,11 +74,13 @@ def leave_the_rest(
 def state_of(form: ApplicationForm, outcomes: Sequence[QuestionOutcome]) -> ApplicationState:
     if any(question.required is not False for question in form.unreadable):
         return "cannot_continue"
+    open_to_the_person = {one.question_id for one in outcomes if isinstance(one, ForThePerson)}
+    asked = [question for question in form.questions if question.id in open_to_the_person]
+    if not all(_can_be_answered(question) for question in asked):
+        return "cannot_continue"
     if any(isinstance(outcome, ForTheModel) for outcome in outcomes):
         return "preparing"
-    if any(isinstance(outcome, ForThePerson) for outcome in outcomes):
-        return "needs_you"
-    return "ready"
+    return "needs_you" if asked else "ready"
 
 
 def with_facts_keys(
@@ -73,6 +92,12 @@ def with_facts_keys(
     )
 
 
+def _can_be_answered(question: Question) -> bool:
+    if question.kind == "file":
+        return asks_for_the_resume(question) or takes_text_instead(question)
+    return question.kind != "unsupported"
+
+
 def _unanswered(question_id: str, required: set[str]) -> ForThePerson | LeftEmpty:
     if question_id in required:
         return ForThePerson(question_id=question_id)
@@ -80,10 +105,11 @@ def _unanswered(question_id: str, required: set[str]) -> ForThePerson | LeftEmpt
 
 
 def _still_holds(settled: SettledQuestion, facts: Sequence[ConfirmedFact]) -> bool:
-    return (
-        not isinstance(settled.outcome, ForTheModel)
-        and _facts_key(settled.outcome, facts) == settled.facts_key
-    )
+    match settled.outcome:
+        case ForTheModel() | Answered(origin="given_before"):
+            return False
+        case outcome:
+            return _facts_key(outcome, facts) == settled.facts_key
 
 
 def _facts_key(outcome: QuestionOutcome, facts: Sequence[ConfirmedFact]) -> str:

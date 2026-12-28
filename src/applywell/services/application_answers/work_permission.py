@@ -8,7 +8,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Final
+from typing import Final, Self
 from uuid import UUID
 
 from applywell.schemas.profile import (
@@ -18,6 +18,7 @@ from applywell.schemas.profile import (
     work_eligibility_kind,
 )
 from applywell.services.application_answers.wording import plain_words
+from applywell.services.job_places import read_only_market
 
 _NAMED_COUNTRIES: Final[Mapping[Market, str]] = {
     "us": r"(?:the )?(?:united states(?: of america)?|usa?|u s(?: a)?)",
@@ -54,6 +55,10 @@ class JobAsked:
     company: str | None
     market: Market | None
     """Only when the job is certain to be in that one country."""
+
+    @classmethod
+    def at(cls, company: str | None, locations: tuple[str, ...]) -> Self:
+        return cls(company, read_only_market(locations))
 
 
 @dataclass(frozen=True, slots=True)

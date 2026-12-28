@@ -1,0 +1,50 @@
+{% import "macros/ui.html" as ui %}
+{% import "macros/forms.html" as forms %}
+
+{% macro question(field) %}
+{% set shared = {"errors": field.errors, "hint": field.hint, "optional": not field.question.required} %}
+<div class="question">
+  {% if field.way == "line" %}
+  {{ forms.text_field(field.name, field.label, value=field.text, **shared) }}
+  {% elif field.way == "text" %}
+  {{ forms.long_text(field.name, field.label, value=field.text, **shared) }}
+  {% elif field.way == "list" %}
+  {{ forms.select(field.name, field.label, field.options, "Choose an answer", value=field.chosen|first|default(""), **shared) }}
+  {% elif field.way == "one" %}
+  {{ forms.radios(field.name, field.label, field.options, value=field.chosen|first|default(none), **shared) }}
+  {% elif field.way == "several" %}
+  {{ forms.checkboxes(field.name, field.label, field.options, selected=field.chosen, **shared) }}
+  {% else %}
+  {{ forms.checkbox(field.name, field.label, checked=field.chosen|length > 0, errors=field.errors, hint=field.hint) }}
+  {% endif %}
+  {% if field.beside_label %}
+  {{ forms.text_field(field.name ~ "-beside", field.beside_label, value=field.beside, optional=true) }}
+  {% endif %}
+  {% if field.counts_elsewhere %}
+  {{ forms.checkbox(field.name ~ "-everywhere", "Use this answer for other applications too", checked=field.for_all_jobs) }}
+  {% endif %}
+</div>
+{% endmacro %}
+
+{% macro settled(answers) %}
+<dl class="answers">
+  {% for answer in answers %}
+  <div class="answers__one">
+    <dt><bdi>{{ answer.label }}</bdi></dt>
+    <dd>
+      {% if answer.lines %}
+      <ul>
+        {% for line in answer.lines %}
+        <li><bdi>{{ line }}</bdi></li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="muted">Left empty</p>
+      {% endif %}
+      {% if answer.source %}<p class="fact__line">{{ answer.source }}{% if answer.facts %}: <bdi>{{ answer.facts|join("; ") }}</bdi>{% endif %}</p>{% endif %}
+      {% if answer.change_path %}<p class="answers__change">{{ ui.link(answer.change_words, answer.change_path, attributes={"aria-label": answer.change_words ~ ": " ~ answer.label}) }}</p>{% endif %}
+    </dd>
+  </div>
+  {% endfor %}
+</dl>
+{% endmacro %}

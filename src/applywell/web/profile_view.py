@@ -2,10 +2,12 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import Final
 
 import phonenumbers
 
 from applywell import PRODUCT_NAME
+from applywell.schemas.application_answers import GivenAnswer
 from applywell.schemas.career_facts import CareerCounts
 from applywell.schemas.profile import (
     ConfirmedFact,
@@ -31,6 +33,7 @@ from applywell.web.setup_steps import (
     SetupStep,
 )
 
+GIVEN_PATH: Final = "/profile/answers"
 NOT_GIVEN = "Not given yet"
 NOT_ANSWERED = "Not answered yet"
 CHOOSE_COUNTRIES_FIRST = "Choose the countries to look for jobs in first, under “About you”."
@@ -66,6 +69,16 @@ def profile_parts(
         _work_permission(questions),
         _job_preferences(saved_job_preferences(confirmed)),
         _career(counts, career_path),
+    )
+
+
+def given_answers_parts(given: Sequence[GivenAnswer]) -> tuple[ProfilePart, ...]:
+    if not given:
+        return ()
+    kept = "1 answer is" if len(given) == 1 else f"{len(given)} answers are"
+    note = f"{kept} used again when another application asks the same."
+    return (
+        ProfilePart("given-answers", "Your answers to employers", "See", GIVEN_PATH, note=note),
     )
 
 

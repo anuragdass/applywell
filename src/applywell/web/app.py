@@ -10,8 +10,10 @@ from starlette.staticfiles import StaticFiles
 from applywell import PRODUCT_NAME
 from applywell.db.accounts import AccountNotFoundError
 from applywell.db.job_decisions import JobNotFoundError
+from applywell.schemas.application_answers import PERSON_TEXT_MAX_LENGTH
 from applywell.schemas.career import HIGHLIGHTS_MAX_CHARACTERS
 from applywell.schemas.profile_text import NAME_MAX_LENGTH
+from applywell.services.applications import ApplicationNotFoundError
 from applywell.services.open_jobs import NoMarketsChosenError
 from applywell.web.career_form import NAME_BOXES, NAMES_PER_FORM_MAX
 from applywell.web.career_page import ADD_PATH
@@ -26,11 +28,13 @@ from applywell.web.middleware.headers import SecurityHeadersMiddleware
 from applywell.web.routes import (
     add,
     alerts,
+    applications,
     auth,
     check,
     correct,
     events,
     gallery,
+    given_answers,
     health,
     jobs,
     overview,
@@ -50,6 +54,8 @@ MAX_JOB_PREFERENCES_BYTES = 128 * 1024
 MAX_JOB_FORM_BYTES = HIGHLIGHTS_MAX_CHARACTERS * 12 + MAX_BODY_BYTES
 # Room for as many of the longest names as one form takes, at nine bytes a letter.
 MAX_NAMES_FORM_BYTES = NAMES_PER_FORM_MAX * NAME_MAX_LENGTH * 9 + MAX_BODY_BYTES
+# Room for ten of the longest answers, at nine bytes a letter.
+MAX_APPLICATION_FORM_BYTES = 10 * PERSON_TEXT_MAX_LENGTH * 9 + MAX_BODY_BYTES
 
 logger = logging.getLogger(__name__)
 
@@ -107,6 +113,8 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
             ),
             PathLimit(correct.CORRECT_PATH, MAX_JOB_FORM_BYTES),
             PathLimit(ADD_PATH.format(kind="job"), MAX_JOB_FORM_BYTES),
+            PathLimit(applications.APPLICATION_PATH, MAX_APPLICATION_FORM_BYTES),
+            PathLimit(applications.CHANGE_PATH, MAX_APPLICATION_FORM_BYTES),
             *(PathLimit(ADD_PATH.format(kind=kind), MAX_NAMES_FORM_BYTES) for kind in NAME_BOXES),
         ),
     )
@@ -120,6 +128,7 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
     register_error_handlers(app)
     app.add_exception_handler(AccountNotFoundError, handle_missing_account)
     app.add_exception_handler(JobNotFoundError, jobs.handle_missing_job)
+    app.add_exception_handler(ApplicationNotFoundError, jobs.handle_missing_job)
     app.add_exception_handler(NoMarketsChosenError, jobs.handle_no_markets)
     app.mount("/static", StaticFiles(directory=STATIC_DIRECTORY), name="static")
     # Before the pages of one fact, whose addresses would else take "add" for a fact's id.
@@ -128,6 +137,8 @@ def create_app(context: AppContext, stop_server: Callable[[], None]) -> FastAPI:
         overview,
         profile,
         jobs,
+        applications,
+        given_answers,
         add,
         check,
         correct,

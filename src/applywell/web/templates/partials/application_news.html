@@ -1,0 +1,7 @@
+{% import "macros/ui.html" as ui %}
+<div class="notice notice--info">
+  {{ ui.icon("info") }}
+  <div class="notice__body">
+    <p>This application has changed since you opened it. {{ ui.link("Show it now", page.path, attributes={"id": "application-show"}) }}</p>
+  </div>
+</div>

@@ -1,0 +1,196 @@
+import pytest
+
+from applywell.schemas.application_answers import (
+    AgreedAnswer,
+    Answered,
+    ChoiceAnswer,
+    ForTheModel,
+    ForThePerson,
+    GivenAnswer,
+    GivenChoices,
+    GivenText,
+    LeftEmpty,
+    PersonAnswer,
+    QuestionOutcome,
+    TextAnswer,
+)
+from applywell.schemas.application_forms import AnswerKind, Choice, Question
+from applywell.services.application_answers import (
+    JobAsked,
+    answer_to_keep,
+    question_key,
+    recall_given,
+)
+from tests.services.application_answers.asking import asked, form
+
+AMERICAN = JobAsked("Example Orchard", "us")
+INDIAN = JobAsked("Example Meadow", "india")
+SOMEWHERE = JobAsked("Example Orchard", None)
+
+
+def choosing(label: str, *choices: str, kind: AnswerKind = "single_choice") -> Question:
+    offered = tuple(Choice(id=f"{len(choices)}-{one}", label=one) for one in choices)
+    return Question(
+        id="question_9",
+        kind=kind,
+        label=label,
+        required=True,
+        section="application",
+        choices=offered,
+    )
+
+
+def kept(question: Question, answer: PersonAnswer, job: JobAsked = AMERICAN) -> GivenAnswer:
+    given = answer_to_keep(question, answer, job)
+    assert given is not None
+    return given
+
+
+def recalled(
+    question: Question, given: GivenAnswer, job: JobAsked = AMERICAN
+) -> QuestionOutcome | None:
+    [outcome] = recall_given(form(question), [ForThePerson(question_id=question.id)], [given], job)
+    return outcome
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "Gender",
+        "Are you at least 18 years of age?",
+        "Current title",
+        "What is your home zip code?",
+        "Do you have a Juris Doctor (JD) degree?",
+        "Are you authorized to work in the country for which you applied?",
+        "Will you require Visa sponsorship?",
+        "What are your salary expectations?",
+    ],
+)
+def test_a_question_about_the_person_is_the_same_everywhere(label: str) -> None:
+    assert question_key(asked(label), AMERICAN)
+    assert question_key(asked(label), AMERICAN) == question_key(
+        asked(f" {label.upper()}*"), AMERICAN
+    )
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "Why do you want to work at Example Orchard?",
+        "Will you require Example Orchard's sponsorship?",
+        "Why us?",
+        "What excites you about this role?",
+        "Have you ever worked for our company?",
+        "Are you related to someone here?",
+        "I agree to the privacy policy",
+        "Do you plan to relocate?",
+        "If yes, please explain",
+        "If you selected other, write it down",
+        "Do you have 5 years of relevant experience?",
+        "What salary do you expect for this position?",
+        "In-person attendance is required 3 days a week. Is that fine?",
+        "What did you like about the application?",
+    ],
+)
+def test_a_question_about_one_job_or_employer_is_not(label: str) -> None:
+    assert question_key(asked(label), AMERICAN) is None
+
+
+def test_the_company_counts_only_where_it_is_the_one_that_asks() -> None:
+    question = asked("Have you studied at Example Orchard?")
+
+    assert question_key(question, AMERICAN) is None
+    assert question_key(question, INDIAN) is not None
+
+
+@pytest.mark.parametrize("label", ["Do you need a visa?", "What salary do you expect?"])
+def test_permission_and_pay_count_only_in_the_same_country(label: str) -> None:
+    question = asked(label)
+
+    assert question_key(question, AMERICAN) != question_key(question, INDIAN)
+    assert question_key(question, SOMEWHERE) is None
+
+
+def test_other_answers_count_in_every_country() -> None:
+    assert question_key(asked("Gender"), SOMEWHERE) == question_key(asked("Gender"), INDIAN)
+
+
+def test_a_different_explanation_makes_it_a_different_question() -> None:
+    question = asked("Degree")
+    explained = question.model_copy(update={"description": "Only the highest"})
+
+    assert question_key(question, AMERICAN) != question_key(explained, AMERICAN)
+
+
+@pytest.mark.parametrize("kind", ["file", "consent", "education_history", "hidden"])
+def test_what_is_no_plain_answer_is_not_kept(kind: AnswerKind) -> None:
+    assert question_key(asked("Certificate", kind), AMERICAN) is None
+
+
+def test_a_written_answer_comes_back() -> None:
+    given = kept(asked("Pronouns"), TextAnswer(text="they/them"))
+    again = asked("Pronouns:", field="question_7")
+
+    assert given.value == GivenText(text="they/them")
+    assert recalled(again, given, INDIAN) == Answered(
+        question_id="question_7", value=TextAnswer(text="they/them"), origin="given_before"
+    )
+
+
+def test_a_choice_comes_back_by_its_words() -> None:
+    first = choosing("Gender", "Woman", "Man", "Prefer not to say")
+    given = kept(first, ChoiceAnswer(choice_ids=("3-Prefer not to say",)))
+    second = choosing("Gender", "Prefer not to say.", "Male")
+
+    assert given.value == GivenChoices(labels=("Prefer not to say",))
+    assert recalled(second, given) == Answered(
+        question_id="question_9",
+        value=ChoiceAnswer(choice_ids=("2-Prefer not to say.",)),
+        origin="given_before",
+    )
+
+
+@pytest.mark.parametrize(
+    "again",
+    [
+        choosing("Languages", "English", "French"),
+        choosing("Languages", "English", "Hindi", "hindi", kind="multiple_choice"),
+        choosing("Languages", "English", "Hindi"),
+    ],
+    ids=["one is missing", "one is there twice", "only one can be taken"],
+)
+def test_choices_come_back_only_when_all_fit(again: Question) -> None:
+    first = choosing("Languages", "English", "Hindi", kind="multiple_choice")
+    given = kept(first, ChoiceAnswer(choice_ids=("2-English", "2-Hindi")))
+
+    assert recalled(first, given) != ForThePerson(question_id="question_9")
+    assert recalled(again, given) == ForThePerson(question_id="question_9")
+
+
+def test_a_written_answer_is_no_choice() -> None:
+    given = kept(asked("Gender"), TextAnswer(text="Woman"))
+
+    assert recalled(choosing("Gender", "Woman", "Man"), given) == ForThePerson(
+        question_id="question_9"
+    )
+
+
+def test_a_choice_with_words_of_its_own_and_a_ticked_box_are_not_kept() -> None:
+    question = choosing("Gender", "Woman", "Other")
+
+    with_words = ChoiceAnswer(choice_ids=("2-Other",), free_text="Another")
+    assert answer_to_keep(question, with_words, AMERICAN) is None
+    assert answer_to_keep(asked("Agreed", "consent"), AgreedAnswer(), AMERICAN) is None
+
+
+def test_only_what_is_open_is_recalled() -> None:
+    question = asked("Pronouns")
+    given = kept(question, TextAnswer(text="they/them"))
+    known = Answered(question_id="question_1", value=TextAnswer(text="she/her"), origin="profile")
+
+    for settled in (known, LeftEmpty(question_id="question_1")):
+        assert recall_given(form(question), [settled], [given], AMERICAN) == (settled,)
+    [opened] = recall_given(
+        form(question), [ForTheModel(question_id="question_1")], [given], AMERICAN
+    )
+    assert isinstance(opened, Answered)

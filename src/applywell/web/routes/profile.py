@@ -5,13 +5,14 @@ from fastapi import APIRouter, Request
 from starlette.responses import Response
 
 from applywell.db.connection import Database
+from applywell.services.applications import list_answers_for_all_jobs
 from applywell.services.career_facts import count_facts
 from applywell.services.profile import read_confirmed_facts, read_work_eligibility_questions
 from applywell.services.resumes import find_resume
 from applywell.web.career_page import CHECK_PATH
 from applywell.web.dependencies import Context, CurrentSession
 from applywell.web.journey import PROFILE_PATH
-from applywell.web.profile_view import ProfilePart, profile_parts
+from applywell.web.profile_view import ProfilePart, given_answers_parts, profile_parts
 from applywell.web.setup_steps import BASICS, JOB_PREFERENCES, RESUME, WORK_ELIGIBILITY
 from applywell.web.templating import templates
 
@@ -27,13 +28,15 @@ router = APIRouter()
 
 
 async def read_parts(account_id: UUID, database: Database) -> tuple[ProfilePart, ...]:
-    return profile_parts(
+    parts = profile_parts(
         await read_confirmed_facts(account_id, database=database),
         await find_resume(account_id, database=database),
         await read_work_eligibility_questions(account_id, database=database),
         await count_facts(account_id, database=database),
         CHECK_PATH,
     )
+    given = await list_answers_for_all_jobs(account_id, database=database)
+    return (*parts, *given_answers_parts(given))
 
 
 @router.get(PROFILE_PATH)

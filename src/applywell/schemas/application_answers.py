@@ -1,4 +1,4 @@
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal
 from uuid import UUID
 
 from pydantic import Field
@@ -6,13 +6,16 @@ from pydantic import Field
 from applywell.schemas.application_forms import FormModel
 from applywell.schemas.jobs import ExternalId
 
-type AnswerOrigin = Literal["profile", "account", "resume", "model"]
+type AnswerOrigin = Literal["profile", "account", "resume", "model", "person", "given_before"]
+PERSON_TEXT_MAX_LENGTH: Final = 5000
 type NotForTheModel = Literal[
     "work_permission", "pay", "identity", "record", "agreement", "relationship", "document", "plans"
 ]
 
 
 class TextAnswer(FormModel):
+    """To a question that takes a file, it is what goes into the text field offered instead."""
+
     kind: Literal["text"] = "text"
     text: str = Field(min_length=1, repr=False)
 
@@ -20,6 +23,14 @@ class TextAnswer(FormModel):
 class ChoiceAnswer(FormModel):
     kind: Literal["choices"] = "choices"
     choice_ids: tuple[ExternalId, ...] = Field(min_length=1, repr=False)
+    free_text: str | None = Field(default=None, min_length=1, repr=False)
+    """What was written beside a choice such as "Other"."""
+
+
+class AgreedAnswer(FormModel):
+    """The box is ticked. One that stays unticked has no answer."""
+
+    kind: Literal["agreed"] = "agreed"
 
 
 class ResumeAnswer(FormModel):
@@ -34,8 +45,10 @@ class HistoryAnswer(FormModel):
 
 
 type AnswerValue = Annotated[
-    TextAnswer | ChoiceAnswer | ResumeAnswer | HistoryAnswer, Field(discriminator="kind")
+    TextAnswer | ChoiceAnswer | AgreedAnswer | ResumeAnswer | HistoryAnswer,
+    Field(discriminator="kind"),
 ]
+type PersonAnswer = Annotated[TextAnswer | ChoiceAnswer | AgreedAnswer, Field(discriminator="kind")]
 
 
 class Answered(FormModel):
@@ -51,6 +64,7 @@ class LeftEmpty(FormModel):
 
     outcome: Literal["left_empty"] = "left_empty"
     question_id: ExternalId
+    by_the_person: bool = False
 
 
 class ForTheModel(FormModel):
@@ -67,6 +81,29 @@ class ForThePerson(FormModel):
 type QuestionOutcome = Annotated[
     Answered | LeftEmpty | ForTheModel | ForThePerson, Field(discriminator="outcome")
 ]
+
+
+class GivenText(FormModel):
+    kind: Literal["text"] = "text"
+    text: str = Field(min_length=1, repr=False)
+
+
+class GivenChoices(FormModel):
+    """By their words, since every form numbers its choices in its own way."""
+
+    kind: Literal["choices"] = "choices"
+    labels: tuple[str, ...] = Field(min_length=1, repr=False)
+
+
+type GivenValue = Annotated[GivenText | GivenChoices, Field(discriminator="kind")]
+
+
+class GivenAnswer(FormModel):
+    """An answer of the person that also counts wherever the same is asked again."""
+
+    question_key: str
+    label: str
+    value: GivenValue
 
 
 class PersonOnlyTopics(FormModel):

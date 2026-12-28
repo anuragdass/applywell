@@ -42,7 +42,7 @@ from applywell.web.resume_wording import (
     failure_sentence,
     refusal_sentence,
 )
-from applywell.web.routes import resume
+from applywell.web.routes import applications, resume
 from applywell.web.routes.correct import CORRECT_PATH
 from applywell.web.setup_steps import JOB_PREFERENCES, RESUME
 from tests.conftest import delete_account, eventually
@@ -745,6 +745,9 @@ async def test_every_other_path_keeps_the_small_body_limit(app: RunningApp) -> N
         *(journey.path_of(step) for journey in Journey for step in (RESUME, JOB_PREFERENCES)),
         CORRECT_PATH,
         *(f"/profile/check/add/{kind}" for kind in ("job", *NAME_BOXES)),
+        applications.APPLICATION_PATH,
+        applications.CHANGE_PATH,
+        applications.LIST_PATH,
     }
     assert other_method.status_code == 413
 

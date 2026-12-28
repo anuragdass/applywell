@@ -1,0 +1,26 @@
+{% extends "app.html" %}
+{% import "macros/ui.html" as ui %}
+{% import "macros/forms.html" as forms %}
+{% import "macros/questions.html" as questions %}
+{% block title %}{% if errors %}Not saved{% else %}Change an answer{% endif %}{% endblock %}
+{% block head %}
+{{ super() }}
+<script src="/static/js/fields.js" defer></script>
+{% endblock %}
+{% block heading %}
+<div class="page-heading">
+  <h1>Change an answer</h1>
+  <p class="page-heading__place"><bdi>{{ [page.title, page.company]|select|join(", ") }}</bdi></p>
+  <p class="page-heading__reason">This changes the application only, not your profile.</p>
+</div>
+{% endblock %}
+{% block content %}
+{% if errors %}{{ forms.error_summary(errors, "Save", "Nothing has been saved.") }}{% endif %}
+{% call forms.form("change-form", action, session_csrf_token, class="panel form", attributes={"novalidate": ""}) %}
+  {{ questions.question(field) }}
+  {% call ui.button_row() %}
+  {{ ui.button("Save", busy_label="Saving") }}
+  {{ ui.button("Cancel", variant="secondary", href=page.path, id="form-cancel") }}
+  {% endcall %}
+{% endcall %}
+{% endblock %}
