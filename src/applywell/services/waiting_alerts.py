@@ -6,10 +6,13 @@ from dataclasses import dataclass
 from typing import Final
 from uuid import UUID
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from applywell.clients.web_push import PushError, PushGoneError, PushLaterError
 from applywell.config import Settings
 from applywell.db.applications import list_wanted
 from applywell.db.connection import Database
+from applywell.db.recruiter_emails import list_recruiter_emails
 from applywell.db.waiting_alerts import (
     AlertClaim,
     claim_alert,
@@ -19,10 +22,12 @@ from applywell.db.waiting_alerts import (
 )
 from applywell.schemas.applications import WantedApplication
 from applywell.schemas.push import PushMessage
+from applywell.schemas.recruiter_emails import WAITING_STATES, ListedEmail
 from applywell.services.application_standing import Standing, standing_of
 from applywell.services.push_alerts import AlertsNotOnError, OtherKeysError, PushAlerts
 
 APPLICATIONS_PATH = "/applications"
+EMAILS_PATH = f"{APPLICATIONS_PATH}/emails"
 
 
 @dataclass(frozen=True)
@@ -65,7 +70,7 @@ async def send_waiting_alert(
         claim = await claim_alert(session, subscription_id, settings.alert_lease_seconds)
         if claim is None:
             return
-        message = waiting_alert(await list_wanted(session, claim.account_id))
+        message = await read_waiting_alert(session, claim.account_id)
     keys = await alerts.keys()
     if message is None or keys is None or _is_tried_too_often(claim, settings):
         await _end(claim, database)
@@ -87,7 +92,15 @@ async def send_waiting_alert(
             await end_sent_alert(session, claim, spacing_seconds=settings.alert_spacing_seconds)
 
 
-def waiting_alert(applications: Sequence[WantedApplication]) -> PushMessage | None:
+async def read_waiting_alert(session: AsyncSession, account_id: UUID) -> PushMessage | None:
+    return waiting_alert(
+        await list_wanted(session, account_id), await list_recruiter_emails(session, account_id)
+    )
+
+
+def waiting_alert(
+    applications: Sequence[WantedApplication], emails: Sequence[ListedEmail] = ()
+) -> PushMessage | None:
     """The most pressing thing. Names no employer: whoever stands beside the screen can read it."""
     for standing, words in _WORDS.items():
         waiting = [one for one in applications if standing_of(one) is standing]
@@ -99,7 +112,25 @@ def waiting_alert(applications: Sequence[WantedApplication]) -> PushMessage | No
             return PushMessage(
                 title=title, body=words.body, topic="applications", path=APPLICATIONS_PATH
             )
-    return None
+    return _alert_of_emails([one for one in emails if one.state in WAITING_STATES])
+
+
+def _alert_of_emails(waiting: Sequence[ListedEmail]) -> PushMessage | None:
+    if not waiting:
+        return None
+    one = len(waiting) == 1
+    return PushMessage(
+        title="An email to a recruiter waits for you"
+        if one
+        else f"{len(waiting)} emails to recruiters wait for you",
+        body="Press to see it." if one else "Press to see them.",
+        topic="applications",
+        path=email_path(waiting[0].posting_id) if one else EMAILS_PATH,
+    )
+
+
+def email_path(posting_id: UUID) -> str:
+    return f"{APPLICATIONS_PATH}/{posting_id}/email"
 
 
 def _is_tried_too_often(claim: AlertClaim, settings: Settings) -> bool:
