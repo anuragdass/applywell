@@ -45,7 +45,11 @@ from applywell.services.profile import (
     read_confirmed_facts,
     read_facts_including_unconfirmed,
 )
-from applywell.services.resume_facts import NoFactsFoundError, ResumeTooLongError
+from applywell.services.resume_facts import (
+    NoFactsFoundError,
+    ResumeQuestions,
+    ResumeTooLongError,
+)
 from applywell.services.resume_reading import (
     READING_PROBLEMS,
     read_claimed_resume,
@@ -106,7 +110,9 @@ async def make_due(database: Database, resume_id: UUID) -> None:
 
 
 def fail_extraction(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
-    async def extract(resume: ResumeText, settings: Settings) -> CheckedResume:
+    async def extract(
+        resume: ResumeText, settings: Settings, questions: ResumeQuestions
+    ) -> CheckedResume:
         raise error
 
     monkeypatch.setattr(resume_reading, "extract_resume_facts", extract)
@@ -209,6 +215,29 @@ async def test_a_resume_that_is_read_leaves_its_facts_in_the_profile_unconfirmed
     assert await read_confirmed_facts(account_id, database=database) == ()
 
 
+async def test_a_page_read_better_by_place_gives_the_facts_and_the_text_behind_them(
+    database: Database, account_id: UUID, ai: Settings, use_model: UseModel
+) -> None:
+    work = lines_down(40, 740, "Gardener", "Orchard Works", "2019 - 2022", "Grew pears")
+    study = lines_down(330, 740, "Diploma", "Hillside College", "2016 - 2018", "With honours")
+    content = pdf(Page([line for row in zip(work, study, strict=True) for line in row]))
+    chosen = reply({"pages": [{"page": 1, "better": "first"}]}, "PageChoices")
+    job = entry(1, 4, 2, employer="Orchard Works", title="Gardener", dates="2019 - 2022")
+    model = use_model(chosen, reply({"experience": [job]}))
+    kept = await keep_resume(account_id, "cv.pdf", content, database=database)
+
+    await read(database, kept.id, ai)
+
+    stored = await stored_reading(database, kept.id)
+    in_columns = "\n".join(line.text for line in (*work, *study))
+    assert stored.extracted_text == in_columns
+    assert stored.facts is not None
+    [found] = stored.facts.experience
+    [position] = found.positions
+    assert (found.employer, position.title) == ("Orchard Works", "Gardener")
+    assert len(model.prompts) == 2
+
+
 async def test_a_fact_that_does_not_fit_is_counted_in_the_reading_and_the_rest_are_kept(
     database: Database, account_id: UUID, ai: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -217,7 +246,9 @@ async def test_a_fact_that_does_not_fit_is_counted_in_the_reading_and_the_rest_a
         update={"dropped": (unread,)}
     )
 
-    async def extract(text: ResumeText, settings: Settings) -> CheckedResume:
+    async def extract(
+        text: ResumeText, settings: Settings, questions: ResumeQuestions
+    ) -> CheckedResume:
         return resume
 
     monkeypatch.setattr(resume_reading, "extract_resume_facts", extract)
@@ -762,7 +793,9 @@ async def test_no_connection_is_held_while_the_file_is_parsed_or_the_model_is_as
         await asyncio.sleep(0)
         return ResumeText(format="pdf", text="Pruning", page_count=1)
 
-    async def extract(resume: ResumeText, settings: Settings) -> CheckedResume:
+    async def extract(
+        resume: ResumeText, settings: Settings, questions: ResumeQuestions
+    ) -> CheckedResume:
         record("model")
         raise AiNotConfiguredError("none")
 

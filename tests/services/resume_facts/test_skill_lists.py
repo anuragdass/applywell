@@ -12,7 +12,7 @@ from applywell.config import Settings
 from applywell.schemas.resume_answer import ResumeAnswer
 from applywell.schemas.resume_facts import CheckedResume, Doubt, DropReason, FactPart
 from applywell.schemas.resumes import ResumeText
-from applywell.services.resume_facts import extract_resume_facts, extraction
+from applywell.services.resume_facts import asking, extract_resume_facts
 from applywell.services.resume_facts.checking import ResumeCheck
 from applywell.services.resume_facts.private import without_personal_details
 from applywell.services.resume_text import read_resume
@@ -811,7 +811,7 @@ def waited(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     async def wait(seconds: float) -> None:
         waits.append(seconds)
 
-    monkeypatch.setattr(extraction, "sleep", wait)
+    monkeypatch.setattr(asking, "sleep", wait)
     return waits
 
 
@@ -853,11 +853,11 @@ async def test_a_long_or_repeated_limit_between_the_calls_is_raised(
 async def test_a_wait_that_the_deadline_has_no_room_for_is_not_taken(
     settings: Settings, monkeypatch: pytest.MonkeyPatch, waited: list[float]
 ) -> None:
-    monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "30")
+    monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "20")
     monkeypatch.setenv("SLOW_TASK_DEADLINE_SECONDS", "80")
     with model_server() as server:
         configured = items_server(server, monkeypatch)
-        limited_once(server, "40")
+        limited_once(server, "50")
 
         with pytest.raises(QuotaUsedUpError):
             await extract_resume_facts(resume(LISTING), configured)

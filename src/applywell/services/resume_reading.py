@@ -22,9 +22,12 @@ from applywell.schemas.stored_resumes import (
 )
 from applywell.services.resume_facts import (
     NoFactsFoundError,
+    ResumeQuestions,
     ResumeTooLongError,
     extract_resume_facts,
+    require_readable_length,
     text_behind_evidence,
+    with_settled_pages,
 )
 from applywell.services.resume_proposals import not_yet_confirmed, resume_proposals
 from applywell.services.resume_text.errors import ResumeTextError
@@ -106,7 +109,10 @@ async def record_breakage(claim: ResumeClaim, *, database: Database, settings: S
 
 async def _reading_of(content: bytes, settings: Settings) -> ResumeReading:
     resume = await read_resume(content)
-    facts = await extract_resume_facts(resume, settings)
+    require_readable_length(resume, settings)
+    questions = ResumeQuestions(settings)
+    resume = await with_settled_pages(resume, settings, questions)
+    facts = await extract_resume_facts(resume, settings, questions)
     try:
         return ResumeReading(text=text_behind_evidence(resume), facts=facts)
     except ValidationError:
