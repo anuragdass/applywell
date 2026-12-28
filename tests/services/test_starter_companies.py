@@ -6,12 +6,12 @@ import pytest
 from pydantic import ValidationError
 
 from applywell.db.connection import Database
-from applywell.db.job_postings import add_job_board
 from applywell.schemas.job_boards import JobBoardAddress
 from applywell.schemas.jobs import Platform
 from applywell.schemas.starter_companies import Market, StarterCompany, company_name_key
 from applywell.services.job_board_links import job_board_address
 from applywell.services.starter_companies import parse_starter_companies, starter_companies
+from tests.job_boards import add_job_board
 
 BOARD_PAGES: dict[tuple[Platform, str | None], str] = {
     ("greenhouse", None): "https://job-boards.greenhouse.io/",

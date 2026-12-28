@@ -277,6 +277,22 @@ class JobBoardRecord(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     unfinished_claims: Mapped[int] = mapped_column(server_default=text("0"))
+    watched: Mapped[bool] = mapped_column(server_default=true())
+
+
+class AddedCompanyRecord(Base):
+    """A company that a person asked for. Its board is read once for everybody."""
+
+    __tablename__ = "added_companies"
+    __table_args__ = (Index(None, "board_id"),)
+
+    account_id: Mapped[UUID] = mapped_column(
+        ForeignKey(AccountRecord.id, ondelete="CASCADE"), primary_key=True
+    )
+    board_id: Mapped[UUID] = mapped_column(
+        ForeignKey(JobBoardRecord.id, ondelete="CASCADE"), primary_key=True
+    )
+    added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 # A moment later than the last sight of the job is not believed. No clock: the order is stored.

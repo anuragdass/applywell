@@ -5,13 +5,12 @@ from applywell.config import Settings
 from applywell.db.connection import Database
 from applywell.db.job_postings import (
     JobBoardNotFoundError,
-    record_read_failure,
     schedule_board_refresh,
     start_board_read,
 )
 from applywell.schemas.job_boards import BoardClaim
 from applywell.schemas.jobs import FeedFailure
-from applywell.services.job_boards import refresh_job_board
+from applywell.services.job_boards import keep_failure, refresh_job_board
 
 # A restart or deploy can interrupt one read; a second in a row points at the board itself.
 _READS_BEFORE_GIVING_UP = 2
@@ -50,7 +49,7 @@ async def abandon_refresh(
         interval = settings.board_refresh_interval_seconds
         if await schedule_board_refresh(session, claim, interval):
             read = await start_board_read(session, claim.board_id)
-            await record_read_failure(session, read, failure)
+            await keep_failure(session, read, failure)
 
 
 async def _schedule(claim: BoardClaim, delay_seconds: float, database: Database) -> None:
