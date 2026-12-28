@@ -139,7 +139,13 @@ async def test_alerts_are_turned_on_tested_shown_opened_and_turned_off(
 
     await eventually(shown)
     assert await worker.evaluate("self.shown") == [
-        {"title": TEST_ALERT.title, "body": TEST_ALERT.body, "data": {"path": "/settings"}}
+        {
+            "title": TEST_ALERT.title,
+            "body": TEST_ALERT.body,
+            "tag": "test",
+            "renotify": True,
+            "data": {"path": "/settings"},
+        }
     ]
     await page.goto(f"{app.url}/")
     await worker.evaluate(
@@ -165,11 +171,12 @@ async def test_alerts_are_turned_on_tested_shown_opened_and_turned_off(
     "data",
     [
         "not json",
-        json.dumps({"title": "t", "body": "b", "path": "//evil.example/"}),
-        json.dumps({"title": "t", "body": "b", "path": "https://evil.example/"}),
-        json.dumps({"title": 1, "body": "b", "path": "/"}),
-        json.dumps({"title": "t" * 81, "body": "b", "path": "/"}),
-        json.dumps({"title": "t", "body": "b" * 201, "path": "/"}),
+        json.dumps({"title": "t", "body": "b", "path": "/"}),
+        json.dumps({"title": "t", "body": "b", "topic": "test", "path": "//evil.example/"}),
+        json.dumps({"title": "t", "body": "b", "topic": "test", "path": "https://evil.example/"}),
+        json.dumps({"title": 1, "body": "b", "topic": "test", "path": "/"}),
+        json.dumps({"title": "t" * 81, "body": "b", "topic": "test", "path": "/"}),
+        json.dumps({"title": "t", "body": "b" * 201, "topic": "test", "path": "/"}),
     ],
 )
 async def test_a_push_that_cannot_be_read_shows_only_fixed_words(
@@ -185,7 +192,13 @@ async def test_a_push_that_cannot_be_read_shows_only_fixed_words(
 
     await eventually(shown)
     assert await worker.evaluate("self.shown") == [
-        {"title": "Applywell", "body": "Open Applywell.", "data": {"path": "/"}}
+        {
+            "title": "Applywell",
+            "body": "Open Applywell.",
+            "tag": "unknown",
+            "renotify": True,
+            "data": {"path": "/"},
+        }
     ]
 
 

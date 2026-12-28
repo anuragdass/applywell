@@ -5,7 +5,13 @@ from uuid import UUID
 
 import httpx2
 
-from applywell.clients.web_push import PushGoneError, PushLaterError, PushSender, send_push
+from applywell.clients.web_push import (
+    PushGoneError,
+    PushLaterError,
+    PushSender,
+    PushSignatures,
+    send_push,
+)
 from applywell.config import Settings
 from applywell.db.connection import DATABASE_UNAVAILABLE, Database
 from applywell.db.push_subscriptions import (
@@ -32,13 +38,14 @@ from applywell.services.accounts import SessionEndedError
 SUBSCRIPTIONS_PER_ACCOUNT = 10
 # A test alert is only of use to somebody who is waiting for it.
 TEST_TTL_SECONDS = 60
-# Google's service has answered "gone" for under a second about a subscription just made.
+# Google's service has answered "gone" about a subscription made under a second before.
 NEW_SUBSCRIPTION_SECONDS = 10
 # Push services want a contact address; local mode has no person to name to them.
 LOCAL_CONTACT_EMAIL = "applywell@example.com"
 TEST_ALERT = PushMessage(
     title="This is a test alert",
     body="Alerts work in this browser. Press to open Applywell.",
+    topic="test",
     path="/settings",
 )
 
@@ -68,6 +75,7 @@ class PushAlerts:
         self._database = database
         self._transport = transport
         self._settings = settings
+        self._signatures = PushSignatures()
 
     async def aclose(self) -> None:
         await self._transport.aclose()
@@ -139,24 +147,41 @@ class PushAlerts:
             await delete_subscription_of_others(session, browser, account_id)
 
     async def send_test(self, account_id: UUID, keys: VapidKeys, browser: UUID | None) -> None:
+        if browser is None:
+            raise AlertsNotOnError
+        try:
+            await self.send(
+                account_id, keys, browser, TEST_ALERT, lifetime_seconds=TEST_TTL_SECONDS
+            )
+        except OtherKeysError:
+            await self.forget_browser(browser)
+            raise
+
+    async def send(
+        self,
+        account_id: UUID,
+        keys: VapidKeys,
+        browser: UUID,
+        message: PushMessage,
+        *,
+        lifetime_seconds: int,
+    ) -> None:
+        """A subscription that the push service no longer knows is deleted."""
         async with self._database.unit_of_work() as session:
-            found = await find_subscription(session, account_id, browser) if browser else None
-        if browser is None or found is None:
+            found = await find_subscription(session, account_id, browser)
+        if found is None:
             raise AlertsNotOnError
         if found.server_key != keys.server_key:
-            await self.forget_browser(browser)
             raise OtherKeysError
+        sender = PushSender(
+            keys=keys,
+            contact_email=self._settings.vapid_contact_email or LOCAL_CONTACT_EMAIL,
+            timeout_seconds=self._settings.push_timeout_seconds,
+            signatures=self._signatures,
+        )
         try:
             await send_push(
-                self._transport,
-                found.subscription,
-                TEST_ALERT,
-                PushSender(
-                    keys=keys,
-                    contact_email=self._settings.vapid_contact_email or LOCAL_CONTACT_EMAIL,
-                    timeout_seconds=self._settings.push_timeout_seconds,
-                ),
-                ttl_seconds=TEST_TTL_SECONDS,
+                self._transport, found.subscription, message, sender, ttl_seconds=lifetime_seconds
             )
         except PushGoneError:
             async with self._database.unit_of_work() as session:
