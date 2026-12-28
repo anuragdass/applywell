@@ -597,6 +597,27 @@ class PushSubscriptionRecord(Base):
     auth: Mapped[str] = mapped_column(Text)
     server_key: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    alerted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """When this browser was last told that questions wait."""
+
+
+class WaitingAlertRecord(Base):
+    """What is still to be said to one browser. It is worded only when it is sent."""
+
+    __tablename__ = "waiting_alerts"
+    __table_args__ = (
+        CheckConstraint("unfinished_claims >= 0", name="claims_counted"),
+        CheckConstraint("leased_until IS NULL OR unfinished_claims > 0", name="lease_of_a_claim"),
+    )
+
+    # A browser that turns alerts on again keeps its row and gets another id.
+    subscription_id: Mapped[UUID] = mapped_column(
+        ForeignKey(PushSubscriptionRecord.id, ondelete="CASCADE", onupdate="CASCADE"),
+        primary_key=True,
+    )
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    leased_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    unfinished_claims: Mapped[int] = mapped_column(server_default=text("0"))
 
 
 class PushKeyRecord(Base):

@@ -43,6 +43,7 @@ finally:
 """
 WORKER_ENVIRONMENT = {
     "APPLICATION_FORM_TIMEOUT_SECONDS": "1",
+    "PUSH_TIMEOUT_SECONDS": "1",
     "TASK_DEADLINE_SECONDS": "4",
     "TASK_SOFT_TIME_LIMIT_SECONDS": "5",
     "TASK_TIME_LIMIT_SECONDS": "20",
@@ -273,7 +274,11 @@ async def test_timed_out_tasks_leave_the_children_able_to_run_the_next_one(
 ) -> None:
     log = tmp_path / "worker.log"
     async with running_worker(
-        celery_app, log, TASK_DEADLINE_SECONDS="0.3", APPLICATION_FORM_TIMEOUT_SECONDS="0.2"
+        celery_app,
+        log,
+        TASK_DEADLINE_SECONDS="0.3",
+        APPLICATION_FORM_TIMEOUT_SECONDS="0.2",
+        PUSH_TIMEOUT_SECONDS="0.2",
     ):
         for _ in range(20):
             celery_app.send_task("probe.many_queries")

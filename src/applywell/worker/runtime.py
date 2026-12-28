@@ -6,6 +6,7 @@ import httpx2
 
 from applywell.config import Settings
 from applywell.db.connection import Database
+from applywell.services.push_alerts import PushAlerts
 
 WORKER_APPLICATION_NAME = "applywell-worker"
 
@@ -19,6 +20,7 @@ class WorkerRuntime:
             settings.worker_db_pool_size,
             settings.worker_db_max_overflow,
         )
+        self.alerts = PushAlerts(self.database, httpx2.AsyncHTTPTransport(), settings)
         self._loop = asyncio.new_event_loop()
         self.http = self.run(open_http_client(), settings.task_deadline_seconds)
 
@@ -36,6 +38,7 @@ class WorkerRuntime:
 
     def close(self) -> None:
         self.run(self.http.aclose(), self.settings.task_deadline_seconds)
+        self.run(self.alerts.aclose(), self.settings.task_deadline_seconds)
         self.run(self.database.dispose(), self.settings.task_deadline_seconds)
         self._loop.close()
 

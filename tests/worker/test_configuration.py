@@ -9,6 +9,7 @@ from kombu.exceptions import OperationalError
 from pydantic import SecretStr
 
 from applywell.config import Settings
+from applywell.worker.alert_tasks import SEND_ALERT_TASK, SWEEP_ALERTS_TASK
 from applywell.worker.application_tasks import (
     PREPARE_APPLICATION_TASK,
     SWEEP_APPLICATIONS_TASK,
@@ -100,6 +101,7 @@ def test_beat_schedules_each_task_at_its_interval_and_lets_it_expire(settings: S
         SWEEP_COMPARISONS_TASK: (timedelta(seconds=6), {"expires": 6}),
         SWEEP_FORMS_TASK: (timedelta(seconds=4), {"expires": 4}),
         SWEEP_APPLICATIONS_TASK: (timedelta(seconds=3), {"expires": 3}),
+        SWEEP_ALERTS_TASK: (timedelta(seconds=15), {"expires": 15}),
     }
 
 
@@ -129,6 +131,8 @@ def test_slow_work_has_its_own_queues_and_limits(
         SWEEP_FORMS_TASK,
         READ_FORM_TASK,
         SWEEP_APPLICATIONS_TASK,
+        SWEEP_ALERTS_TASK,
+        SEND_ALERT_TASK,
         PRUNE_EVENTS_TASK,
     ):
         assert app.amqp.router.route({}, task)["queue"].name == "celery"

@@ -14,6 +14,7 @@ from langgraph.runtime import Runtime
 from applywell.config import Settings
 from applywell.db.applications import finish_preparation, load_basis
 from applywell.db.connection import Database
+from applywell.db.waiting_alerts import plan_alerts
 from applywell.schemas.application_answers import QuestionOutcome
 from applywell.schemas.applications import ApplicationBasis, ApplicationClaim
 from applywell.services.application_answers import (
@@ -109,15 +110,23 @@ async def _settle_by_model(state: _Settled, runtime: Runtime[PreparationContext]
 
 
 async def _keep(state: _Settled, runtime: Runtime[PreparationContext]) -> None:
-    basis, outcomes = state["basis"], state["outcomes"]
+    basis, outcomes, claim = state["basis"], state["outcomes"], state["claim"]
+    settings = runtime.context.settings
     async with runtime.context.database.unit_of_work() as session:
-        await finish_preparation(
+        asks_something_new = await finish_preparation(
             session,
-            state["claim"],
+            claim,
             basis.basis_key,
             with_facts_keys(outcomes, basis.facts),
             state_of(basis.form, outcomes),
         )
+        if asks_something_new:
+            await plan_alerts(
+                session,
+                claim.account_id,
+                after_seconds=settings.alert_gather_seconds,
+                spacing_seconds=settings.alert_spacing_seconds,
+            )
 
 
 PREPARATION: Final = (

@@ -109,6 +109,14 @@ class Settings(BaseSettings):
     push_timeout_seconds: float = Field(default=10, ge=0.1, le=60)
     push_test_max_attempts: int = Field(default=5, ge=1, le=100)
     push_test_window_seconds: int = Field(default=300, ge=1, le=86_400)
+    alert_gather_seconds: int = Field(default=120, ge=0, le=86_400)
+    alert_spacing_seconds: int = Field(default=3600, ge=0, le=604_800)
+    alert_lifetime_seconds: int = Field(default=86_400, ge=60, le=2_419_200)
+    alert_sweep_interval_seconds: float = Field(default=15, ge=1, le=3600)
+    alert_sweep_limit: int = Field(default=50, ge=1, le=1000)
+    alert_lease_seconds: int = Field(default=60, ge=2, le=86_400)
+    alert_max_attempts: int = Field(default=5, ge=1, le=20)
+    alert_retry_seconds: int = Field(default=60, ge=1, le=86_400)
 
     db_pool_size: int = Field(default=5, ge=1, le=100)
     db_max_overflow: int = Field(default=5, ge=0, le=100)
@@ -445,6 +453,14 @@ class Settings(BaseSettings):
             raise ValueError("APPLICATION_FORM_TIMEOUT_SECONDS must be below TASK_DEADLINE_SECONDS")
         if self.application_form_lease_seconds <= self.task_time_limit_seconds:
             raise ValueError("APPLICATION_FORM_LEASE_SECONDS must exceed TASK_TIME_LIMIT_SECONDS")
+        return self
+
+    @model_validator(mode="after")
+    def require_time_for_an_alert(self) -> Self:
+        if self.push_timeout_seconds >= self.task_deadline_seconds:
+            raise ValueError("PUSH_TIMEOUT_SECONDS must be below TASK_DEADLINE_SECONDS")
+        if self.alert_lease_seconds <= self.task_time_limit_seconds:
+            raise ValueError("ALERT_LEASE_SECONDS must exceed TASK_TIME_LIMIT_SECONDS")
         return self
 
     @model_validator(mode="after")

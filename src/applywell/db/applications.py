@@ -36,6 +36,7 @@ from applywell.db.models import (
     ResumeRecord,
 )
 from applywell.db.profile_facts import list_confirmed_facts
+from applywell.schemas.application_answers import ForThePerson
 from applywell.schemas.applications import (
     ApplicationBasis,
     ApplicationClaim,
@@ -158,14 +159,17 @@ async def finish_preparation(
     basis_key: str,
     settled: Sequence[SettledQuestion],
     state: ApplicationState,
-) -> None:
+) -> bool:
+    """Whether the person is now asked something that they were not asked before."""
     kept = await _end_claim(
         session, claim, state=state, next_step_at=None, unfinished_claims=0, basis_key=basis_key
     )
     if not kept:
-        return
+        return False
+    before = _open_questions(await _read_answers(session, claim.application_id))
     await _keep_answers(session, claim.application_id, settled)
     await publish_event(session, claim.account_id, ApplicationsChanged())
+    return state == "needs_you" and not _open_questions(settled) <= before
 
 
 async def put_back_failed_preparation(
@@ -277,6 +281,10 @@ async def change_answers(
     )
     await _write_answers(session, application_id, changed)
     await publish_event(session, account_id, ApplicationsChanged())
+
+
+def _open_questions(settled: Sequence[SettledQuestion]) -> set[str]:
+    return {one.outcome.question_id for one in settled if isinstance(one.outcome, ForThePerson)}
 
 
 async def _read_answers(session: AsyncSession, application_id: UUID) -> tuple[SettledQuestion, ...]:
