@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
+from applywell.db import job_postings
 from applywell.db.connection import Database
 from applywell.db.job_postings import (
     JobBoardExistsError,
@@ -218,13 +219,33 @@ async def test_a_very_large_board_is_saved_in_bounded_memory(database: Database)
         assert await session.scalar(select(func.count(JobPostingRecord.id))) == 20_000
 
 
-async def statements_offering_postings(
-    database: Database, read: BoardRead, listed: ReadListing
+async def test_missing_postings_are_closed_a_few_at_a_time(
+    database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(job_postings, "_BATCH_SIZE", 2)
+    board = await add(database, ORCHARD)
+    await save(database, await start(database, board), listing(*"abcde"))
+
+    closing = await statements_writing_postings(
+        database, await start(database, board), listing(), "UPDATE job_postings SET closed_at"
+    )
+
+    assert len(closing) == 3
+    async with database.unit_of_work() as session:
+        still_open = select(JobPostingRecord.id).where(JobPostingRecord.closed_at.is_(None))
+        assert (await session.scalars(still_open)).all() == []
+
+
+async def statements_writing_postings(
+    database: Database,
+    read: BoardRead,
+    listed: ReadListing,
+    beginning: str = "INSERT INTO job_postings",
 ) -> list[str]:
     offered: list[str] = []
 
     def keep(_connection: object, _cursor: object, statement: str, *_: object) -> None:
-        if statement.startswith("INSERT INTO job_postings"):
+        if statement.startswith(beginning):
             offered.append(statement)
 
     event.listen(database.engine.sync_engine, "before_cursor_execute", keep)
@@ -241,7 +262,7 @@ async def test_an_unchanged_posting_is_not_offered_to_the_database_again(
     board = await add(database, ORCHARD)
     await save(database, await start(database, board), listing("1", "2"))
 
-    offered = await statements_offering_postings(
+    offered = await statements_writing_postings(
         database, await start(database, board), listing("1", "2")
     )
 
