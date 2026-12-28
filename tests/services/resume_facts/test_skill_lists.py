@@ -854,6 +854,7 @@ async def test_a_wait_that_the_deadline_has_no_room_for_is_not_taken(
     settings: Settings, monkeypatch: pytest.MonkeyPatch, waited: list[float]
 ) -> None:
     monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "20")
+    monkeypatch.setenv("WORKDAY_DETAILS_SECONDS", "0")
     monkeypatch.setenv("SLOW_TASK_DEADLINE_SECONDS", "80")
     with model_server() as server:
         configured = items_server(server, monkeypatch)
