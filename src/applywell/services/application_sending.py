@@ -77,8 +77,8 @@ async def take_to_the_employer(claim: SubmissionClaim, tools: SendingTools, fini
         if await _form_has_changed(claim, basis, tools):
             return
         async with tools.browsers.session() as context:
-            ends_at = asyncio.get_running_loop().time() + tools.settings.browser_session_seconds
-            filled = await _filled(await context.new_page(), claim, basis, tools, ends_at)
+            must_end_at = asyncio.get_running_loop().time() + tools.settings.live_view_open_seconds
+            filled = await _filled(await context.new_page(), claim, basis, tools, must_end_at)
             await _record(claim, await finish(filled), tools)
     except JobNotFoundError, FormNotThereError:
         await _record(claim, Stop(reason="form_gone"), tools)
@@ -137,7 +137,7 @@ async def _filled(
     claim: SubmissionClaim,
     basis: SubmissionBasis,
     tools: SendingTools,
-    ends_at: float,
+    must_end_at: float,
 ) -> FilledPage:
     settings = tools.settings
     form = GreenhousePage(
@@ -159,7 +159,7 @@ async def _filled(
         form,
         problems_that_matter(basis.form, problems),
         begin,
-        must_end_at=ends_at - 2 * settings.application_page_load_seconds,
+        must_end_at,
     )
 
 

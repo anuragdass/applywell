@@ -174,7 +174,8 @@ class Settings(BaseSettings):
     submission_retry_seconds: int = Field(default=300, ge=1, le=86_400)
     application_page_step_seconds: float = Field(default=15, ge=0.1, le=300)
     application_page_load_seconds: float = Field(default=60, ge=0.1, le=600)
-    live_view_absence_seconds: float = Field(default=30, ge=0.1, le=300)
+    live_view_arrival_seconds: float = Field(default=30, ge=0.1, le=300)
+    live_view_absence_seconds: float = Field(default=180, ge=0.1, le=600)
     live_view_quiet_seconds: float = Field(default=5, ge=0.1, le=60)
     live_view_frames_per_second: float = Field(default=8, ge=0.1, le=30)
     live_view_picture_quality: int = Field(default=60, ge=1, le=100)
@@ -595,6 +596,11 @@ class Settings(BaseSettings):
         if fallback and not primary:
             raise ValueError("LLM_MODEL must be set when LLM_FALLBACK_MODEL is")
         return tuple(choice for choice in (primary, fallback) if choice)
+
+    @property
+    def live_view_open_seconds(self) -> float:
+        """Leaves time for an answer of the employer to what is sent in the last moment."""
+        return self.browser_session_seconds - 2 * self.application_page_load_seconds
 
     @property
     def open_sign_up(self) -> bool:

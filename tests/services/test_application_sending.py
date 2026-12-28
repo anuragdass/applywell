@@ -72,14 +72,14 @@ type Told = Callable[[], Awaitable[bool]]
 class PracticeBrowser(BrowserSessions):
     def __init__(self, settings: Settings, browser: Browser, practice: PracticeForm) -> None:
         super().__init__(settings)
-        self._browser = browser
+        self.browser = browser
         self._practice = practice
         self.sessions = 0
 
     @asynccontextmanager
     async def session(self) -> AsyncGenerator[BrowserContext]:
         self.sessions += 1
-        context = await self._browser.new_context()
+        context = await self.browser.new_context()
         await self._practice.serve(context)
         try:
             yield context
@@ -113,7 +113,7 @@ async def tools(
     )
     async with (
         httpx2.AsyncClient(transport=httpx2.MockTransport(employer.answer)) as http,
-        create_redis(quick, "applywell-tests") as redis,
+        create_redis(quick, f"tests-{uuid4()}") as redis,
     ):
         yield SendingTools(
             database=database,
@@ -126,6 +126,12 @@ async def tools(
 
 @pytest.fixture
 async def approved(database: Database, tools: SendingTools, account_id: UUID) -> WantedJob:
+    wanted = await prepared(database, tools, account_id)
+    assert await approve_as_shown(database, wanted)
+    return wanted
+
+
+async def prepared(database: Database, tools: SendingTools, account_id: UUID) -> WantedJob:
     board_id = await add_board(database, "acme", "Acme")
     posting_id = await add_job(database, board_id, "Gardener", Job(external_id="42"))
     form = await GreenhouseClient(tools.http, tools.settings).read_application_form("acme", "42")
@@ -139,7 +145,6 @@ async def approved(database: Database, tools: SendingTools, account_id: UUID) ->
     await state(FullName(name="Asha Testwell"), database, wanted)
     await decide(database, account_id, posting_id, "apply")
     await prepare(database, tools.settings, wanted, with_model=False)
-    assert await approve_as_shown(database, wanted)
     return wanted
 
 

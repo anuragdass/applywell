@@ -37,14 +37,14 @@ class Audience:
 
     async def has_come(self) -> bool:
         while not await self._sees(NothingNew()):
-            if self._is_absent():
+            if self._unseen_for() > self._settings.live_view_arrival_seconds:
                 return False
             await asyncio.sleep(_NEXT_LOOK_SECONDS)
         return True
 
     async def follow(self, frames: Newest[PageFrame]) -> None:
         self._last_seen = self._clock.time()
-        while not self._is_absent():
+        while self._unseen_for() <= self._settings.live_view_absence_seconds:
             await self._sees(await self._next(frames))
             await asyncio.sleep(1 / self._settings.live_view_frames_per_second)
 
@@ -61,9 +61,8 @@ class Audience:
             self._last_seen = self._clock.time()
         return seen
 
-    def _is_absent(self) -> bool:
-        absent_for = self._clock.time() - self._last_seen
-        return absent_for > self._settings.live_view_absence_seconds
+    def _unseen_for(self) -> float:
+        return self._clock.time() - self._last_seen
 
 
 async def attend_application(claim: SubmissionClaim, tools: SendingTools) -> None:

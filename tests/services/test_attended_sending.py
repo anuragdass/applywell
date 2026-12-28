@@ -56,6 +56,7 @@ SEND = (KeyPress(key="Tab"), KeyPress(key="Enter"))
 def patient(tools: SendingTools) -> SendingTools:
     quick = tools.settings.model_copy(
         update={
+            "live_view_arrival_seconds": 1.0,
             "live_view_absence_seconds": 2.0,
             "live_view_quiet_seconds": 0.2,
             "live_view_frames_per_second": 20.0,
@@ -258,7 +259,10 @@ async def test_what_was_on_its_way_when_the_view_broke_is_recorded(
     database: Database, patient: SendingTools, attended: WantedJob, employer: Employer
 ) -> None:
     async def break_view() -> None:
-        await patient.redis.client_kill_filter(_type="pubsub", skipme=False)
+        own = await patient.redis.client_getname()
+        for connection in await patient.redis.client_list(_type="pubsub"):
+            if connection["name"] == own:
+                await patient.redis.client_kill_filter(_id=connection["id"])
         await asyncio.sleep(0.5)
 
     employer.practice.before_answering = break_view
