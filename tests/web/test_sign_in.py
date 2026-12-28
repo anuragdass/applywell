@@ -544,6 +544,7 @@ async def test_production_marks_every_cookie_it_sets_or_clears_secure(
     assert names == [
         "applywell_login",
         "applywell_session",
+        "applywell_device",
         "applywell_login",
         "applywell_session",
         "applywell_session",

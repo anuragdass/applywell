@@ -34,7 +34,7 @@ from applywell.web.check_email import (
 from applywell.web.context import AppContext
 from applywell.web.cookies import SESSION_COOKIE, clear_cookie
 from applywell.web.dependencies import Context
-from applywell.web.entering import PASSWORD_NOT_CHECKED, Entry, enter
+from applywell.web.entering import PASSWORD_NOT_CHECKED, Entry, count_attempt, enter
 from applywell.web.middleware.access import NEW_CONFIRMATION_PATH
 from applywell.web.new_password import new_password_errors
 from applywell.web.templating import templates
@@ -199,7 +199,7 @@ async def confirm(
         account = await context.links.account_of(token, "confirm_address")
         if not form.password.get_secret_value():
             return refused(FormState(account.email, password_errors=("Enter your password.",)), 422)
-        attempt = await context.attempt_limits.count_sign_in(account.email, client_host(request))
+        attempt = await count_attempt(request, context, account.email)
         check = partial(context.links.confirm, token, form.password)
         return await enter(request, Entry(account.email, attempt, check, WRONG_WORDS), refused)
     except LinkNotUsableError:

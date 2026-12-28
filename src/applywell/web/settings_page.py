@@ -18,7 +18,7 @@ from applywell.web.autopilot_words import summary_of
 from applywell.web.context import AppContext
 from applywell.web.cookies import (
     ALERTS_COOKIE,
-    ALERTS_COOKIE_SECONDS,
+    LONGEST_COOKIE_SECONDS,
     alerts_browser,
     set_cookie,
 )
@@ -148,4 +148,4 @@ async def settings_page(
 
 
 def remember_browser(response: Response, context: AppContext, browser: UUID) -> None:
-    set_cookie(response, context.settings, ALERTS_COOKIE, str(browser), ALERTS_COOKIE_SECONDS)
+    set_cookie(response, context.settings, ALERTS_COOKIE, str(browser), LONGEST_COOKIE_SECONDS)

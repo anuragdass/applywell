@@ -15,11 +15,13 @@ from applywell.services.passwords import (
     UnreadablePasswordHashError,
 )
 from applywell.services.rate_limit import Attempt, AttemptLimitsUnavailableError
-from applywell.web.access_forms import FormState, Notice
+from applywell.web.access_forms import FormState, Notice, client_host
 from applywell.web.check_email import NOT_CONFIRMED, check_email_page
 from applywell.web.context import AppContext, get_context
 from applywell.web.cookies import (
+    DEVICE_COOKIE,
     LOGIN_COOKIE,
+    LONGEST_COOKIE_SECONDS,
     SESSION_COOKIE,
     alerts_browser,
     clear_cookie,
@@ -77,6 +79,13 @@ async def enter(
     return await signed_in_response(request, signed_in)
 
 
+async def count_attempt(request: Request, context: AppContext, email: str) -> Attempt:
+    mark = request.cookies.get(DEVICE_COOKIE, "")
+    return await context.attempt_limits.count_sign_in(
+        email, client_host(request), known_device=context.known_devices.name(email, mark)
+    )
+
+
 async def forgive(context: AppContext, attempt: Attempt) -> None:
     try:
         await context.attempt_limits.forgive(attempt)
@@ -97,6 +106,13 @@ async def signed_in_response(request: Request, signed_in: SignedIn) -> Response:
         SESSION_COOKIE,
         signed_in.token.get_secret_value(),
         context.settings.session_lifetime_seconds + EXPIRED_NOTICE_SECONDS,
+    )
+    set_cookie(
+        response,
+        context.settings,
+        DEVICE_COOKIE,
+        context.known_devices.mark(signed_in.account.email),
+        LONGEST_COOKIE_SECONDS,
     )
     clear_cookie(response, context.settings, LOGIN_COOKIE)
     return response

@@ -14,6 +14,7 @@ from applywell.schemas.accounts import LiveSession
 from applywell.services.account_links import AccountLinks
 from applywell.services.accounts import AccountService
 from applywell.services.csrf import CsrfSigner
+from applywell.services.known_devices import KnownDevices
 from applywell.services.push_alerts import PushAlerts
 from applywell.services.rate_limit import AttemptLimits
 from applywell.web.live.broker import Broker
@@ -32,6 +33,7 @@ class AppContext:
     accounts: AccountService
     links: AccountLinks
     csrf: CsrfSigner
+    known_devices: KnownDevices
     redis: Redis
     viewers: Redis
     """Has a connection for each person who looks at a page in the browser."""
@@ -64,6 +66,7 @@ def build_context(settings: Settings) -> AppContext:
         accounts=accounts,
         links=AccountLinks(database, accounts),
         csrf=CsrfSigner(settings.secret_key),
+        known_devices=KnownDevices(settings.secret_key),
         redis=redis,
         viewers=create_redis(
             settings, VIEWERS_APPLICATION_NAME, max_connections=settings.live_viewers_at_once
