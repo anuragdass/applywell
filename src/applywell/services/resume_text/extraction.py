@@ -14,7 +14,12 @@ def extract_resume(data: bytes, limits: ResumeLimits) -> ResumeText:
     text = with_links(document.body, document.links)
     if len(text) > limits.max_characters:
         raise ResumeTextError(ResumeProblem.TOO_LARGE)
-    return ResumeText(format=document.format, text=text, page_count=document.page_count)
+    return ResumeText(
+        format=document.format,
+        text=text,
+        page_count=document.page_count,
+        unclear_pages=document.unclear_pages,
+    )
 
 
 def _read(data: bytes, limits: ResumeLimits) -> Document:

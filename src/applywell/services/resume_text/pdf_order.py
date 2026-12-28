@@ -2,7 +2,7 @@
 
 Some files store what stands at the right edge of a line, such as the dates of a job, far from
 the rest of that line. Such text is moved back only from the edge that the page's dates share,
-and when in doubt nothing is.
+and when in doubt nothing is. Where the order by place alone is another one, both are given.
 """
 
 import re
@@ -17,6 +17,7 @@ import pypdfium2
 
 from applywell.services.resume_text.cleaning import GAP
 from applywell.services.resume_text.date_text import holds_a_date_range, says_only_a_date
+from applywell.services.resume_text.pdf_columns import order_by_place
 from applywell.services.resume_text.pdf_gaps import (
     Box,
     Run,
@@ -38,6 +39,8 @@ _STACK_REACH = 1.5
 _SIDEBAR_START_SHARE = 0.4
 # Comparing runs is quadratic at worst, and no resume page comes near this many.
 _MOST_RUNS = 1000
+# A full page has about a hundred.
+_MOST_RUNS_BY_PLACE = 300
 
 
 class _Piece(NamedTuple):
@@ -49,14 +52,21 @@ class _Piece(NamedTuple):
     line: int
 
 
-def page_text(page: pypdfium2.PdfPage, textpage: pypdfium2.PdfTextPage, text: str) -> str:
+class PageReadings(NamedTuple):
+    stored: str
+    # Given only where it is another order.
+    by_place: str | None
+
+
+def read_page(page: pypdfium2.PdfPage, textpage: pypdfium2.PdfTextPage, text: str) -> PageReadings:
     """`text` is everything on the page, in the order of the page's characters.
 
     Wide breaks within a line become `GAP`.
     """
     lines = runs_by_line(page, textpage)
     pieces = _pieces(text, lines)
-    return _joined(pieces, _moves(pieces))
+    moves = _moves(pieces)
+    return PageReadings(_joined(pieces, moves), _text_by_place(pieces, _order(pieces, moves)))
 
 
 def _pieces(text: str, lines: Sequence[Sequence[Run]]) -> list[_Piece]:
@@ -95,9 +105,7 @@ def _pieces(text: str, lines: Sequence[Sequence[Run]]) -> list[_Piece]:
 
 
 def _joined(pieces: Sequence[_Piece], moves: dict[int, int]) -> str:
-    moved_to: defaultdict[int, list[_Piece]] = defaultdict(list)
-    for stray, host in moves.items():
-        moved_to[host].append(pieces[stray])
+    moved_to = _by_host(moves)
     text: list[str] = []
     inherited: tuple[int, str] | None = None
     for index, piece in enumerate(pieces):
@@ -111,7 +119,43 @@ def _joined(pieces: Sequence[_Piece], moves: dict[int, int]) -> str:
         inherited = None
         text.extend((separator, piece.text))
         for moved in moved_to[index]:
-            text.extend((GAP, moved.text))
+            text.extend((GAP, pieces[moved].text))
+    return "".join(text)
+
+
+def _by_host(moves: dict[int, int]) -> defaultdict[int, list[int]]:
+    moved_to: defaultdict[int, list[int]] = defaultdict(list)
+    for stray, host in moves.items():
+        moved_to[host].append(stray)
+    return moved_to
+
+
+def _order(pieces: Sequence[_Piece], moves: dict[int, int]) -> list[int]:
+    moved_to = _by_host(moves)
+    return [
+        placed
+        for index in range(len(pieces))
+        if index not in moves
+        for placed in (index, *moved_to[index])
+    ]
+
+
+def _text_by_place(pieces: Sequence[_Piece], stored_order: list[int]) -> str | None:
+    boxes = [piece.run.box for piece in pieces if piece.run]
+    if len(boxes) < len(pieces) or len(pieces) > _MOST_RUNS_BY_PLACE:
+        return None
+    # Its columns and lines are read from the right.
+    if any(_is_right_to_left(piece.text) for piece in pieces):
+        return None
+    dates = {index for index, piece in enumerate(pieces) if says_only_a_date(piece.text)}
+    order = order_by_place(boxes, dates)
+    if order == stored_order:
+        return None
+    text = [pieces[order[0]].text]
+    for before, index in pairwise(order):
+        follows = boxes[index].left >= boxes[before].right - _ALIGNED
+        within_line = follows and on_one_line(boxes[before], boxes[index])
+        text.extend((GAP if within_line else "\n", pieces[index].text))
     return "".join(text)
 
 

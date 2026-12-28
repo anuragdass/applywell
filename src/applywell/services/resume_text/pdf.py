@@ -4,12 +4,12 @@ from ctypes import byref, c_int, create_string_buffer
 import pypdfium2
 from pypdfium2 import raw
 
-from applywell.schemas.resumes import ResumeLimits, ResumeProblem
+from applywell.schemas.resumes import ResumeLimits, ResumeProblem, UnclearPage
 from applywell.services.resume_text.cleaning import clean_text
 from applywell.services.resume_text.document import Document
 from applywell.services.resume_text.errors import ResumeTextError
 from applywell.services.resume_text.pdf_direction import get_textpage
-from applywell.services.resume_text.pdf_order import page_text
+from applywell.services.resume_text.pdf_order import read_page
 
 _PASSWORD_ERRORS = frozenset({raw.FPDF_ERR_PASSWORD, raw.FPDF_ERR_SECURITY})
 # PDFium reports a word hyphenated across two lines with this control character.
@@ -29,21 +29,31 @@ def _read(pdf: pypdfium2.PdfDocument, limits: ResumeLimits) -> Document:
     page_count = len(pdf)
     if page_count > limits.max_pages:
         raise ResumeTextError(ResumeProblem.TOO_MANY_PAGES)
-    texts: list[str] = []
+    body = ""
+    unclear: list[UnclearPage] = []
     links: list[str] = []
-    length = 0
     for index in range(page_count):
         page = pdf[index]
         textpage = get_textpage(pdf, page)
         # Replaced before the layout is read, so that the next line starts a word of its own.
         stored = textpage.get_text_bounded().replace(_HYPHENATED_BREAK, "-\n")
-        texts.append(clean_text(page_text(page, textpage, stored)))
-        length += len(texts[-1])
-        if length > limits.max_characters:
+        readings = read_page(page, textpage, stored)
+        if text := clean_text(readings.stored):
+            body += f"\n\n{text}" if body else text
+            by_place = clean_text(readings.by_place or text)
+            if by_place != text:
+                start = len(body) - len(text)
+                unclear.append(UnclearPage(start=start, stored=text, by_place=by_place))
+        if len(body) > limits.max_characters:
             raise ResumeTextError(ResumeProblem.TOO_LARGE)
         links.extend(_links(pdf, page))
-    body = "\n\n".join(text for text in texts if text)
-    return Document(format="pdf", body=body, links=tuple(links), page_count=page_count)
+    return Document(
+        format="pdf",
+        body=body,
+        links=tuple(links),
+        page_count=page_count,
+        unclear_pages=tuple(unclear),
+    )
 
 
 def _links(pdf: pypdfium2.PdfDocument, page: pypdfium2.PdfPage) -> Iterator[str]:
