@@ -171,6 +171,9 @@ services:
     command: ["describe the change"]
 
 networks:
+  # No way out: a mistake in a test cannot reach an employer, a model or anybody else.
+  default:
+    internal: true
   browser:
     ipam:
       config:
