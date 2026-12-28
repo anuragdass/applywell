@@ -6,7 +6,9 @@ So experience counts only with a skill that is known by name.
 """
 
 import re
+import tomllib
 from functools import cache
+from importlib.resources import files
 from typing import Final
 
 import pycountry
@@ -95,6 +97,12 @@ _MORE_LANGUAGES: Final = frozenset(
 )
 
 
+class _KnownSkills(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    names: tuple[str, ...]
+
+
 class _Language(BaseModel):
     model_config = ConfigDict(from_attributes=True, frozen=True)
 
@@ -118,9 +126,10 @@ def _about_the_person() -> re.Pattern[str]:
         rf"{_OPENING}(?:current )?notice period(?: in (?:days|weeks|months))?",
         r"(?:which|what) languages do you speak(?: fluently)?",
         rf"(?:do|can) you speak(?: fluent)? {language}(?: fluently)?",
-        rf"are you (?:fluent|proficient) in {language}",
+        rf"are you (?:fluent|proficient) in (?:{language}|{skills})",
+        r"(?:which|what) languages are you (?:fluent|proficient) in",
         r"where do you(?: currently)? live",
-        r"what (?:city|state|country) do you(?: currently)? live in",
+        r"(?:which|what) (?:city|state|country) do you(?: currently)? (?:live|reside) in",
         r"where are you(?: currently)? (?:based|located)",
         r"do you (?:have|hold) an?(?: (?:valid|current|full|clean))*"
         r" (?:driving|drivers?|driver s) licen[cs]e",
@@ -149,7 +158,10 @@ def _any_of(names: frozenset[str]) -> str:
 def _skills() -> frozenset[str]:
     listed = skill_spellings()
     spellings = (*listed.known, *(name for group in listed.group for name in group.spellings))
-    return frozenset(plain_words(name) for name in spellings if _SYMBOL.search(name) is None)
+    file = files(__package__).joinpath("known_skills.toml")
+    more = _KnownSkills.model_validate(tomllib.loads(file.read_text(encoding="utf-8"))).names
+    known = (*spellings, *more)
+    return frozenset(plain_words(name) for name in known if _SYMBOL.search(name) is None)
 
 
 def _languages() -> frozenset[str]:

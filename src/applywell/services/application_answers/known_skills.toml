@@ -1,0 +1,28 @@
+# Skills and trades that a question can name beside those of skill_spellings.toml. Behind "do you
+# have experience with" each means one thing, also where it is an ordinary word elsewhere. No word
+# belongs here that points at one employer or job, such as "management", "tools" or "industry".
+names = [
+    "account management", "accounting", "adobe illustrator", "after effects", "agile", "anesthesia",
+    "apex", "auditing", "baking", "banking", "bartending", "big data", "blender", "business analysis",
+    "call center", "caregiving", "cash handling", "childcare", "circleci", "cleaning", "coaching",
+    "cobol", "cold calling", "computer vision", "confluence", "construction", "cooking", "css",
+    "customer service", "customer support", "data analysis", "data engineering", "data entry",
+    "data science", "data visualization", "dbt", "deep learning", "driving", "editing",
+    "electrical work", "embedded systems", "event planning", "excel", "express", "farming",
+    "financial modeling", "financial reporting", "flutter", "food service", "fundraising",
+    "gardening", "git", "google analytics", "google sheets", "graphic design", "helm",
+    "home care", "hospitality", "housekeeping", "human resources", "illustrator",
+    "information security", "inventory management", "journalism", "landscaping", "laravel",
+    "logistics", "maintenance", "manufacturing", "marketing", "mechanical engineering",
+    "medical billing", "mobile development", "net", "network security", "node", "node js", "notion",
+    "nursing", "objective c", "oracle", "outlook", "painting", "patient care",
+    "people management", "pharmacy", "plumbing", "power bi", "private equity", "product design",
+    "product management", "project management", "public relations", "public speaking", "rag",
+    "rails", "react", "react native", "real estate", "recruiting", "redshift", "restaurants",
+    "retail", "robotics", "ruby on rails", "rust", "sales", "sap", "sas", "scheduling", "security",
+    "sewing", "shell scripting", "sketch", "slack", "social media", "software development",
+    "software engineering", "spring", "stata", "supply chain", "swift", "system design",
+    "tax preparation", "teaching", "technical writing", "test automation", "translation", "unity",
+    "user research", "video editing", "warehousing", "web development", "wordpress", "word",
+    "workday", "writing",
+]

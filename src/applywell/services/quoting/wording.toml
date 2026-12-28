@@ -1,0 +1,100 @@
+# Which words may replace each other in a sentence about a person without claiming more.
+
+# Words that add nothing beside those that link a sentence.
+says_nothing = [
+    "using", "including", "such", "them", "how", "what", "provided", "providing", "did", "done",
+    "doing", "responsible",
+]
+
+# What follows one of these is denied: "without errors". It ends at the next word that links.
+denies_what_follows = [
+    "no", "without", "zero", "free", "little", "few", "minimal", "hardly", "barely", "neither",
+]
+still_denied = [
+    "a", "an", "the", "of", "or", "nor", "our", "my", "any", "to", "from",
+]
+# And these deny all that stands between two commas: "never missed a deadline", "lost none".
+denies_its_clause = [
+    "never", "none", "nobody", "nothing", "not", "cannot", "can't", "couldn't", "didn't", "doesn't",
+    "don't", "hadn't", "hasn't", "haven't", "isn't", "wasn't", "weren't", "won't", "wouldn't",
+]
+
+# "Improved" is neither more nor less until it is known what was improved.
+less = ["reduced", "cut", "lowered", "decreased", "shortened"]
+more = ["increased", "raised", "boosted", "grew"]
+better_when_less = [
+    "attrition", "backlog", "bounce", "breakage", "churn", "complaints", "cost", "defects", "delays",
+    "downtime", "duration", "errors", "expenses", "failures", "incidents", "latency", "outages",
+    "spend", "time", "turnover", "waste",
+]
+better_when_more = [
+    "accuracy", "adoption", "attendance", "availability", "conversion", "coverage", "delivery",
+    "efficiency", "engagement", "income", "occupancy", "output", "performance", "productivity",
+    "profit", "quality", "retention", "revenue", "sales", "satisfaction", "speed", "throughput",
+    "traffic", "turnout", "uptime", "yield",
+]
+# Behind the thing itself: the "bounce" of "bounce rate" tells which way is better.
+measured_by = ["level", "number", "rate", "ratio", "score"]
+
+# Each word may stand for any other of its group. None of them claims more than another.
+equal = [
+    ["made", "make", "created", "produced", "prepared"],
+    ["built", "build", "developed", "created"],
+    ["wrote", "write", "written", "writing", "authored", "composed"],
+    ["reduced", "cut", "cutting", "lowered", "decreased", "shortened", "trimmed"],
+    ["increased", "raised", "boosted", "grew", "grow", "grown"],
+    ["sped", "speeding", "accelerated"],
+    ["helped", "assisted", "supported", "aided", "contributed", "participated", "part"],
+    ["served", "helped", "assisted"],
+    ["cared", "looked"],
+    ["trained", "taught", "teach", "instructed"],
+    ["led", "lead", "headed", "managed", "supervised"],
+    ["moved", "migrated", "transferred"],
+    ["planned", "organised", "organized", "arranged", "scheduled"],
+    ["set", "configured", "installed"],
+    ["fixed", "repaired", "resolved", "solved"],
+    ["handled", "processed"],
+    ["used", "use", "using", "utilised", "utilized"],
+    ["completed", "finished", "delivered"],
+    ["started", "began", "begun"],
+    ["bought", "purchased"],
+    ["hired", "recruited"],
+    ["tested", "checked"],
+    ["met", "meet", "achieved", "reached", "hit"],
+    ["kept", "keep", "maintained"],
+    ["joined", "worked"],
+    ["ran", "run", "running", "operated"],
+    ["clients", "customers"],
+    ["employees", "staff", "colleagues"],
+    ["team", "group"],
+    ["automated", "automatic", "automatically"],
+    ["company", "business", "firm"],
+    ["apps", "applications"],
+    ["repositories", "repos"],
+    ["roughly", "about", "around", "approximately"],
+    ["daily", "day"],
+    ["weekly", "week"],
+    ["monthly", "month"],
+    ["yearly", "annually", "year"],
+    ["took", "take", "taken", "taking"],
+    ["gave", "give", "given", "giving"],
+    ["brought", "bring", "bringing"],
+    ["drove", "drive", "driven", "driving"],
+    ["found", "find", "finding"],
+    ["held", "hold", "holding"],
+    ["sent", "send", "sending"],
+    ["showed", "show", "shown"],
+    ["sold", "sell", "selling"],
+    ["spoke", "speak", "spoken"],
+    ["taught", "teaching"],
+    ["won", "win", "winning"],
+]
+
+[phrases]
+"took part" = "participated"
+"taking part" = "participating"
+"take part" = "participate"
+"was part of" = "participated in"
+"looked after" = "cared for"
+"looking after" = "caring for"
+"was in charge of" = "was responsible for"

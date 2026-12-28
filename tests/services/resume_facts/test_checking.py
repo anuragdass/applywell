@@ -613,7 +613,7 @@ def hostile_resume(unit: str, size: int) -> tuple[str, dict[str, object]]:
 
 ORDINARY_SENTENCE = "Cooked for a cafe. "
 ORDINARY_ANSWER: dict[str, object] = {"experience": [entry(1, 1, title="Cooked")]}
-MOST_TIMES_ORDINARY = 20
+MOST_TIMES_ORDINARY = 30
 
 
 class OutOfTime(BaseException):

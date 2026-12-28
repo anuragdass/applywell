@@ -326,7 +326,7 @@ async def test_a_no_can_rest_on_a_fact_that_settles_the_question(
     settings: Settings, use_model: UseModel, no: str
 ) -> None:
     use_model(drafted(choice(2)), reviewed(True))
-    offered = choosing("Yes", no).model_copy(update={"label": "Do you live in Dallas?"})
+    offered = choosing("Yes", no).model_copy(update={"label": "Do you live in Leeds?"})
 
     assert list(await ask(settings, offered)) == ["question_1"]
 
@@ -421,7 +421,7 @@ async def test_what_a_person_looks_for_and_worked_settles_only_that(
     settings: Settings, use_model: UseModel, question: str, number: int, *, passes: bool
 ) -> None:
     use_model(drafted(choice(2, facts=(number,))), reviewed(True))
-    offered = choosing("5 years", "0 years, no").model_copy(update={"label": question})
+    offered = choosing("5 years", "No").model_copy(update={"label": question})
 
     found = await ask(settings, offered, facts=(HOME, WISHES, TEN_YEARS))
 

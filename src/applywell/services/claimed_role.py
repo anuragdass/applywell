@@ -6,6 +6,12 @@ from typing import Final
 _HELPED: Final = re.compile(
     r"\b(?:help|assist|support|contribut|participat|shadow)\w*|\bpart\s+(?:of|in)\b", re.IGNORECASE
 )
+# Whoever helps customers does the whole of that work.
+_SERVED: Final = re.compile(
+    r"\b(?:help|assist|support)(?:ed|ing|s)?\s+(?:(?:over|about|around|up|to|more|than|\d[\d,.]*\+?)"
+    r"\s+)*(?:callers|clients|customers|diners|guests|patients|residents|shoppers|visitors)\b",
+    re.IGNORECASE,
+)
 _WITH_OTHERS: Final = re.compile(
     r"\b(?:teams?|colleagues?|together|jointly|group|co-?\w+ed|alongside|we|our)\b", re.IGNORECASE
 )
@@ -23,7 +29,7 @@ def claims_a_larger_role(text: str, source: str) -> bool:
     led = _LED.search(source) is not None
     if _LED.search(text) and not led:
         return True
-    if _HELPED.search(source):
+    if _HELPED.search(_SERVED.sub(" ", source)):
         return not _HELPED.search(text)
     return (
         not led

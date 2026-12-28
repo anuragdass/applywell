@@ -1,8 +1,9 @@
 """Writes the email to a recruiter.
 
 Code writes who the person is and what they applied for. The model only adds a few
-sentences about what they have done, each tied to confirmed facts. Code refuses a sentence that
-holds a name, a number or a skill from elsewhere, and a second call has to find it proven.
+sentences about what they have done, each tied to confirmed facts. Code refuses a sentence with a
+word that is neither in the facts nor the equal of one there, and a second call has to find it
+proven.
 """
 
 import re
@@ -21,7 +22,9 @@ from applywell.schemas.recruiter_emails import EmailText, LetterBasis
 from applywell.schemas.requirements import Requirement
 from applywell.services.application_answers.known_facts import KnownFact, facts_about_work
 from applywell.services.claimed_role import claims_a_larger_role
+from applywell.services.quoting.denials import turns_a_denial_round
 from applywell.services.quoting.instructions import POSTING_ORDERS, find_orders
+from applywell.services.quoting.new_claims import adds_a_claim
 from applywell.services.quoting.word_proof import adds_a_number_or_name, words_of
 from applywell.services.resume_document import NoNameError
 from applywell.services.written_requirement import written_requirement
@@ -31,6 +34,9 @@ _LONGEST_SENTENCE: Final = 300
 _LONGEST_TITLE: Final = 120
 _COMMENT: Final = re.compile(r",\s+(?:(?:and|thus|thereby|while)\s+)?([a-z]+ing)\b.*$")
 _FIRST_PERSON: Final = frozenset(("i", "ve", "m"))
+_OF_ONES_OWN_WORK: Final = frozenset(
+    ("experience", "work", "worked", "working", "role", "job", "as")
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,7 +134,9 @@ def _without_comment(text: str, facts: str) -> str:
 def _keeps_to(text: str, facts: str, wanted: Sequence[Requirement]) -> bool:
     if adds_a_number_or_name(text, facts, allowed=_FIRST_PERSON):
         return False
-    if claims_a_larger_role(text, facts):
+    if claims_a_larger_role(text, facts) or turns_a_denial_round(text, facts):
+        return False
+    if adds_a_claim(text, facts, allowed=_OF_ONES_OWN_WORK):
         return False
     asked = (one.name for requirement in wanted for one in requirement.any_of if one.name)
     return not any(_says(text, name) and not _says(facts, name) for name in asked)

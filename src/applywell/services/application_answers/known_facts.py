@@ -12,9 +12,12 @@ from uuid import UUID
 from applywell.schemas.career import Achievement, Certification, Education, Job, Language, Skill
 from applywell.schemas.profile import ConfirmedFact, JobPreferences, Residence
 from applywell.schemas.resume_facts import PartialDate
+from applywell.services.application_answers.degree_names import names_of_degree
 from applywell.services.application_answers.settled_questions import (
     AcceptsWorkplaces,
+    FoundOnOwnPage,
     HasWorked,
+    HoldsDegree,
     LivesIn,
     Settles,
     WouldMove,
@@ -23,9 +26,7 @@ from applywell.services.application_answers.wording import plain_words
 from applywell.services.places import place_spellings, place_words
 from applywell.services.time_worked import time_worked
 
-FOUND_HERE: Final = (
-    "This job was found on the company website, which is the employer's own careers page."
-)
+FOUND_HERE: Final = "This job was found on the careers page of the employer's own website."
 _MONTHS_IN_YEAR: Final = 12
 
 
@@ -36,8 +37,8 @@ class KnownFact:
     detail_of: str | None = None
     """The line this one belongs to, without which it says too little."""
     settles: Settles | None = None
-    """What a question has to ask about, and nothing else, for a no to rest on this line. Jobs,
-    studies and skills settle nothing, since the profile may not list them all."""
+    """What a question has to ask about, and nothing else, for a no to rest on this line. Jobs and
+    skills settle nothing, since the profile may not list them all."""
 
     @property
     def whole_text(self) -> str:
@@ -76,7 +77,8 @@ def facts_about_work(
 
 
 def _most_telling_first(facts: Sequence[ConfirmedFact], today: date) -> Iterator[KnownFact]:
-    yield KnownFact(FOUND_HERE)
+    yield KnownFact(FOUND_HERE, settles=FoundOnOwnPage())
+    studies = tuple(_held(facts, Education))
     jobs = sorted(_held(facts, Job), key=lambda held: _latest_first(held[1]), reverse=True)
     country = next((home.country for _, home in _held(facts, Residence)), None)
     for fact in facts:
@@ -94,7 +96,8 @@ def _most_telling_first(facts: Sequence[ConfirmedFact], today: date) -> Iterator
     for fact in facts:
         match fact.value:
             case Education() as study:
-                yield KnownFact(_study_line(study), (fact.id,))
+                settles = _holds(study, today, is_only=len(studies) == 1)
+                yield KnownFact(_study_line(study), (fact.id,), settles=settles)
             case Certification() | Language() | Skill() | Achievement() as held:
                 said = f"{_SAID_AS[held.kind]}: {held.name.removesuffix('.')}."
                 yield KnownFact(said, (fact.id,))
@@ -137,6 +140,13 @@ def _lives_in(home: Residence) -> LivesIn:
     spellings = place_spellings(place_words(home))
     names = {plain_words(name) for part in spellings for name in part}
     return LivesIn(frozenset(names), home.country)
+
+
+def _holds(study: Education, today: date, *, is_only: bool) -> HoldsDegree | None:
+    """None for a degree that the profile does not show as finished."""
+    if not study.degree or study.end is None or study.end.year >= today.year:
+        return None
+    return HoldsDegree(frozenset(map(plain_words, names_of_degree(study.degree))), is_only)
 
 
 def _time_worked(facts: Sequence[ConfirmedFact], today: date) -> Iterator[KnownFact]:

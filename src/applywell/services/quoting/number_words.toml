@@ -52,41 +52,32 @@ denials = [
 modest = [
     "applied", "applying", "assist", "assisted", "assisting", "attempted", "contributed",
     "contributing", "help", "helped", "helping", "nominated", "observed", "observing",
-    "participated", "participating", "planned", "planning", "proposed", "shadowed", "shadowing",
+    "part", "participated", "participating", "planned", "planning", "proposed", "shadowed", "shadowing",
     "tried", "trying", "watched", "watching",
 ]
 
-# With a number right behind them they are the work itself, as in "Helped 200 customers".
+# With a number right behind them they are the work itself, as in "Planned 12 events".
 modest_before_a_verb = [
-    "help", "helped", "helping", "planned", "planning",
+    "planned", "planning",
 ]
-
-# What stands behind one of these is denied: "without errors".
-nothing_of = [
-    "no", "without", "none", "neither",
+# And so is helping those whom one serves, as in "Helped 200 customers".
+helps = [
+    "help", "helped", "helping", "assist", "assisted", "assisting",
 ]
-still_denied = [
-    "a", "an", "the", "of", "or", "nor", "our", "my",
-]
-
-# Improving one of these makes it less, and improving anything else makes it more.
-improves = [
-    "improve", "improved", "improving",
-]
-better_when_less = [
-    "time", "times", "latency", "duration", "cost", "costs", "spend", "error", "errors", "downtime",
-    "delay", "delays", "churn", "turnover", "waste", "defects", "incidents", "backlog", "absence",
+served = [
+    "caller", "client", "customer", "diner", "guest", "patient", "resident", "shopper", "visitor",
 ]
 
 # Beside one of these an amount is the size of the change, unless it says "to" or "from".
 rises = [
     "raise", "raised", "raising", "increase", "increased", "increasing", "grew", "grow", "growing",
-    "grown", "boosted", "boosting", "expanded", "expanding", "rose",
+    "grown", "boosted", "boosting", "expanded", "expanding", "rose", "extended", "extending",
+    "lengthened",
 ]
 falls = [
     "cut", "cutting", "reduce", "reduced", "reducing", "decrease", "decreased", "decreasing",
     "lowered", "lowering", "shrank", "shrinking", "dropped", "dropping", "fell",
-    "slashed", "slashing", "trimmed", "trimming", "saved", "saving",
+    "shortened", "shortening", "slashed", "slashing", "trimmed", "trimming", "saved", "saving",
 ]
 
 # A number changes its meaning when a word near it is replaced by one of the other side.
@@ -144,7 +135,6 @@ links = [
 ]
 
 [digits]
-zero = "0"
 one = "1"
 two = "2"
 three = "3"

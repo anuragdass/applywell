@@ -13,6 +13,7 @@ from applywell.services.claimed_role import claims_a_larger_role
         ("Led the move to Docker", "Worked on the move to Docker"),
         ("Managed 40 shops", "Visited 40 shops"),
         ("Expert in soil testing", "Tested soil"),
+        ("Trained 5 surgeons", "Assisted 5 surgeons"),
     ],
 )
 def test_a_larger_role_is_noticed(text: str, source: str) -> None:
@@ -27,6 +28,8 @@ def test_a_larger_role_is_noticed(text: str, source: str) -> None:
         ("Planned the garden as a team", "Planned the garden together with colleagues"),
         ("Led 6 gardeners", "Was leading a group of 6 gardeners"),
         ("Tested soil", "Did the testing of soil"),
+        ("Served 200 customers a day", "Helped 200 customers a day"),
+        ("Served over 60 guests", "Assisted more than 60 guests"),
     ],
 )
 def test_the_same_role_in_other_words_is_fine(text: str, source: str) -> None:

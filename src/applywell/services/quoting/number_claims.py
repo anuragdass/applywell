@@ -1,14 +1,13 @@
 """Whether a text says of its numbers what its source says: how much, of what, and for what."""
 
 import re
-import tomllib
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
-from importlib.resources import files
 from typing import Final
 
-from applywell.schemas.number_words import NumberWords
 from applywell.services.comparable_text import fold
+from applywell.services.quoting.number_words import number_words
+from applywell.services.quoting.wording import wording
 
 _PIECE: Final = re.compile(
     r"(?P<lead>(?:(?<!\w)[-~<>≤≥±])?[$€£¥₹]?)\s?(?<![^\W_])(?P<digits>\d+(?:[.,]\d+)*)"
@@ -17,14 +16,12 @@ _PIECE: Final = re.compile(
     r"|(?P<end>[.!?](?=\s|$)|\n)|(?P<pause>[,;:()])"
 )
 _CALENDAR_YEAR: Final = re.compile(r"(?:19|20)\d\d")
-_KNOWN: Final = NumberWords.model_validate(
-    tomllib.loads(files(__package__).joinpath("number_words.toml").read_text(encoding="utf-8"))
-)
+_KNOWN: Final = number_words()
 _BEFORE_A_NUMBER: Final = frozenset(
     (*_KNOWN.limits, *_KNOWN.directions, "at", "than", "the", "a", "of")
 )
 _SAYS_NOTHING: Final = frozenset(("full", "whole", "of", "the"))
-_NEVER_COUNTED: Final = _KNOWN.nothing_of.union(_KNOWN.how_often)
+_NEVER_COUNTED: Final = wording().denies_what_follows.union(_KNOWN.how_often)
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,13 +106,15 @@ def changes_a_number(text: str, source: str) -> bool:
         return True
     pieces, source_pieces = _pieces(text), _pieces(source)
     known = _claims(source_pieces)
-    if len(pieces) == 1 and isinstance(pieces[0], _Number):
-        # The question says what a number alone counts.
+    if _is_a_number_alone(pieces):
+        # The question says what it counts.
         [alone] = _claims(pieces)
-        return not any((one.value, one.unit) == (alone.value, alone.unit) for one in known)
+        return not any(
+            (one.value, one.unit, one.limits) == (alone.value, alone.unit, alone.limits)
+            and alone.direction in ("", one.direction)
+            for one in known
+        )
     if not all(any(_same(claim, one, known) for one in known) for claim in _claims(pieces)):
-        return True
-    if _says_what_was_denied(pieces, source_pieces):
         return True
     said = _lists(pieces)
     lists = (one for one in _lists(source_pieces) if len(set(one.values)) > 1)
@@ -130,31 +129,11 @@ def keeps_all_numbers(text: str, original: str) -> bool:
     return said == wanted and _names_with_digits(text) == _names_with_digits(original)
 
 
-def _says_what_was_denied(said: Sequence[_Piece], source: Sequence[_Piece]) -> bool:
-    """Such as "with errors" for "without errors". Leaving it out altogether is fine."""
-    if not any(isinstance(piece, _Number) for piece in said):
+def _is_a_number_alone(pieces: Sequence[_Piece]) -> bool:
+    """Such as "5" or "up to 5"."""
+    if not pieces or not isinstance(pieces[-1], _Number):
         return False
-    stated, denied = _stated_and_denied(said)
-    source_stated, source_denied = _stated_and_denied(source)
-    return bool(stated & source_denied - source_stated or denied & source_stated - source_denied)
-
-
-def _stated_and_denied(pieces: Sequence[_Piece]) -> tuple[frozenset[str], frozenset[str]]:
-    stated, denied = set[str](), set[str]()
-    is_denied = False
-    for piece in pieces:
-        match piece:
-            case _Break():
-                is_denied = False
-            case _Word(text=text) if text in _KNOWN.nothing_of:
-                is_denied = True
-            case _Word(text=text) if piece.tells:
-                (denied if is_denied else stated).add(text.removesuffix("s"))
-            case _Word(text=text):
-                is_denied = is_denied and text in _KNOWN.still_denied
-            case _:
-                pass
-    return frozenset(stated), frozenset(denied)
+    return all(_is_word(piece, _BEFORE_A_NUMBER) for piece in pieces[:-1])
 
 
 def _same(claim: _Claim, one: _Claim, known: Sequence[_Claim]) -> bool:
@@ -315,17 +294,17 @@ def _claim(
         and previous.unit == unit
         and previous.counted in ("", counted)
         and words_between <= {previous.counted},
-        is_modest=bool(everything & (_KNOWN.modest - ({direct} & _KNOWN.modest_before_a_verb))),
-        near=_with_what_improving_does(everything),
+        is_modest=bool(everything & _KNOWN.modest - _done_in_full(direct, counted)),
+        near=everything,
         before=told if told or previous is None else previous.before,
         after=tuple(_words_until_a_number(rest)),
     )
 
 
-def _with_what_improving_does(near: frozenset[str]) -> frozenset[str]:
-    if not near & _KNOWN.improves:
-        return near
-    return near | {"reduced" if near & _KNOWN.better_when_less else "increased"}
+def _done_in_full(verb: str, counted: str) -> frozenset[str]:
+    """The word before a number, where it is the work itself and no part in that of others."""
+    helps = verb in _KNOWN.helps and counted in _KNOWN.served
+    return frozenset((verb,)) if helps or verb in _KNOWN.modest_before_a_verb else frozenset()
 
 
 def _is_for_each(before: Sequence[_Piece], rest: Sequence[_Piece]) -> bool:
