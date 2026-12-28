@@ -10,6 +10,7 @@ import pytest
 from playwright.async_api import BrowserContext
 
 from applywell.clients.browser import BrowserSessions
+from applywell.config import BrowserKind
 from applywell.worker import runtime
 from tests.practice_form import PracticeForm
 from tests.services.test_application_sending import SHOWN, Employer
@@ -31,14 +32,16 @@ async def _count() -> None:
 
 
 @asynccontextmanager
-async def _session(sessions: BrowserSessions) -> AsyncGenerator[BrowserContext]:
+async def _session(
+    sessions: BrowserSessions, kind: BrowserKind | None = None
+) -> AsyncGenerator[BrowserContext]:
     client = redis_client()
     if client.get(BREAKS):
         raise KeyError(PRIVATE_WORDS)
     practice = PracticeForm([SHOWN])
     practice.before_answering = _count
     practice.answers = not client.get(NEVER_ANSWERS)
-    async with _open_session(sessions) as context:
+    async with _open_session(sessions, kind) as context:
         await practice.serve(context)
         yield context
 

@@ -76,7 +76,8 @@ async def take_to_the_employer(claim: SubmissionClaim, tools: SendingTools, fini
     try:
         if await _form_has_changed(claim, basis, tools):
             return
-        async with tools.browsers.session() as context:
+        # Only Chromium can show the page to a person.
+        async with tools.browsers.session("chromium" if claim.attended else None) as context:
             must_end_at = asyncio.get_running_loop().time() + tools.settings.live_view_open_seconds
             filled = await _filled(await context.new_page(), claim, basis, tools, must_end_at)
             await _record(claim, await finish(filled), tools)

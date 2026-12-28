@@ -39,7 +39,7 @@ from tests.services.test_application_sending import (
     Employer,
     approved,
     employer,
-    never_opened,
+    opened,
     tools,
 )
 
@@ -143,6 +143,8 @@ async def test_the_person_finishes_what_was_filled_in_and_sends_it(
     }
     assert states == ["sending"]
     assert SentAnswers.model_validate((await only(database)).sent).finished_by_hand
+    # Lightpanda, which these settings name, could not have shown it.
+    assert opened(patient) == ["chromium"]
 
 
 async def ends(database: Database, wanted: WantedJob, state: str) -> None:
@@ -181,7 +183,7 @@ async def test_no_page_is_opened_when_nobody_waits_for_it(
 ) -> None:
     await attend_application(await claim(database, attended), patient)
 
-    assert never_opened(patient)
+    assert opened(patient) == []
     assert (await shown(database, attended)).stop == NOT_FINISHED
 
 

@@ -137,6 +137,22 @@ async def test_without_a_browser_one_line_says_so_and_the_worker_goes_on(
         assert worker.returncode is None
 
 
+async def test_each_browser_that_is_used_is_checked_and_named(
+    broker: Redis, celery_app: Celery, remote: Remote, tmp_path: Path
+) -> None:
+    log = tmp_path / "browser.log"
+    missing = {"LIGHTPANDA_HOST": "localhost", "LIGHTPANDA_PORT": str(free_port())}
+
+    async with browser_worker(
+        celery_app, log, remote.port, BROWSER_PROVIDER="lightpanda", **missing
+    ):
+        await logged(log, re.escape(f"{ANSWERS} (chromium)"))
+
+    [line] = [line for line in log.read_text().splitlines() if " ERROR " in line]
+    assert f"{UNUSABLE} (lightpanda)" in line
+    assert "COMPOSE_PROFILES" in line
+
+
 async def test_sessions_are_limited_and_delay_no_other_queue(
     broker: Redis, celery_app: Celery, remote: Remote, tmp_path: Path
 ) -> None:
