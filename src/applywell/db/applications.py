@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from uuid import UUID
 
 from sqlalchemy import (
@@ -313,19 +313,29 @@ async def change_answers(
     await publish_event(session, job.account_id, ApplicationsChanged())
 
 
-async def prepare_anew(session: AsyncSession, posting_id: UUID) -> None:
-    """For everybody who has not applied yet, since the form asks something else now."""
-    again = await session.scalars(
+async def prepare_anew(
+    session: AsyncSession, posting_id: UUID, changed_questions: Collection[str]
+) -> None:
+    """For everybody who has not applied yet, since the form asks something else now. An answer to
+    a question that has changed goes, even when the person gave it: it answered other words."""
+    again = await session.execute(
         update(_APPLICATION)
         .where(
             _APPLICATION.posting_id == posting_id,
             ~begun_for(_APPLICATION.account_id, _APPLICATION.posting_id),
         )
         .values(state="preparing", next_step_at=func.now(), leased_until=None, unfinished_claims=0)
-        .returning(_APPLICATION.account_id)
+        .returning(_APPLICATION.id, _APPLICATION.account_id)
     )
-    for account_id in again.all():
-        await publish_event(session, account_id, ApplicationsChanged())
+    applications = again.all()
+    await session.execute(
+        delete(_ANSWER).where(
+            _ANSWER.application_id.in_([one.id for one in applications]),
+            _ANSWER.question_id.in_(changed_questions),
+        )
+    )
+    for application in applications:
+        await publish_event(session, application.account_id, ApplicationsChanged())
 
 
 def _the_person_deals_with_it() -> ColumnElement[bool]:

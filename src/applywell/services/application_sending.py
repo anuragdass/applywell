@@ -25,6 +25,7 @@ from applywell.db.submissions import (
     stop_submission,
 )
 from applywell.schemas.application_answers import Answered
+from applywell.schemas.application_forms import ApplicationForm
 from applywell.schemas.form_entries import EntryProblem
 from applywell.schemas.submission_states import SendingOutcome, Stop
 from applywell.schemas.submissions import SentAnswers, SubmissionBasis, SubmissionClaim
@@ -129,8 +130,13 @@ async def _form_has_changed(
         return False
     async with tools.database.unit_of_work() as session:
         await replace_form(session, claim.posting_id, form)
-        await prepare_anew(session, claim.posting_id)
+        await prepare_anew(session, claim.posting_id, _changed_questions(basis.form, form))
     return True
+
+
+def _changed_questions(before: ApplicationForm, now: ApplicationForm) -> set[str]:
+    asked = {question.id: question for question in before.questions}
+    return {question.id for question in now.questions if asked.get(question.id) != question}
 
 
 async def _filled(
