@@ -47,7 +47,11 @@ async def remote(playwright: Playwright) -> AsyncGenerator[Remote]:
 
 @asynccontextmanager
 async def browser_worker(
-    celery_app: Celery, log: Path, port: int, **environment: str
+    celery_app: Celery,
+    log: Path,
+    port: int,
+    probe: str = "tests.worker.browser_probe_tasks",
+    **environment: str,
 ) -> AsyncGenerator[asyncio.subprocess.Process]:
     async with celery_process(
         log,
@@ -55,7 +59,7 @@ async def browser_worker(
         "--queues",
         BROWSER_QUEUE,
         "--include",
-        "tests.worker.browser_probe_tasks",
+        probe,
         "--hostname",
         NODE,
         application="applywell.worker.browser_app",

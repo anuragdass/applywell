@@ -29,8 +29,8 @@ def free_port() -> int:
         return port
 
 
-async def launch(playwright: Playwright, port: int) -> Browser:
-    return await playwright.chromium.launch(args=[f"--remote-debugging-port={port}"])
+async def launch(playwright: Playwright, port: int, *arguments: str) -> Browser:
+    return await playwright.chromium.launch(args=[f"--remote-debugging-port={port}", *arguments])
 
 
 def _drivers() -> Iterator[int]:

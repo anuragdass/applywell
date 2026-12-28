@@ -103,3 +103,12 @@ async def _end_claim(session: AsyncSession, claim: FormClaim, **outcome: object)
 async def find_form(session: AsyncSession, posting_id: UUID) -> ApplicationForm | None:
     stored = await session.scalar(select(_FORM.form).where(_FORM.posting_id == posting_id))
     return None if stored is None else ApplicationForm.model_validate(stored)
+
+
+async def replace_form(session: AsyncSession, posting_id: UUID, form: ApplicationForm) -> None:
+    """With what the employer asks now, after it was read before."""
+    await session.execute(
+        update(_FORM)
+        .where(_FORM.posting_id == posting_id, _FORM.read_at.is_not(None))
+        .values(form=form.model_dump(mode="json"), read_at=func.clock_timestamp())
+    )

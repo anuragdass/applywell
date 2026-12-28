@@ -1,7 +1,7 @@
 """A page that behaves as the application pages of Greenhouse do, for tests to fill in."""
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import parse_qs
@@ -40,7 +40,7 @@ class PracticeForm:
     """Answers for the employer's servers. No request leaves the browser."""
 
     def __init__(self, parts: Sequence[Mapping[str, JsonValue]]) -> None:
-        self._parts = parts
+        self.parts = parts
         self.uploads: list[bytes] = []
         self.takes_uploads = True
         self.sends: dict[str, JsonValue] = {
@@ -52,6 +52,8 @@ class PracticeForm:
         self.applications: list[bytes] = []
         self.answer: Answer | None = Answer()
         self.answers = True
+        self.has_form = True
+        self.before_answering: Callable[[], Awaitable[None]] | None = None
 
     async def serve(self, context: BrowserContext) -> None:
         await context.route("**/*", self._answer)
@@ -59,7 +61,8 @@ class PracticeForm:
     async def _answer(self, route: Route) -> None:
         address = route.request.url
         if address == ADDRESS:
-            await route.fulfill(content_type="text/html", body=self._page())
+            page = self._page() if self.has_form else "<p>This job is closed.</p>"
+            await route.fulfill(content_type="text/html", body=page)
         elif address.startswith("https://uploads.practice.test/"):
             self.uploads.append(route.request.post_data_buffer or b"")
             status = 200 if self.takes_uploads else 500
@@ -76,6 +79,8 @@ class PracticeForm:
     async def _take(self, route: Route) -> None:
         """Without an answer, the connection breaks after the application has arrived."""
         self.applications.append(route.request.post_data_buffer or b"")
+        if self.before_answering:
+            await self.before_answering()
         if not self.answers:
             return
         if self.answer is None:
@@ -98,7 +103,7 @@ class PracticeForm:
     def _page(self) -> str:
         page = (_FOLDER / "page.html").read_text("utf-8")
         script = (_FOLDER / "page.js").read_text("utf-8")
-        page = page.replace("__FORM__", json.dumps(self._parts))
+        page = page.replace("__FORM__", json.dumps(self.parts))
         return page.replace("__SENDS__", json.dumps(self.sends)).replace("__SCRIPT__", script)
 
 

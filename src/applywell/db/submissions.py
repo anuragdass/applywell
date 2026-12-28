@@ -72,8 +72,7 @@ async def submissions_to_send(
         select(_SUBMISSION.id)
         .where(
             _SUBMISSION.next_step_at <= func.now(),
-            _still_wanted(),
-            _begun_today(_SUBMISSION.account_id) < per_day,
+            _may_be_sent(per_day),
         )
         .order_by(_SUBMISSION.approved_at, _SUBMISSION.id)
         .limit(limit)
@@ -90,8 +89,7 @@ async def claim_submission(
         .where(
             _SUBMISSION.id == submission_id,
             _SUBMISSION.next_step_at <= func.clock_timestamp(),
-            _still_wanted(),
-            _begun_today(_SUBMISSION.account_id) < per_day,
+            _may_be_sent(per_day),
         )
         .values(
             next_step_at=lease_end,
@@ -173,9 +171,7 @@ async def begin_sending(
         update(_SUBMISSION)
         .where(
             _is_held(claim),
-            _still_wanted(),
-            ~_applied_to_a_copy(claim),
-            _begun_today(_SUBMISSION.account_id) < per_day,
+            _may_be_sent(per_day),
         )
         .values(
             state="sending",
@@ -271,6 +267,14 @@ def _can_be_sent() -> ColumnElement[bool]:
     )
 
 
+def _may_be_sent(per_day: int) -> ColumnElement[bool]:
+    return and_(
+        _still_wanted(),
+        ~_applied_to_a_copy(),
+        _begun_today(_SUBMISSION.account_id) < per_day,
+    )
+
+
 def _still_wanted() -> ColumnElement[bool]:
     return exists().where(
         JobDecisionRecord.account_id == _SUBMISSION.account_id,
@@ -289,14 +293,14 @@ def _begun_today(account_id: InstrumentedAttribute[UUID]) -> ColumnElement[int]:
     )
 
 
-def _applied_to_a_copy(claim: SubmissionClaim) -> ColumnElement[bool]:
+def _applied_to_a_copy() -> ColumnElement[bool]:
     other = aliased(SubmissionRecord)
     copy, own = aliased(JobPostingRecord), aliased(JobPostingRecord)
     return exists().where(
-        own.id == claim.posting_id,
+        own.id == _SUBMISSION.posting_id,
         copy.same_job_id == own.same_job_id,
         other.posting_id == copy.id,
-        other.account_id == claim.account_id,
-        other.id != claim.submission_id,
+        other.account_id == _SUBMISSION.account_id,
+        other.id != _SUBMISSION.id,
         other.state.in_(BEGUN_STATES),
     )

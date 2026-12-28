@@ -35,3 +35,6 @@ class SentAnswers(FormModel):
 
     form: ApplicationForm
     settled: tuple[SettledQuestion, ...] = Field(repr=False)
+    facts: tuple[ConfirmedFact, ...] = Field(repr=False)
+    """Those that the answers rest on, as they were."""
+    resume_name: str | None = Field(repr=False)

@@ -298,6 +298,22 @@ async def change_answers(
     await publish_event(session, job.account_id, ApplicationsChanged())
 
 
+async def prepare_anew(session: AsyncSession, posting_id: UUID) -> None:
+    """For everybody who has not applied yet, since the form asks something else now."""
+    again = await session.scalars(
+        update(_APPLICATION)
+        .where(
+            _APPLICATION.posting_id == posting_id,
+            ~begun_for(_APPLICATION.account_id, _APPLICATION.posting_id),
+        )
+        .values(state="preparing", next_step_at=func.now(), leased_until=None, unfinished_claims=0)
+        .returning(_APPLICATION.account_id)
+    )
+    for account_id in again.all():
+        await withdraw_unsent(session, account_id, [posting_id])
+        await publish_event(session, account_id, ApplicationsChanged())
+
+
 def _open_questions(settled: Sequence[SettledQuestion]) -> set[str]:
     return {one.outcome.question_id for one in settled if isinstance(one.outcome, ForThePerson)}
 

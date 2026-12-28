@@ -61,7 +61,7 @@ from tests.services.test_open_jobs import add_job, decide
 __all__ = ["ai", "board_id", "job"]
 
 PER_DAY = 10
-SENT = SentAnswers(form=form(EMAIL), settled=())
+SENT = SentAnswers(form=form(EMAIL), settled=(), facts=(), resume_name=None)
 CAPTCHA = Stop(reason="captcha")
 
 type Ready = Callable[[str], Awaitable[WantedJob]]
