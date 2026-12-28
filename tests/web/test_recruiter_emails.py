@@ -10,6 +10,7 @@ from applywell.schemas.recruiter_contact import RecruiterContact
 from applywell.services.applications import forget_applied_by_hand
 from tests.graphs.test_application import ai
 from tests.services.emailing import ADDRESS, MEERA, Mailing, mailing
+from tests.services.test_email_preparation import LookupService, with_lookup
 from tests.web.conftest import RunningApp, after_the_quiet_moment
 from tests.web.markup import element, elements
 from tests.web.test_applications import job, path, save, want
@@ -93,6 +94,21 @@ async def test_an_email_is_asked_for_read_changed_and_sent(
     [message] = mailing.postbox.taken
     assert message.recipient == MEERA.address
     assert message.text.startswith("Hello Meera,\n\nI like trees.\n\n")
+
+
+async def test_a_search_that_failed_is_not_shown_as_nobody_found(
+    app: RunningApp, mailing: Mailing
+) -> None:
+    with_lookup(mailing, LookupService(status=401))
+    await mailing.write(contact=None)
+    async with app.signed_in_client() as (client, _):
+        searched = (await client.get(email(mailing.job))).text
+
+    assert "The search for an address did not work" in searched
+    assert "it is not known whether there is one" in searched
+    assert "No address found" not in searched
+    assert f'action="{email(mailing.job)}/address"' in searched
+    assert "Try again" in searched
 
 
 async def test_the_page_says_where_an_address_was_found(app: RunningApp, mailing: Mailing) -> None:
