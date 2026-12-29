@@ -345,6 +345,18 @@ async def test_a_page_that_is_still_saving_is_waited_for(page: Page) -> None:
     assert practice.saved["_systemfield_name"] == "Asha T."
 
 
+async def test_a_button_that_is_locked_at_the_second_press_is_left_to_the_person(
+    page: Page,
+) -> None:
+    practice = PracticeAshby()
+    practice.behaves["locksWhileSaving"] = True
+    form, _ = await filled(page, practice)
+    practice.save_seconds = 0.3
+
+    assert await form.send(Record().begin) == Stop(reason="captcha")
+    assert practice.applications == []
+
+
 async def test_a_failed_check_for_robots_is_left_to_the_person(page: Page) -> None:
     practice, record = PracticeAshby(), Record()
     practice.behaves["captcha"] = "fails"

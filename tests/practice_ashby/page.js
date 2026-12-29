@@ -263,6 +263,7 @@ const submit = async () => {
   if (saving.size) {
     const words = "We're updating your application, please try again when they're finished.";
     toasts.add(toast(words));
+    document.querySelector(`.${PART}-submit-button`).disabled = PAGE.locksWhileSaving;
     return;
   }
   const operation = posting.surveyForms.length

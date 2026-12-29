@@ -133,7 +133,12 @@ class PracticeAshby:
 
     def __init__(self, form: Json | None = None) -> None:
         self.form = answer() if form is None else form
-        self.behaves: Json = {"captcha": "passes", "times": 1, "forgetsChoices": False}
+        self.behaves: Json = {
+            "captcha": "passes",
+            "times": 1,
+            "forgetsChoices": False,
+            "locksWhileSaving": False,
+        }
         self.saved: Json = {}
         self.cannot_save: set[str] = set()
         self.save_seconds = 0.0
