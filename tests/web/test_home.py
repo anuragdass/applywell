@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 import httpx2
 from playwright.async_api import Browser, expect
 from sqlalchemy import func, update
@@ -9,6 +11,7 @@ from applywell.db.models import ApplicationRecord
 from applywell.schemas.application_answers import Answered
 from applywell.schemas.applications import WantedJob
 from applywell.schemas.career import Skill
+from applywell.schemas.profile import Residence, WorkEligibility
 from applywell.services.applications import (
     list_with_one_read,
     read_application,
@@ -19,8 +22,10 @@ from applywell.services.job_decisions import decide_on_job
 from applywell.services.profile import save_user_fact
 from applywell.web.application_form import field_name
 from tests.db.test_resume_facts import upload
-from tests.graphs.test_application import EMAIL, ai, state
+from tests.graphs.test_application import EMAIL, LIVES, NEAR, ai, prepare, state
+from tests.services.application_answers.test_by_model import drafted, reviewed, text
 from tests.services.emailing import Mailing, mailing
+from tests.services.resume_facts.fake_model import UseModel
 from tests.web.conftest import RunningApp
 from tests.web.markup import elements
 from tests.web.test_applications import (
@@ -67,7 +72,7 @@ def shown(page: str) -> dict[str, str]:
     return {
         name: item.attributes["value"] or ""
         for item in elements(page)
-        if (name := item.attributes.get("name")) in ("seen", "thing", "asked_for")
+        if (name := item.attributes.get("name")) in ("seen", "thing", "asked_for", "only")
     }
 
 
@@ -213,26 +218,97 @@ async def test_a_question_answered_in_another_tab_is_said_to_be_answered(
         )
         told = (await client.get(again.headers["location"])).text
 
-    assert again.headers["location"] == "/?said=answered_before"
-    assert "this question has been answered in the meantime" in told
+        of_nobody = again.headers["location"].replace(str(job.posting_id), str(uuid4()))
+        unknown = (await client.get(of_nobody)).text
+
+    assert "Nothing was saved, because “Pronouns” had already been answered." in told
+    assert "open the application under Applications" in told
+    assert "Nothing was saved, because the question had already been answered." in unknown
 
 
-async def test_the_news_about_the_profile_can_be_read_and_pressed(
+async def test_a_question_being_answered_stays_before_the_one_of_a_newer_application(
+    app: RunningApp, database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask(database, ai, job, PAY, PRONOUNS)
+    async with app.signed_in_client() as (client, token):
+        await save(client, token, f"{path(job)}?back=home", only=PAY.id, **{field_name(PAY): "20"})
+        await state(Skill(name="Pruning"), database, job)
+        page = await home(client)
+        await ask(database, ai, await want(app, database, "Baker"), PRONOUNS)
+        news = await client.get("/overview/next", params=shown(page) | seen_profile(page))
+        later = await client.get("/overview/next", params=shown(page) | shown(news.text))
+        opened_anew = await home(client)
+
+    assert news.headers["HX-Retarget"] == "#home-headline"
+    assert headline(news.text) == "One question for you, then 3 more things"
+    assert "Baker" in news.text
+    assert later.status_code == 204
+    assert "Baker at Example Orchard" in opened_anew
+
+
+async def test_the_second_question_stays_when_the_first_is_asked_again(
+    app: RunningApp, database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask(database, ai, job, PAY, PRONOUNS)
+    async with app.signed_in_client() as (client, _):
+        page = await home(client)
+        second = shown(page) | {"only": PRONOUNS.id}
+        moved = await client.get("/overview/next", params=second)
+        settled = await client.get("/overview/next", params=second | shown(moved.text))
+
+    assert names(moved.text) == {ANSWER, f"{ANSWER}-everywhere"}
+    assert settled.status_code == 204
+
+
+async def test_another_suggestion_leaves_what_is_typed_over_the_first(
+    app: RunningApp, database: Database, ai: Settings, job: WantedJob, use_model: UseModel
+) -> None:
+    await state(Residence(city="Leeds", country="GB"), database, job)
+    use_model(drafted(text("Leeds", LIVES)), reviewed(True))
+    await ask(database, ai, job, NEAR)
+    async with app.signed_in_client() as (client, _):
+        page = await home(client)
+        await state(Residence(city="York", country="GB"), database, job)
+        use_model(drafted(text("York", LIVES)), reviewed(True))
+        await prepare(database, ai, job)
+        news = await client.get("/overview/next", params=shown(page) | seen_profile(page))
+        opened_anew = await home(client)
+
+    assert 'value="Leeds"' in page
+    assert 'value="York"' in opened_anew
+    assert news.headers["HX-Retarget"] == "#home-headline"
+    assert "Your profile has changed since this was asked." in news.text
+
+
+async def test_work_permission_that_was_skipped_is_named_until_it_is_said(
+    app: RunningApp, database: Database, job: WantedJob
+) -> None:
+    async with app.signed_in_client() as (client, _):
+        before = (await client.get("/overview/profile")).text
+        said = WorkEligibility.for_market("india", authorized=True, needs_sponsorship=False)
+        await save_user_fact(job.account_id, said, database=database)
+        after = (await client.get("/overview/profile")).text
+
+    assert "You skipped work permission for India" in before
+    assert "You skipped work permission" not in after
+
+
+async def test_the_news_about_the_profile_can_be_read_and_keeps_what_is_typed(
     chromium: Browser, app: RunningApp, database: Database, ai: Settings, job: WantedJob
 ) -> None:
     await ask(database, ai, job, PRONOUNS)
     page = await open_signed_in(chromium, app, "/")
+    answer = page.get_by_role("textbox", name="Pronouns")
+    await answer.fill("they/them")
     await save_user_fact(job.account_id, Skill(name="Pruning"), database=database)
-    link = page.get_by_role("link", name="Show it now")
-    await expect(link).to_be_visible()
+    told = page.get_by_text("Your profile has changed since this was asked.")
+    await expect(told).to_be_visible()
     for width in (390, 1440):
         await page.set_viewport_size({"width": width, "height": 800})
         for scheme in ("light", "dark"):
             await page.emulate_media(color_scheme=scheme)
-            box = await link.bounding_box()
-            assert box
-            assert box["height"] >= 44
-            assert await link.evaluate(CONTRAST) >= 4.5, (width, scheme)
+            assert await told.evaluate(CONTRAST) >= 4.5, (width, scheme)
+    await expect(answer).to_have_value("they/them")
     await page.close()
 
 

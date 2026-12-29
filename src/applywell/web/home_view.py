@@ -30,6 +30,14 @@ NOTHING_WAITS: Final = "Nothing needs you now"
 
 
 @dataclass(frozen=True)
+class OpenQuestion:
+    """What the person may be answering on the open page."""
+
+    job_id: UUID
+    question_id: str
+
+
+@dataclass(frozen=True)
 class NextThing:
     headline: str
     title: str
@@ -148,10 +156,17 @@ def preferences_missing(path: str) -> NextThing:
     )
 
 
-def waiting_in_order(applications: Sequence[WantedApplication]) -> list[WantedApplication]:
+def waiting_in_order(
+    applications: Sequence[WantedApplication], being_answered: OpenQuestion | None = None
+) -> list[WantedApplication]:
+    """An application whose question is being answered stays first as long as it asks."""
     order = list(_ASKING)
-    waiting = (one for one in applications if standing_of(one) in _ASKING)
-    return sorted(waiting, key=lambda one: order.index(standing_of(one)))
+    kept = being_answered.job_id if being_answered else None
+
+    def place(one: WantedApplication) -> tuple[int, bool]:
+        return order.index(standing_of(one)), one.posting_id != kept
+
+    return sorted((one for one in applications if standing_of(one) in _ASKING), key=place)
 
 
 def is_being_prepared(job_id: UUID | None, applications: Sequence[WantedApplication]) -> bool:
@@ -165,12 +180,13 @@ def next_part(
     applications: Sequence[WantedApplication],
     emails: Sequence[ListedEmail],
     asked: ApplicationPage | None,
+    being_answered: OpenQuestion | None = None,
 ) -> NextPart:
     """One thing at a time. The page of the first waiting application carries its question."""
-    waiting = waiting_in_order(applications)
+    waiting = waiting_in_order(applications, being_answered)
     waiting_emails = [one for one in emails if one.state in WAITING_STATES]
     things = [
-        *([_about_application(asked)] if asked else []),
+        *([_about_application(asked, being_answered)] if asked else []),
         *([_about_email(waiting_emails[0])] if waiting_emails else []),
         *setup,
     ]
@@ -250,9 +266,10 @@ def _about(title: str, company: str | None) -> str:
     return " at ".join(filter(None, (clean_text(title), company and clean_text(company))))
 
 
-def _about_application(page: ApplicationPage) -> NextThing:
+def _about_application(page: ApplicationPage, being_answered: OpenQuestion | None) -> NextThing:
     asking = _ASKING[page.standing]
-    question = page.fields[0] if page.fields else None
+    kept = being_answered.question_id if being_answered else None
+    question = min(page.fields, key=lambda one: one.question.id != kept, default=None)
     missing = page.missing[0] if page.missing and not question else None
     return NextThing(
         headline="One thing for you" if missing else asking.headline,
@@ -262,14 +279,10 @@ def _about_application(page: ApplicationPage) -> NextThing:
         button=missing.words if missing else asking.button,
         path=missing.path if missing else page.path,
         field=question,
-        seen=_as_asked(question) if question else page.version,
+        seen=question.question.model_dump_json() if question else page.version,
         asked_for=page.job_id if question else None,
         profile_version=page.profile_version if question else "",
     )
-
-
-def _as_asked(question: QuestionField) -> str:
-    return _digest(question.question.model_dump_json(), question.text, *question.chosen)
 
 
 def _about_email(email: ListedEmail) -> NextThing:

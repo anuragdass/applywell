@@ -1,10 +1,8 @@
-{% import "macros/ui.html" as ui %}
 {% import "macros/forms.html" as forms %}
 <h1 id="home-heading">{{ part.headline }}</h1>
 {{ forms.hidden_field("seen", part.version) }}
 {{ forms.hidden_field("thing", part.thing_version) }}
 {% if part.thing and part.thing.asked_for %}{{ forms.hidden_field("asked_for", part.thing.asked_for) }}{% endif %}
 {% if outdated|default(false) %}
-<p>Your profile has changed since this was asked.</p>
-<p>{{ ui.link("Show it now", "/", icon_name="arrow-right") }}</p>
+<p>Your profile has changed since this was asked. What you have typed stays, and you see it once more before it is saved.</p>
 {% endif %}

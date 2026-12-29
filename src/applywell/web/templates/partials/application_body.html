@@ -65,10 +65,12 @@
     </div>
     {% if said %}{{ ui.notice(said, tone="warning" if refused else "info", announce=true) }}{% endif %}
     {% if errors %}{{ forms.error_summary(errors, "Save answers", "Nothing has been saved.") }}{% endif %}
+    {% if page.fields or not fields %}
     <div>
       <h2 class="job-list__heading{% if was_sent %} application__sent{% endif %}">{% if was_sent %}{{ ui.icon("check") }}{% endif %}{{ page.heading }}</h2>
       <p class="job-list__lead">{{ page.lead }}{% if page.chosen_by_agent %} Autopilot chose this job for you.{% endif %}</p>
     </div>
+    {% endif %}
     {% for part in page.missing %}
     <section class="panel stack" aria-labelledby="missing-{{ loop.index }}">
       <h2 id="missing-{{ loop.index }}"><bdi>{{ part.title }}</bdi></h2>

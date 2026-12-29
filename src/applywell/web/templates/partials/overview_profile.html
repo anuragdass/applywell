@@ -2,3 +2,6 @@
 {%- if profile_link -%}
 <p class="muted">{% if waiting_words %}{{ waiting_words }} to check, read from your resume. {% endif %}{{ ui.link(profile_link.words, profile_link.path, icon_name="arrow-right", attributes={"id": "overview-profile-link"}) }}</p>
 {%- endif -%}
+{%- if skipped_places -%}
+<p class="muted">You skipped work permission for {{ skipped_places|join(" and ") }}. {{ ui.link("Answer now", skipped_path, icon_name="arrow-right", attributes={"id": "overview-skipped-link"}) }}</p>
+{%- endif -%}

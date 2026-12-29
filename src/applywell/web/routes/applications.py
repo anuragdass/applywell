@@ -1,14 +1,16 @@
-from collections.abc import Mapping
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Annotated, Final, Literal
+from urllib.parse import urlencode
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
+from starlette.datastructures import FormData
 from starlette.responses import RedirectResponse, Response
 
-from applywell.schemas.application_answers import ForThePerson
+from applywell.schemas.application_answers import Answered, ForThePerson
 from applywell.schemas.applications import WantedJob
 from applywell.services.applications import (
     AnswersGiven,
@@ -29,6 +31,7 @@ from applywell.web.application_form import (
     can_be_entered,
     errors_of,
     filled_field,
+    question_words,
     read_submitted,
 )
 from applywell.web.application_paths import APPLICATION_PATH, APPLICATIONS_PATH, INSIGHTS_PATH
@@ -42,6 +45,7 @@ from applywell.web.context import AppContext
 from applywell.web.dependencies import Context, CurrentSession
 from applywell.web.email_list_view import waiting_emails
 from applywell.web.routes.jobs import RequestedJob
+from applywell.web.saved_words import ANSWERED_BEFORE, PROFILE_CHANGED, said_words
 from applywell.web.templating import templates
 
 type Back = Literal["home"] | None
@@ -50,28 +54,6 @@ HOME_PATH: Final = "/"
 LIST_PATH: Final = f"{APPLICATIONS_PATH}/list"
 CHANGE_PATH: Final = f"{APPLICATION_PATH}/change"
 NEWS_PATH: Final = f"{APPLICATION_PATH}/news"
-PROFILE_CHANGED: Final = "profile_changed"
-SAID: Final[Mapping[str, str]] = {
-    "saved": "Your answers are saved.",
-    "saved_only_here": "Your answers are saved. You are asked again for the next application "
-    "where an answer names this employer, a day, or something that soon changes.",
-    "nothing": "Nothing was filled in, so nothing was saved.",
-    "settled": "Nothing was saved, because these answers can no longer be changed.",
-    "answered_before": "Nothing was saved, because this question has been answered in the "
-    "meantime. To change the answer, open the application under Applications.",
-    PROFILE_CHANGED: "Nothing has been saved yet, because your profile has changed since this "
-    "page was opened. Check your answers, then save them again.",
-    "approve": "You have approved this application.",
-    "withdraw": "This application is not sent until you approve it again.",
-    "arrived": "Saved: this application has arrived.",
-    "not_arrived": "Saved: this application has not arrived.",
-    "by_hand": "Saved: you have applied yourself.",
-    "not_by_hand": "Saved: you have not applied.",
-    "fit": "Your resume is being fitted to this job.",
-    "use": "The fitted resume goes with this application.",
-    "uploaded": "The resume you uploaded goes with this application.",
-    "changed": "Nothing was done, because this application has changed. Look at it again.",
-}
 
 router = APIRouter()
 
@@ -79,6 +61,15 @@ router = APIRouter()
 class NewsQuery(BaseModel):
     seen: str
     typing: bool = False
+
+
+class SaidQuery(BaseModel):
+    """What the last action did, for a browser that was sent back to a page."""
+
+    said: str | None = None
+    job: UUID | None = None
+    question: tuple[str, ...] = ()
+    """Those that had been answered elsewhere before."""
 
 
 def surroundings_of(context: AppContext) -> Surroundings:
@@ -90,9 +81,22 @@ def page_of(view: ApplicationView, context: AppContext) -> ApplicationPage:
     return application_page(view, change_path, surroundings_of(context))
 
 
-def said_at(job_id: UUID, said: str, back: Back = None) -> Response:
-    path = HOME_PATH if back == "home" else APPLICATION_PATH.format(job_id=job_id)
-    return RedirectResponse(f"{path}?said={said}", status_code=303)
+def said_at(
+    job_id: UUID, said: str, back: Back = None, answered_before: Sequence[SettledView] = ()
+) -> Response:
+    at_home = back == "home"
+    path = HOME_PATH if at_home else APPLICATION_PATH.format(job_id=job_id)
+    query = [("said", said)]
+    if answered_before and at_home:
+        query.append(("job", str(job_id)))
+    query.extend(("question", one.question.id) for one in answered_before)
+    return RedirectResponse(f"{path}?{urlencode(query)}", status_code=303)
+
+
+def labels_of(view: ApplicationView, question_ids: Sequence[str]) -> list[str]:
+    return [
+        question_words(one.question) for one in view.questions if one.question.id in question_ids
+    ]
 
 
 def application_response(
@@ -101,25 +105,26 @@ def application_response(
     *,
     fields: tuple[QuestionField, ...] | None = None,
     said: str | None = None,
+    refused: bool = False,
 ) -> Response:
     return templates.TemplateResponse(
         request,
         "application.html",
-        fields_of(page, fields, said),
+        fields_of(page, fields) | {"said": said, "refused": refused},
         status_code=422 if fields else 200,
     )
 
 
 def fields_of(
-    page: ApplicationPage, fields: tuple[QuestionField, ...] | None = None, said: str | None = None
+    page: ApplicationPage, fields: tuple[QuestionField, ...] | None = None
 ) -> dict[str, object]:
     shown = page.fields if fields is None else fields
     return {
         "page": page,
         "fields": shown,
         "errors": errors_of(shown),
-        "said": SAID.get(said) if said else None,
-        "refused": said == PROFILE_CHANGED,
+        "said": None,
+        "refused": False,
         "news_path": f"{page.path}/news",
         "sending_path": f"{page.path}/sending",
         "resume_path": f"{page.path}/resume",
@@ -144,7 +149,7 @@ def change_response(
             "page": page,
             "field": entered,
             "errors": errors,
-            "said": SAID.get(said) if said else None,
+            "said": said_words(said),
             "action": f"{request.url.path}?{request.url.query}",
         },
         status_code=422 if errors or said else 200,
@@ -152,7 +157,11 @@ def change_response(
 
 
 async def keep_answers(
-    job: WantedJob, submitted: Submitted, context: AppContext, back: Back = None
+    job: WantedJob,
+    submitted: Submitted,
+    context: AppContext,
+    back: Back = None,
+    answered_before: Sequence[SettledView] = (),
 ) -> Response | None:
     """None when the profile has changed since the person was asked, and nothing is saved."""
     try:
@@ -171,7 +180,8 @@ async def keep_answers(
         return None
     except ApplicationSentError:
         return said_at(job.posting_id, "settled", back)
-    return said_at(job.posting_id, "saved" if counts_for_all else "saved_only_here", back)
+    said = "saved" if counts_for_all else "saved_only_here"
+    return said_at(job.posting_id, said, back, answered_before)
 
 
 async def list_fields(user: CurrentSession, context: AppContext) -> dict[str, object]:
@@ -207,9 +217,10 @@ async def show_application(
     context: Context,
     user: CurrentSession,
     job_id: RequestedJob,
-    said: str | None = None,
+    query: Annotated[SaidQuery, Query()],
 ) -> Response:
     view = await read_application(user.account.id, job_id, database=context.database)
+    said = said_words(query.said, labels_of(view, query.question))
     return application_response(request, page_of(view, context), said=said)
 
 
@@ -244,6 +255,26 @@ def _beside_the_others(page: ApplicationPage, submitted: Submitted) -> tuple[Que
     return beside or submitted.fields
 
 
+def _asked_by(form: FormData, view: ApplicationView) -> list[SettledView]:
+    """What the page asked, or some other page before it."""
+    return [
+        one
+        for one in view.questions
+        if can_be_entered(one.question) and form.get(ONLY, one.question.id) == one.question.id
+    ]
+
+
+def _answered_before(questions: Sequence[SettledView], form: FormData) -> list[SettledView]:
+    """Those with another answer by now than the one that was entered."""
+    entered = read_submitted(questions, form, all_at_once=True).answers
+    return [
+        one
+        for one in questions
+        if (answer := entered.get(one.question.id))
+        and not (isinstance(one.outcome, Answered) and one.outcome.value == answer)
+    ]
+
+
 def _as_it_was_seen(page: ApplicationPage, submitted: Submitted) -> ApplicationPage:
     """A mistake is named first. That the profile has changed is still to be said after it."""
     return replace(page, profile_version=submitted.profile_version)
@@ -262,24 +293,24 @@ async def save_answers(
     if not page.can_change:
         return said_at(job_id, "settled", back)
     form = await request.form()
-    asked = [
-        one
-        for one in view.questions
-        if isinstance(one.outcome, ForThePerson)
-        and can_be_entered(one.question)
-        and form.get(ONLY, one.question.id) == one.question.id
-    ]
+    questions = _asked_by(form, view)
+    asked = [one for one in questions if isinstance(one.outcome, ForThePerson)]
+    answered = [one for one in questions if one not in asked]
     if not asked:
-        return said_at(job_id, "answered_before", back)
+        return said_at(job_id, ANSWERED_BEFORE, back, answered if back else ())
+    before = _answered_before(answered, form)
     submitted = read_submitted(asked, form, all_at_once=True)
     fields = _beside_the_others(page, submitted)
+    named = [question_words(one.question) for one in before]
     if submitted.errors:
-        return application_response(request, _as_it_was_seen(page, submitted), fields=fields)
+        return application_response(
+            request, _as_it_was_seen(page, submitted), fields=fields, said=said_words(None, named)
+        )
     if not submitted.answers:
-        return said_at(job_id, "nothing", back)
+        return said_at(job_id, "nothing", back, before)
     job = WantedJob(account_id=user.account.id, posting_id=job_id)
-    return await keep_answers(job, submitted, context, back) or application_response(
-        request, page, fields=fields, said=PROFILE_CHANGED
+    return await keep_answers(job, submitted, context, back, before) or application_response(
+        request, page, fields=fields, said=said_words(PROFILE_CHANGED, named), refused=True
     )
 
 

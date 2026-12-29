@@ -13,7 +13,7 @@
 {% block content %}
 <div class="stack" hx-ext="sse" sse-connect="/events" sse-close="session-expired">
   {% include "partials/connection_notice.html" %}
-  <div class="stack" id="application-groups" hx-get="{{ list_path }}" hx-trigger="sse:applications, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body" hx-sync="this:replace" hx-disinherit="hx-sync">
+  <div class="stack" id="application-groups" hx-get="{{ list_path }}" hx-trigger="sse:applications, sse:profile, sse:resume, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body" hx-sync="this:replace" hx-disinherit="hx-sync">
     {% include "partials/application_groups.html" %}
   </div>
 </div>
