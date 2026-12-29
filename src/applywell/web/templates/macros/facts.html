@@ -39,7 +39,7 @@
   {% if page.from_pictures %}{{ ui.notice(page.from_pictures, tone="warning", title="Read from pictures") }}{% endif %}
   {% if page.certain %}
   {% call forms.form("confirm-all-form", confirm_all_path, csrf_token, attributes={
-    "hx-post": confirm_all_path, "hx-target": "#check", "hx-swap": "outerHTML", "hx-include": "#check-shown"
+    "hx-post": confirm_all_path, "hx-target": "#check", "hx-swap": "outerHTML", "hx-include": "#check-shown", "hx-sync": "#check-area:replace"
   }) %}
     {{ forms.hidden_field("shown", page.certain_digest) }}
     {% call ui.button_row() %}{{ ui.button(confirm_all_words, busy_label="Confirming") }}{% endcall %}
@@ -88,7 +88,7 @@
   <div class="fact__notices" id="{{ item.element_id }}-notices" role="alert"></div>
   {% set attributes = {
     "hx-target": "#" ~ item.element_id, "hx-swap": "outerHTML",
-    "hx-include": "#check-shown", "data-notices": item.element_id ~ "-notices"
+    "hx-include": "#check-shown", "hx-sync": "#check-area:replace", "data-notices": item.element_id ~ "-notices"
   } %}
   <div class="fact__tools">
     {% if not item.confirmed and not item.incomplete %}

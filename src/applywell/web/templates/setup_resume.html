@@ -8,7 +8,7 @@
 {% block answers %}
 <div class="stack" hx-ext="sse" sse-connect="/events" sse-close="session-expired">
   {% include "partials/connection_notice.html" %}
-  <div id="resume-news" hidden hx-get="{{ stored_path }}" hx-include="#resume-shown" hx-trigger="sse:resume, sse:profile, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body" hx-sync="this:replace" hx-disinherit="hx-sync"></div>
+  <div id="resume-news" hidden hx-get="{{ stored_path }}" hx-include="#resume-shown" hx-trigger="sse:resume, sse:profile, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body"></div>
   {% include "partials/resume_panel.html" %}
   {% include "partials/resume_form.html" %}
   {% include "partials/resume_profile_link.html" %}
