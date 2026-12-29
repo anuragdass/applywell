@@ -34,7 +34,7 @@ GONE_WHILE_CORRECTING = (
 )
 NOTHING_TO_CONFIRM_AT_ONCE = "There was nothing left to confirm at once."
 CHANGED_SO_NOTHING = "What was read has changed, so nothing was confirmed."
-CHANGED = "What was read from your resume has changed."
+CHANGED = "This list has changed since you opened it."
 GONE = "That is no longer there."
 MAY_BE_OFFERED_AGAIN = "A later reading of your resume can offer it again."
 NO_LONGER_THERE = "The one you removed is no longer in your profile."
