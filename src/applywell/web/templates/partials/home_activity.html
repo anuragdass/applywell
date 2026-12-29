@@ -2,7 +2,7 @@
 <div class="stack">
   {% if activity.under_way %}
   <section aria-labelledby="under-way-heading">
-    <h2 class="home__label" id="under-way-heading">Working on it now</h2>
+    <h2 class="home__label" id="under-way-heading">{{ "Waiting until you resume" if activity.under_way.waits else "Working on it now" }}</h2>
     <p class="home__name">{{ ui.link(activity.under_way.about, activity.under_way.path) }}</p>
     {{ ui.steps(activity.under_way.step, steps) }}
     <p class="fact__line">Step {{ activity.under_way.step }} of {{ steps }}: {{ activity.under_way.words }}</p>

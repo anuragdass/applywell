@@ -33,6 +33,9 @@
     {% endcall %}
   </div>
   {% endif %}
+  {% if field.suggested_instead %}
+  <p class="question__suggested">The AI now suggests: <bdi>{{ field.suggested_instead }}</bdi></p>
+  {% endif %}
   {% if field.beside_label %}
   {{ forms.text_field(field.name ~ "-beside", field.beside_label, value=field.beside, errors=field.beside_errors, conditional=true) }}
   {% endif %}

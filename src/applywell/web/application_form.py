@@ -55,6 +55,8 @@ class QuestionField:
     beside_errors: tuple[str, ...] = ()
     because: tuple[str, ...] = field(default=(), repr=False)
     """The lines of the profile that a suggested answer rests on."""
+    suggested_instead: str = field(default="", repr=False)
+    """What the AI suggests, where something else was entered."""
 
     @property
     def name(self) -> str:
@@ -88,6 +90,16 @@ class QuestionField:
         if self.way == "one" and not self.question.required:
             offered[LEAVE_EMPTY] = "Leave this empty"
         return offered
+
+    @property
+    def suggested(self) -> str:
+        """What the AI suggests, as long as that is what is entered."""
+        return self._entered_words if self.because else ""
+
+    @property
+    def _entered_words(self) -> str:
+        labels = [self.options[one] for one in self.chosen if one in self.options]
+        return ", ".join(filter(None, (self.text, *labels, self.beside)))
 
     @property
     def beside_label(self) -> str | None:
@@ -200,7 +212,9 @@ def _entered(view: SettledView, form: FormData) -> QuestionField:
         for_all_jobs=view.counts_elsewhere and bool(form.getlist(f"{name}-everywhere")),
     )
     suggested = filled_field(view)
-    return replace(entered, because=suggested.because if _says_the_same(entered, suggested) else ())
+    if _says_the_same(entered, suggested):
+        return replace(entered, because=suggested.because)
+    return replace(entered, suggested_instead=suggested.suggested)
 
 
 def _says_the_same(entered: QuestionField, suggested: QuestionField) -> bool:

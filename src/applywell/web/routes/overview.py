@@ -31,6 +31,7 @@ from applywell.web.context import AppContext
 from applywell.web.dependencies import Context, CurrentSession, DatabaseSession
 from applywell.web.home_view import (
     STEPS,
+    Beside,
     NextPart,
     NextThing,
     OpenQuestion,
@@ -77,6 +78,9 @@ class NextQuery(BaseModel):
     asked_for: UUID | None = None
     only: str = ""
     profile_version: str = ""
+    suggested: str = ""
+    typed: bool = False
+    """Whether the person has changed anything in the question."""
 
     @property
     def being_answered(self) -> OpenQuestion | None:
@@ -108,6 +112,11 @@ async def read_waiting(
     )
 
 
+async def _is_paused(account_id: UUID, database: Database) -> bool:
+    async with database.unit_of_work() as session:
+        return (await get_agent_state(session, account_id)).paused
+
+
 async def read_next_part(
     account_id: UUID,
     read: ApplicationsRead,
@@ -118,7 +127,8 @@ async def read_next_part(
     setup = await missing_setup(account_id, context.database)
     emails = await list_emails(account_id, database=context.database)
     asked = page_of(first, context) if first else None
-    return next_part(setup, applications, emails.emails, asked, being_answered)
+    beside = Beside(await _is_paused(account_id, context.database), being_answered)
+    return next_part(setup, applications, emails.emails, asked, beside)
 
 
 async def named_questions(account_id: UUID, query: SaidQuery, database: Database) -> list[str]:
@@ -173,17 +183,22 @@ async def show_next_part(
     part = await read_next_part(user.account.id, read, context, shown.being_answered)
     if part.version == shown.seen:
         return Response(status_code=204)
-    same_thing = part.thing_version == shown.thing
+    thing = part.thing
+    same_answer = thing is None or (
+        (thing.profile_version, thing.suggestion_version)
+        == (shown.profile_version, shown.suggested)
+    )
+    same_thing = part.thing_version == shown.thing and (shown.typed or same_answer)
     return templates.TemplateResponse(
         request,
         "partials/home_news.html",
         {
             "part": part,
             "same_thing": same_thing,
-            "outdated": same_thing
-            and part.thing is not None
-            and part.thing.field is not None
-            and part.thing.profile_version != shown.profile_version,
+            "outdated": same_thing and not same_answer,
+            "new_suggestion": thing.field.suggested
+            if thing and thing.field and thing.suggestion_version != shown.suggested
+            else "",
         },
         headers={"HX-Retarget": "#home-headline"} if same_thing else None,
     )
@@ -216,7 +231,11 @@ async def show_profile_link(request: Request, context: Context, user: CurrentSes
 async def activity_fields(account_id: UUID, context: AppContext) -> dict[str, object]:
     applications = await list_applications(account_id, database=context.database)
     return {
-        "activity": activity(applications, surroundings_of(context)),
+        "activity": activity(
+            applications,
+            surroundings_of(context),
+            paused=await _is_paused(account_id, context.database),
+        ),
         "activity_path": ACTIVITY_PATH,
         "steps": STEPS,
     }

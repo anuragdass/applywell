@@ -1,7 +1,9 @@
+from collections.abc import Awaitable, Callable
 from uuid import uuid4
 
 import httpx2
-from playwright.async_api import Browser, expect
+import pytest
+from playwright.async_api import Browser, Route, expect
 from sqlalchemy import func, update
 
 from applywell.config import Settings
@@ -19,14 +21,14 @@ from applywell.services.applications import (
     view_application,
 )
 from applywell.services.job_decisions import decide_on_job
-from applywell.services.profile import save_user_fact
+from applywell.services.profile import save_job_preferences, save_user_fact
 from applywell.web.application_form import field_name
 from tests.db.test_resume_facts import upload
 from tests.graphs.test_application import EMAIL, LIVES, NEAR, ai, prepare, state
 from tests.services.application_answers.test_by_model import drafted, reviewed, text
 from tests.services.emailing import Mailing, mailing
 from tests.services.resume_facts.fake_model import UseModel
-from tests.web.conftest import RunningApp
+from tests.web.conftest import RunningApp, after_the_quiet_moment
 from tests.web.markup import elements
 from tests.web.test_applications import (
     PAY,
@@ -46,6 +48,7 @@ from tests.web.test_applications import (
 from tests.web.test_browser import MEASURE_CONTRAST
 from tests.web.test_check_browser import OVERLAPPING_TARGETS, open_signed_in, tab_to
 from tests.web.test_fields_browser import SIDEWAYS
+from tests.web.test_jobs import PREFERENCES
 
 __all__ = ["ai", "job", "mailing"]
 
@@ -72,7 +75,8 @@ def shown(page: str) -> dict[str, str]:
     return {
         name: item.attributes["value"] or ""
         for item in elements(page)
-        if (name := item.attributes.get("name")) in ("seen", "thing", "asked_for", "only")
+        if (name := item.attributes.get("name"))
+        in ("seen", "thing", "asked_for", "only", "suggested", "profile_version")
     }
 
 
@@ -148,9 +152,15 @@ async def test_a_question_asked_beside_another_profile_is_offered_anew(
         page = await home(client)
         seen = shown(page) | seen_profile(page)
         await state(Skill(name="Pruning"), database, job)
-        news = await client.get("/overview/next", params=seen)
-        later = await client.get("/overview/next", params=seen | shown(news.text))
+        news = await client.get("/overview/next", params=seen | {"typed": "true"})
+        later = await client.get(
+            "/overview/next", params=seen | {"typed": "true"} | shown(news.text)
+        )
+        untouched = await client.get("/overview/next", params=seen)
 
+    assert "HX-Retarget" not in untouched.headers
+    assert names(untouched.text) == names(page)
+    assert "Your profile has changed" not in untouched.text
     assert news.headers["HX-Retarget"] == "#home-headline"
     assert "Your profile has changed since this was asked." in news.text
     assert later.status_code == 204
@@ -266,14 +276,22 @@ async def test_another_suggestion_leaves_what_is_typed_over_the_first(
     await state(Residence(city="Leeds", country="GB"), database, job)
     use_model(drafted(text("Leeds", LIVES)), reviewed(True))
     await ask(database, ai, job, NEAR)
-    async with app.signed_in_client() as (client, _):
+    async with app.signed_in_client() as (client, token):
         page = await home(client)
         await state(Residence(city="York", country="GB"), database, job)
         use_model(drafted(text("York", LIVES)), reviewed(True))
         await prepare(database, ai, job)
-        news = await client.get("/overview/next", params=shown(page) | seen_profile(page))
+        untouched = await client.get("/overview/next", params=shown(page))
+        news = await client.get("/overview/next", params=shown(page) | {"typed": "true"})
+        typed = {field_name(NEAR): "Leeds", "only": NEAR.id} | seen_profile(page)
+        refused = await save(client, token, f"{path(job)}?back=home", **typed)
         opened_anew = await home(client)
 
+    assert 'value="York"' in untouched.text
+    assert "HX-Retarget" not in untouched.headers
+    assert "The AI now suggests: <bdi>York</bdi>" in news.text
+    assert refused.status_code == 422
+    assert "The AI now suggests: <bdi>York</bdi>" in refused.text
     assert 'value="Leeds"' in page
     assert 'value="York"' in opened_anew
     assert news.headers["HX-Retarget"] == "#home-headline"
@@ -309,6 +327,85 @@ async def test_the_news_about_the_profile_can_be_read_and_keeps_what_is_typed(
             await page.emulate_media(color_scheme=scheme)
             assert await told.evaluate(CONTRAST) >= 4.5, (width, scheme)
     await expect(answer).to_have_value("they/them")
+    await page.close()
+
+
+type LiveIn = Callable[[str], Awaitable[None]]
+
+
+@pytest.fixture
+def live_in(database: Database, job: WantedJob, use_model: UseModel) -> LiveIn:
+    async def move(city: str) -> None:
+        await state(Residence(city=city, country="GB"), database, job)
+        use_model(drafted(text(city, LIVES)), reviewed(True))
+
+    return move
+
+
+async def test_a_suggestion_nobody_touched_follows_the_profile_and_a_changed_one_stays(
+    chromium: Browser, app: RunningApp, ai: Settings, job: WantedJob, live_in: LiveIn
+) -> None:
+    database = app.context.database
+
+    await live_in("Leeds")
+    await ask(database, ai, job, NEAR)
+    page = await open_signed_in(chromium, app, "/")
+    answer = page.locator(f"[name='{field_name(NEAR)}']")
+    await expect(answer).to_have_value("Leeds")
+
+    await live_in("York")
+    await prepare(database, ai, job)
+    await expect(answer).to_have_value("York")
+    await expect(page.get_by_text("Suggested by the AI.")).to_be_visible()
+
+    await answer.fill("Near Hull")
+    await live_in("Bath")
+    await prepare(database, ai, job)
+    await expect(page.get_by_text("The AI now suggests: Bath")).to_be_visible()
+    await expect(answer).to_have_value("Near Hull")
+    await page.close()
+
+
+async def test_what_is_typed_while_the_server_answers_is_kept(
+    chromium: Browser, app: RunningApp, database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask(database, ai, job, PRONOUNS)
+    page = await open_signed_in(chromium, app, "/")
+    answer = page.get_by_role("textbox", name="Pronouns")
+
+    async def type_first(route: Route) -> None:
+        response = await route.fetch()
+        await answer.fill("they/them")
+        await route.fulfill(response=response)
+
+    await page.route("**/overview/next?*", type_first)
+    await save_user_fact(job.account_id, Skill(name="Pruning"), database=database)
+    await expect(page.get_by_text("Your profile has changed since this was asked.")).to_be_visible()
+    await expect(answer).to_have_value("they/them")
+    await page.unroute_all(behavior="wait")
+    await page.close()
+
+
+async def test_work_that_waits_for_a_paused_agent_is_not_said_to_go_on(
+    chromium: Browser, app: RunningApp, database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask(database, ai, job, EMAIL)
+    await upload(database, job.account_id)
+    await save_job_preferences(job.account_id, PREFERENCES, database=database)
+    page = await open_signed_in(chromium, app, "/")
+    title = page.get_by_role("heading", level=1)
+    await expect(title).to_have_text("Nothing needs you now")
+    await expect(page.get_by_role("heading", name="Working on it now")).to_be_visible()
+
+    await page.get_by_role("button", name="Pause").click()
+    await expect(title).to_have_text("The agent is paused")
+    await expect(page.get_by_role("heading", name="1 application waits for it")).to_be_visible()
+    await expect(page.get_by_role("heading", name="Waiting until you resume")).to_be_visible()
+    await expect(page.get_by_role("heading", name="Working on it now")).to_have_count(0)
+
+    await after_the_quiet_moment(page)
+    await page.get_by_role("button", name="Resume").click()
+    await expect(title).to_have_text("Nothing needs you now")
     await page.close()
 
 
