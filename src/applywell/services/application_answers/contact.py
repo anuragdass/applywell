@@ -47,6 +47,7 @@ _REMARK: Final = re.compile(
     r" (?:optional|required|(?:please )?(?:(?:write|enter|put) n a )?"
     r"if (?:any|applicable|available|you (?:do not |dont )?have (?:one|it)))$"
 )
+_WRITTEN_KINDS: Final = ("short_text", "long_text", "location")
 _LINKS_OF_LEVER: Final = "urls["
 _RESUME: Final = ("resume", "_systemfield_resume")
 _PHONE_LABELS: Final = ("phone", "phone number", "mobile", "mobile number", "mobile phone")
@@ -60,7 +61,7 @@ def copy_answer(question: Question, applicant: Applicant) -> Answered | None:
             return _history(question, applicant, Education)
         case "employment_history":
             return _history(question, applicant, Job)
-        case "short_text" | "location":
+        case _ if question.kind in _WRITTEN_KINDS:
             return _written(question, applicant)
         case _:
             return None
@@ -87,7 +88,10 @@ def is_only_copied(question: Question) -> bool:
     return (
         question.id in _STANDARD_FIELDS
         or question.id.startswith(_LINKS_OF_LEVER)
-        or _what_is_asked(question) in (*_LINK_LABELS, *_PHONE_LABELS)
+        or (
+            question.kind in _WRITTEN_KINDS
+            and _what_is_asked(question) in (*_LINK_LABELS, *_PHONE_LABELS)
+        )
     )
 
 

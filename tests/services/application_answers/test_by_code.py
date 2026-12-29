@@ -172,6 +172,21 @@ def test_what_a_label_says_about_a_link_does_not_hide_it(label: str) -> None:
     )
 
 
+@pytest.mark.parametrize("label", ["LinkedIn", "LinkedIn Profile, if available", "Mobile"])
+def test_a_long_field_gets_the_same_copy_as_a_short_one(label: str) -> None:
+    person = applicant(LINKEDIN, PHONE)
+
+    long, short = (settle(asked(label, kind), person) for kind in ("long_text", "short_text"))
+
+    assert isinstance(long, Answered)
+    assert long == short
+
+
+@pytest.mark.parametrize("label", ["GitHub (optional)", "Mobile"])
+def test_a_choice_is_not_mistaken_for_a_link_or_a_phone(label: str) -> None:
+    assert settle(asked(label, "yes_no"), applicant()) == ForTheModel(question_id="question_1")
+
+
 @pytest.mark.parametrize("label", ["Website / Portfolio", "Portfolio (if applicable)"])
 def test_a_portfolio_is_known_by_its_names(label: str) -> None:
     site = fact(Link(link_kind="portfolio", url="https://robin.example.com"))
