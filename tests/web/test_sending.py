@@ -6,11 +6,13 @@ import pytest
 from sqlalchemy import update
 
 from applywell.config import Settings
+from applywell.db.applications import prepare_anew
 from applywell.db.connection import Database
 from applywell.db.models import SubmissionRecord
 from applywell.db.submissions import approve, begin_sending, load_submission, stop_submission
 from applywell.schemas.application_answers import Answered, ResumeAnswer, TextAnswer
 from applywell.schemas.applications import SettledQuestion, WantedJob
+from applywell.schemas.career import Skill
 from applywell.schemas.form_entries import EntryProblem
 from applywell.schemas.profile import FullName
 from applywell.schemas.submission_states import SendingOutcome, Stop, StopReason
@@ -39,6 +41,7 @@ from tests.web.test_applications import (
     want,
 )
 from tests.web.test_home import headline
+from tests.web.test_skills import forget_skill
 
 __all__ = ["ai", "job"]
 
@@ -160,8 +163,8 @@ async def test_nothing_can_be_sent_until_the_answers_were_looked_at_again(
         first_again = (await client.get("/")).text
 
     assert "Something that its answers rest on has changed, such as your profile" in outdated
-    assert offered(outdated) == ([] if approved else ["by_hand"])
-    assert ("so it no longer counts" in outdated) is approved
+    assert offered(outdated) == (["withdraw"] if approved else ["by_hand"])
+    assert ("so you are asked for it again" in outdated) is approved
     assert ("To approve again" in listed) is approved
     assert ("You approved this before" in again) is approved
     assert ("To approve again" in listed_again) is approved
@@ -184,6 +187,47 @@ async def test_an_approval_that_ended_is_forgotten_once_it_is_given_again(
 
     assert "Every question has an answer." in withdrawn
     assert "You approved this before" not in withdrawn
+
+
+async def test_an_approval_that_comes_back_was_never_said_to_be_gone(
+    app: RunningApp, database: Database, ready_job: WantedJob
+) -> None:
+    async with app.signed_in_client() as (client, token):
+        await act(client, token, ready_job, "approve")
+        await save_user_fact(ready_job.account_id, Skill(name="Pruning"), database=database)
+        outdated = (await client.get(path(ready_job))).text
+        await forget_skill(database, ready_job.account_id)
+        as_before = (await client.get(path(ready_job))).text
+
+    assert "Nothing is sent before that is done" in outdated
+    assert "You have approved this application, and it is sent when" in as_before
+
+
+async def test_an_approval_that_ended_is_named_while_the_application_is_prepared(
+    app: RunningApp, database: Database, ready_job: WantedJob
+) -> None:
+    async with app.signed_in_client() as (client, token):
+        await act(client, token, ready_job, "approve")
+        async with database.unit_of_work() as session:
+            await prepare_anew(session, ready_job.posting_id, ())
+        preparing = (await client.get(path(ready_job))).text
+
+    assert "so you are asked for it again" in preparing
+    assert offered(preparing) == ["withdraw"]
+
+
+async def test_an_approval_is_still_named_after_an_answer_was_changed(
+    app: RunningApp, database: Database, ready_job: WantedJob
+) -> None:
+    async with app.signed_in_client() as (client, token):
+        await act(client, token, ready_job, "approve")
+        await save_user_fact(ready_job.account_id, FullName(name="Robin Reed"), database=database)
+        await save(
+            client, token, change_path(ready_job, EMAIL), **{field_name(EMAIL): "new@example.com"}
+        )
+        page = (await client.get(path(ready_job))).text
+
+    assert "so you are asked for it again" in page
 
 
 async def test_autopilot_decides_again_about_what_it_had_approved(

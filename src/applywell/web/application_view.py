@@ -79,6 +79,7 @@ from applywell.web.sending_view import (
     SendingChoice,
     SendingPart,
     day_of,
+    loses_its_approval,
     sending_part,
 )
 from applywell.web.setup_steps import RESUME
@@ -336,16 +337,10 @@ def _note(application: WantedApplication, surroundings: Surroundings) -> str | N
             return _BY_AUTOPILOT
         case Standing.READY if application.approval_ended:
             return _TO_APPROVE_AGAIN
-        case Standing.PREPARING if _loses_its_approval(application):
+        case Standing.PREPARING if loses_its_approval(application):
             return _TO_APPROVE_AGAIN
         case _:
             return None
-
-
-def _loses_its_approval(application: WantedApplication) -> bool:
-    return application.approval_ended or (
-        application.submission == "approved" and not application.approved_by_agent
-    )
 
 
 def _sender(application: WantedApplication) -> str | None:
