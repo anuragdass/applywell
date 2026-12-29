@@ -88,12 +88,15 @@ async def show_skills(
 
 @router.get(NEWS_PATH)
 async def show_skills_news(
-    request: Request, context: Context, user: CurrentSession, seen: str
+    request: Request, context: Context, user: CurrentSession, seen: str, told: bool = False
 ) -> Response:
-    if skills_seen(await _demand_of(user.account.id, context)) == seen:
+    has_changed = skills_seen(await _demand_of(user.account.id, context)) != seen
+    if has_changed == told:
         return Response(status_code=204)
     return templates.TemplateResponse(
-        request, "partials/skills_news.html", {"skills_path": SKILLS_PATH}
+        request,
+        "partials/skills_news.html",
+        {"has_changed": has_changed, "skills_path": SKILLS_PATH},
     )
 
 

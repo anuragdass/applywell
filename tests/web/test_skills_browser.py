@@ -4,7 +4,12 @@ from playwright.async_api import Browser, expect
 from applywell.db.connection import Database
 from tests.services.requirement_fit.asking import Asks
 from tests.web.conftest import RunningApp
-from tests.web.test_check_browser import SMALL_TARGETS, open_signed_in, tab_to
+from tests.web.test_check_browser import (
+    OVERLAPPING_TARGETS,
+    SMALL_TARGETS,
+    open_signed_in,
+    tab_to,
+)
 from tests.web.test_fields_browser import SIDEWAYS
 from tests.web.test_resume_browser import press
 from tests.web.test_skills import DOCKER, PATH, account, read_jobs, work_id
@@ -66,6 +71,7 @@ async def test_the_pages_fit_every_width_also_with_text_twice_as_large(
     page = await open_signed_in(chromium, app, PATH)
     for path in (PATH, f"{PATH}/add?name=Docker"):
         await page.goto(f"{app.url}{path}")
+        assert await page.evaluate(OVERLAPPING_TARGETS) == [], path
         await page.evaluate("document.querySelectorAll('details').forEach(it => it.open = true)")
         for text_size in ("100%", "200%"):
             for width in (320, 768, 1440):

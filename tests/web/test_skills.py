@@ -1,4 +1,6 @@
 import json
+from itertools import islice, product
+from string import ascii_lowercase
 from uuid import UUID, uuid4
 
 import httpx2
@@ -14,6 +16,7 @@ from applywell.services.profile import (
     read_facts_including_unconfirmed,
     save_user_fact,
 )
+from applywell.services.skill_demand import MOST_SHOWN
 from applywell.web.used_skill_form import CHOOSE_THE_JOB, JOB_IS_FULL, JOB_IS_GONE, SAY_WHAT_YOU_DID
 from tests.services.requirement_fit.asking import Asks, was_read
 from tests.services.test_fitting_jobs import wants
@@ -51,6 +54,15 @@ async def plan(
 
 async def add(client: httpx2.AsyncClient, token: str, **fields: str) -> httpx2.Response:
     return await client.post(ADD, data={"csrf_token": token, "name": "Docker", **fields})
+
+
+async def forget_skill(database: Database, account_id: UUID) -> None:
+    [skill] = [
+        fact.id
+        for fact in await read_confirmed_facts(account_id, database=database)
+        if isinstance(fact.value, Skill)
+    ]
+    await profile.remove_fact(account_id, skill, database=database)
 
 
 async def values(database: Database, account_id: UUID) -> list[FactValue]:
@@ -172,10 +184,39 @@ async def test_an_open_page_is_told_of_other_skills_but_not_of_its_own_plans(
         await save_user_fact(account, Skill(name="Docker"), database=database)
         added = await client.get(news, params=seen)
 
+        told = await client.get(news, params=seen | {"told": "true"})
+        await forget_skill(database, account)
+        taken_back = await client.get(news, params=seen | {"told": "true"})
+
+    assert told.status_code == 204
+    assert (taken_back.status_code, taken_back.text.strip()) == (200, "")
     assert same.status_code == 204
     assert planned == [204, 204, 204]
     assert "This list has changed since you opened it." in added.text
     assert 'id="skills-show"' in added.text
+
+
+async def test_a_plan_that_makes_room_for_another_skill_is_no_news(
+    app: RunningApp, database: Database, account: UUID
+) -> None:
+    many = tuple(
+        Asks("skill", (f"Gadget {first}{second}x",), says="Needed.")
+        for first, second in islice(product(ascii_lowercase, repeat=2), MOST_SHOWN + 3)
+    )
+    await read_jobs(database, many, many)
+    async with app.signed_in_client() as (client, token):
+        page = (await client.get(PATH)).text
+        shown = element(page, "skills-news").attributes
+        name = next(
+            one.attributes["value"]
+            for one in elements(page)
+            if one.attributes.get("name") == "name"
+        )
+        await plan(client, token, "not_for_me", name or "", **HTMX)
+        news = await client.get(shown["hx-get"] or "", params=json.loads(shown["hx-vals"] or ""))
+
+    assert page.count("I want to learn this") == MOST_SHOWN
+    assert news.status_code == 204
 
 
 async def test_a_plan_for_what_no_job_asks_for_can_still_be_taken_off(

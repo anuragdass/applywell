@@ -15,7 +15,6 @@ from applywell.schemas.skill_demand import (
     SkillDemand,
     WantedSkill,
 )
-from applywell.services.skill_demand import FEWEST_JOBS
 from applywell.web.career_page import ADD_PATH
 from applywell.web.hidden_characters import clean_text
 from applywell.web.job_paths import job_path
@@ -92,9 +91,8 @@ def skills_page(demand: SkillDemand) -> SkillsPage:
 
 
 def skills_seen(demand: SkillDemand) -> str:
-    planned = (one.skill.name for one in demand.planned if one.asked_by >= FEWEST_JOBS)
-    names = sorted({*(one.name for one in demand.wanted), *planned})
-    return sha256("\n".join([str(bool(demand.jobs_read)), *names]).encode()).hexdigest()
+    said = [str(bool(demand.jobs_read)), *sorted(demand.asked_often)]
+    return sha256("\n".join(said).encode()).hexdigest()
 
 
 def card_after(demand: SkillDemand, skill: PlannedSkill) -> SkillCard:

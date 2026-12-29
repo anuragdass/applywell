@@ -80,14 +80,16 @@ async def read_skill_demand(
     async with database.consistent_reads() as session:
         found = await _read_not_shown(session, account_id, asked, today)
     groups = _grouped(found)
+    wanted = {thing: _wanted(thing, group, found) for thing, group in groups.items()}
     planned_things = [found.things[one.name] for one in found.planned]
     return SkillDemand(
         jobs_read=sum(job.fit.requirements is not None for job in best),
         wanted=_most_useful(
-            _wanted(thing, group, found)
-            for thing, group in groups.items()
+            one
+            for thing, one in wanted.items()
             if not any(thing <= planned for planned in planned_things)
         ),
+        asked_often=frozenset(one.name for one in wanted.values() if _is_asked_often(one)),
         planned=tuple(
             PlannedDemand(skill=one, asked_by=_count_jobs(groups, planned))
             for one, planned in zip(found.planned, planned_things, strict=True)
@@ -210,8 +212,12 @@ def _wanted(thing: _Thing, group: Sequence[_Asked], found: _NotShown) -> WantedS
 
 
 def _most_useful(wanted: Iterable[WantedSkill]) -> tuple[WantedSkill, ...]:
-    asked_often = [one for one in wanted if len(one.jobs) >= FEWEST_JOBS]
+    asked_often = filter(_is_asked_often, wanted)
     return tuple(sorted(asked_often, key=_usefulness, reverse=True)[:MOST_SHOWN])
+
+
+def _is_asked_often(skill: WantedSkill) -> bool:
+    return len(skill.jobs) >= FEWEST_JOBS
 
 
 def _usefulness(skill: WantedSkill) -> tuple[int, int, int]:
