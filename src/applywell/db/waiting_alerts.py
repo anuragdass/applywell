@@ -107,11 +107,19 @@ async def end_sent_alert(
     await end_alert(session, claim)
 
 
-async def put_back_alert(session: AsyncSession, claim: AlertClaim, delay_seconds: float) -> None:
+async def put_back_alert(
+    session: AsyncSession, claim: AlertClaim, delay_seconds: float, *, counts: bool = True
+) -> None:
+    """Not counted when nothing went wrong with it."""
+    finished = 0 if counts else 1
     await session.execute(
         update(_ALERT)
         .where(_is_held(claim))
-        .values(due_at=from_now(delay_seconds), leased_until=None)
+        .values(
+            due_at=from_now(delay_seconds),
+            leased_until=None,
+            unfinished_claims=_ALERT.unfinished_claims - finished,
+        )
     )
 
 

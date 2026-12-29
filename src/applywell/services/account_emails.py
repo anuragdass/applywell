@@ -2,6 +2,7 @@
 
 import logging
 from datetime import timedelta
+from typing import Literal
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -15,6 +16,7 @@ from applywell.db.account_emails import (
     end_email,
     end_sent_email,
     give_up_email,
+    postpone_email,
     put_back_email,
 )
 from applywell.db.account_links import create_link
@@ -142,6 +144,9 @@ async def send_account_email(
             if message is None:
                 await end_email(session, claim)
                 return
+            if message == "not_yet":
+                await postpone_email(session, claim, settings.alert_gather_seconds)
+                return
         except ValidationError:
             logger.warning("An account email was not sent: its address cannot receive email")
             await give_up_email(session, claim)
@@ -162,7 +167,7 @@ async def send_account_email(
 
 async def _message(
     session: AsyncSession, claim: AccountEmailClaim, settings: Settings
-) -> OutgoingMessage | None:
+) -> OutgoingMessage | Literal["not_yet"] | None:
     """None when nothing waits any more for the person who would be told so."""
     if claim.kind == "applications_wait":
         return await _applications_wait(session, claim, settings)
@@ -186,10 +191,10 @@ async def _message(
 
 async def _applications_wait(
     session: AsyncSession, claim: AccountEmailClaim, settings: Settings
-) -> OutgoingMessage | None:
+) -> OutgoingMessage | Literal["not_yet"] | None:
     alert = await read_waiting_alert(session, claim.account_id)
-    if alert is None:
-        return None
+    if alert is None or alert == "not_yet":
+        return alert
     text = APPLICATIONS_WAIT.format(
         title=alert.title,
         link=f"{settings.public_url}{alert.path}",

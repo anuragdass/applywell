@@ -16,6 +16,7 @@ from applywell.services.alert_planning import plan_alert
 from applywell.services.job_decisions import decide_on_job
 from tests.account_mail import Mailroom, open_mailroom, words
 from tests.conftest import database_time
+from tests.db.test_autopilot import prepare_for_a_changed_form
 from tests.graphs.test_application import ai, ask_in_form, board_id, job, prepare
 from tests.services.application_answers.asking import asked
 
@@ -106,6 +107,22 @@ async def test_nothing_is_sent_once_nothing_waits(world: World) -> None:
 
     assert await world.mailroom.deliver() == []
     assert await world.waiting() == []
+
+
+async def test_an_email_waits_while_its_application_is_prepared_again(world: World) -> None:
+    await world.ask()
+    await prepare_for_a_changed_form(world.database, world.job)
+    for _ in range(world.mailroom.settings.account_email_max_attempts + 1):
+        await world.make_due()
+        assert await world.mailroom.deliver() == []
+    [email] = await world.waiting()
+    waits = await world.seconds_to_wait()
+    await prepare(world.database, world.mailroom.settings, world.job)
+    await world.make_due()
+
+    assert (email.attempts, email.leased_until, email.failed_at) == (0, None, None)
+    assert 115 <= waits <= 120
+    assert (await world.mailroom.deliver_one())["Subject"] == "An application needs your answers"
 
 
 async def test_only_who_asked_for_emails_gets_them(world: World) -> None:

@@ -183,6 +183,66 @@ async def test_a_preparation_that_was_overtaken_plans_no_alert(
     assert len(await world.waiting()) == 1
 
 
+async def test_an_alert_waits_while_its_application_is_prepared_again(
+    world: Alerting, browser: Browser
+) -> None:
+    await world.ask(world.job, PRONOUNS)
+    await prepare_for_a_changed_form(world.database, world.job)
+    for _ in range(world.settings.alert_max_attempts + 1):
+        await world.after_the_wait()
+    [alert] = await world.waiting()
+    received, waits = len(world.service.received), await world.seconds_to_wait()
+    await world.prepare(world.job)
+    await world.after_the_wait()
+
+    assert (received, alert.unfinished_claims, alert.leased_until) == (0, 0, None)
+    assert 115 <= waits <= 120
+    [message] = read(browser, world.service.received)
+    assert message.title == "An application needs your answers"
+    assert await world.waiting() == []
+
+
+async def test_what_autopilot_leaves_to_the_person_after_two_changes_is_told(
+    world: Alerting, browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await switch_on(world.database, world.job.account_id)
+    question = asked("What drives you?", field="question_drive")
+    await ask_in_form(world.database, world.job.posting_id, question)
+
+    async def prepare_by_code() -> None:
+        await prepare(world.database, world.settings, world.job, with_model=False)
+
+    await prepare_by_code()
+    await answer(world.database, world.job, question_drive="Growing things")
+    await world.after_the_wait()
+    assert world.service.received == []
+    await prepare_for_a_changed_form(world.database, world.job)
+    during_the_next_preparation(monkeypatch, lambda: change_the_name(world.database, world.job))
+    await prepare_by_code()
+    assert await world.waiting() == []
+    await prepare_by_code()
+    await world.after_the_wait()
+
+    [message] = read(browser, world.service.received)
+    assert message.title == "An application waits for your approval"
+
+
+async def test_an_open_question_is_told_once_although_an_answer_needs_a_look(
+    world: Alerting, browser: Browser
+) -> None:
+    await switch_on(world.database, world.job.account_id)
+    question = asked("What drives you?", field="question_drive")
+    await ask_in_form(world.database, world.job.posting_id, question, PRONOUNS)
+    await prepare(world.database, world.settings, world.job, with_model=False)
+    await answer(world.database, world.job, question_drive="Growing things")
+    await world.after_the_wait()
+    await change_the_name(world.database, world.job)
+    await prepare(world.database, world.settings, world.job, with_model=False)
+
+    assert len(world.service.received) == 1
+    assert await world.waiting() == []
+
+
 async def test_a_changed_profile_asks_again_only_for_what_was_approved(
     world: Alerting, browser: Browser
 ) -> None:

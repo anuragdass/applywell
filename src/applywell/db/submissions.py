@@ -126,6 +126,21 @@ async def hold_back(session: AsyncSession, job: WantedJob, *, held: bool) -> Non
     )
 
 
+async def leave_to_the_person(session: AsyncSession, job: WantedJob) -> bool:
+    """True when it did not wait for them before."""
+    left = await session.scalar(
+        update(_APPLICATION)
+        .where(
+            _APPLICATION.account_id == job.account_id,
+            _APPLICATION.posting_id == job.posting_id,
+            ~_APPLICATION.held_back,
+        )
+        .values(held_back=True)
+        .returning(_APPLICATION.id)
+    )
+    return left is not None
+
+
 async def settle_unconfirmed(session: AsyncSession, job: WantedJob, *, arrived: bool) -> bool:
     """Only the person can find out what became of it."""
     stop = None if arrived else Stop(reason="not_arrived").model_dump(mode="json")

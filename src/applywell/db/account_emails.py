@@ -99,6 +99,17 @@ async def put_back_email(
     )
 
 
+async def postpone_email(
+    session: AsyncSession, claim: AccountEmailClaim, delay_seconds: float
+) -> None:
+    """Nothing went wrong with it, so this was no attempt."""
+    await session.execute(
+        update(_EMAIL)
+        .where(is_held(claim))
+        .values(due_at=from_now(delay_seconds), leased_until=None, attempts=_EMAIL.attempts - 1)
+    )
+
+
 async def give_up_email(session: AsyncSession, claim: AccountEmailClaim) -> None:
     await session.execute(
         update(_EMAIL)
