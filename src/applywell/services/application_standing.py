@@ -48,6 +48,13 @@ def standing_of(application: WantedApplication) -> Standing:
     return _NOT_READY[application.state]
 
 
+def can_be_changed(application: WantedApplication) -> bool:
+    return application.submission not in BEGUN_STATES and standing_of(application) not in (
+        Standing.STUCK,
+        Standing.CLOSED,
+    )
+
+
 def last_known_standing(application: WantedApplication) -> Standing:
     """What the person was told of it, also while its answers are looked at again."""
     return standing_of(application.model_copy(update={"is_outdated": False}))

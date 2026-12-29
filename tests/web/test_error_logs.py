@@ -13,18 +13,12 @@ from tests.web.conftest import csrf_token, submit_access_form
 
 PRIVATE_NAME = "Meera Secretsmith"
 SERVE = (
-    "import sys\n"
+    "import socket, sys\n"
     "from applywell.startup import settings_or_exit\n"
     "from applywell.web.server import LiveAwareServer\n"
-    "LiveAwareServer(settings_or_exit(), host='127.0.0.1', port=int(sys.argv[1])).run()\n"
+    "listener = socket.socket(fileno=int(sys.argv[1]))\n"
+    "LiveAwareServer(settings_or_exit(), host='127.0.0.1', port=0).run([listener])\n"
 )
-
-
-def free_port() -> int:
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        port: int = listener.getsockname()[1]
-    return port
 
 
 async def save_the_basics(url: str, database: Database) -> int:
@@ -72,10 +66,16 @@ async def test_a_page_the_database_refuses_logs_the_constraint_and_not_the_row(
     database: Database, tmp_path: Path
 ) -> None:
     log = tmp_path / "web.log"
-    port = free_port()
-    with log.open("wb") as output:
+    with socket.socket() as listener, log.open("wb") as output:
+        listener.bind(("127.0.0.1", 0))
+        port: int = listener.getsockname()[1]
+        handed_over = listener.fileno()
         process = await asyncio.create_subprocess_exec(
-            sys.executable, "-c", SERVE, str(port), env=os.environ, stdout=output, stderr=output
+            *(sys.executable, "-c", SERVE, str(handed_over)),
+            env=os.environ,
+            stdout=output,
+            stderr=output,
+            pass_fds=(handed_over,),
         )
     try:
         status = await save_the_basics(f"http://127.0.0.1:{port}", database)

@@ -11,7 +11,6 @@ from pydantic import BaseModel
 from applywell.schemas.career import Job, Skill
 from applywell.schemas.fitted_resumes import FittingState
 from applywell.schemas.tailoring import Tailoring
-from applywell.services.application_standing import Standing, standing_of
 from applywell.services.applications import ApplicationView
 from applywell.services.resume_choice import FittedView
 from applywell.web.application_paths import resume_choice_path, resume_file_path
@@ -123,7 +122,7 @@ def resume_part(view: ApplicationView, *, can_change: bool) -> ResumePart | None
 def _fitted_part(view: ApplicationView, state: FittingState) -> ResumePart:
     to_check = resume_choice_path(view.wanted)
     match state:
-        case "to_check" | "in_use" if standing_of(view.wanted) is Standing.PREPARING:
+        case "to_check" | "in_use" if not view.fitted_is_current:
             return ResumePart(_FITTED_AGAIN)
         case "to_check":
             words = "A resume fitted to this job is ready. It is used only if you choose it."

@@ -159,8 +159,8 @@ async def test_a_question_asked_beside_another_profile_is_offered_anew(
         )
         untouched = await client.get("/overview/next", params=seen)
 
-    assert "HX-Retarget" not in untouched.headers
-    assert names(untouched.text) == names(page)
+    assert untouched.headers["HX-Retarget"] == "#home-headline"
+    assert shown(untouched.text)["profile_version"] != seen["profile_version"]
     assert "Your profile has changed" not in untouched.text
     assert news.headers["HX-Retarget"] == "#home-headline"
     assert "Your profile has changed since this was asked." in news.text
@@ -640,6 +640,26 @@ async def test_a_long_suggestion_does_not_push_the_question_away(
 
     assert "The AI now suggests something else" in news.text
     assert "Llanfair" not in news.text
+
+
+async def test_what_a_suggestion_is_based_on_stays_open_and_follows_the_profile(
+    chromium: Browser, app: RunningApp, ai: Settings, job: WantedJob, live_in: LiveIn
+) -> None:
+    database = app.context.database
+    await live_in("Leeds")
+    await ask(database, ai, job, NEAR)
+    page = await open_signed_in(chromium, app, "/")
+    summary = page.locator("#home-next summary")
+    version = page.locator("#next-profile")
+    await summary.click()
+    before = await version.input_value()
+    await save_user_fact(job.account_id, Skill(name="Pruning"), database=database)
+
+    await expect(version).not_to_have_value(before)
+    await expect(summary).to_be_focused()
+    await expect(page.locator("#home-next details")).to_have_attribute("open", "")
+    await expect(page.locator("#home-next details li")).to_be_visible()
+    await page.close()
 
 
 async def test_the_focus_stays_where_it_was_when_the_question_is_shown_anew(

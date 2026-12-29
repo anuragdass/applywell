@@ -17,7 +17,7 @@ from applywell.services.application_answers.names_asked_about import CREDENTIALS
 from applywell.services.application_answers.wording import plain_words
 from applywell.services.company_names import without_legal_form
 from applywell.services.countries import country_names
-from applywell.services.place_names import gazetteer
+from applywell.services.place_names import fold, gazetteer
 
 _NUMBER: Final = (
     r"(?:\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|thirty"
@@ -50,11 +50,25 @@ _PLAIN_NOTICE: Final = re.compile(
     )
     + r")\b"
 )
-# "In high school", and a year that the profile does not hold.
-_STILL_STUDYING: Final = re.compile(r"^in (?=\w)|\b(?:19|20)\d\d\b")
 _UNIT_AFTER_A_NUMBER: Final = re.compile(r"(?<=\d)(?=(?:k|lpa|yrs?|years?|months?)\b)")
 _NOW_AND_LATER: Final = re.compile(
-    r"\bnow (?:or|and|nor) (?:(?:at|any|some|time|in|the) )*(?:future|later)\b"
+    r"\bnow (?:or|and|nor) (?:(?:at|any|some|time|in|the) )*(?:future|later)\b|(?<=^yes )now$"
+)
+_NOT_AT_PRESENT: Final = re.compile(
+    r"\b(?:not?|none)\b.*\bcurrent(?:ly)?\b|\bcurrent(?:ly)?\b.*\b(?:not?|none)\b"
+)
+# "Over" by itself is no pay.
+_COMPARED_WITH_A_NUMBER: Final = re.compile(
+    r"\b(?:over|above|under|below|(?:more|less) than) (?=(?:[a-z]{1,3} )?\d)"
+    r"|\bor (?:more|less|over|above|under|below)\b"
+)
+_POSTCODE: Final = re.compile(r"\b(?:[a-z]{1,2}\d[a-z\d]? ?\d[a-z]{2}|[a-z]\d[a-z] ?\d[a-z]\d)\b")
+_ROOM: Final = r"(?:apt|apartment|unit|suite|flat) \w+"
+_STREET_ADDRESS: Final = re.compile(
+    r"(?!.*\b(?:the|my|an?|at|on|in|more|(?:day|week|month|year)s?)\b)"
+    r"\d+[a-z]? (?:\w+ )+(?:street|st|avenue|ave|road|rd|drive|dr|lane|ln|boulevard|blvd|court|ct"
+    r"|terrace|square|circle|parkway|pkwy|highway|hwy)"
+    rf"(?: (?:[nsew]|[ns][ew]|north|south|east|west))?(?: {_ROOM})?|{_ROOM}"
 )
 _BETWEEN_PLACES: Final = re.compile(r"[,;/|]|\s[-\u2013\u2014]\s")
 
@@ -66,6 +80,8 @@ class _PlainWords(BaseModel):
     job: frozenset[str]
     pay: frozenset[str]
     study: frozenset[str]
+    courses: frozenset[str]
+    fields: frozenset[str]
     permission: frozenset[str]
     nationalities: frozenset[str]
     certificate: frozenset[str]
@@ -90,12 +106,13 @@ def is_plain(said: str, basis: Basis, facts: Sequence[ConfirmedFact]) -> bool:
         case "notice":
             return words.isdecimal() or not _PLAIN_NOTICE.sub("", words).strip()
         case "job":
-            return _has_only(listed.pay, words) or _has_only(
+            return _has_only(listed.pay, _COMPARED_WITH_A_NUMBER.sub(" ", words)) or _has_only(
                 listed.job, _without(named, plain_words(without_legal_form(said)))
             )
         case "study":
             rest = _without(named, words)
-            return _STILL_STUDYING.search(rest) is None and _has_only(listed.study, rest)
+            known = listed.study | listed.courses | listed.fields
+            return _still_studying().search(rest) is None and _has_only(known, rest)
         case "permission":
             words = _NOW_AND_LATER.sub("", words)
             known = listed.permission | _nationalities()
@@ -110,7 +127,8 @@ def is_plain(said: str, basis: Basis, facts: Sequence[ConfirmedFact]) -> bool:
             known = listed.language | _single_words(known_languages())
         case "name" | "link" | "age" | "nothing":
             return True
-    return _has_only(known | frozenset((basis.about or "").split()), words)
+    known |= frozenset((basis.about or "").split())
+    return _NOT_AT_PRESENT.search(words) is None and _has_only(known, words)
 
 
 def _has_only(known: Collection[str], words: str) -> bool:
@@ -124,27 +142,74 @@ def _without(names: Iterable[str], words: str) -> str:
 
 def _is_only_a_place(said: str, named: Collection[str]) -> bool:
     """Every part of it has to be a place that is known."""
-    parts = (
-        " ".join(word for word in plain_words(one).split() if not word.isdecimal())
-        for one in _BETWEEN_PLACES.split(said.replace(".", ""))
+    names = _names_of_places() | {fold(name) for name in named}
+    parts = (fold(plain_words(one)) for one in _BETWEEN_PLACES.split(said.replace(".", "")))
+    return all(_STREET_ADDRESS.fullmatch(part) or _is_one_place(part, names) for part in parts)
+
+
+def _is_one_place(part: str, names: Collection[str]) -> bool:
+    words = [word for word in _POSTCODE.sub("", part).split() if not word.isdecimal()]
+    place = " ".join(words)
+    return (
+        place in names
+        or place.removeprefix("the ") in names
+        or place in _codes_of_places()
+        or _has_only(_listed().home, place)
+        or any(
+            " ".join(words[:end]) in names and _are_states_or_countries(words[end:])
+            for end in range(1, len(words))
+        )
     )
-    return all(
-        not part or part in named or part in _known_places() or _has_only(_listed().home, part)
-        for part in parts
+
+
+def _are_states_or_countries(words: Sequence[str]) -> bool:
+    return not words or any(
+        _is_a_state_or_country(words[:end]) and _are_states_or_countries(words[end:])
+        for end in range(1, len(words) + 1)
+    )
+
+
+def _is_a_state_or_country(words: Sequence[str]) -> bool:
+    known = gazetteer()
+    meaning = known.names.get(tuple(words))
+    return " ".join(words) in known.codes or (meaning is not None and meaning.kind != "city")
+
+
+@cache
+def _names_of_places() -> frozenset[str]:
+    return frozenset(
+        (
+            *(plain_words(" ".join(words)) for words in gazetteer().names),
+            *(fold(plain_words(region.name)) for region in _regions()),
+        )
     )
 
 
 @cache
-def _known_places() -> frozenset[str]:
-    known = gazetteer()
-    regions = [_Region.model_validate(one) for one in pycountry.subdivisions]
+def _codes_of_places() -> frozenset[str]:
     return frozenset(
         (
-            *(plain_words(" ".join(words)) for words in known.names),
-            *known.codes,
-            *(plain_words(region.name) for region in regions),
-            *(plain_words(region.code.partition("-")[2]) for region in regions),
+            *gazetteer().codes,
+            *(plain_words(region.code.partition("-")[2]) for region in _regions()),
         )
+    )
+
+
+@cache
+def _regions() -> tuple[_Region, ...]:
+    return tuple(_Region.model_validate(one) for one in pycountry.subdivisions)
+
+
+@cache
+def _still_studying() -> re.Pattern[str]:
+    """ "In high school", "BA, in an MBA", "3 of 4", and a year that the profile does not hold."""
+    listed = _listed()
+    courses = "|".join(sorted(listed.courses))
+    return re.compile(
+        r"^in (?=\w)|\b(?:19|20)\d\d\b|(?<!gpa )\b\d of \d\b"
+        r"|\bin +(?:(?!from\b)\w+ +)*(?:school|college|university)\b"
+        rf"|\bin +(?:(?:an?|my|the) +)?(?:{courses})\b"
+        r"|\b(?:under|post)graduate\b(?! (?:degree|diploma)\b)"
     )
 
 
@@ -155,7 +220,7 @@ def _words_of_regions() -> frozenset[str]:
         for words, meaning in gazetteer().names.items()
         if meaning.kind != "city"
         for word in words
-    )
+    ) | _single_words(region.name for region in _regions() if region.code.startswith("US-"))
 
 
 @cache

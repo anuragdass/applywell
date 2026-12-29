@@ -28,6 +28,24 @@ async def test_pages_need_a_session(app: RunningApp, path: str) -> None:
     assert response.headers["location"] == "/login"
 
 
+async def test_every_part_of_an_open_page_hears_that_the_session_ended(app: RunningApp) -> None:
+    await app.create_account()
+    async with app.client() as client:
+        client.cookies.set("applywell_session", "ended", domain="127.0.0.1")
+        parts = [
+            await client.get(path, headers={"HX-Request": "true"})
+            for path in ("/agent/status", "/overview/next?seen=x&thing=x")
+        ]
+        login = await client.get(parts[-1].headers["HX-Redirect"])
+        left = client.cookies.get("applywell_session")
+        later = await client.get("/")
+
+    assert [one.headers["HX-Redirect"] for one in parts] == ["/login?expired=1"] * 2
+    assert "Your session ended. Sign in again." in login.text
+    assert left is None
+    assert later.headers["location"] == "/login"
+
+
 @pytest.mark.parametrize("path", ["/agent/pause", "/agent/resume", "/logout"])
 async def test_changes_need_a_session(app: RunningApp, path: str) -> None:
     async with app.client() as client:
@@ -51,7 +69,7 @@ async def test_an_htmx_request_without_a_valid_session_leaves_the_page(app: Runn
     assert response.status_code == 401
     assert response.headers["HX-Redirect"] == "/login?expired=1"
     assert response.text == ""
-    assert 'applywell_session=""' in response.headers["set-cookie"]
+    assert "set-cookie" not in response.headers
 
 
 async def test_a_stale_session_is_explained(app: RunningApp) -> None:

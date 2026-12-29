@@ -52,6 +52,7 @@ from applywell.services.application_answers import (
     state_of,
     still_counts,
 )
+from applywell.services.fitted_resume import source_key
 
 
 class ApplicationNotFoundError(Exception):
@@ -102,6 +103,8 @@ class ApplicationView:
     sent_resume: str | None = field(default=None, repr=False)
     finished_by_hand: bool = False
     fitted: FittedResume | None = field(default=None, repr=False)
+    fitted_is_current: bool = False
+    """Not once the profile says something else that a resume can say, until it is made again."""
     post_was_read: bool = False
     """Whether it is known what the job asks for."""
     can_fit_the_resume: bool = False
@@ -290,6 +293,8 @@ async def view_application(
         _views(stored.form, stored.settled, facts, asked),
         tuple(one.label for one in stored.form.unreadable if one.required is not False),
         fitted=stored.fitted,
+        fitted_is_current=stored.fitted is not None
+        and stored.fitted.made_from == source_key(stored.email, facts),
         post_was_read=post_was_read,
         can_fit_the_resume=post_was_read and _sends_the_resume(stored),
         profile_version=facts_key(None, facts),

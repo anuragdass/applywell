@@ -243,6 +243,23 @@ async def test_autopilot_decides_again_about_what_it_had_approved(
     assert offered(page) == ["withdraw"]
 
 
+async def test_what_autopilot_approved_can_be_stopped_while_it_is_prepared_again(
+    app: RunningApp, database: Database, ready_job: WantedJob
+) -> None:
+    async with database.unit_of_work() as session:
+        assert await approve(session, ready_job, by_agent=True)
+        await prepare_anew(session, ready_job.posting_id, ())
+    async with app.signed_in_client() as (client, token):
+        page = (await client.get(path(ready_job))).text
+        await act(client, token, ready_job, "withdraw")
+        stopped = (await client.get(path(ready_job))).text
+
+    assert "Autopilot then decides again whether it is sent." in page
+    assert offered(page) == ["withdraw"]
+    assert await records(database) == []
+    assert "before anything is sent, unless autopilot is on" in stopped
+
+
 async def test_what_is_being_sent_stays_so_when_the_profile_changes(
     app: RunningApp, database: Database, ready_job: WantedJob, bring: Bring
 ) -> None:

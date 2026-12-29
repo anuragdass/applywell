@@ -18,11 +18,14 @@ from applywell.schemas.live_view import (
     PageFrame,
     Typing,
 )
+from applywell.schemas.profile import FullName
 from applywell.schemas.submission_states import Stop
+from applywell.services.profile import save_user_fact
 from tests.conftest import eventually
 from tests.db.test_submissions import approve_as_shown, claim, end, only
 from tests.graphs.test_application import ai
 from tests.web.conftest import RunningApp
+from tests.web.markup import element
 from tests.web.test_applications import OTHER_PERSON, job, path, save
 from tests.web.test_sending import act, begin, offered, ready_job
 
@@ -263,6 +266,19 @@ async def test_the_state_follows_the_application_to_its_end(
     assert "is paused" in paused
     assert "on its way" in sending
     assert ended.headers["HX-Redirect"] == path(attended)
+
+
+async def test_the_state_says_that_the_answers_are_looked_at_again_first(
+    app: RunningApp, database: Database, attended: WantedJob
+) -> None:
+    async with app.signed_in_client() as (client, _):
+        page = (await client.get(live(attended))).text
+        await save_user_fact(attended.account_id, FullName(name="Robin Reed"), database=database)
+        waiting = (await state_of(client, attended)).text
+
+    assert "sse:profile" in (element(page, "live-state").attributes["hx-trigger"] or "")
+    assert "Your answers are looked at again first" in waiting
+    assert "is being opened" not in waiting
 
 
 async def test_what_the_person_finished_is_not_called_what_was_sent(

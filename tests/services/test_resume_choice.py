@@ -29,6 +29,7 @@ from applywell.services.resume_choice import (
     FittedView,
     ask_for_fitted_resume,
     read_fitted_resume,
+    resume_version,
     use_fitted_resume,
     use_uploaded_resume,
 )
@@ -104,7 +105,7 @@ class Fitting:
     async def use(self, *reworded: int, seen: str | None = None) -> bool:
         return await use_fitted_resume(
             self.job,
-            seen=seen or (await self.view()).version,
+            seen=seen or resume_version(await self.view()),
             reworded=reworded,
             database=self.database,
         )

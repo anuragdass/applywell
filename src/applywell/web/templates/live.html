@@ -17,7 +17,7 @@
 <div class="live stack" id="live" data-path="{{ live_path }}" data-csrf="{{ session_csrf_token }}" hx-ext="sse" sse-connect="/events" sse-close="session-expired">
   {% include "partials/connection_notice.html" %}
   <noscript>{{ ui.notice("This screen needs JavaScript. You can apply on the job's own page instead.", tone="warning") }}</noscript>
-  <div role="status" id="live-state" hx-get="{{ live_path }}/state" hx-trigger="sse:applications, sse:state, sse:refresh, htmx:sseOpen from:body">
+  <div role="status" id="live-state" hx-get="{{ live_path }}/state" hx-trigger="sse:applications, sse:profile, sse:resume, sse:state, sse:refresh, htmx:sseOpen from:body">
     {% include "partials/live_state.html" %}
   </div>
   <div role="alert" id="live-lost" hidden>{{ ui.notice("Reload this screen to try again.", tone="warning", title="The page cannot be shown") }}</div>

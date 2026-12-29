@@ -42,7 +42,7 @@ from applywell.schemas.profile import (
 )
 from applywell.schemas.submission_states import BEGUN_STATES, SENT_OUT_STATES
 from applywell.services.application_answers import asks_for_the_resume
-from applywell.services.application_standing import Standing, standing_of
+from applywell.services.application_standing import Standing, can_be_changed, standing_of
 from applywell.services.applications import ApplicationView, SettledView
 from applywell.services.interviews import can_prepare_for_interview
 from applywell.services.places import place_words
@@ -190,7 +190,7 @@ def application_page(
 ) -> ApplicationPage:
     wanted, standing = view.wanted, standing_of(view.wanted)
     sending = sending_part(view, standing, surroundings)
-    changes = change_path if _can_change(wanted, standing) else None
+    changes = change_path if can_be_changed(wanted) else None
     open_views = [one for one in view.questions if isinstance(one.outcome, ForThePerson)]
     asked = open_views if standing is Standing.NEEDS_YOU else []
     # What stands in the profile was not sent, when the person applied without it.
@@ -236,13 +236,6 @@ def _settled_heading(view: ApplicationView) -> str:
     if view.wanted.submission not in SENT_OUT_STATES:
         return "Answers for this application"
     return "What was filled in for you" if view.finished_by_hand else "What was sent"
-
-
-def _can_change(wanted: WantedApplication, standing: Standing) -> bool:
-    return wanted.submission not in BEGUN_STATES and standing not in (
-        Standing.STUCK,
-        Standing.CLOSED,
-    )
 
 
 def _is_settled(wanted: WantedApplication, standing: Standing) -> bool:

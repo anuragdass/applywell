@@ -9,6 +9,7 @@ from sqlalchemy import func, select, update
 
 from applywell.config import Settings
 from applywell.db.agent_state import set_paused
+from applywell.db.applications import prepare_anew
 from applywell.db.autopilot import (
     accounts_on_autopilot,
     approve_for_the_person,
@@ -28,6 +29,7 @@ from applywell.db.models import (
     JobPostingRecord,
     SubmissionRecord,
 )
+from applywell.db.submissions import approve
 from applywell.schemas.applications import WantedJob
 from applywell.schemas.autopilot import Autopilot, AutopilotRules
 from applywell.schemas.profile import FullName
@@ -244,6 +246,29 @@ async def test_what_the_person_had_approved_waits_for_them_again(
     assert (await shown(database, wanted)).approval_ended
     assert await approve_as_shown(database, wanted)
     assert await approvals(database) == [False]
+
+
+@pytest.mark.parametrize("by_agent", [False, True])
+@pytest.mark.parametrize("attended", [False, True])
+async def test_an_answer_changed_during_the_preparation_waits_for_the_person(
+    database: Database,
+    ai: Settings,
+    ready: Ready,
+    *,
+    attended: bool,
+    by_agent: bool,
+) -> None:
+    wanted = await ready("Gardener")
+    await switch_on(database, wanted.account_id)
+    async with database.unit_of_work() as session:
+        assert await approve(session, wanted, attended=attended, by_agent=by_agent)
+        await prepare_anew(session, wanted.posting_id, ())
+    await answer(database, wanted, email="new@example.com")
+    await prepare(database, ai, wanted)
+
+    assert await approvals(database) == []
+    assert (await shown(database, wanted)).state == "ready"
+    assert await is_held_back(database)
 
 
 @pytest.mark.parametrize("attended", [False, True])

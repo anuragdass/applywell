@@ -522,8 +522,8 @@ async def test_a_change_made_elsewhere_is_offered_and_an_own_one_is_not(
     page = await open_signed_in(chromium, app, PATH)
     await open_streams(app, 1)
     await page.get_by_role("button", name="This is right for Grafting").click()
-    await expect(page.get_by_role("button", name="This is right for Grafting")).to_have_count(0)
     removed = fact(page, "Grafting")
+    await expect(removed.locator(".fact__state")).to_have_text("Confirmed")
     await removed.locator("summary", has_text="Remove").click()
     await after_the_quiet_moment(page)
     async with page.expect_response(lambda one: "/profile/check/news" in one.url):

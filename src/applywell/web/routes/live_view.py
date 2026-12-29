@@ -11,6 +11,7 @@ from applywell.clients.live_channel import LiveChannel, LiveChannelError
 from applywell.db.agent_state import get_agent_state
 from applywell.schemas.applications import WantedJob
 from applywell.schemas.live_view import HandMoves, PageFrame
+from applywell.services.application_standing import Standing, standing_of
 from applywell.services.applications import find_attended_submission, read_application
 from applywell.web.application_paths import APPLICATION_PATH, LIVE_PATH
 from applywell.web.context import AppContext
@@ -73,6 +74,7 @@ async def _fields(context: AppContext, account_id: UUID, job_id: UUID) -> dict[s
         "page": page_of(view, context),
         "paused": agent.paused,
         "on_its_way": view.wanted.submission == "sending",
+        "looked_at_again": standing_of(view.wanted) is Standing.PREPARING,
     }
 
 

@@ -632,6 +632,21 @@ async def test_a_remembered_answer_says_when_the_profile_has_changed_since(
     assert "No answers are used again" in profile
 
 
+async def test_an_open_page_of_remembered_answers_is_told_of_a_new_one(
+    app: RunningApp, database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask(database, ai, job, PRONOUNS)
+    name = field_name(PRONOUNS)
+    async with app.signed_in_client() as (client, token):
+        area = element((await client.get("/profile/answers")).text, "page-news").attributes
+        shown = json.loads(area["hx-vals"] or "")
+        await save(client, token, path(job), **{name: "they/them", f"{name}-everywhere": "yes"})
+        news = await client.get("/profile/answers/news", params=shown)
+
+    assert "sse:applications" in (area["hx-trigger"] or "")
+    assert "This page has changed since you opened it." in news.text
+
+
 async def test_remembered_answers_of_another_account_stay(
     app: RunningApp, database: Database, ai: Settings, job: WantedJob
 ) -> None:

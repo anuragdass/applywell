@@ -184,20 +184,19 @@ async def show_next_part(
     if part.version == shown.seen:
         return Response(status_code=204)
     thing = part.thing
-    same_answer = thing is None or (
-        (thing.profile_version, thing.suggestion_version)
-        == (shown.profile_version, shown.suggested)
-    )
-    same_thing = part.thing_version == shown.thing and (shown.typed or same_answer)
+    same_suggestion = thing is None or thing.suggestion_version == shown.suggested
+    same_profile = thing is None or thing.profile_version == shown.profile_version
+    same_thing = part.thing_version == shown.thing and (shown.typed or same_suggestion)
     return templates.TemplateResponse(
         request,
         "partials/home_news.html",
         {
             "part": part,
             "same_thing": same_thing,
-            "outdated": same_thing and not same_answer,
+            "outdated": same_thing and shown.typed and not (same_suggestion and same_profile),
+            "same_suggestion": same_thing and not shown.typed and not same_profile,
             "new_suggestion": thing.field.suggested
-            if thing and thing.field and thing.suggestion_version != shown.suggested
+            if thing and thing.field and not same_suggestion
             else "",
         },
         headers={"HX-Retarget": "#home-headline"} if same_thing else None,

@@ -3,6 +3,8 @@
 <p>{{ product_name }} is paused, so no page is opened and nothing is sent. {{ ui.link("Resume it on the overview", "/", icon_name="arrow-right") }}</p>
 {% elif on_its_way %}
 <p>Your application is on its way. This takes up to a minute.</p>
+{% elif looked_at_again %}
+<div class="panel live__opening">{{ ui.empty_state("file-text", "Your answers are looked at again first", "Something that they rest on has changed, such as your profile. After that you see the application once more, and can go on from there.") }}</div>
 {% else %}
 <div class="panel live__opening">{{ ui.empty_state("file-text", "The employer's page is being opened and filled in", "This usually takes about a minute. It can take longer while other applications are being sent.") }}</div>
 {% endif %}
