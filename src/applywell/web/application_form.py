@@ -170,13 +170,23 @@ def _entered(view: SettledView, form: FormData) -> QuestionField:
     name = field_name(view.question)
     values = [value for value in form.getlist(name) if isinstance(value, str)]
     chooses = view.question.kind in (*_CHOOSING, "consent")
-    return QuestionField(
+    entered = QuestionField(
         view.question,
         view.counts_elsewhere,
         text="" if chooses else _clean("\n".join(values)),
         chosen=tuple(dict.fromkeys(filter(None, values))) if chooses else (),
         beside=clean_text(_typed(form, f"{name}-beside")),
         for_all_jobs=view.counts_elsewhere and bool(form.getlist(f"{name}-everywhere")),
+    )
+    suggested = filled_field(view)
+    return replace(entered, because=suggested.because if _says_the_same(entered, suggested) else ())
+
+
+def _says_the_same(entered: QuestionField, suggested: QuestionField) -> bool:
+    return (entered.text, set(entered.chosen), entered.beside) == (
+        _clean(suggested.text),
+        set(suggested.chosen),
+        clean_text(suggested.beside),
     )
 
 
