@@ -81,7 +81,7 @@ async def open_signed_in(
 
 
 def fact(page: Page, title: str) -> Locator:
-    return page.locator("li.fact").filter(has=page.get_by_text(title, exact=True))
+    return page.locator("li:is(.fact, .fact-row)").filter(has=page.get_by_text(title, exact=True))
 
 
 def title(page: Page, name: str) -> Locator:
@@ -89,7 +89,10 @@ def title(page: Page, name: str) -> Locator:
 
 
 async def shown_as_confirmed(page: Page) -> list[str]:
-    titles = page.locator("li.fact:has(.fact__state--confirmed) .fact__title")
+    titles = page.locator(
+        "li.fact:has(.fact__state--confirmed) .fact__title, "
+        "#check:not(:has(.fact__state)) :is(.fact__title, .fact-row__name > p:first-child)"
+    )
     return sorted([text.strip() for text in await titles.all_inner_texts()])
 
 

@@ -132,6 +132,27 @@ async def test_a_doubted_achievement_is_corrected_in_a_box_for_long_text(
     assert corrected.value == Achievement(name="Best Gardener of the County Fair 2021")
 
 
+async def test_with_nothing_left_to_check_a_short_entry_is_removed_on_its_own_page(
+    app: RunningApp, database: Database
+) -> None:
+    account_id = await a_read_resume(app, database, checked(skills=(skill("Pruning"),)))
+    [fact] = await facts_of(database, account_id)
+    await confirm_fact(account_id, fact.id, database=database)
+    removal = f"{PATH}/{fact.id}/remove"
+    async with app.signed_in_client() as (client, token):
+        listed = (await client.get(PATH)).text
+        own = (await client.get(correct_path(fact.id))).text
+        removed = await client.post(removal, data={"csrf_token": token})
+
+    assert f'href="{correct_path(fact.id)}"' in listed
+    assert "From your resume" not in listed
+    assert removal not in listed
+    assert "From your resume" in own
+    assert f'action="{removal}"' in own
+    assert removed.status_code == 303
+    assert await facts_of(database, account_id) == ()
+
+
 async def test_the_form_holds_what_is_stored(app: RunningApp, database: Database) -> None:
     account_id = await a_read_resume(app, database, RESUME)
     job = await stored(database, account_id, "job")

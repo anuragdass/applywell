@@ -301,18 +301,22 @@ async def confirm_certain_facts(
 
 
 async def count_career_facts(session: AsyncSession, account_id: UUID) -> CareerCounts:
-    career = ProfileFactRecord.kind.in_(CAREER_KINDS)
-    basic = ProfileFactRecord.kind.in_(tuple(BasicFact))
+    kind = ProfileFactRecord.kind
     result = await session.execute(
-        select(
-            func.count().filter(career),
-            func.count().filter(career, ProfileFactRecord.confirmed_at.is_(None)),
-            # One row holds each basic fact, so as many rows as there are kinds are all of them.
-            func.count().filter(basic, ProfileFactRecord.confirmed_at.is_not(None)),
-        ).where(ProfileFactRecord.account_id == account_id)
+        select(kind, func.count(), func.count(ProfileFactRecord.confirmed_at))
+        .where(ProfileFactRecord.account_id == account_id, kind.in_((*CAREER_KINDS, *BasicFact)))
+        .group_by(kind)
     )
-    listed, waiting, basics = result.one()
-    return CareerCounts(listed=listed, waiting=waiting, has_basics=basics == len(BasicFact))
+    counted = {row[0]: (row[1], row[2]) for row in result}
+    career = {one: counted[one] for one in CAREER_KINDS if one in counted}
+    listed = sum(every for every, _ in career.values())
+    confirmed = {one: sure for one, (_, sure) in career.items() if sure}
+    return CareerCounts(
+        listed=listed,
+        waiting=listed - sum(confirmed.values()),
+        confirmed=confirmed,
+        has_basics=all(counted.get(basic, (0, 0))[1] for basic in BasicFact),
+    )
 
 
 async def delete_fact(session: AsyncSession, account_id: UUID, fact_id: UUID) -> None:

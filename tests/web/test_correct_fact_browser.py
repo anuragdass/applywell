@@ -69,7 +69,7 @@ async def test_a_person_corrects_each_kind_of_fact_by_keyboard(
             said = page.locator("#said")
             await expect(said).to_contain_text("Saved and confirmed")
             await expect(said).to_be_focused()
-            await expect(fact(page, shown).locator(".fact__state")).to_have_text("Confirmed")
+            await expect(fact(page, shown)).to_be_visible()
             await expect(page.get_by_text("From your resume")).to_have_count(
                 6 - [change[0] for change in CHANGES].index(title) - 1
             )

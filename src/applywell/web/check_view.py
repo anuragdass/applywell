@@ -4,7 +4,7 @@ import hashlib
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import assert_never
+from typing import Final, assert_never
 from uuid import UUID
 
 from applywell.schemas.career import (
@@ -61,6 +61,9 @@ class Item:
         return self.name or self.title
 
 
+CONFIRMED_IN_VIEW: Final = 10
+
+
 @dataclass(frozen=True)
 class Group:
     """One kind of fact. It is listed also when empty, for it can be added to."""
@@ -69,6 +72,16 @@ class Group:
     heading: str
     kind: CareerKind
     items: tuple[Item, ...]
+
+    @property
+    def in_view(self) -> tuple[Item, ...]:
+        folded = {item.id for item in self.folded}
+        return tuple(item for item in self.items if item.id not in folded)
+
+    @property
+    def folded(self) -> tuple[Item, ...]:
+        """The confirmed ones after the first few. One that waits is never folded away."""
+        return tuple(item for item in self.items if item.confirmed)[CONFIRMED_IN_VIEW:]
 
     @property
     def add_words(self) -> str:

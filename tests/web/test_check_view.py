@@ -123,6 +123,21 @@ def test_dates_are_said_in_words(
     assert period_words(date(start), date(end), current) == words
 
 
+def test_many_confirmed_ones_are_folded_away_but_never_one_that_waits() -> None:
+    confirmed = [fact(Skill(name=f"Skill {at}"), confirmed=True) for at in range(12)]
+    waiting = fact(Skill(name="Pruning"))
+
+    page = check_page(facts(skills=(*confirmed, waiting)))
+
+    group = page.group_of(waiting.id)
+    assert group
+    assert [item.id for item in group.in_view] == [
+        *(one.id for one in confirmed[:10]),
+        waiting.id,
+    ]
+    assert [item.id for item in group.folded] == [one.id for one in confirmed[10:]]
+
+
 def test_what_needs_a_look_comes_first_and_only_while_it_waits() -> None:
     doubted = fact(Skill(name="Skills"), Doubt.MAY_BE_A_LABEL)
     certain = fact(Skill(name="Pruning"))

@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, PositiveInt
 
 from applywell.schemas.career import (
     Achievement,
+    CareerKind,
     CareerValue,
     Certification,
     Education,
@@ -22,6 +23,7 @@ class CareerCounts(BaseModel):
 
     listed: NonNegativeInt
     waiting: NonNegativeInt
+    confirmed: dict[CareerKind, PositiveInt]
     has_basics: bool
 
 

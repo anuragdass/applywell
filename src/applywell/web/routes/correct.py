@@ -14,6 +14,7 @@ from applywell.services.career_facts import read_career_facts
 from applywell.services.profile import RepeatedFactError, UnreadableWordError, confirm_fact
 from applywell.web.career_form import check_career_form, filled_career_form
 from applywell.web.career_page import CHECK_PATH, CareerPage, Existing, career_page, validated_form
+from applywell.web.check_view import Item, check_page
 from applywell.web.check_wording import (
     ALREADY_HAS,
     CORRECT_HEADINGS,
@@ -35,6 +36,7 @@ router = APIRouter()
 class Typed:
     fact_id: UUID
     form: CareerForm
+    entry: Item | None
 
 
 async def submitted_form(request: Request) -> CareerForm:
@@ -55,6 +57,7 @@ def correction_page(
         reason=CORRECT_REASON,
         action=CORRECT_PATH.format(fact_id=typed.fact_id),
         back_path=CHECK_PATH if gone else f"{CHECK_PATH}#fact-{typed.fact_id}",
+        entry=None if gone else typed.entry,
     )
     existing = Existing(f"{CHECK_PATH}#fact-{existing_id}", SEE_THE_ONE) if existing_id else None
     return career_page(
@@ -98,7 +101,10 @@ async def show_correction(
     value = facts.value_of(fact_id)
     if value is None:
         return back_to_page(Said.GONE, of=fact_id)
-    return correction_page(request, Typed(fact_id, filled_career_form(value)))
+    return correction_page(
+        request,
+        Typed(fact_id, filled_career_form(value), check_page(facts).find(fact_id)),
+    )
 
 
 @router.post(CORRECT_PATH)
@@ -113,7 +119,7 @@ async def save_correction(
     facts = await read_career_facts(account_id, database=database)
     stored = facts.value_of(fact_id)
     correction = check_career_form(form)
-    typed = Typed(fact_id, form)
+    typed = Typed(fact_id, form, check_page(facts).find(fact_id))
     if stored is None or stored.kind != form.kind:
         return await answer_gone(request, typed, correction, account_id, database)
     if isinstance(correction, RefusedForm):

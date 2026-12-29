@@ -105,7 +105,7 @@ async def test_every_answer_given_at_setup_is_shown_with_a_way_to_change_it(
         "Allowed to work there now Needs no sponsorship",
         "Beekeeper Baker, night shift",
         "Companies to avoid None",
-        "1 confirmed.",
+        "1 skill.",
     ):
         assert said in shown
     assert "Not given yet" not in shown
@@ -294,7 +294,7 @@ async def test_what_was_read_and_waits_is_named_and_leads_to_the_check(
     page = await profile(app, "/profile/parts")
 
     assert "2 things wait for you to check, read from your resume." in words(page)
-    assert "confirmed." not in words(page)
+    assert "skill" not in words(page).split("Experience, education and skills")[1]
     assert "Check what was read" in words(page)
 
 
