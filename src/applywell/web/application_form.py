@@ -37,6 +37,10 @@ MOST_CHOICES_IN_VIEW: Final = 8
 NOT_ANSWERED: Final = "This question needs an answer."
 NOT_A_NUMBER: Final = "Enter a number in digits, such as 3 or 2.5."
 NOT_A_DATE: Final = "Enter a date that exists, as year-month-day, such as 2027-03-31."
+LOOKED_AT_AGAIN: Final = (
+    "Your profile has changed, so this answer is looked at again. Enter it here, or cancel to take "
+    "it from your profile."
+)
 NOT_OFFERED: Final = "Choose one of the answers in the list."
 SHORT_TEXT_MAX_LENGTH: Final = 1000
 WITHOUT_WORDS: Final = "A question with no text on the employer's page"
@@ -61,6 +65,8 @@ class QuestionField:
     """What the AI suggests now, whatever is entered."""
     suggestion_is_new: bool = False
     """Whether the person entered something else before they could see it."""
+    is_looked_at_again: bool = False
+    """Whether it was answered from the profile, which says something else by now."""
 
     @property
     def name(self) -> str:
@@ -72,7 +78,8 @@ class QuestionField:
 
     @property
     def hint(self) -> str | None:
-        return clean_text(self.question.description) or None
+        told = LOOKED_AT_AGAIN if self.is_looked_at_again else ""
+        return " ".join(filter(None, (told, clean_text(self.question.description)))) or None
 
     @property
     def way(self) -> str:
@@ -164,11 +171,11 @@ def _filled_in(view: SettledView, suggestion: Suggestion | None) -> QuestionFiel
         view.question,
         view.counts_elsewhere,
         because=tuple(map(clean_text, suggestion.because)) if suggestion else (),
+        is_looked_at_again=_is_looked_at_again(view),
     )
-    answered = isinstance(view.outcome, Answered)
     answer = view.outcome.value if isinstance(view.outcome, Answered) and view.is_backed else None
     match suggestion.value if suggestion else answer:
-        case None if answered:
+        case None if entered.is_looked_at_again:
             return entered
         case None:
             return replace(entered, chosen=() if view.question.required else (LEAVE_EMPTY,))
@@ -180,6 +187,10 @@ def _filled_in(view: SettledView, suggestion: Suggestion | None) -> QuestionFiel
             return replace(entered, chosen=(AGREED,))
         case _:
             return entered
+
+
+def _is_looked_at_again(view: SettledView) -> bool:
+    return isinstance(view.outcome, Answered) and not view.is_backed
 
 
 def suggestion_of(view: SettledView) -> Suggestion | None:
@@ -225,6 +236,7 @@ def _entered(view: SettledView, form: FormData) -> QuestionField:
         chosen=tuple(dict.fromkeys(filter(None, values))) if chooses else (),
         beside=clean_text(_typed(form, f"{name}-beside")),
         for_all_jobs=view.counts_elsewhere and bool(form.getlist(f"{name}-everywhere")),
+        is_looked_at_again=_is_looked_at_again(view),
     )
     suggested = filled_field(view)
     if _says_the_same(entered, suggested):
@@ -271,6 +283,8 @@ def _problems(
         named = " or ".join(f"“{clean_text(one.label)}”" for one in _with_words(entered.question))
         return (f"You wrote something beside {named}. Choose it too, or clear what you wrote.",)
     match answer:
+        case None if entered.is_looked_at_again and LEAVE_EMPTY not in entered.chosen:
+            return (LOOKED_AT_AGAIN,)
         case None:
             needed = entered.question.required and not may_stay_open
             return (NOT_ANSWERED,) if needed else ()

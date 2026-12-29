@@ -52,7 +52,7 @@ GENDER = asked("Gender", field="question_gender").model_copy(
         ),
     }
 )
-FULL_NAME = asked("Full name", field="name")
+FULL_NAME = asked("Full name", field="name", required=False)
 RESUME = asked("Resume/CV", "file", field="resume")
 COVER_LETTER = asked("Cover letter", "file", field="cover_letter").model_copy(
     update={"alternatives": (AnswerField(id="cover_letter_text", kind="long_text"),)}
@@ -442,13 +442,21 @@ async def test_an_answer_from_the_profile_is_not_kept_as_said_once_the_profile_h
 ) -> None:
     await state(FullName(name="Robin Reed"), database, job)
     await ask(database, ai, job, FULL_NAME)
-    async with app.signed_in_client() as (client, _):
+    name = field_name(FULL_NAME)
+    async with app.signed_in_client() as (client, token):
         before = (await client.get(change_path(job, FULL_NAME))).text
         await state(FullName(name="Robin Rowe"), database, job)
         after = (await client.get(change_path(job, FULL_NAME))).text
+        untouched = await save(client, token, change_path(job, FULL_NAME), **{name: ""})
+        kept = await said(database, job, FULL_NAME)
 
-    assert element(before, field_name(FULL_NAME)).attributes["value"] == "Robin Reed"
-    assert element(after, field_name(FULL_NAME)).attributes.get("value", "") == ""
+    assert element(before, name).attributes["value"] == "Robin Reed"
+    assert element(after, name).attributes.get("value", "") == ""
+    assert "Your profile has changed, so this answer is looked at again." in after
+    assert "looked at again" not in before
+    assert untouched.status_code == 422
+    assert isinstance(kept, Answered)
+    assert kept.origin == "profile"
 
 
 async def test_a_needed_answer_can_be_changed_but_not_emptied(
