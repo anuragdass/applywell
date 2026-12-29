@@ -4,6 +4,7 @@
 {{ super() }}
 <script src="/static/js/fields.js" defer></script>
 {% endblock %}
+{% block back %}{% if cancel_path %}{{ ui.back_link("Profile", cancel_path) }}{% endif %}{% endblock %}
 {% block heading %}
 <div class="page-heading">
   {% if place %}

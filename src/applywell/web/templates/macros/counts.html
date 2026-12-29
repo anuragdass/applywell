@@ -4,12 +4,14 @@
   <li class="counts__row">
     <bdi class="counts__label">{{ row.label }}</bdi>
     <strong class="counts__number">{{ row.count }}</strong>
+    {% if split.rows|length > 1 %}
     <svg class="counts__bar" aria-hidden="true">
       {% if row.count %}
       <rect width="{{ row.percent }}%" height="100%" rx="4"/>
       <rect width="4" height="100%"/>
       {% endif %}
     </svg>
+    {% endif %}
   </li>
   {% endfor %}
 </ul>

@@ -7,6 +7,7 @@
 {{ super() }}
 <script src="/static/js/fields.js" defer></script>
 {% endblock %}
+{% block back %}{{ ui.back_link("Experience, education and skills", page.back_path) }}{% endblock %}
 {% block heading %}
 <div class="page-heading">
   <h1>{{ page.heading }}</h1>

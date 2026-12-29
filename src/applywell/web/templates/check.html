@@ -5,6 +5,7 @@
 {{ super() }}
 <script src="/static/js/check.js" defer></script>
 {% endblock %}
+{% block back %}{{ ui.back_link("Profile", "/profile") }}{% endblock %}
 {% block heading %}
 {{ facts.heading(page_words) }}
 {% endblock %}

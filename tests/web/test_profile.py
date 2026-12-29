@@ -261,7 +261,8 @@ async def test_a_resume_sent_from_the_profile_leads_back_there(app: RunningApp, 
     )
     assert "Meera.pdf" in landed
     assert "Waiting to be read." in landed
-    assert element(stored, "resume-continue").attributes["href"] == PATH
+    assert 'id="resume-continue"' not in stored
+    assert f'back-link" href="{PATH}"' in stored
     for identifier, path in (("resume-form", ""), ("resume-remove-form", "/remove")):
         assert element(stored, identifier).attributes["action"] == f"{RESUME_PATH}{path}"
     assert element(stored, "resume-news").attributes["hx-get"] == f"{RESUME_PATH}/stored"

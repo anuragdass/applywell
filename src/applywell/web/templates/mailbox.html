@@ -4,6 +4,7 @@
 {{ super() }}
 <script src="/static/js/fields.js" defer></script>
 {% endblock %}
+{% block back %}{{ ui.back_link("Settings", "/settings") }}{% endblock %}
 {% block heading %}
 <div class="page-heading">
   <h1>Your mailbox</h1>
@@ -69,7 +70,6 @@
   {{ forms.password_field("current_password", "Your " ~ product_name ~ " password", "current-password", errors=errors.get("current_password", ()), hint="So that nobody else can connect a mailbox to your account.", autofocus=alone and "current_password" in errors) }}
   {% call ui.button_row() %}
     {{ ui.button("Connect mailbox", busy_label="Checking with the mail server") }}
-    {{ ui.button("Back to Settings", variant="secondary", href="/settings") }}
   {% endcall %}
 {% endcall %}
 {% endif %}

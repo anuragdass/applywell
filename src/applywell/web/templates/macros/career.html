@@ -4,17 +4,17 @@
 {% if box %}
   {{ forms.long_text("name", box.label, value=form.name, rows=8, errors=errors.get("name", ()), hint=box.hint) }}
 {% elif form.kind == "job" %}
-  {{ _line(form, errors, "title", "Job title", optional=true, hint="A job needs a title or an employer.") }}
-  {{ _line(form, errors, "employer", "Employer", optional=true) }}
+  {{ _line(form, errors, "title", "Job title", conditional=true, hint="A job needs a title or an employer.") }}
+  {{ _line(form, errors, "employer", "Employer", conditional=true) }}
   {{ _line(form, errors, "location", "Place", optional=true) }}
   {{ forms.month_and_year("start", "Started", months, form.start_month, form.start_year, errors) }}
   {{ forms.month_and_year("end", "Ended", months, form.end_month, form.end_year, errors) }}
   {{ forms.checkbox("current", "I still work here", value=still_there, checked=form.current == still_there, errors=errors.get("current", ())) }}
   {{ forms.long_text("highlights", "What you did", value=form.highlights, rows=10, errors=errors.get("highlights", ()), hint="One point on each line.", optional=true) }}
 {% elif form.kind == "education" %}
-  {{ _line(form, errors, "institution", "School or college", optional=true, hint="Give a school or college, a degree or a subject.") }}
-  {{ _line(form, errors, "degree", "Degree", optional=true) }}
-  {{ _line(form, errors, "field", "Subject", optional=true) }}
+  {{ _line(form, errors, "institution", "School or college", conditional=true, hint="Give a school or college, a degree or a subject.") }}
+  {{ _line(form, errors, "degree", "Degree", conditional=true) }}
+  {{ _line(form, errors, "field", "Subject", conditional=true) }}
   {{ forms.month_and_year("start", "Started", months, form.start_month, form.start_year, errors) }}
   {{ forms.month_and_year("end", "Ended", months, form.end_month, form.end_year, errors) }}
   {{ _line(form, errors, "result", "Grade or result", optional=true) }}
@@ -28,6 +28,6 @@
 {% endif %}
 {% endmacro %}
 
-{% macro _line(form, errors, name, label, optional=false, hint=none) %}
-{{ forms.text_field(name, label, value=form|attr(name), errors=errors.get(name, ()), optional=optional, hint=hint, autocomplete="off") }}
+{% macro _line(form, errors, name, label, optional=false, conditional=false, hint=none) %}
+{{ forms.text_field(name, label, value=form|attr(name), errors=errors.get(name, ()), optional=optional, conditional=conditional, hint=hint, autocomplete="off") }}
 {% endmacro %}

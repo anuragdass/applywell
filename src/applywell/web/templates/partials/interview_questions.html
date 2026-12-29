@@ -26,11 +26,8 @@
 {% elif page.state == "not_made" %}
 {{ ui.notice("No questions could be written for this job.", tone="warning") }}
 {% endif %}
-{% call ui.button_row() %}
 {% if page.can_ask and page.state != "asked" %}
 {% call forms.form("interview-form", action, session_csrf_token) %}
   {{ ui.button({"ready": "Write new questions", "not_made": "Try again"}.get(page.state, "Write my questions"), variant="secondary" if page.state == "ready" else "primary", busy_label="Asking") }}
 {% endcall %}
 {% endif %}
-{{ ui.button("Back to the application", variant="quiet", href=page.application_path) }}
-{% endcall %}

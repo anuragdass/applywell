@@ -18,6 +18,7 @@ class ShownEmail:
     address: str | None = field(repr=False)
     path: str
     note: str | None
+    tone: str
 
 
 @dataclass(frozen=True)
@@ -97,4 +98,5 @@ def _shown(email: ListedEmail, surroundings: Surroundings) -> ShownEmail:
         address=email.address,
         path=email_path(email.posting_id),
         note=note or _NOTES.get(email.state),
+        tone="warning" if email.state in WAITING_STATES else "neutral",
     )

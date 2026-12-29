@@ -102,8 +102,5 @@
     {% endcall %}
   {% endcall %}
   {% endif %}
-  {% call ui.button_row() %}
-  {{ ui.button("Back to the application", variant="quiet", href=page.application_path) }}
-  {{ ui.button("All emails", variant="quiet", href=emails_path) }}
-  {% endcall %}
+  <p>{{ ui.link("All emails", emails_path, icon_name="arrow-right") }}</p>
 </div>

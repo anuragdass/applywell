@@ -1,6 +1,7 @@
 {% extends "app.html" %}
 {% import "macros/skills.html" as skills %}
 {% block title %}Skills worth having{% endblock %}
+{% block back %}{{ ui.back_link("Profile", "/profile") }}{% endblock %}
 {% block heading %}
 <div class="page-heading">
   <h1>Skills worth having</h1>
@@ -46,5 +47,4 @@
   </ul>
 </section>
 {% endif %}
-<div>{{ ui.button("Back to your profile", variant="secondary", href="/profile") }}</div>
 {% endblock %}

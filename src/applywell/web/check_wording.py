@@ -25,7 +25,7 @@ CORRECT_REASON = (
 )
 ADD_REASON = "What you add here is confirmed, and used to find jobs and apply for them."
 CHECK_WHAT_WAS_READ = "Check what was read"
-YOUR_FACTS = "Your jobs, education and skills"
+YOUR_FACTS = "Experience, education and skills"
 ADD_YOUR_FACTS = "Add your jobs, education and skills by hand"
 ALREADY_HAS = "Your profile already has this."
 GONE_WHILE_CORRECTING = (

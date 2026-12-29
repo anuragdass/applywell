@@ -7,11 +7,12 @@
 {{ super() }}
 <script src="/static/js/fields.js" defer></script>
 {% endblock %}
+{% block back %}{{ ui.back_link("The application", page.path) }}{% endblock %}
 {% block heading %}
 <div class="page-heading">
   <h1>Change an answer</h1>
   <p class="page-heading__place"><bdi>{{ [page.title, page.company]|select|join(", ") }}</bdi></p>
-  <p class="page-heading__reason">This changes the application only, not your profile.</p>
+  <p class="page-heading__reason">Your profile stays as it is.</p>
 </div>
 {% endblock %}
 {% block content %}

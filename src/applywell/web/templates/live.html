@@ -6,6 +6,7 @@
 {{ super() }}
 <script src="/static/js/live.js" type="module"></script>
 {% endblock %}
+{% block back %}{{ ui.back_link("The application", page.path) }}{% endblock %}
 {% block heading %}
 <div class="page-heading">
   <h1>Finish your application</h1>
