@@ -133,7 +133,10 @@ def _study_line(study: Education) -> str:
     subject = " in ".join(filter(None, (study.degree, study.field))) or "a course"
     school = f" at {study.institution}" if study.institution else ""
     result = f", result {study.result}" if study.result else ""
-    return f"Studied {subject}{school}{_period(study.start, study.end)}{result}."
+    studied = f"Studied {subject}{school}{_period(study.start, study.end)}{result}."
+    if study.level == "none_of_these":
+        return f"{studied} This was not finished, or is no school or university degree."
+    return studied
 
 
 def _period(start: PartialDate | None, end: PartialDate | None, *, current: bool = False) -> str:

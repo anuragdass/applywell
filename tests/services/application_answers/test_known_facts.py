@@ -43,6 +43,14 @@ def texts(*values: FactValue, max_bytes: int = 10_000) -> list[str]:
     return [one.text for one in known]
 
 
+def test_a_course_without_a_degree_is_not_told_as_one() -> None:
+    [_, course] = texts(Education(degree="BSc", field="Botany", level="none_of_these"))
+
+    assert course == (
+        "Studied BSc in Botany. This was not finished, or is no school or university degree."
+    )
+
+
 def test_each_fact_becomes_a_line_with_the_present_job_first() -> None:
     assert texts(
         Skill(name="Pruning"),

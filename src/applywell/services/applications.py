@@ -105,13 +105,14 @@ class ApplicationView:
     written_resume: ResumeDocument | None = field(default=None, repr=False)
     """The one that was sent, when it was written for this application."""
     profile_version: str = ""
-    """None once it is sent, since no answer can be given then."""
+    """Empty once it is sent, since no answer can be given then."""
 
     @property
     def version(self) -> str:
         """Another one as soon as anything that was shown is out of date."""
         said = [
             self.wanted.model_dump_json(),
+            self.profile_version,
             *(one.outcome.model_dump_json() for one in self.questions),
             self.fitted.model_dump_json() if self.fitted else "",
         ]

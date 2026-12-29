@@ -1,0 +1,12 @@
+# Names that people use for one language or for languages they do not tell apart, in plain words.
+# The ISO names without another one here need no entry.
+same = [
+  ["chinese", "mandarin", "cantonese"], ["persian", "farsi", "dari"], ["panjabi", "punjabi"],
+  ["oriya", "odia"], ["modern greek", "modern greek 1453", "greek"], ["central khmer", "khmer"],
+  ["tagalog", "filipino"], ["spanish", "castilian"], ["dutch", "flemish"],
+  ["romanian", "moldovan"], ["serbian", "croatian", "bosnian", "serbo croatian"],
+  ["norwegian", "norwegian bokmål", "norwegian nynorsk"], ["burmese", "myanmar"],
+  ["irish", "scottish gaelic", "gaelic"], ["sinhala", "sinhalese"], ["pushto", "pashto"],
+  ["uighur", "uyghur"], ["haitian", "haitian creole", "creole"], ["swahili", "kiswahili"],
+  ["bengali", "bangla"], ["malay", "bahasa", "indonesian"], ["kirghiz", "kyrgyz"],
+]

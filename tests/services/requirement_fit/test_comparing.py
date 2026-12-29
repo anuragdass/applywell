@@ -123,9 +123,11 @@ def studied(degree: str | None, subject: str | None = None) -> Education:
 
 
 BACHELOR = studied("B.Tech", "Computer Science")
+UNFINISHED = BACHELOR.model_copy(update={"level": "none_of_these"})
 DEGREES = [
     ("the level", [BACHELOR], "Bachelor's degree", "met"),
     ("a higher level", [studied("MBA")], "Bachelor's degree", "met"),
+    ("one not finished", [UNFINISHED], "Bachelor's degree", "unclear"),
     ("short for it", [studied("BS", "Biology")], "BA/BS", "met"),
     ("the field", [BACHELOR], "Bachelor's degree in Computer Science", "met"),
     (

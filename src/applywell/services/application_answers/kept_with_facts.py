@@ -16,13 +16,14 @@ from applywell.schemas.profile import (
     WorkEligibility,
 )
 from applywell.schemas.resume_facts import PartialDate
-from applywell.services.application_answers.wording import plain_words
+from applywell.services.application_answers.names_asked_about import is_certainly_not_asked_about
 from applywell.services.career_dates import latest_first
 from applywell.services.time_worked import MONTHS_IN_YEAR, time_worked
 
 _LASTING: Final[frozenset[RestsOn]] = frozenset(("home", "name", "link", "nothing"))
 _FOR_WHAT_LASTS: Final = timedelta(days=365)
 _FOR_WHAT_CHANGES: Final = timedelta(days=90)
+_WHILE_SOMETHING_ENDS: Final = timedelta(days=30)
 _WORDS_OF_PORTFOLIOS: Final = frozenset(("portfolio", "website", "personal", "blog"))
 
 
@@ -60,8 +61,8 @@ def counts_until(basis: Basis, facts: Sequence[ConfirmedFact], *, today: date) -
     match basis.part:
         case "study":
             ends = [fact.value.end for fact in facts if isinstance(fact.value, Education)]
-        case "job":
-            ends = [fact.value.end for fact in facts if isinstance(fact.value, Job)]
+        case "job" | "notice":
+            ends = [job.end for job in _present_jobs(facts)]
         case "experience" | "skill":
             return _until_years_are_added(facts, today, latest)
         case _:
@@ -70,8 +71,8 @@ def counts_until(basis: Basis, facts: Sequence[ConfirmedFact], *, today: date) -
 
 
 def _what_it_goes_with(basis: Basis, facts: Sequence[ConfirmedFact]) -> Iterator[str]:
-    if basis.part == "job":
-        yield from _present_jobs(facts)
+    if basis.part in ("job", "notice"):
+        yield from map(_without_its_points, _present_jobs(facts))
         return
     for fact in facts:
         match basis.part, fact.value:
@@ -88,7 +89,7 @@ def _what_it_goes_with(basis: Basis, facts: Sequence[ConfirmedFact]) -> Iterator
                 ("skill" | "language" | "certificate"),
                 (Skill() | Language() | Certification()) as named,
             ):
-                if _shares_a_word(named.name, basis.about):
+                if not is_certainly_not_asked_about(named.name, basis.about or ""):
                     yield named.model_dump_json()
             case "link", Link() as link:
                 if _is_the_link_asked_for(link, basis.about):
@@ -100,7 +101,7 @@ def _what_it_goes_with(basis: Basis, facts: Sequence[ConfirmedFact]) -> Iterator
                 pass
 
 
-def _present_jobs(facts: Sequence[ConfirmedFact]) -> Iterator[str]:
+def _present_jobs(facts: Sequence[ConfirmedFact]) -> list[Job]:
     """The current ones, or else the last one."""
     jobs = [
         fact.value
@@ -108,15 +109,11 @@ def _present_jobs(facts: Sequence[ConfirmedFact]) -> Iterator[str]:
         if isinstance(fact.value, Job)
     ]
     current = [job for job in jobs if job.current]
-    yield from map(_without_its_points, current or jobs[:1])
+    return current or jobs[:1]
 
 
 def _without_its_points(job: Job) -> str:
     return job.model_dump_json(exclude={"highlights", "location"})
-
-
-def _shares_a_word(name: str, asked: str | None) -> bool:
-    return not set(plain_words(name).split()).isdisjoint((asked or "").split())
 
 
 def _is_the_link_asked_for(link: Link, asked: str | None) -> bool:
@@ -135,10 +132,14 @@ def _is_ahead(end: PartialDate | None, today: date) -> bool:
 
 
 def _until_it_ends(end: PartialDate | None, today: date) -> date:
-    """In the month or year itself it may be over any day, so the answer counts for today only."""
+    """In the month or year itself it may be over any day, so the answer counts for less long."""
     if end is None:
         return date.max
-    return max(date(end.year, end.month or 1, 1) - timedelta(days=1), today)
+    first = date(end.year, end.month or 1, 1)
+    if today < first:
+        return first - timedelta(days=1)
+    last = _last_day(end.year, end.month or MONTHS_IN_YEAR)
+    return min(last, today + _WHILE_SOMETHING_ENDS)
 
 
 def _until_years_are_added(facts: Sequence[ConfirmedFact], today: date, latest: date) -> date:
@@ -150,9 +151,17 @@ def _until_years_are_added(facts: Sequence[ConfirmedFact], today: date, latest: 
     return min(last, latest)
 
 
-def _full_years(facts: Sequence[ConfirmedFact], today: date) -> tuple[int, int]:
-    worked = time_worked(facts, today)
-    return worked.fewest_months // MONTHS_IN_YEAR, worked.most_months // MONTHS_IN_YEAR
+def _full_years(facts: Sequence[ConfirmedFact], today: date) -> tuple[int, ...]:
+    """At the start of this month and of the last one: a year that is completed in a month can be
+    completed on any day of it."""
+    before = today.replace(day=1) - timedelta(days=1)
+    earlier = before.replace(day=1) - timedelta(days=1)
+    counted = (time_worked(facts, day) for day in (before, earlier))
+    return tuple(
+        months // MONTHS_IN_YEAR
+        for worked in counted
+        for months in (worked.fewest_months, worked.most_months)
+    )
 
 
 def _last_day(year: int, month: int) -> date:

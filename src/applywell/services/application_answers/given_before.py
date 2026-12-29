@@ -5,11 +5,12 @@ import hashlib
 import re
 import unicodedata
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, timedelta
 from typing import Final
 
 from applywell.schemas.application_answers import (
     Answered,
+    AnswerValue,
     ChoiceAnswer,
     ForTheModel,
     ForThePerson,
@@ -53,16 +54,28 @@ _CHOOSING_KINDS: Final = ("single_choice", "multiple_choice", "yes_no")
 _EXPLAINED_BY_LAW: Final[frozenset[SectionKind]] = frozenset(("compliance", "demographic"))
 _DIFFERS_BY_COUNTRY: Final[frozenset[NotForTheModel]] = frozenset(("work_permission", "pay"))
 # In plain words C, C++ and C# are one, and so are Security+ and security. "5+ years" is not meant.
-_MONTHS: Final = (*calendar.month_name, *calendar.month_abbr)
 _SIGN_IN_A_NAME: Final = re.compile(r"(?<!\d)[+#\u266f]")
-
-
+# For answers of which it is not known what they go with, or that a day overtakes.
+_FOR_WHAT_WAS_WRITTEN: Final = timedelta(days=90)
+_WITHOUT_A_DAY: Final = timedelta(days=30)
+_WITH_A_DAY: Final = timedelta(days=14)
 _TIME_ZONE: Final = re.compile(r"\btime ?zone\b")
 _PASSES_WITH_ITS_DAY: Final[frozenset[RestsOn]] = frozenset(
-    ("job", "skill", "certificate", "permission", "situation")
+    ("notice", "skill", "certificate", "permission", "situation")
+)
+# People name a day in more ways than can be listed, so of a text only these are known not to.
+_NAMES_NO_DAY: Final = re.compile(
+    r"yes|no|none|immediate(?:ly)?"
+    r"|(?:0|[1-9]\d{0,2}|[1-9]\.5|one|two|three|four|five|six)(?: (?:day|week|month|year)s?)?",
+    re.IGNORECASE,
+)
+_DAYS_AND_MONTHS: Final = "|".join(
+    filter(None, (*calendar.month_name, *calendar.month_abbr, *calendar.day_name))
 )
 _NAMES_A_DAY: Final = re.compile(
-    rf"\b(?:19|20)\d\d\b|\d/\d|\b(?:next|tomorrow|{'|'.join(filter(None, _MONTHS))})\b",
+    r"\b(?:19|20)\d\d\b|\d[/.]\d|\b\d+(?:st|nd|rd|th)\b|\bin \w+ (?:day|week|month)s?\b"
+    r"|\b(?:next|tomorrow|until|till|left|end of"
+    rf"|{_DAYS_AND_MONTHS})\b",
     re.IGNORECASE,
 )
 
@@ -131,6 +144,23 @@ def recall_given(
     )
 
 
+def last_day_in_its_application(
+    question: Question,
+    answer: AnswerValue,
+    job: JobAsked,
+    facts: Sequence[ConfirmedFact],
+    today: date,
+) -> date:
+    """An application can wait for long, and its answers then say what was true once."""
+    basis, value = basis_of(question, job), _value_to_keep(question, answer)
+    if question.kind == "long_text":
+        return today + _FOR_WHAT_WAS_WRITTEN
+    if basis is not None and (value is None or _stays_true(value, basis)):
+        return counts_until(basis, facts, today=today)
+    names_a_day = value is not None and any(map(_NAMES_A_DAY.search, _words_of(value)))
+    return today + (_WITH_A_DAY if names_a_day or basis else _WITHOUT_A_DAY)
+
+
 def basis_of(question: Question, job: JobAsked) -> Basis | None:
     """None when it is not known what in the profile the answer goes with, if anything."""
     if _SIGN_IN_A_NAME.search(unicodedata.normalize("NFKC", question.label)):
@@ -153,10 +183,18 @@ def basis_of(question: Question, job: JobAsked) -> Basis | None:
 
 def _stays_true(value: GivenValue, basis: Basis) -> bool:
     """Everybody comes of age, and a day that was named passes."""
-    said = [value.text] if isinstance(value, GivenText) else list(value.labels)
+    said = _words_of(value)
     if basis.part == "age":
         return all(plain_words(one).startswith("yes") for one in said)
-    return basis.part not in _PASSES_WITH_ITS_DAY or not any(map(_NAMES_A_DAY.search, said))
+    if basis.part not in _PASSES_WITH_ITS_DAY:
+        return True
+    if isinstance(value, GivenText):
+        return _NAMES_NO_DAY.fullmatch(value.text.strip()) is not None
+    return not any(map(_NAMES_A_DAY.search, said))
+
+
+def _words_of(value: GivenValue) -> tuple[str, ...]:
+    return (value.text,) if isinstance(value, GivenText) else value.labels
 
 
 def _recalled(
@@ -188,7 +226,7 @@ def _same_choices(question: Question, labels: Sequence[str]) -> ChoiceAnswer | N
     return ChoiceAnswer(choice_ids=tuple(same[0].id for same in found))
 
 
-def _value_to_keep(question: Question, answer: PersonAnswer) -> GivenValue | None:
+def _value_to_keep(question: Question, answer: AnswerValue) -> GivenValue | None:
     match answer:
         case TextAnswer(text=text):
             return GivenText(text=text)
@@ -200,5 +238,4 @@ def _value_to_keep(question: Question, answer: PersonAnswer) -> GivenValue | Non
 
 
 def _names_the_employer(value: GivenValue, company: str | None) -> bool:
-    written = value.text if isinstance(value, GivenText) else "\n".join(value.labels)
-    return may_name_company(written, company)
+    return may_name_company("\n".join(_words_of(value)), company)

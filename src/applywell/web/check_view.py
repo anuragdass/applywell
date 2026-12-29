@@ -245,7 +245,7 @@ def _shown(fact_id: UUID, value: CareerValue, confirmed: bool) -> Item:
 
 
 def _level_words(study: Education) -> str | None:
-    if not study.degree:
+    if not study.degree and not study.level:
         return None
     return f"Level: {DEGREE_LEVELS[study.level] if study.level else 'not said yet'}"
 

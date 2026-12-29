@@ -21,10 +21,13 @@ from applywell.services.application_answers.contact import (
     asks_for_the_resume,
     takes_text_instead,
 )
-from applywell.services.application_answers.given_before import basis_of, question_key
+from applywell.services.application_answers.given_before import (
+    basis_of,
+    last_day_in_its_application,
+    question_key,
+)
 from applywell.services.application_answers.kept_with_facts import (
     Basis,
-    counts_until,
     facts_key,
 )
 from applywell.services.application_answers.work_permission import JobAsked
@@ -77,10 +80,10 @@ def settle_for_the_person(
     goes_with = basis_of(question, job)
     until = None
     if isinstance(outcome, Answered):
-        until = counts_until(goes_with, facts, today=today) if goes_with else None
+        until = last_day_in_its_application(question, outcome.value, job, facts, today)
         # An earliest day to start can have passed before the application is sent.
-        if question.kind == "date":
-            until = _that_day_if_ahead(outcome, today) or until
+        if question.kind == "date" and (day := _that_day_if_ahead(outcome, today)):
+            until = min(day, until)
     return SettledQuestion(
         outcome=outcome, facts_key=facts_key(goes_with, facts), counts_until=until
     )

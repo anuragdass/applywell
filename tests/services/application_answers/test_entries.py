@@ -174,7 +174,8 @@ def test_a_study_brings_the_names_a_list_may_have_for_it() -> None:
         ("bachelor", "Bachelor's Degree"),
         ("master", "Master's Degree"),
         ("mba", "Master of Business Administration"),
-        ("doctorate", "Doctor of Philosophy"),
+        ("phd", "Doctor of Philosophy"),
+        ("doctorate", "Doctorate"),
     ],
 )
 def test_a_degree_has_the_names_of_the_level_the_person_gave_it(
@@ -186,11 +187,18 @@ def test_a_degree_has_the_names_of_the_level_the_person_gave_it(
     assert expected in names
 
 
-@pytest.mark.parametrize("level", [None, "none_of_these"])
-def test_no_level_is_claimed_that_the_person_did_not_give(level: DegreeLevel | None) -> None:
-    study = Education(degree="Bachelor of Science", level=level)
+def test_no_level_is_claimed_that_the_person_did_not_give() -> None:
+    assert names_of_degree(Education(degree="Bachelor of Science")) == ("Bachelor of Science",)
 
-    assert names_of_degree(study) == ("Bachelor of Science",)
+
+def test_a_degree_that_was_not_finished_is_not_chosen_from_a_list() -> None:
+    assert names_of_degree(Education(degree="Bachelor's Degree", level="none_of_these")) == ()
+
+
+def test_a_doctorate_in_medicine_or_law_is_not_taken_for_another_one() -> None:
+    names = names_of_degree(Education(degree="Juris Doctor", level="doctorate"))
+
+    assert not [name for name in names if "Ph" in name]
 
 
 def test_an_optional_question_that_the_page_does_not_show_is_no_problem() -> None:
