@@ -74,7 +74,7 @@ from applywell.web.resume_choice_view import (
     resume_that_goes,
 )
 from applywell.web.sending_view import (
-    BY_HAND_FIRST,
+    BY_HAND,
     SendingChoice,
     SendingPart,
     day_of,
@@ -104,6 +104,7 @@ class ListedApplication:
     places: str
     path: str
     note: str | None
+    tone: str
 
 
 @dataclass(frozen=True)
@@ -128,7 +129,7 @@ class SettledAnswer:
 class MissingPart:
     """Something that is added to the profile, not typed into the form."""
 
-    label: str
+    title: str
     words: str
     path: str
 
@@ -149,6 +150,7 @@ class ApplicationPage:
     """Where the person says that they do not want the job after all."""
     sending: SendingPart | None = field(repr=False)
     choices: tuple[SendingChoice, ...]
+    is_for_the_person: bool
     can_change: bool
     resume: ResumePart | None
     interview_path: str | None
@@ -202,6 +204,8 @@ def application_page(
         skip_path=None if _is_settled(wanted, standing) else decision_path(wanted.posting_id),
         sending=sending,
         choices=_choices(sending, standing),
+        is_for_the_person=standing is Standing.STUCK
+        or (sending is not None and sending.is_for_the_person),
         can_change=changes is not None,
         resume=resume_part(view, can_change=changes is not None),
         interview_path=interview_path(wanted) if can_prepare_for_interview(view) else None,
@@ -239,7 +243,7 @@ def _is_settled(wanted: WantedApplication, standing: Standing) -> bool:
 
 def _choices(sending: SendingPart | None, standing: Standing) -> tuple[SendingChoice, ...]:
     if standing is Standing.STUCK:
-        return (BY_HAND_FIRST,)
+        return (BY_HAND,)
     return sending.choices if sending else ()
 
 
@@ -309,6 +313,7 @@ def _listed(application: WantedApplication, surroundings: Surroundings) -> Liste
         places=_places(application),
         path=application_path(application),
         note=_note(application, surroundings),
+        tone="warning" if standing_of(application) is Standing.NEEDS_YOU else "neutral",
     )
 
 
@@ -337,10 +342,11 @@ def _places(application: WantedApplication) -> str:
 
 
 def _missing(question: Question) -> MissingPart:
-    label = question_words(question)
     if asks_for_the_resume(question):
-        return MissingPart(label, "Add your resume", Journey.PROFILE.path_of(RESUME))
-    return MissingPart(label, "Add it to your profile", CHECK_PATH)
+        path = Journey.PROFILE.path_of(RESUME)
+        return MissingPart("This application needs your resume", "Add your resume", path)
+    title = f"This application needs: {question_words(question)}"
+    return MissingPart(title, "Add it to your profile", CHECK_PATH)
 
 
 def _settled(

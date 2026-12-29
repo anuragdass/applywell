@@ -3,6 +3,7 @@ from playwright.async_api import Browser, expect
 from applywell.config import Settings
 from applywell.db.connection import Database
 from applywell.schemas.applications import WantedJob
+from applywell.web.application_form import field_name
 from tests.graphs.test_application import EMAIL, ai
 from tests.services.application_answers.asking import asked
 from tests.web.conftest import RunningApp
@@ -99,7 +100,7 @@ async def test_a_mistake_is_named_and_leads_to_its_field(
     summary = page.locator("#error-summary")
     await expect(summary).to_be_focused()
     await summary.get_by_role("link").first.click()
-    await expect(page.get_by_role("radio", name="Woman")).to_be_focused()
+    await expect(page.locator(f"#{field_name(GENDER)}-beside")).to_be_focused()
     await expect(page.get_by_role("radio", name="Other")).to_be_checked()
     await page.close()
 

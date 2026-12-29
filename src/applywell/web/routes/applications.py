@@ -23,6 +23,7 @@ from applywell.web.application_form import (
     QuestionField,
     Submitted,
     can_be_entered,
+    errors_of,
     filled_field,
     read_submitted,
 )
@@ -105,7 +106,7 @@ def fields_of(
     return {
         "page": page,
         "fields": shown,
-        "errors": {one.name: one.errors for one in shown if one.errors},
+        "errors": errors_of(shown),
         "said": SAID.get(said) if said else None,
         "news_path": f"{page.path}/news",
         "sending_path": f"{page.path}/sending",
@@ -121,7 +122,7 @@ def asked_about(view: ApplicationView, question_id: str) -> SettledView:
 
 
 def change_response(request: Request, page: ApplicationPage, entered: QuestionField) -> Response:
-    errors = {entered.name: entered.errors} if entered.errors else {}
+    errors = entered.named_errors
     return templates.TemplateResponse(
         request,
         "application_change.html",

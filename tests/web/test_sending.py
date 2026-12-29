@@ -297,7 +297,7 @@ async def test_a_stop_names_the_questions_and_what_the_page_offers(
     assert "The page does not offer your answer. It offers:" in page
     assert "X &amp; Y" in page
     assert "Do you have a licence?" in page
-    assert "A question without words" in page
+    assert "A question with no text on the employer&#39;s page" in page
     assert page.count(f'href="{change_path(job, GENDER)}"') == 2
 
 

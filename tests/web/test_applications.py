@@ -111,7 +111,7 @@ def change_path(job: WantedJob, question: Question) -> str:
 
 
 def headings(page: str) -> list[str]:
-    return [part.split("</h2>")[0].split(">")[-1] for part in page.split("<h2")[1:]]
+    return [part.split("</h2>")[0].split(">")[-1].strip() for part in page.split("<h2")[1:]]
 
 
 def names(page: str) -> set[str]:
@@ -240,13 +240,19 @@ async def test_what_is_not_filled_in_yet_stays_open(
 @pytest.mark.parametrize(
     ("answers", "complaint"),
     [
-        ({field_name(GENDER): "3"}, "Write what you mean by “Other”."),
+        (
+            {field_name(GENDER): "3"},
+            f'#{field_name(GENDER)}-beside">Write what you mean by “Other”.',
+        ),
         ({field_name(GENDER): "9"}, "Choose one of the answers in the list."),
         (
             {field_name(GENDER): "1", f"{field_name(GENDER)}-beside": "Agender"},
             "You wrote something beside “Other”.",
         ),
-        ({field_name(PRONOUNS): "x" * 1001}, "This is 1 characters too long."),
+        (
+            {field_name(PRONOUNS): "x" * 1001},
+            "This is 1 character too long. Shorten it to 1,000 characters.",
+        ),
     ],
 )
 async def test_a_mistake_saves_nothing_and_keeps_what_was_entered(
@@ -470,7 +476,7 @@ async def test_the_longest_answer_is_taken_and_a_longer_one_is_explained(
         longest = await save(client, token, path(job), **{field_name(PAY): "नौ" * 2500})
 
     assert longer.status_code == 422
-    assert "Shorten it to 5000." in longer.text
+    assert "Shorten it to 5,000 characters." in longer.text
     assert longest.status_code == 303
 
 

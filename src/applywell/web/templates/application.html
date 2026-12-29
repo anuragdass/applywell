@@ -5,11 +5,12 @@
 {{ super() }}
 <script src="/static/js/fields.js" defer></script>
 {% endblock %}
+{% block back %}{{ ui.back_link("Applications", "/applications") }}{% endblock %}
 {% block heading %}
 <div class="page-heading">
   <h1><bdi>{{ page.title }}</bdi></h1>
   <p class="page-heading__place"><bdi>{{ [page.company, page.places]|select|join(", ") }}</bdi></p>
-  <p class="page-heading__link">{{ ui.external_link("See the job", page.url, "opens in a new tab") }}</p>
+  {% if not page.is_for_the_person %}<p class="page-heading__link">{{ ui.external_link("See the job", page.url, "opens in a new tab") }}</p>{% endif %}
 </div>
 {% endblock %}
 {% block content %}

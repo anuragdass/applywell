@@ -6,7 +6,7 @@
   <p class="job-list__lead">{{ group.words.lead }}</p>
   <ul class="job-rows">
     {% for item in group.items %}
-    {{ ui.job_row(item.title, item.path, item.company, lines=(item.places,), note=item.note) }}
+    {{ ui.job_row(item.title, item.path, item.company, lines=(item.places,), note=item.note, tone=item.tone) }}
     {% endfor %}
   </ul>
 </section>
