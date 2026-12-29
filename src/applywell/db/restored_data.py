@@ -10,9 +10,9 @@ from applywell.db.models import (
     AccountLinkRecord,
     AccountRecord,
     AccountSessionRecord,
-    SubmissionRecord,
 )
 from applywell.db.recruiter_emails import withdraw_approved_emails
+from applywell.db.submissions import withdraw_approvals
 
 
 async def secure_restored_data(session: AsyncSession) -> None:
@@ -22,6 +22,6 @@ async def secure_restored_data(session: AsyncSession) -> None:
         await turn_off(session, account_id)
         await send_automatically(session, account_id, turned_on=False)
         await withdraw_approved_emails(session, account_id)
-    await session.execute(delete(SubmissionRecord).where(SubmissionRecord.state == "approved"))
+    await withdraw_approvals(session)
     await session.execute(delete(AccountLinkRecord))
     await session.execute(delete(AccountSessionRecord))

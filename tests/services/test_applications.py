@@ -472,7 +472,7 @@ async def test_an_answer_for_all_jobs_hides_no_other_change(
 
     await answer(database, job, keep=True, question_pronouns="they/them")
 
-    assert (await view(database, job)).wanted.is_outdated
+    assert (await view(database, job)).wanted.state == "preparing"
     assert await due(database) == [job]
     async with database.unit_of_work() as session:
         assert not await approve(session, job)

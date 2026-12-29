@@ -1,15 +1,16 @@
 import asyncio
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from uuid import UUID
 
 import pytest
 from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.config import Settings
 from applywell.db.agent_state import set_paused
-from applywell.db.applications import prepare_anew
+from applywell.db.applications import finish_preparation, prepare_anew
 from applywell.db.autopilot import (
     accounts_on_autopilot,
     approve_for_the_person,
@@ -29,8 +30,15 @@ from applywell.db.models import (
     JobPostingRecord,
     SubmissionRecord,
 )
+from applywell.db.restored_data import secure_restored_data
 from applywell.db.submissions import approve
-from applywell.schemas.applications import WantedJob
+from applywell.graphs import application
+from applywell.schemas.applications import (
+    ApplicationClaim,
+    ApplicationState,
+    SettledQuestion,
+    WantedJob,
+)
 from applywell.schemas.autopilot import Autopilot, AutopilotRules
 from applywell.schemas.profile import FullName
 from applywell.services.applications import (
@@ -63,6 +71,7 @@ from tests.graphs.test_application import (
     ai,
     ask_in_form,
     board_id,
+    due,
     job,
     prepare,
     state,
@@ -346,6 +355,117 @@ async def test_what_was_ready_while_it_was_off_waits_also_when_it_is_turned_on_m
     assert await approvals(database) == []
 
 
+async def test_what_becomes_ready_while_the_profile_changes_is_decided_after_the_next_look(
+    database: Database, ai: Settings, on_autopilot: UUID, job: WantedJob, use_model: UseModel
+) -> None:
+    use_model()
+    await ask_in_form(database, job.posting_id, EMAIL, HOME)
+    await prepare(database, ai, job, with_model=False)
+    await state(FullName(name="Someone Else"), database, job)
+    await answer(database, job, question_home="Austin")
+    between = await shown(database, job)
+    await prepare(database, ai, job, with_model=False)
+
+    assert (between.state, between.held_back) == ("preparing", False)
+    assert await approvals(database) == [True]
+
+
+async def test_an_answer_for_all_jobs_does_not_keep_the_next_application_waiting(
+    database: Database, ai: Settings, on_autopilot: UUID, ready: Ready, use_model: UseModel
+) -> None:
+    both = [await ready("Gardener"), await ready("Florist")]
+    for wanted in both:
+        await ask_in_form(database, wanted.posting_id, EMAIL, HOME)
+        await prepare_for_a_changed_form(database, wanted)
+        await prepare(database, ai, wanted, with_model=False)
+    assert await approvals(database) == []
+
+    await answer(database, both[0], keep=True, question_home="Austin")
+    await answer(database, both[1], question_home="Austin")
+    for wanted in await due(database):
+        await prepare(database, ai, wanted, with_model=False)
+
+    assert await approvals(database) == [True, True]
+
+
+async def test_a_profile_that_changes_during_the_first_preparation_keeps_nothing_waiting(
+    database: Database,
+    ai: Settings,
+    on_autopilot: UUID,
+    job: WantedJob,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await ask_in_form(database, job.posting_id, EMAIL)
+
+    async def meanwhile(
+        session: AsyncSession,
+        claimed: ApplicationClaim,
+        basis_key: str,
+        settled: Sequence[SettledQuestion],
+        became: ApplicationState,
+    ) -> bool:
+        monkeypatch.undo()
+        await state(FullName(name="Someone Else"), database, job)
+        return await finish_preparation(session, claimed, basis_key, settled, became)
+
+    monkeypatch.setattr(application, "finish_preparation", meanwhile)
+    await prepare(database, ai, job, with_model=False)
+    assert await approvals(database) == []
+    await prepare(database, ai, job, with_model=False)
+
+    assert await approvals(database) == [True]
+
+
+@pytest.mark.parametrize(
+    ("by_agent", "preparing"), [(False, False), (False, True), (True, False), (True, True)]
+)
+@pytest.mark.parametrize("ended_by", ["another yes", "a restored backup"])
+async def test_an_approval_that_ends_leaves_the_application_to_the_person(
+    database: Database,
+    ready: Ready,
+    *,
+    by_agent: bool,
+    preparing: bool,
+    ended_by: str,
+) -> None:
+    wanted = await ready("Gardener")
+    async with database.unit_of_work() as session:
+        assert await approve(session, wanted, by_agent=False)
+        await session.execute(update(SubmissionRecord).values(by_agent=by_agent))
+    if preparing:
+        await prepare_for_a_changed_form(database, wanted)
+    match ended_by:
+        case "another yes":
+            await decide(database, wanted.account_id, wanted.posting_id, "apply")
+        case _:
+            async with database.unit_of_work() as session:
+                await secure_restored_data(session)
+    async with database.unit_of_work() as session:
+        await turn_on(session, wanted.account_id, RULES)
+        approved = await approve_for_the_person(session, wanted, COMPANY_LIMIT)
+
+    assert (await shown(database, wanted)).held_back
+    assert not approved
+    assert await approvals(database) == []
+
+
+@pytest.mark.parametrize("preparing", [False, True])
+async def test_what_it_had_approved_waits_for_the_person_once_it_was_turned_off(
+    database: Database, ai: Settings, on_autopilot: UUID, ready: Ready, preparing: bool
+) -> None:
+    wanted = await ready("Gardener")
+    if preparing:
+        await prepare_for_a_changed_form(database, wanted)
+    await switch_off(database, on_autopilot)
+    await switch_on(database, on_autopilot)
+    if not preparing:
+        await prepare_for_a_changed_form(database, wanted)
+    await prepare(database, ai, wanted)
+
+    assert await is_held_back(database)
+    assert await approvals(database) == []
+
+
 async def test_the_last_answer_lets_it_go_out_and_a_changed_one_holds_it_back(
     database: Database, ai: Settings, on_autopilot: UUID, job: WantedJob, use_model: UseModel
 ) -> None:
@@ -438,6 +558,8 @@ async def test_an_approval_that_is_just_being_made_is_withdrawn_too(
 ) -> None:
     wanted = await ready("Gardener")
     await switch_on(database, account_id)
+    async with database.unit_of_work() as session:
+        await session.execute(update(ApplicationRecord).values(held_back=False))
 
     async with approving(database, wanted) as switching:
         turned_off = asyncio.create_task(switch_off(database, account_id))

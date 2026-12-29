@@ -1,7 +1,7 @@
 from typing import Final
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Select, and_, delete, exists, func, or_, select
+from sqlalchemy import ColumnElement, Select, and_, delete, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,6 +11,7 @@ from applywell.db.models import (
     ApplicationRecord,
     JobDecisionRecord,
     JobPostingRecord,
+    SubmissionRecord,
 )
 from applywell.db.submission_guard import has_applied, withdraw_unsent
 from applywell.schemas.job_decisions import Decision, JobState
@@ -169,6 +170,20 @@ async def _withdraw_unsent_copies(session: AsyncSession, account_id: UUID, job_i
         .where(ApplicationRecord.account_id == account_id, ApplicationRecord.posting_id.in_(copies))
         .order_by(ApplicationRecord.id)
         .with_for_update()
+    )
+    # What the person says yes to once more goes on, and an approval that ends here was not renewed.
+    submitted = exists().where(
+        SubmissionRecord.account_id == ApplicationRecord.account_id,
+        SubmissionRecord.posting_id == ApplicationRecord.posting_id,
+    )
+    await session.execute(
+        update(ApplicationRecord)
+        .where(
+            ApplicationRecord.account_id == account_id,
+            ApplicationRecord.posting_id.in_(copies),
+            submitted,
+        )
+        .values(held_back=True)
     )
     await withdraw_unsent(session, account_id, copies)
 
