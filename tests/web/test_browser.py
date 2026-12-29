@@ -48,6 +48,9 @@ CONNECTIONS_PER_HOST = 6
 RECORD_A_SWAP = (
     """document.addEventListener("htmx:afterSettle", () => { window.swapped = true; });"""
 )
+STATUS_AT_REST = """() =>
+  performance.getEntriesByType("resource").some(({ name }) => name.endsWith("/agent/status"))
+  && !document.querySelector(".htmx-request, .htmx-swapping, .htmx-settling")"""
 SET_HIDDEN = """hidden => {
   Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
   document.dispatchEvent(new Event("visibilitychange"));
@@ -90,6 +93,11 @@ async def settled(page: Page) -> None:
 
     await eventually(swapped)
     await page.evaluate("window.swapped = false")
+
+
+async def at_rest(page: Page) -> None:
+    # A button that a refresh has just drawn is pressed without the script until htmx has taken it.
+    await page.wait_for_function(STATUS_AT_REST)
 
 
 async def set_hidden(page: Page, hidden: bool) -> None:
@@ -433,6 +441,7 @@ async def test_a_failure_that_pause_answers_with_is_not_cleared_by_a_redraw(
 
     page = await open_dashboard(browser, quiet_app)
     await open_streams(quiet_app, 1)
+    await at_rest(page)
     monkeypatch.setattr(overview, "set_paused", broken)
 
     await page.locator("#agent-toggle").click()
@@ -446,6 +455,7 @@ async def test_a_button_can_be_pressed_again_after_its_request_failed(
     browser: BrowserContext, quiet_app: RunningApp
 ) -> None:
     page = await open_dashboard(browser, quiet_app)
+    await at_rest(page)
     await page.route("**/agent/pause", lambda route: route.abort())
     button = page.locator("#agent-toggle")
 
@@ -492,6 +502,7 @@ async def test_a_form_is_free_again_when_the_page_it_leads_to_does_not_open(
 ) -> None:
     page = await open_dashboard(browser, quiet_app)
     await open_streams(quiet_app, 1)
+    await at_rest(page)
     await page.clock.install()
     await page.route("**/login", lambda route: route.fulfill(status=204))
     await browser.clear_cookies()
@@ -523,11 +534,6 @@ COUNT_NOTICES = """() => {
 }"""
 
 
-STATUS_AT_REST = """() =>
-  performance.getEntriesByType("resource").some(({ name }) => name.endsWith("/agent/status"))
-  && !document.querySelector(".htmx-request, .htmx-swapping, .htmx-settling")"""
-
-
 @pytest.mark.parametrize("ending", ["timeout", "failed connection"])
 @pytest.mark.parametrize("replaced", [True, False])
 async def test_a_missing_answer_is_reported_once_also_when_the_form_was_replaced(
@@ -535,7 +541,7 @@ async def test_a_missing_answer_is_reported_once_also_when_the_form_was_replaced
 ) -> None:
     page = await open_dashboard(browser, quiet_app)
     await open_streams(quiet_app, 1)
-    await page.wait_for_function(STATUS_AT_REST)
+    await at_rest(page)
     held: list[Route] = []
 
     async def hold(route: Route) -> None:
