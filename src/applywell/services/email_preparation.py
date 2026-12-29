@@ -1,6 +1,7 @@
 """Finds an address and writes the email about one job, and records what became of it."""
 
 import logging
+from dataclasses import dataclass, field
 from datetime import date
 
 import httpx2
@@ -40,6 +41,13 @@ type EmailPreparationProblem = PreparationProblem | LookupLaterError
 EMAIL_PREPARATION_PROBLEMS = (*PREPARATION_PROBLEMS, LookupLaterError)
 
 
+@dataclass(frozen=True, slots=True)
+class _Letter:
+    contact: RecruiterContact = field(repr=False)
+    text: EmailText = field(repr=False)
+    is_read_first: bool
+
+
 async def prepare_recruiter_email(
     claim: EmailClaim,
     *,
@@ -64,11 +72,17 @@ async def prepare_recruiter_email(
         async with database.unit_of_work() as session:
             await keep_contact(session, claim, contact)
     try:
-        text = await write_letter(basis, contact, today=today, settings=settings)
+        async with database.unit_of_work() as session:
+            job = WantedJob(account_id=claim.account_id, posting_id=claim.posting_id)
+            by_itself = await may_send_by_itself(session, job)
+        text = await write_letter(
+            basis, contact, is_read_first=not by_itself, today=today, settings=settings
+        )
     except NoNameError:
         await _end(claim, "no_name", database)
         return
-    await _finish(claim, contact, text, database=database, settings=settings)
+    letter = _Letter(contact, text, is_read_first=not by_itself)
+    await _finish(claim, letter, database=database, settings=settings)
 
 
 async def put_back_email_after(
@@ -98,24 +112,19 @@ async def give_up_on_email(claim: EmailClaim, *, database: Database, settings: S
 
 
 async def _finish(
-    claim: EmailClaim,
-    contact: RecruiterContact,
-    text: EmailText,
-    *,
-    database: Database,
-    settings: Settings,
+    claim: EmailClaim, letter: _Letter, *, database: Database, settings: Settings
 ) -> None:
     job = WantedJob(account_id=claim.account_id, posting_id=claim.posting_id)
     async with database.unit_of_work() as session:
-        by_itself = await may_send_by_itself(session, job)
-        content = await read_email_content(session, job, contact, text)
+        by_itself = not letter.is_read_first and await may_send_by_itself(session, job)
+        content = await read_email_content(session, job, letter.contact, letter.text)
         if content in ("no_name", "no_resume"):
             await end_without_email(session, claim, content)
             return
-        if not await keep_email_text(session, claim, text):
+        if not await keep_email_text(session, claim, letter.text):
             return
         if by_itself and not isinstance(content, str):
-            await approve_recruiter_email(session, job, text, content.key, by_agent=True)
+            await approve_recruiter_email(session, job, letter.text, content.key, by_agent=True)
         else:
             await plan_alert(session, claim.account_id, settings)
 

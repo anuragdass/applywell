@@ -1,9 +1,10 @@
 """Writes the email to a recruiter.
 
-Code writes who the person is and what they applied for. The model only adds a few
-sentences about what they have done, each tied to confirmed facts. Code refuses a sentence with a
-word that is neither in the facts nor the equal of one there, and a second call has to find it
-proven.
+Code writes who the person is and what they applied for. The model adds a few sentences about what
+they have done, each tied to confirmed facts. Code refuses a sentence with a number, a name or a
+requirement that its facts do not hold, a second call has to find it proven, and the person reads
+the email before it goes. One that nobody reads first has no sentence of the model in it: there
+the model only picks which points of the profile are quoted.
 """
 
 import re
@@ -21,10 +22,7 @@ from applywell.schemas.recruiter_contact import RecruiterContact
 from applywell.schemas.recruiter_emails import EmailText, LetterBasis
 from applywell.schemas.requirements import Requirement
 from applywell.services.application_answers.known_facts import KnownFact, facts_about_work
-from applywell.services.claimed_role import claims_a_larger_role
-from applywell.services.quoting.denials import turns_a_denial_round
 from applywell.services.quoting.instructions import POSTING_ORDERS, find_orders
-from applywell.services.quoting.new_claims import adds_a_claim
 from applywell.services.quoting.word_proof import adds_a_number_or_name, words_of
 from applywell.services.resume_document import NoNameError
 from applywell.services.written_requirement import written_requirement
@@ -34,9 +32,6 @@ _LONGEST_SENTENCE: Final = 300
 _LONGEST_TITLE: Final = 120
 _COMMENT: Final = re.compile(r",\s+(?:(?:and|thus|thereby|while)\s+)?([a-z]+ing)\b.*$")
 _FIRST_PERSON: Final = frozenset(("i", "ve", "m"))
-_OF_ONES_OWN_WORK: Final = frozenset(
-    ("experience", "work", "worked", "working", "role", "job", "as")
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,18 +41,23 @@ class _Told:
 
 
 async def write_letter(
-    basis: LetterBasis, contact: RecruiterContact, *, today: date, settings: Settings
+    basis: LetterBasis,
+    contact: RecruiterContact,
+    *,
+    is_read_first: bool,
+    today: date,
+    settings: Settings,
 ) -> EmailText:
     names = [fact.value.name for fact in basis.facts if isinstance(fact.value, FullName)]
     if not names:
         raise NoNameError
     title = _title(basis.title)
-    told = await _what_the_person_did(basis, today, settings)
+    told = await _what_the_person_did(basis, today, settings, is_read_first=is_read_first)
     company = f" at {basis.company}" if basis.company else ""
     paragraphs = (
         f"Hello{f' {contact.first_name}' if contact.first_name else ''},",
         f"I have applied for the job {title}{company}.",
-        " ".join(one.text for one in told),
+        told,
         "My resume is attached, and I am glad to answer any questions.",
         "\n".join(("Kind regards,", names[0], *_phone(basis.facts))),
     )
@@ -80,8 +80,8 @@ def _phone(facts: Sequence[ConfirmedFact]) -> Iterator[str]:
 
 
 async def _what_the_person_did(
-    basis: LetterBasis, today: date, settings: Settings
-) -> tuple[_Told, ...]:
+    basis: LetterBasis, today: date, settings: Settings, *, is_read_first: bool
+) -> str:
     wanted = [
         one
         for one in (basis.asked.requirements if basis.asked else ())
@@ -91,7 +91,7 @@ async def _what_the_person_did(
         basis.facts, today=today, max_bytes=settings.application_facts_max_bytes
     )
     if not known or find_orders(basis.title, POSTING_ORDERS):
-        return ()
+        return ""
     draft = await write_letter_chain(settings).ainvoke(
         {
             "job": "\n".join((f"Job title: {basis.title}", *map(written_requirement, wanted))),
@@ -99,7 +99,22 @@ async def _what_the_person_did(
             "nonce": secrets.token_hex(8),
         }
     )
-    return await _true_ones(tuple(_possible(draft, wanted, known))[:_MOST_SENTENCES], settings)
+    if not is_read_first:
+        return _quoted(draft, known)
+    possible = tuple(_possible(draft, wanted, known))[:_MOST_SENTENCES]
+    return " ".join(one.text for one in await _true_ones(possible, settings))
+
+
+def _quoted(draft: LetterDraft, known: Sequence[KnownFact]) -> str:
+    cited = (
+        known[number - 1]
+        for one in draft.sentences
+        for number in one.facts
+        if 1 <= number <= len(known)
+    )
+    points = tuple(dict.fromkeys(fact.own_words for fact in cited if fact.own_words))
+    listed = (f"- {point}" for point in points[:_MOST_SENTENCES])
+    return "\n".join(("From my work so far:", *listed)) if points else ""
 
 
 def _possible(
@@ -133,10 +148,6 @@ def _without_comment(text: str, facts: str) -> str:
 
 def _keeps_to(text: str, facts: str, wanted: Sequence[Requirement]) -> bool:
     if adds_a_number_or_name(text, facts, allowed=_FIRST_PERSON):
-        return False
-    if claims_a_larger_role(text, facts) or turns_a_denial_round(text, facts):
-        return False
-    if adds_a_claim(text, facts, allowed=_OF_ONES_OWN_WORK):
         return False
     asked = (one.name for requirement in wanted for one in requirement.any_of if one.name)
     return not any(_says(text, name) and not _says(facts, name) for name in asked)
