@@ -28,24 +28,6 @@ _SHORT_NAMES: Final[Mapping[str, tuple[str, ...]]] = {
 }
 
 
-# People there say with right that they live in the larger country, and with right that they do not.
-_PART_OF: Final[Mapping[str, str]] = {
-    **dict.fromkeys(("AS", "GU", "MP", "PR", "UM", "VI"), "US"),
-    **dict.fromkeys(("AI", "BM", "FK", "GG", "GI", "IM", "JE", "KY", "MS", "TC", "VG"), "GB"),
-    **dict.fromkeys(("GF", "GP", "MF", "MQ", "NC", "PF", "PM", "RE", "WF", "YT"), "FR"),
-    **dict.fromkeys(("AW", "BQ", "CW", "SX"), "NL"),
-    **dict.fromkeys(("FO", "GL"), "DK"),
-    **dict.fromkeys(("HK", "MO"), "CN"),
-    **dict.fromkeys(("CC", "CX", "NF"), "AU"),
-    "AX": "FI",
-    "SJ": "NO",
-}
-
-
-def with_larger_country(countries: frozenset[str]) -> frozenset[str]:
-    return countries.union(_PART_OF[one] for one in countries if one in _PART_OF)
-
-
 def place_words(home: Residence) -> str:
     return ", ".join(filter(None, (home.city, home.region, country_names()[home.country])))
 
