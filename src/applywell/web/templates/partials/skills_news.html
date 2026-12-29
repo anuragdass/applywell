@@ -1,0 +1,7 @@
+{% import "macros/ui.html" as ui %}
+<div class="notice notice--info">
+  {{ ui.icon("info") }}
+  <div class="notice__body">
+    <p>This list has changed since you opened it. {{ ui.link("Show it now", skills_path, attributes={"id": "skills-show"}) }}</p>
+  </div>
+</div>

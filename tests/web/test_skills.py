@@ -1,3 +1,4 @@
+import json
 from uuid import UUID, uuid4
 
 import httpx2
@@ -153,6 +154,28 @@ async def test_a_plan_is_shown_in_place_and_can_be_undone(
         for card in (learning, refused, back)
     ]
     assert ids[0] == ids[1] == ids[2]
+
+
+async def test_an_open_page_is_told_of_other_skills_but_not_of_its_own_plans(
+    app: RunningApp, database: Database, account: UUID
+) -> None:
+    await read_jobs(database, (DOCKER,), (DOCKER,))
+    async with app.signed_in_client() as (client, token):
+        shown = element((await client.get(PATH)).text, "skills-news").attributes
+        seen = json.loads(shown["hx-vals"] or "")
+        news = shown["hx-get"] or ""
+        same = await client.get(news, params=seen)
+        planned = []
+        for decided in ("learn", "not_for_me", "undecided"):
+            await plan(client, token, decided, **HTMX)
+            planned.append((await client.get(news, params=seen)).status_code)
+        await save_user_fact(account, Skill(name="Docker"), database=database)
+        added = await client.get(news, params=seen)
+
+    assert same.status_code == 204
+    assert planned == [204, 204, 204]
+    assert "This list has changed since you opened it." in added.text
+    assert 'id="skills-show"' in added.text
 
 
 async def test_a_plan_for_what_no_job_asks_for_can_still_be_taken_off(

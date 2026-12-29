@@ -15,6 +15,7 @@ from applywell.schemas.skill_demand import (
     SkillDemand,
     WantedSkill,
 )
+from applywell.services.skill_demand import FEWEST_JOBS
 from applywell.web.career_page import ADD_PATH
 from applywell.web.hidden_characters import clean_text
 from applywell.web.job_paths import job_path
@@ -74,6 +75,8 @@ class SkillsPage:
     open: tuple[SkillCard, ...]
     to_learn: tuple[SkillCard, ...]
     not_wanted: tuple[SkillCard, ...]
+    seen: str
+    """Another one when other skills are asked for, but not when the person plans one of them."""
 
 
 def skills_page(demand: SkillDemand) -> SkillsPage:
@@ -84,7 +87,14 @@ def skills_page(demand: SkillDemand) -> SkillsPage:
         open=tuple(map(_open_card, demand.wanted)),
         to_learn=tuple(card for card in planned if card.state == "learn"),
         not_wanted=tuple(card for card in planned if card.state == "not_for_me"),
+        seen=skills_seen(demand),
     )
+
+
+def skills_seen(demand: SkillDemand) -> str:
+    planned = (one.skill.name for one in demand.planned if one.asked_by >= FEWEST_JOBS)
+    names = sorted({*(one.name for one in demand.wanted), *planned})
+    return sha256("\n".join([str(bool(demand.jobs_read)), *names]).encode()).hexdigest()
 
 
 def card_after(demand: SkillDemand, skill: PlannedSkill) -> SkillCard:

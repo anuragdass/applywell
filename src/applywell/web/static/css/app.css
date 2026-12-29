@@ -557,9 +557,6 @@ html {
 }
 
 .next__headline {
-  --color-accent-text: var(--color-on-accent);
-  --color-visited: var(--color-on-accent-muted);
-  --color-focus: var(--color-on-accent);
   background: var(--color-accent);
   color: var(--color-on-accent);
   margin: calc(var(--space-6) * -1) calc(var(--inset-page) * -1) 0;
@@ -2085,7 +2082,7 @@ html:not(.can-upload) .file[data-view="empty"]:not([data-state]) .file__body {
 }
 
 .check-news:not(:has(.notice)),
-.jobs-news:not(:has(#jobs-news .notice, #connection:not([hidden]))) {
+.page-news:not(:has(.page-news__told .notice, #connection:not([hidden]))) {
   position: absolute;
 }
 
@@ -2544,9 +2541,6 @@ html:not(.can-copy) .command .button {
   }
 
   .next__headline {
-    --color-accent-text: inherit;
-    --color-visited: inherit;
-    --color-focus: inherit;
     margin: 0 0 var(--space-5);
     padding: 0;
     background: transparent;
