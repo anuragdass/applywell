@@ -7,13 +7,13 @@ from typing import Literal
 import pytest
 from playwright.async_api import (
     APIResponse,
+    Browser,
     BrowserContext,
     ConsoleMessage,
     Locator,
     Page,
     Request,
     Route,
-    async_playwright,
     expect,
 )
 from sqlalchemy import exc, func, select
@@ -722,23 +722,20 @@ async def test_enter_does_not_send_an_unavailable_action(
 
 @pytest.mark.parametrize("skip", [True, False])
 async def test_enter_does_not_send_an_unavailable_action_without_javascript(
-    quiet_app: RunningApp, skip: bool
+    chromium: Browser, quiet_app: RunningApp, skip: bool
 ) -> None:
     sent: list[str] = []
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        page = await chromium.new_page(java_script_enabled=False)
-        page.on("request", lambda request: sent.append(request.method))
-        await page.goto(f"{quiet_app.url}/gallery")
-        await page.set_content(
-            FORMS.render(forms=["first"], apply="unavailable", skip=skip, live=False)
-        )
-        sent.clear()
+    page = await chromium.new_page(java_script_enabled=False)
+    page.on("request", lambda request: sent.append(request.method))
+    await page.goto(f"{quiet_app.url}/gallery")
+    await page.set_content(
+        FORMS.render(forms=["first"], apply="unavailable", skip=skip, live=False)
+    )
+    sent.clear()
 
-        await page.get_by_label("Note for first").press("Enter")
-        await page.wait_for_timeout(300)
+    await page.get_by_label("Note for first").press("Enter")
+    await page.wait_for_timeout(300)
 
-        await chromium.close()
     assert sent == []
 
 
@@ -894,19 +891,17 @@ async def test_the_password_can_be_shown_while_it_is_chosen(
 
 
 async def test_without_javascript_there_is_no_show_password_control_and_sign_up_works(
+    chromium: Browser,
     quiet_app: RunningApp,
 ) -> None:
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        page = await chromium.new_page(java_script_enabled=False)
-        await page.goto(f"{quiet_app.url}/signup")
-        await expect(page.locator("[data-reveal]")).to_be_hidden()
+    page = await chromium.new_page(java_script_enabled=False)
+    await page.goto(f"{quiet_app.url}/signup")
+    await expect(page.locator("[data-reveal]")).to_be_hidden()
 
-        await fill_access_form(page)
-        await page.get_by_role("button", name="Create account").click()
+    await fill_access_form(page)
+    await page.get_by_role("button", name="Create account").click()
 
-        await expect(page.get_by_role("heading", name="About you")).to_be_visible()
-        await chromium.close()
+    await expect(page.get_by_role("heading", name="About you")).to_be_visible()
 
 
 async def click_twice(page: Page) -> None:
@@ -1209,14 +1204,10 @@ async def test_a_command_that_cannot_be_copied_says_what_to_do(
 
 
 async def test_without_javascript_pausing_works_and_nothing_offers_to_copy(
-    app_settings: Callable[..., Settings], database: Database
+    chromium: Browser, app_settings: Callable[..., Settings], database: Database
 ) -> None:
-    async with (
-        running_app(app_settings(heartbeat_timeout_seconds=600)) as app,
-        async_playwright() as playwright,
-    ):
+    async with running_app(app_settings(heartbeat_timeout_seconds=600)) as app:
         await beat(app, database)
-        chromium = await playwright.chromium.launch()
         context = await chromium.new_context(java_script_enabled=False)
         page = await open_dashboard(context, app)
         await page.get_by_role("button", name="Pause").click()
@@ -1227,7 +1218,6 @@ async def test_without_javascript_pausing_works_and_nothing_offers_to_copy(
 
         await expect(page.get_by_text("docker compose restart")).to_be_visible()
         await expect(page.get_by_role("button", name="Copy command")).to_be_hidden()
-        await chromium.close()
 
 
 @pytest.mark.parametrize("web_restarts", [False, True])
@@ -1593,20 +1583,17 @@ async def test_the_gallery_shows_the_states_a_pointer_and_the_keyboard_cause(
         assert await button.evaluate(LOOK) == shown["focus"]
 
 
-async def test_a_touch_leaves_no_hover_colour_behind(quiet_app: RunningApp) -> None:
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        context = await chromium.new_context(
-            has_touch=True, is_mobile=True, reduced_motion="reduce"
-        )
-        page = await context.new_page()
-        await page.goto(f"{quiet_app.url}/gallery")
-        rest = page.locator("#buttons .button--primary[data-state=rest]").first
-        hovered = page.locator("#buttons .button--primary[data-state=hover]").first
-        before = (await rest.evaluate(LOOK))[0]
+async def test_a_touch_leaves_no_hover_colour_behind(
+    chromium: Browser, quiet_app: RunningApp
+) -> None:
+    context = await chromium.new_context(has_touch=True, is_mobile=True, reduced_motion="reduce")
+    page = await context.new_page()
+    await page.goto(f"{quiet_app.url}/gallery")
+    rest = page.locator("#buttons .button--primary[data-state=rest]").first
+    hovered = page.locator("#buttons .button--primary[data-state=hover]").first
+    before = (await rest.evaluate(LOOK))[0]
 
-        await rest.tap()
+    await rest.tap()
 
-        await expect(rest).to_have_css("background-color", before)
-        assert (await hovered.evaluate(LOOK))[0] != before
-        await chromium.close()
+    await expect(rest).to_have_css("background-color", before)
+    assert (await hovered.evaluate(LOOK))[0] != before

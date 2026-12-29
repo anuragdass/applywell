@@ -1,7 +1,7 @@
 import re
 
 import pytest
-from playwright.async_api import Page, async_playwright, expect
+from playwright.async_api import Browser, Page, expect
 
 from applywell.db.connection import Database
 from applywell.services.profile import read_facts_including_unconfirmed
@@ -49,38 +49,35 @@ async def a_read_resume(app: RunningApp, database: Database) -> None:
 
 @pytest.mark.parametrize("scripts", [True, False])
 async def test_a_person_corrects_each_kind_of_fact_by_keyboard(
-    app: RunningApp, database: Database, scripts: bool
+    chromium: Browser, app: RunningApp, database: Database, scripts: bool
 ) -> None:
     await a_read_resume(app, database)
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        page = await open_signed_in(chromium, app, PATH, scripts=scripts)
+    page = await open_signed_in(chromium, app, PATH, scripts=scripts)
 
-        for title, label, typed, shown in CHANGES:
-            await tab_to(page, fact(page, title).get_by_role("link", name="Correct"))
-            await page.keyboard.press("Enter")
-            box = page.get_by_role("textbox", name=label)
-            await tab_to(page, box)
-            await page.keyboard.press("ControlOrMeta+a")
-            await page.keyboard.insert_text(typed)
-            await tab_to(page, page.get_by_role("button", name="Save"))
-            await page.keyboard.press("Enter")
+    for title, label, typed, shown in CHANGES:
+        await tab_to(page, fact(page, title).get_by_role("link", name="Correct"))
+        await page.keyboard.press("Enter")
+        box = page.get_by_role("textbox", name=label)
+        await tab_to(page, box)
+        await page.keyboard.press("ControlOrMeta+a")
+        await page.keyboard.insert_text(typed)
+        await tab_to(page, page.get_by_role("button", name="Save"))
+        await page.keyboard.press("Enter")
 
-            said = page.locator("#said")
-            await expect(said).to_contain_text("Saved and confirmed")
-            await expect(said).to_be_focused()
-            await expect(fact(page, shown)).to_be_visible()
-            await expect(page.get_by_text("From your resume")).to_have_count(
-                6 - [change[0] for change in CHANGES].index(title) - 1
-            )
-
-        await expect(page.locator("#check-summary-heading")).to_have_text(
-            "Everything here is confirmed"
+        said = page.locator("#said")
+        await expect(said).to_contain_text("Saved and confirmed")
+        await expect(said).to_be_focused()
+        await expect(fact(page, shown)).to_be_visible()
+        await expect(page.get_by_text("From your resume")).to_have_count(
+            6 - [change[0] for change in CHANGES].index(title) - 1
         )
-        facts = await read_facts_including_unconfirmed(await account_of(app), database=database)
-        career = [item for item in facts if item.value.kind in ("job", "education", "skill")]
-        assert [item.source for item in career] == ["user"] * 3
-        await chromium.close()
+
+    await expect(page.locator("#check-summary-heading")).to_have_text(
+        "Everything here is confirmed"
+    )
+    facts = await read_facts_including_unconfirmed(await account_of(app), database=database)
+    career = [item for item in facts if item.value.kind in ("job", "education", "skill")]
+    assert [item.source for item in career] == ["user"] * 3
 
 
 async def refused_job(page: Page) -> None:
@@ -93,56 +90,50 @@ async def refused_job(page: Page) -> None:
 
 
 async def test_errors_are_at_their_fields_and_cancel_saves_nothing(
-    app: RunningApp, database: Database
+    chromium: Browser, app: RunningApp, database: Database
 ) -> None:
     await a_read_resume(app, database)
     account_id = await account_of(app)
     before = await read_facts_including_unconfirmed(account_id, database=database)
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        page = await open_signed_in(chromium, app, PATH)
+    page = await open_signed_in(chromium, app, PATH)
 
-        await refused_job(page)
-        summary = page.locator("#error-summary")
-        await expect(summary).to_be_focused()
-        await expect(summary).to_contain_text("2 things to correct")
-        await summary.get_by_role("link", name="Enter the end year").click()
-        year = page.get_by_role("group", name="Ended").get_by_label("Year")
-        await expect(year).to_be_focused()
-        await expect(year).to_have_attribute("aria-invalid", "true")
+    await refused_job(page)
+    summary = page.locator("#error-summary")
+    await expect(summary).to_be_focused()
+    await expect(summary).to_contain_text("2 things to correct")
+    await summary.get_by_role("link", name="Enter the end year").click()
+    year = page.get_by_role("group", name="Ended").get_by_label("Year")
+    await expect(year).to_be_focused()
+    await expect(year).to_have_attribute("aria-invalid", "true")
 
-        await page.get_by_role("link", name="Cancel").click()
-        await expect(page).to_have_url(re.compile(f"{PATH}#fact-"))
-        await expect(fact(page, "Head Gardener")).to_be_in_viewport()
-        assert await read_facts_including_unconfirmed(account_id, database=database) == before
-        await chromium.close()
+    await page.get_by_role("link", name="Cancel").click()
+    await expect(page).to_have_url(re.compile(f"{PATH}#fact-"))
+    await expect(fact(page, "Head Gardener")).to_be_in_viewport()
+    assert await read_facts_including_unconfirmed(account_id, database=database) == before
 
 
 async def test_back_after_saving_and_saving_again_keeps_one_fact(
-    app: RunningApp, database: Database
+    chromium: Browser, app: RunningApp, database: Database
 ) -> None:
     await a_read_resume(app, database)
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        page = await open_signed_in(chromium, app, PATH, scripts=False)
-        await fact(page, "Pruning").get_by_role("link", name="Correct").click()
-        await page.get_by_label("Name").fill("Espalier")
-        await page.get_by_role("button", name="Save").dblclick()
-        await expect(page.locator("#said")).to_contain_text("Saved and confirmed Espalier.")
+    page = await open_signed_in(chromium, app, PATH, scripts=False)
+    await fact(page, "Pruning").get_by_role("link", name="Correct").click()
+    await page.get_by_label("Name").fill("Espalier")
+    await page.get_by_role("button", name="Save").dblclick()
+    await expect(page.locator("#said")).to_contain_text("Saved and confirmed Espalier.")
 
-        await page.go_back()
-        if await page.get_by_role("button", name="Save").count():
-            await page.get_by_role("button", name="Save").click()
-            await expect(page.locator("#said")).to_contain_text("Saved and confirmed Espalier.")
-        await page.goto(f"{app.url}{PATH}")
-        await expect(page.locator(".fact__title").get_by_text("Espalier")).to_have_count(1)
-        await expect(page.locator(".fact__title").get_by_text("Pruning")).to_have_count(0)
-        await chromium.close()
+    await page.go_back()
+    if await page.get_by_role("button", name="Save").count():
+        await page.get_by_role("button", name="Save").click()
+        await expect(page.locator("#said")).to_contain_text("Saved and confirmed Espalier.")
+    await page.goto(f"{app.url}{PATH}")
+    await expect(page.locator(".fact__title").get_by_text("Espalier")).to_have_count(1)
+    await expect(page.locator(".fact__title").get_by_text("Pruning")).to_have_count(0)
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 async def test_the_form_fits_a_narrow_screen(
-    app: RunningApp, database: Database, scheme: str
+    chromium: Browser, app: RunningApp, database: Database, scheme: str
 ) -> None:
     await app.complete_setup()
     await read(
@@ -157,13 +148,10 @@ async def test_the_form_fits_a_narrow_screen(
             )
         ),
     )
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        page = await open_signed_in(chromium, app, PATH)
-        await page.emulate_media(color_scheme="dark" if scheme == "dark" else "light")
-        await page.set_viewport_size({"width": 320, "height": 700})
-        await page.get_by_role("link", name="Correct").click()
-        await page.get_by_role("button", name="Save").scroll_into_view_if_needed()
-        assert await page.evaluate(SIDEWAYS) <= 0
-        assert await page.evaluate(SMALL_TARGETS) == []
-        await chromium.close()
+    page = await open_signed_in(chromium, app, PATH)
+    await page.emulate_media(color_scheme="dark" if scheme == "dark" else "light")
+    await page.set_viewport_size({"width": 320, "height": 700})
+    await page.get_by_role("link", name="Correct").click()
+    await page.get_by_role("button", name="Save").scroll_into_view_if_needed()
+    assert await page.evaluate(SIDEWAYS) <= 0
+    assert await page.evaluate(SMALL_TARGETS) == []

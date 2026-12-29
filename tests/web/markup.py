@@ -1,5 +1,6 @@
 from collections import Counter
 from dataclasses import dataclass
+from functools import lru_cache
 from html.parser import HTMLParser
 from pathlib import PurePosixPath
 
@@ -19,10 +20,11 @@ class _Collector(HTMLParser):
         self.elements.append(Element(tag, dict(attrs)))
 
 
-def elements(page: str) -> list[Element]:
+@lru_cache(maxsize=8)
+def elements(page: str) -> tuple[Element, ...]:
     collector = _Collector()
     collector.feed(page)
-    return collector.elements
+    return tuple(collector.elements)
 
 
 def assert_forms_can_be_told_apart(page: str) -> None:

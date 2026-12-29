@@ -3,12 +3,12 @@ from contextlib import suppress
 
 import pytest
 from playwright.async_api import (
+    Browser,
     BrowserContext,
     FilePayload,
     Page,
     Route,
     ViewportSize,
-    async_playwright,
     expect,
 )
 from pydantic import SecretStr
@@ -477,22 +477,19 @@ async def test_a_page_that_lost_its_connection_catches_up(
         await expect(page.get_by_text("Lost contact with")).to_be_hidden()
 
 
-async def test_without_scripts_the_page_says_to_reload(app: RunningApp) -> None:
+async def test_without_scripts_the_page_says_to_reload(chromium: Browser, app: RunningApp) -> None:
     await app.complete_basics()
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        page = await chromium.new_page(java_script_enabled=False)
-        await page.goto(f"{app.url}/login")
-        await fill_access_form(page)
-        await press(page, "Sign in")
-        await send(page, RESUME)
-        await page.goto(f"{app.url}{PATH}")
+    page = await chromium.new_page(java_script_enabled=False)
+    await page.goto(f"{app.url}/login")
+    await fill_access_form(page)
+    await press(page, "Sign in")
+    await send(page, RESUME)
+    await page.goto(f"{app.url}{PATH}")
 
-        # Playwright's text search passes over noscript, which this page shows.
-        said = await page.locator("#stored-resume").inner_text()
-        assert "Reload this page later" in said
-        await expect(page.get_by_text("This page updates by itself.")).to_be_hidden()
-        await chromium.close()
+    # Playwright's text search passes over noscript, which this page shows.
+    said = await page.locator("#stored-resume").inner_text()
+    assert "Reload this page later" in said
+    await expect(page.get_by_text("This page updates by itself.")).to_be_hidden()
 
 
 async def test_a_read_resume_is_read_again_from_the_page(
@@ -538,23 +535,22 @@ async def test_a_read_resume_is_read_again_from_the_page(
     assert len(facts) == len(offered)
 
 
-async def test_a_resume_is_read_again_without_scripts(app: RunningApp, use_model: UseModel) -> None:
+async def test_a_resume_is_read_again_without_scripts(
+    chromium: Browser, app: RunningApp, use_model: UseModel
+) -> None:
     await app.complete_basics()
     await keep(app)
     await read(app, use_model)
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        page = await chromium.new_page(java_script_enabled=False)
-        await page.goto(f"{app.url}/login")
-        await fill_access_form(page)
-        await press(page, "Sign in")
-        await page.goto(f"{app.url}{PATH}")
+    page = await chromium.new_page(java_script_enabled=False)
+    await page.goto(f"{app.url}/login")
+    await fill_access_form(page)
+    await press(page, "Sign in")
+    await page.goto(f"{app.url}{PATH}")
 
-        await press(page, READ_AGAIN)
+    await press(page, READ_AGAIN)
 
-        await expect(page).to_have_url(f"{app.url}{PATH}")
-        await expect(page.locator("#stored-resume [data-announce]")).to_have_text(WAITING)
-        await chromium.close()
+    await expect(page).to_have_url(f"{app.url}{PATH}")
+    await expect(page.locator("#stored-resume [data-announce]")).to_have_text(WAITING)
 
 
 async def test_a_live_refresh_leaves_the_focus_on_the_button(

@@ -18,6 +18,7 @@ from applywell.clients import chat_model
 from applywell.clients.chat_model import AnswerDefaults, CandidateModel
 from applywell.config import Settings
 from applywell.db.accounts import create_account
+from applywell.db.base import Base
 from applywell.db.connection import Database
 from applywell.db.models import AccountRecord, AccountSessionRecord
 from applywell.schemas.accounts import NewAccount
@@ -33,6 +34,11 @@ from tests.services.resume_facts.fake_model import FakeModel, UseModel
 
 ROOT = Path(__file__).parent.parent
 TEST_APPLICATION_NAME = "applywell-tests"
+# What a test leaves is little, and to truncate as many tables takes ten times as long.
+EMPTY_EVERY_TABLE = ";".join(
+    [str(delete(table)) for table in reversed(Base.metadata.sorted_tables)]
+    + ["SELECT setval(pg_get_serial_sequence('account_events', 'id'), 1, false)"]
+)
 UNUSABLE_HASH = SecretStr("not-a-password-hash")
 REQUIRED_VARIABLES = {
     "DEBUG": "true",
@@ -147,12 +153,7 @@ async def migrated(settings: Settings) -> None:
 async def database(settings: Settings, migrated: None) -> AsyncGenerator[Database]:
     database = Database(settings, TEST_APPLICATION_NAME, pool_size=10, max_overflow=20)
     async with database.unit_of_work() as session:
-        await session.execute(
-            text(
-                "TRUNCATE account_agent_states, account_events, accounts, job_boards, "
-                "posting_readings, contact_lookups RESTART IDENTITY CASCADE"
-            )
-        )
+        await session.execute(text(EMPTY_EVERY_TABLE))
     yield database
     await database.dispose()
 
@@ -162,7 +163,7 @@ async def account_id(database: Database) -> UUID:
     return await add_account(database)
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture(scope="session")
 async def offline_browser() -> AsyncGenerator[Browser]:
     async with async_playwright() as playwright:
         # The browser-tests containers run the same tests in Lightpanda.
