@@ -26,7 +26,7 @@
       {% include "partials/agent_status.html" %}
     </section>
     {% if autopilot %}
-    <p class="muted">{{ autopilot.sentence }} {{ ui.link(autopilot.link, autopilot_path, icon_name="arrow-right") }}</p>
+    <p class="muted">{{ autopilot.state }}. {{ autopilot.sentence }} {{ ui.link(autopilot.link, autopilot_path, icon_name="arrow-right") }}</p>
     {% endif %}
   </div>
 </div>

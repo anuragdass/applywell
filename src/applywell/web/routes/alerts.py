@@ -1,6 +1,6 @@
 import logging
 from dataclasses import replace
-from typing import Annotated, Final
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Form, HTTPException, Request
@@ -11,26 +11,24 @@ from applywell import PRODUCT_NAME
 from applywell.clients.web_push import PushError, PushGoneError, PushLaterError
 from applywell.schemas.accounts import LiveSession
 from applywell.schemas.push import PushSubscription, VapidKeys
-from applywell.services.account_paths import SETTINGS_PATH
+from applywell.services.account_paths import ALERTS_PATH
 from applywell.services.accounts import SessionEndedError
 from applywell.services.push_alerts import AlertsNotOnError, OtherKeysError
 from applywell.services.rate_limit import AttemptLimitsUnavailableError, TooManyAttemptsError
 from applywell.services.time_in_words import wait_in_words
+from applywell.web.alerts_page import alerts_page, remember_browser
 from applywell.web.context import AppContext
 from applywell.web.cookies import alerts_browser
 from applywell.web.dependencies import Context, CurrentSession
 from applywell.web.middleware.access import SERVICE_WORKER_PATH, sign_in_required
-from applywell.web.settings_page import (
+from applywell.web.settings_answers import (
     SET_UP_AGAIN,
     Done,
     SettingsNotice,
+    notice_of,
     path_after,
-    remember_browser,
-    settings_page,
 )
 from applywell.web.templating import STATIC_DIRECTORY
-
-ALERTS_PATH: Final = f"{SETTINGS_PATH}/alerts"
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -81,6 +79,13 @@ async def offered_keys(context: AppContext) -> VapidKeys:
     return keys
 
 
+@router.get(ALERTS_PATH)
+async def show_alerts(
+    request: Request, context: Context, user: CurrentSession, done: str = ""
+) -> Response:
+    return await alerts_page(request, context, user, notice_of(done))
+
+
 @router.post(ALERTS_PATH)
 async def turn_alerts_on(
     request: Request,
@@ -91,17 +96,17 @@ async def turn_alerts_on(
     keys = await offered_keys(context)
     subscription = subscription_of(form)
     if subscription is None:
-        return await settings_page(request, context, user, UNKNOWN_SERVICE)
+        return await alerts_page(request, context, user, UNKNOWN_SERVICE)
     if form.server_key != keys.server_key:
-        return await settings_page(request, context, user, KEYS_CHANGED)
+        return await alerts_page(request, context, user, KEYS_CHANGED)
     browser = alerts_browser(request)
     if browser is None:
-        return await settings_page(request, context, user, NOT_TURNED_ON)
+        return await alerts_page(request, context, user, NOT_TURNED_ON)
     try:
         await context.alerts.turn_on(user, subscription, keys, browser)
     except SessionEndedError:
         return sign_in_required(request)
-    response = RedirectResponse(SETTINGS_PATH, status_code=303)
+    response = RedirectResponse(ALERTS_PATH, status_code=303)
     remember_browser(response, context, browser)
     return response
 
@@ -162,7 +167,7 @@ def push_problem(error: PushError) -> SettingsNotice:
 async def send_test_alert(request: Request, context: Context, user: CurrentSession) -> Response:
     keys = await offered_keys(context)
     if problem := await problem_sending_a_test(context, user, keys, alerts_browser(request)):
-        return await settings_page(request, context, user, problem)
+        return await alerts_page(request, context, user, problem)
     return RedirectResponse(path_after(Done.SENT), status_code=303)
 
 
@@ -188,13 +193,12 @@ async def turn_email_alerts_off(context: Context, user: CurrentSession) -> Respo
 
 
 # A failed press leaves its address in the bar, and opening it again has to lead somewhere.
-@router.get(ALERTS_PATH)
 @router.get(f"{ALERTS_PATH}/test")
 @router.get(f"{ALERTS_PATH}/off")
 @router.get(f"{ALERTS_PATH}/email")
 @router.get(f"{ALERTS_PATH}/email/off")
-async def back_to_settings() -> Response:
-    return RedirectResponse(SETTINGS_PATH, status_code=303)
+async def back_to_alerts() -> Response:
+    return RedirectResponse(ALERTS_PATH, status_code=303)
 
 
 @router.get(SERVICE_WORKER_PATH)

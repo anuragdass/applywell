@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from playwright.async_api import Browser, Page, expect
 
@@ -18,7 +20,7 @@ async def test_a_password_is_changed_with_the_keyboard_and_other_devices_must_si
 ) -> None:
     await app.complete_setup()
     elsewhere = await open_signed_in(chromium, app, "/")
-    page = await open_signed_in(chromium, app, "/settings")
+    page = await open_signed_in(chromium, app, "/settings/password")
     await tab_to(page, page.get_by_label("Current password", exact=True))
     await page.keyboard.type(PASSWORD)
     await tab_to(page, page.get_by_label("New password", exact=True))
@@ -37,7 +39,7 @@ async def test_a_wrong_password_is_told_where_it_was_typed(
     chromium: Browser, app: RunningApp, scripts: bool
 ) -> None:
     await app.complete_setup()
-    page = await open_signed_in(chromium, app, "/settings", scripts=scripts)
+    page = await open_signed_in(chromium, app, "/settings/password", scripts=scripts)
     await fill_passwords(page, WRONG_PASSWORD, NEW_PASSWORD)
     await press(page, "Change password")
 
@@ -50,7 +52,7 @@ async def test_a_wrong_password_is_told_where_it_was_typed(
 
 async def test_each_password_is_shown_by_itself(chromium: Browser, app: RunningApp) -> None:
     await app.complete_setup()
-    page = await open_signed_in(chromium, app, "/settings")
+    page = await open_signed_in(chromium, app, "/settings/password")
     await fill_passwords(page, PASSWORD, NEW_PASSWORD)
 
     await page.get_by_role("button", name="Show new password").click()
@@ -67,7 +69,7 @@ async def test_signing_out_elsewhere_leaves_this_page_signed_in(
 ) -> None:
     await app.complete_setup()
     elsewhere = await open_signed_in(chromium, app, "/")
-    page = await open_signed_in(chromium, app, "/settings")
+    page = await open_signed_in(chromium, app, "/settings/sign-out-elsewhere")
 
     await press(page, "Sign out everywhere else")
 
@@ -82,11 +84,35 @@ async def test_the_settings_fit_every_width_also_with_text_twice_as_large(
 ) -> None:
     await app.complete_setup()
     page = await open_signed_in(chromium, app, "/settings")
-    await press(page, "Change password")
-    for text_size in ("100%", "200%"):
-        for width in (320, 768, 1440):
-            await page.set_viewport_size({"width": width, "height": 900})
-            await page.evaluate("size => document.documentElement.style.fontSize = size", text_size)
-            assert await page.evaluate(SIDEWAYS) == 0, (text_size, width)
-            assert await page.evaluate(SMALL_TARGETS) == [], (text_size, width)
+    for path in ("", "/password", "/alerts", "/sign-out-elsewhere"):
+        await page.goto(f"{app.url}/settings{path}")
+        if path == "/password":
+            await press(page, "Change password")
+        for text_size in ("100%", "200%"):
+            for width in (320, 768, 1440):
+                await page.set_viewport_size({"width": width, "height": 900})
+                await page.evaluate(
+                    "size => document.documentElement.style.fontSize = size", text_size
+                )
+                assert await page.evaluate(SIDEWAYS) == 0, (path, text_size, width)
+                assert await page.evaluate(SMALL_TARGETS) == [], (path, text_size, width)
+    await page.close()
+
+
+async def test_a_phone_signs_out_at_the_foot_of_the_settings(
+    chromium: Browser, app: RunningApp
+) -> None:
+    await app.complete_setup()
+    page = await open_signed_in(chromium, app, "/settings")
+    buttons = page.get_by_role("button", name="Sign out", exact=True)
+    await page.set_viewport_size({"width": 1440, "height": 900})
+    await expect(buttons).to_have_count(1)
+    assert await buttons.evaluate("button => button.closest('.sidebar') !== null")
+
+    await page.set_viewport_size({"width": 320, "height": 700})
+    await expect(buttons).to_have_count(1)
+    assert await buttons.evaluate("button => button.closest('.sidebar') === null")
+    await press(page, "Sign out")
+
+    await expect(page).to_have_url(re.compile("/login"))
     await page.close()

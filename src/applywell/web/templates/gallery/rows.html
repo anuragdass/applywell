@@ -1,5 +1,5 @@
 <div class="gallery__intro stack">
-  <p>One job on a line: an application or an email. Its badge says in words how far it is. The colour repeats what the words say, and is never the only sign.</p>
+  <p>One job on a line: an application or an email. Below it one setting on a line, with how it stands now. Its badge says in words how far it is. The colour repeats what the words say, and is never the only sign.</p>
 </div>
 {% for theme, theme_name in (("light", "Light"), ("dark", "Dark")) %}
 <div class="theme theme--{{ theme }}">
@@ -9,6 +9,10 @@
     {{ ui.job_row("Teacher of mathematics and physics for the upper classes", "#rows", "Northfield School", lines=("Pune",), note="Received", tone="success") }}
     {{ ui.job_row("Electrician", "#rows", none, note="By you, 28 December") }}
     {{ ui.job_row("Accountant", "#rows", "Hartwell and Daughters") }}
+  </ul>
+  <ul class="settings" role="list">
+    {{ ui.setting_row("Autopilot", "#rows", "Not available yet: 3 of 10 sent") }}
+    {{ ui.setting_row("Email address", "#rows", "a.person.with.a.long.name@department.example.com") }}
   </ul>
 </div>
 {% endfor %}

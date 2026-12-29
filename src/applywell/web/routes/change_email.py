@@ -45,7 +45,7 @@ from applywell.web.entering import (
 from applywell.web.link_pages import OLD_PAGE, PasswordForm, ended_link_page
 from applywell.web.middleware.access import sign_in_required
 from applywell.web.own_password import counting_own_password
-from applywell.web.settings_page import EMAIL_PATH, Done, path_after
+from applywell.web.settings_answers import EMAIL_PATH, Done, path_after
 from applywell.web.templating import templates
 
 CONFIRM_PATH: Final = LINK_PATHS["change_address"]

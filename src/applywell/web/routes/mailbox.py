@@ -34,7 +34,7 @@ from applywell.web.dependencies import Context, CurrentSession
 from applywell.web.entering import UNREADABLE_PASSWORD
 from applywell.web.middleware.access import sign_in_required
 from applywell.web.own_password import counting_own_password
-from applywell.web.settings_page import MAILBOX_PATH, Done, path_after
+from applywell.web.settings_answers import MAILBOX_PATH, Done, path_after
 from applywell.web.templating import templates
 
 DISCONNECT_PATH: Final = f"{MAILBOX_PATH}/disconnect"

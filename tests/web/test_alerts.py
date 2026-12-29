@@ -78,7 +78,7 @@ async def turn_on(
     fields = browser.subscription.model_dump()
     fields |= {"server_key": await server_key(app), "csrf_token": token} | changes
     if ALERTS_COOKIE not in client.cookies:
-        await client.get("/settings")
+        await client.get("/settings/alerts")
     return await client.post("/settings/alerts", data=fields)
 
 
@@ -103,11 +103,11 @@ async def test_a_person_turns_alerts_on_tests_them_and_turns_them_off(
 
     turned_on = await turn_on(app, client, token, browser)
 
-    assert (turned_on.status_code, turned_on.headers["location"]) == (303, "/settings")
+    assert (turned_on.status_code, turned_on.headers["location"]) == (303, "/settings/alerts")
     cookie = turned_on.headers["set-cookie"].lower()
     assert "httponly" in cookie
     assert "samesite=strict" in cookie
-    page = await client.get("/settings")
+    page = await client.get("/settings/alerts")
     assert "data-alerts-kept" in page.text
     assert 'id="alerts-renewal"' in page.text
     for secret in browser.subscription.model_dump().values():
@@ -115,13 +115,13 @@ async def test_a_person_turns_alerts_on_tests_them_and_turns_them_off(
 
     sent = await press(client, token, "test")
 
-    assert sent.headers["location"] == "/settings?done=sent"
-    assert browser.read(service.received[0]).path == "/settings"
-    assert "Test alert sent" in (await client.get("/settings?done=sent")).text
+    assert sent.headers["location"] == "/settings/alerts?done=sent"
+    assert browser.read(service.received[0]).path == "/settings/alerts"
+    assert "Test alert sent" in (await client.get("/settings/alerts?done=sent")).text
 
     off = await press(client, token, "off")
 
-    assert off.headers["location"] == "/settings?done=off"
+    assert off.headers["location"] == "/settings/alerts?done=off"
     assert await endpoints(app.context.database) == []
     assert ALERTS_COOKIE in client.cookies
     assert "secret-capability" not in caplog.text
@@ -169,7 +169,7 @@ async def test_viewing_the_page_changes_nothing_when_the_keys_have(
     await turn_on(app, client, token, Browser())
     with_new_keys(app, monkeypatch)
 
-    page = await client.get("/settings")
+    page = await client.get("/settings/alerts")
 
     assert page.status_code == 200
     assert "has changed. Turn alerts on again" in page.text
@@ -302,7 +302,7 @@ async def test_a_session_that_runs_out_keeps_the_alerts(
     await turn_on(app, client, token, Browser())
     await expire_sessions(app.context.database)
 
-    await client.get("/settings")
+    await client.get("/settings/alerts")
 
     assert len(await endpoints(app.context.database)) == 1
 
@@ -351,7 +351,7 @@ async def test_a_renewal_follows_the_browser_and_never_turns_alerts_on(
 ) -> None:
     client, token = signed_in
     renewed = Browser(endpoint="https://fcm.googleapis.com/fcm/send/the-new-one")
-    await client.get("/settings")
+    await client.get("/settings/alerts")
 
     assert (await renew(app, client, token, renewed)).status_code == 204
     assert await endpoints(app.context.database) == []
@@ -370,7 +370,7 @@ async def test_alerts_turned_on_with_an_unread_answer_still_end_at_sign_out(
     app: RunningApp, signed_in: tuple[httpx2.AsyncClient, str]
 ) -> None:
     client, token = signed_in
-    await client.get("/settings")
+    await client.get("/settings/alerts")
     before = dict(client.cookies)
     await turn_on(app, client, token, Browser())
     assert len(await endpoints(app.context.database)) == 1
@@ -393,7 +393,7 @@ async def test_keys_that_are_missing_for_a_while_do_not_part_a_browser_from_its_
     with monkeypatch.context() as without_keys:
         unkeyed = app.settings.model_copy(update={"debug": False})
         without_keys.setattr(app.context.alerts, "_settings", unkeyed)
-        assert "Alerts are not ready yet" in (await client.get("/settings")).text
+        assert "Alerts are not ready yet" in (await client.get("/settings/alerts")).text
 
     await client.post("/logout", data={"csrf_token": token})
 
@@ -464,7 +464,7 @@ async def test_a_test_alert_is_short_lived_and_names_a_contact(
     assert claims["sub"] == f"mailto:{configured or 'applywell@example.com'}"
 
 
-@pytest.mark.parametrize("path", ["", "/test", "/off"])
+@pytest.mark.parametrize("path", ["/test", "/off"])
 async def test_an_address_left_in_the_bar_leads_back_to_the_settings(
     app: RunningApp, signed_in: tuple[httpx2.AsyncClient, str], path: str
 ) -> None:
@@ -472,7 +472,7 @@ async def test_an_address_left_in_the_bar_leads_back_to_the_settings(
 
     response = await client.get(f"/settings/alerts{path}")
 
-    assert (response.status_code, response.headers["location"]) == (303, "/settings")
+    assert (response.status_code, response.headers["location"]) == (303, "/settings/alerts")
 
 
 async def kept_keys(database: Database) -> list[str]:
@@ -507,7 +507,7 @@ async def test_viewing_the_page_makes_no_key(
     await server_key(app)
     await forget_keys(app.context.database)
 
-    page = await client.get("/settings")
+    page = await client.get("/settings/alerts")
 
     assert page.status_code == 200
     assert await kept_keys(app.context.database) == []
@@ -545,7 +545,7 @@ async def test_production_without_keys_offers_no_alerts(
             client.headers["Origin"] = app.url.replace("http:", "https:")
             session = await app.new_session()
             client.cookies.set("applywell_session", session.token.get_secret_value())
-            page = await client.get("/settings")
+            page = await client.get("/settings/alerts")
             token = app.context.csrf.token(str(session.session.id))
             refused = await press(client, token, "test")
 

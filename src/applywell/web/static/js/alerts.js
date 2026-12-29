@@ -156,6 +156,11 @@ if (panel) {
   stateOfThisBrowser().then(show, () => show("unsupported"));
 }
 
+const row = document.querySelector("[data-if-blocked]");
+if (row && isSupported() && Notification.permission === "denied") {
+  row.textContent = row.dataset.ifBlocked;
+}
+
 if (renewal && isSupported() && Notification.permission === "granted") {
   // Leaving the page breaks the request off; the next page sends it again.
   renew().catch(() => {});

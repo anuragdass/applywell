@@ -36,7 +36,7 @@ from applywell.web.home_view import (
 from applywell.web.journey import Journey
 from applywell.web.routes.applications import SAID, page_of, surroundings_of
 from applywell.web.routes.check import profile_link
-from applywell.web.settings_page import AUTOPILOT_PATH
+from applywell.web.settings_answers import AUTOPILOT_PATH
 from applywell.web.setup_steps import (
     BASICS,
     JOB_PREFERENCES,

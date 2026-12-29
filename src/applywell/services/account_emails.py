@@ -28,10 +28,10 @@ from applywell.schemas.account_emails import (
 )
 from applywell.schemas.mail import OutgoingMessage
 from applywell.services.account_paths import (
+    ALERTS_PATH,
     FORGOTTEN_PATH,
     LINK_PATHS,
     LOGIN_PATH,
-    SETTINGS_PATH,
 )
 from applywell.services.secret_tokens import new_secret_token
 from applywell.services.time_in_words import wait_in_words
@@ -193,7 +193,7 @@ async def _applications_wait(
     text = APPLICATIONS_WAIT.format(
         title=alert.title,
         link=f"{settings.public_url}{alert.path}",
-        settings=f"{settings.public_url}{SETTINGS_PATH}",
+        settings=f"{settings.public_url}{ALERTS_PATH}",
     )
     return OutgoingMessage(recipient=claim.recipient, subject=alert.title, text=text)
 

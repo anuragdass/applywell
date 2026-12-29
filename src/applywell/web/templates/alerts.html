@@ -1,0 +1,88 @@
+{% extends "app.html" %}
+{% block title %}Alerts{% endblock %}
+{% block back %}{{ ui.back_link("Settings", "/settings") }}{% endblock %}
+{% block heading %}
+<div class="page-heading">
+  <h1>Alerts</h1>
+  <p class="page-heading__reason">Hear from {{ product_name }} when an application needs you.</p>
+</div>
+{% endblock %}
+{% block content %}
+{% if notice %}{{ ui.notice(notice.message, tone=notice.tone, announce=true) }}{% endif %}
+<section class="panel stack" aria-labelledby="alerts-heading">
+  <h2 id="alerts-heading">In this browser</h2>
+  <p>Alerts arrive even when {{ product_name }} is closed, as long as your browser is running. They never show your answers, and stay on until you turn them off or sign out.</p>
+  {% if local_mode %}
+  <p class="muted">{{ product_name }} runs on your computer, so alerts reach browsers on this computer only.</p>
+  {% endif %}
+  {% if not server_key %}
+  {% if local_mode %}
+  {{ ui.notice(product_name ~ " is still preparing alerts. Reload this page in a moment.", title="Alerts are not ready yet") }}
+  {% else %}
+  {{ ui.notice("Whoever runs " ~ product_name ~ " has not set alerts up yet, so there is nothing to turn on.", title="Browser alerts are not available") }}
+  {% endif %}
+  {% else %}
+  <noscript>
+    {{ ui.notice("Allow JavaScript for this page in your browser, then reload it.", tone="warning", title="Alerts need JavaScript") }}
+  </noscript>
+  <div class="stack" aria-live="polite" data-alerts{% if alerts_on %} data-alerts-kept{% endif %}>
+    <p class="muted live-only" data-alerts-state="checking">Checking this browser…</p>
+    <div data-alerts-state="insecure" hidden>
+      {{ ui.notice("Open " ~ product_name ~ " with an address that starts with https, or on the computer it runs on with http://localhost.", tone="warning", title="Alerts need a secure address") }}
+    </div>
+    <div data-alerts-state="home-screen" hidden>
+      {{ ui.notice("On iPhone and iPad, alerts work only for an app added to the Home Screen, which " ~ product_name ~ " does not offer yet. Turn alerts on from a computer.", tone="warning", title="Not on iPhone or iPad yet") }}
+    </div>
+    <div data-alerts-state="unsupported" hidden>
+      {{ ui.notice("Use a current Chrome, Edge, Firefox or Safari, outside a private window.", tone="warning", title="This browser cannot show alerts") }}
+    </div>
+    <div data-alerts-state="blocked" hidden>
+      {{ ui.notice("Allow notifications for this site in your browser's settings, usually behind the icon beside the address, then reload this page.", tone="warning", title="Alerts are blocked in this browser") }}
+    </div>
+    <div class="stack" data-alerts-state="off" hidden>
+      <div data-alerts-failed hidden>
+        {{ ui.notice("Check your internet connection and try again. Private windows and some browser settings do not allow alerts.", tone="danger", title="Alerts could not be turned on") }}
+      </div>
+      <div data-alerts-declined hidden>
+        {{ ui.notice("The browser was not allowed to show them. Press the button again and choose Allow.", tone="warning", title="Alerts stay off") }}
+      </div>
+      <p>Alerts are not on in this browser. When you press the button, your browser may ask you to allow notifications. Turning on can take up to a minute.</p>
+      {% call forms.form("alerts-on", "/settings/alerts", session_csrf_token, attributes={"data-alerts-on": ""}) %}
+        {% for name in ("endpoint", "p256dh", "auth") %}
+        {{ forms.hidden_field(name, "") }}
+        {% endfor %}
+        {{ forms.hidden_field("server_key", server_key) }}
+        {{ ui.button("Turn on alerts", busy_label="Turning on alerts") }}
+      {% endcall %}
+    </div>
+    <div class="stack" data-alerts-state="on" hidden>
+      <p>Alerts are on in this browser. Send a test alert to see that one arrives.</p>
+      {% call ui.button_row() %}
+        {% call forms.form("alerts-test", "/settings/alerts/test", session_csrf_token) %}
+          {{ ui.button("Send a test alert", busy_label="Sending the test alert") }}
+        {% endcall %}
+        {% call forms.form("alerts-off", "/settings/alerts/off", session_csrf_token, attributes={"data-alerts-off": ""}) %}
+          {{ ui.button("Turn off in this browser", variant="secondary", busy_label="Turning off") }}
+        {% endcall %}
+      {% endcall %}
+    </div>
+  </div>
+  {% endif %}
+</section>
+{% if email_alerts_offered %}
+<section class="panel stack" aria-labelledby="email-alerts-heading">
+  <h2 id="email-alerts-heading">By email</h2>
+  {% if email_alerts_on %}
+  <p>You get an email at <strong class="exact"><bdi>{{ email }}</bdi></strong> when an application needs you.</p>
+  {% call forms.form("email-alerts-off", "/settings/alerts/email/off", session_csrf_token) %}
+    {{ ui.button("Stop emailing me", variant="secondary", busy_label="Saving") }}
+  {% endcall %}
+  {% else %}
+  <p>Get an email at <strong class="exact"><bdi>{{ email }}</bdi></strong> when an application needs you. It never shows your answers or names the company.</p>
+  {% call forms.form("email-alerts-on", "/settings/alerts/email", session_csrf_token) %}
+    {{ ui.button("Email me", variant="secondary", busy_label="Saving") }}
+  {% endcall %}
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

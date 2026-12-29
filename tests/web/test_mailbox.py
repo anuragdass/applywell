@@ -89,7 +89,8 @@ async def test_a_gmail_mailbox_is_connected_with_its_app_password(
     [asked] = servers.asked
     assert (asked.address, asked.server) == (ADDRESS, GMAIL)
     assert asked.app_password.get_secret_value() == "abcdefghijklmnop"
-    assert ADDRESS in settings.text
+    assert "Sent after you read each one" in settings.text
+    assert ADDRESS in page.text
     assert "Disconnect" in page.text
     assert element(page.text, "host").attributes.get("value", "") == ""
     for shown in (settings.text, page.text, caplog.text):

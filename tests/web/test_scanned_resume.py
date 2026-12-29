@@ -96,7 +96,7 @@ async def test_nothing_is_offered_where_no_model_sees_pictures(app: RunningApp) 
     async with app.signed_in_client() as (client, token):
         await unread_scan(client, app, token)
         page = (await client.get(PATH)).text
-        settings = (await client.get(SETTINGS)).text
+        settings = (await client.get(f"{SETTINGS}/scans")).text
 
     assert FORM not in page
     assert "Scanned resumes" not in settings
@@ -166,7 +166,7 @@ async def test_asking_needs_the_token_and_counts_with_the_uploads(
 
 async def test_the_yes_is_given_and_taken_back_in_settings(seeing: RunningApp) -> None:
     async with seeing.signed_in_client() as (client, token):
-        before = (await client.get(SETTINGS)).text
+        before = (await client.get(f"{SETTINGS}/scans")).text
         wrong = await client.post(
             f"{SETTINGS}/scans", data={"csrf_token": token, "recipient": "Somebody else"}
         )
@@ -181,12 +181,15 @@ async def test_the_yes_is_given_and_taken_back_in_settings(seeing: RunningApp) -
         by_link = await client.get(f"{SETTINGS}/scans/off")
 
     assert "Allow pictures" in before
-    assert (wrong.headers["location"], still.allowed) == ("/settings?done=scans-unchanged", False)
+    assert (wrong.headers["location"], still.allowed) == (
+        "/settings/scans?done=scans-unchanged",
+        False,
+    )
     assert allowed.allowed
     assert "Stop sending pictures" in during
     assert "Allow pictures" in after
     assert not (await permission(seeing)).allowed
-    assert by_link.headers["location"] == SETTINGS
+    assert by_link.headers["location"] == f"{SETTINGS}/scans"
 
 
 async def test_a_copied_resume_asks_to_be_compared_while_something_waits(
@@ -245,7 +248,11 @@ async def test_a_person_allows_a_scan_with_the_keyboard_at_every_width(
     async with seeing.signed_in_client() as (client, token):
         await unread_scan(client, seeing, token)
     page = await open_signed_in(chromium, seeing, PATH)
-    for path, text_size in ((PATH, "100%"), (SETTINGS, "100%"), (SETTINGS, "200%")):
+    for path, text_size in (
+        (PATH, "100%"),
+        (f"{SETTINGS}/scans", "100%"),
+        (f"{SETTINGS}/scans", "200%"),
+    ):
         await page.goto(f"{seeing.url}{path}")
         await page.evaluate("size => document.documentElement.style.fontSize = size", text_size)
         for width in (320, 768, 1440):
@@ -263,7 +270,7 @@ async def test_a_person_allows_a_scan_with_the_keyboard_at_every_width(
     await fail_as_scan(seeing)
     await expect(page.get_by_role("button", name="Read it from pictures")).to_be_visible()
 
-    await page.goto(f"{seeing.url}{SETTINGS}")
+    await page.goto(f"{seeing.url}{SETTINGS}/scans")
     await press(page, "Stop sending pictures")
     await expect(page.get_by_role("button", name="Allow pictures")).to_be_visible()
     assert not (await permission(seeing)).allowed

@@ -71,9 +71,9 @@ async def test_it_is_explained_but_cannot_be_turned_on_before_it_is_earned(
         refused = await post(client, token, **CHOICES)
 
     sentence = "once 10 applications that you approved yourself have been sent. So far: 9."
-    assert sentence in settings
+    assert "Not available yet: 9 of 10 sent" in settings
     assert sentence in page
-    assert "Not available yet" in page
+    assert "Autopilot is not available yet" in page
     assert "autopilot-form" not in page
     assert "utopilot" not in overview
     assert (refused.status_code, refused.headers["location"]) == (303, PATH)

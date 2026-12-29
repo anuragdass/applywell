@@ -42,6 +42,7 @@ async def test_a_new_person_finishes_setup_and_changes_the_answers_later(
 
         await expect(page).to_have_url(f"{app.url}/")
         await expect(page.get_by_role("link", name="Say which jobs you want")).to_have_count(0)
+        await page.get_by_role("link", name="Settings").click()
         await page.get_by_role("button", name="Sign out").click()
         await page.get_by_label("Email address").fill(EMAIL)
         await page.get_by_label("Password", exact=True).fill(PASSWORD)

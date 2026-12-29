@@ -11,13 +11,13 @@ STOP = "Stop emailing me"
 
 
 async def press(client: httpx2.AsyncClient, path: str) -> httpx2.Response:
-    page = await client.get("/settings")
+    page = await client.get("/settings/alerts")
     return await client.post(path, data={"csrf_token": csrf_token(page.text)})
 
 
 async def test_emails_are_turned_on_and_off_again(confirming_app: RunningApp) -> None:
     async with confirming_app.signed_in_client() as (client, _):
-        before = await client.get("/settings")
+        before = await client.get("/settings/alerts")
         turned_on = await press(client, ON_PATH)
         on = await client.get(turned_on.headers["location"])
         twice = await press(client, ON_PATH)
@@ -42,14 +42,14 @@ async def test_each_account_chooses_for_itself(confirming_app: RunningApp) -> No
     async with confirming_app.client() as client:
         form = await client.get("/login")
         await submit_access_form(client, csrf_token(form.text), email=OTHER_EMAIL)
-        page = await client.get("/settings")
+        page = await client.get("/settings/alerts")
 
     assert OFFER in page.text
 
 
 async def test_local_mode_offers_no_emails(app: RunningApp) -> None:
     async with app.signed_in_client() as (client, _):
-        page = await client.get("/settings")
+        page = await client.get("/settings/alerts")
         refused = await press(client, ON_PATH)
 
     assert OFFER not in page.text
@@ -69,4 +69,4 @@ async def test_an_address_left_in_the_bar_leads_back_to_the_settings(
     async with confirming_app.signed_in_client() as (client, _):
         opened = await client.get(path)
 
-    assert (opened.status_code, opened.headers["location"]) == (303, "/settings")
+    assert (opened.status_code, opened.headers["location"]) == (303, "/settings/alerts")

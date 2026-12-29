@@ -12,14 +12,37 @@
 </div>
 {% endblock %}
 {% block content %}
+{% macro connect_form(in_panel=false) %}
+{% set alone = errors|length == 1 %}
+{% call forms.form("mailbox-form", action, session_csrf_token, class="form" if in_panel else "panel form", attributes={"novalidate": ""}) %}
+  {% if not in_panel %}<h2>{{ "Connect it again" if mailbox else "Connect your mailbox" }}</h2>{% endif %}
+  <p>You need an app password. It is made for one app, works without your normal password, and you can delete it at any time. For Gmail you need 2&#8209;Step Verification.</p>
+  <p class="page-heading__link">{{ ui.external_link("Make an app password for Gmail", app_passwords_url, "opens Google in a new tab") }}</p>
+  {{ forms.email_field("address", "Email address of the mailbox", value=form.address, errors=errors.get("address", ()), autocomplete="email", autofocus=alone and "address" in errors) }}
+  {{ forms.password_field("app_password", "App password", "off", errors=errors.get("app_password", ()), hint="It is kept encrypted and never shown again.", autofocus=alone and "app_password" in errors) }}
+  {% call ui.disclosure("I do not use Gmail", open=form.host or "host" in errors) %}
+  {% call forms.field_group("server", "Your mail server", hint="The help pages of your email provider name its outgoing mail server. Leave this empty for Gmail.") %}
+    {{ forms.text_field("host", "Outgoing mail server", value=form.host, errors=errors.get("host", ()), optional=true, autofocus=alone and "host" in errors) }}
+    {{ forms.radios("port", "Port", {"465": "465", "587": "587"}, value=form.port) }}
+  {% endcall %}
+  {% endcall %}
+  {{ forms.password_field("current_password", "Your " ~ product_name ~ " password", "current-password", errors=errors.get("current_password", ()), hint="So that nobody else can connect a mailbox to your account.", autofocus=alone and "current_password" in errors) }}
+  {% call ui.button_row() %}
+    {{ ui.button("Connect mailbox", busy_label="Checking") }}
+  {% endcall %}
+{% endcall %}
+{% endmacro %}
 {% if notice %}{{ ui.notice(notice.message, tone=notice.tone, title=notice.title, announce=true) }}{% endif %}
 {% if mailbox %}
 <section class="panel stack" aria-labelledby="connected-heading">
-  <h2 id="connected-heading">Connected</h2>
+  <h2 id="connected-heading">{{ "Connected" if usable else "Enter the app password again" }}</h2>
   <p><strong class="exact"><bdi>{{ mailbox.address }}</bdi></strong> through <span class="exact"><bdi>{{ mailbox.server.host }}</bdi></span></p>
-  {% if not usable %}{{ ui.notice("Enter its app password again below. The one that was saved can no longer be read.", tone="warning", title="No emails can be sent from it") }}{% endif %}
+  {% if not usable %}{{ ui.notice("The app password that was saved can no longer be read." ~ (" Enter it again below." if offered else ""), tone="warning", title="No emails can be sent from it") }}{% endif %}
+  {% call ui.disclosure("Disconnect") %}
+  <p>Its app password is deleted, and no more emails are sent to recruiters. To connect it again you need the app password.</p>
   {% call forms.form("disconnect-form", disconnect_path, session_csrf_token) %}
-    {{ ui.button("Disconnect", variant="secondary", busy_label="Disconnecting") }}
+    {{ ui.button("Yes, disconnect it", variant="destructive", busy_label="Disconnecting") }}
+  {% endcall %}
   {% endcall %}
 </section>
 {% endif %}
@@ -56,21 +79,14 @@
 {% endif %}
 {% else %}
 {% if errors|length > 1 %}{{ forms.error_summary(errors, "Connect mailbox", "Your mailbox has not been connected.") }}{% endif %}
-{% set alone = errors|length == 1 %}
-{% call forms.form("mailbox-form", action, session_csrf_token, class="panel form", attributes={"novalidate": ""}) %}
-  <h2>{{ "Use another one" if mailbox else "Connect your mailbox" }}</h2>
-  <p>You need an app password. It is made for one app, works without your normal password, and you can delete it at any time. For Gmail you need 2&#8209;Step Verification.</p>
-  <p class="page-heading__link">{{ ui.external_link("Make an app password for Gmail", app_passwords_url, "opens Google in a new tab") }}</p>
-  {{ forms.email_field("address", "Email address of the mailbox", value=form.address, errors=errors.get("address", ()), autocomplete="email", autofocus=alone and "address" in errors) }}
-  {{ forms.password_field("app_password", "App password", "off", errors=errors.get("app_password", ()), hint="It is kept encrypted and never shown again.", autofocus=alone and "app_password" in errors) }}
-  {% call forms.field_group("server", "Not Gmail?", hint="Your provider's help pages name its outgoing mail server. Leave this empty for Gmail.") %}
-    {{ forms.text_field("host", "Outgoing mail server", value=form.host, errors=errors.get("host", ()), optional=true, autofocus=alone and "host" in errors) }}
-    {{ forms.radios("port", "Port", {"465": "465", "587": "587"}, value=form.port) }}
+{% if mailbox and usable %}
+<div class="panel">
+  {% call ui.disclosure("Use another mailbox", open=errors and "understood" not in errors) %}
+  {{ connect_form(in_panel=true) }}
   {% endcall %}
-  {{ forms.password_field("current_password", "Your " ~ product_name ~ " password", "current-password", errors=errors.get("current_password", ()), hint="So that nobody else can connect a mailbox to your account.", autofocus=alone and "current_password" in errors) }}
-  {% call ui.button_row() %}
-    {{ ui.button("Connect mailbox", busy_label="Checking with the mail server") }}
-  {% endcall %}
-{% endcall %}
+</div>
+{% else %}
+{{ connect_form() }}
+{% endif %}
 {% endif %}
 {% endblock %}

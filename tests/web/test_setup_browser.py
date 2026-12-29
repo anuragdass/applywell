@@ -83,6 +83,7 @@ async def test_a_new_person_sets_up_on_a_narrow_phone_and_finds_it_saved(app: Ru
 
         await expect(page).to_have_url(f"{app.url}/")
         await expect(page.get_by_role("link", name="Add your details")).to_be_hidden()
+        await page.get_by_role("link", name="Settings").click()
         await page.get_by_role("button", name="Sign out").click()
         await page.get_by_label("Email address").fill(EMAIL)
         await page.get_by_label("Password", exact=True).fill(PASSWORD)
@@ -182,6 +183,7 @@ async def test_a_skipped_step_does_not_come_back_after_signing_in_again(app: Run
         await skip_job_preferences(page, app)
 
         await expect(page).to_have_url(f"{app.url}/")
+        await page.get_by_role("link", name="Settings").click()
         await page.get_by_role("button", name="Sign out").click()
         await page.get_by_label("Email address").fill(EMAIL)
         await page.get_by_label("Password", exact=True).fill(PASSWORD)

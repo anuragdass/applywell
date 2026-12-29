@@ -1,5 +1,7 @@
 import logging
-from typing import Annotated, Final
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Form, Request
@@ -15,6 +17,7 @@ from applywell.services.accounts import (
     UnchangedPasswordError,
     WrongCurrentPasswordError,
 )
+from applywell.services.password_rules import MIN_NEW_PASSWORD_LENGTH
 from applywell.services.passwords import (
     PasswordHashingUnavailableError,
     UnreadablePasswordHashError,
@@ -26,6 +29,7 @@ from applywell.services.rate_limit import (
 from applywell.services.scan_permissions import (
     OtherRecipientError,
     allow_scans,
+    find_scan_reading,
     forbid_scans,
 )
 from applywell.services.time_in_words import wait_in_words
@@ -35,20 +39,30 @@ from applywell.web.dependencies import Context, CurrentSession
 from applywell.web.middleware.access import sign_in_required
 from applywell.web.new_password import new_password_errors
 from applywell.web.own_password import counting_own_password
-from applywell.web.settings_page import (
+from applywell.web.settings_answers import (
+    OTHER_SESSIONS_PATH,
+    PASSWORD_PATH,
     SCANS_OFF_PATH,
     SCANS_PATH,
     Done,
-    PasswordErrors,
     SettingsNotice,
     notice_of,
     path_after,
-    settings_page,
+    settings_answer,
 )
+from applywell.web.settings_page import settings_page
 
-PASSWORD_PATH: Final = f"{SETTINGS_PATH}/password"
-OTHER_SESSIONS_PATH: Final = f"{SETTINGS_PATH}/sign-out-elsewhere"
 
+@dataclass(frozen=True)
+class PasswordErrors:
+    current: Sequence[str] = ()
+    new: Sequence[str] = ()
+
+    def __bool__(self) -> bool:
+        return bool(self.current or self.new)
+
+
+NO_ERRORS = PasswordErrors()
 MISSING_CURRENT = PasswordErrors(current=("Enter your current password.",))
 WRONG_CURRENT = PasswordErrors(current=("That is not your current password. Try again.",))
 UNCHANGED = PasswordErrors(
@@ -79,8 +93,48 @@ async def show_settings(
     return await settings_page(request, context, user, notice_of(done))
 
 
+def password_page(
+    request: Request,
+    user: LiveSession,
+    notice: SettingsNotice | None = None,
+    errors: PasswordErrors = NO_ERRORS,
+) -> Response:
+    values = {
+        "email": user.account.email,
+        "password_errors": errors,
+        "min_password_length": MIN_NEW_PASSWORD_LENGTH,
+    }
+    response = settings_answer(request, "settings_password.html", values, notice)
+    if errors:
+        response.status_code = 422
+    return response
+
+
+@router.get(PASSWORD_PATH)
+async def show_password(request: Request, user: CurrentSession) -> Response:
+    return password_page(request, user)
+
+
+@router.get(OTHER_SESSIONS_PATH)
+async def show_other_devices(request: Request, user: CurrentSession) -> Response:
+    return settings_answer(request, "settings_devices.html", {})
+
+
+@router.get(SCANS_PATH)
+async def show_scans(
+    request: Request, context: Context, user: CurrentSession, done: str = ""
+) -> Response:
+    scan = await find_scan_reading(
+        user.account.id, database=context.database, settings=context.settings
+    )
+    if scan is None:
+        return RedirectResponse(SETTINGS_PATH, status_code=303)
+    values = {"scan": scan, "scans_path": SCANS_PATH, "scans_off_path": SCANS_OFF_PATH}
+    return settings_answer(request, "settings_scans.html", values, notice_of(done))
+
+
 def errors_in(form: PasswordForm, email: str) -> PasswordErrors:
-    missing = PasswordErrors() if form.current_password.get_secret_value() else MISSING_CURRENT
+    missing = NO_ERRORS if form.current_password.get_secret_value() else MISSING_CURRENT
     return PasswordErrors(missing.current, new_password_errors(email, form.new_password))
 
 
@@ -133,9 +187,9 @@ async def change_password(
         except SessionEndedError:
             return sign_in_required(request)
     if isinstance(problem, PasswordErrors):
-        return await settings_page(request, context, user, password_errors=problem)
+        return password_page(request, user, errors=problem)
     if problem:
-        return await settings_page(request, context, user, problem)
+        return password_page(request, user, problem)
     context.broker.close_other_sessions(user.session)
     return RedirectResponse(path_after(Done.PASSWORD), status_code=303)
 
@@ -172,9 +226,6 @@ async def forbid_scanned_resumes(context: Context, user: CurrentSession) -> Resp
 
 
 # A failed press leaves its address in the bar, and opening it again has to lead somewhere.
-@router.get(PASSWORD_PATH)
-@router.get(OTHER_SESSIONS_PATH)
-@router.get(SCANS_PATH)
 @router.get(SCANS_OFF_PATH)
-async def back_to_settings() -> Response:
-    return RedirectResponse(SETTINGS_PATH, status_code=303)
+async def back_to_scans() -> Response:
+    return RedirectResponse(SCANS_PATH, status_code=303)
