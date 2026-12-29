@@ -8,7 +8,7 @@
       {{ ui.job_row(one.title, one.path, one.company, note=one.note, tone="warning", icon_name=one.icon) }}
       {% endfor %}
     </ul>
-    {% if part.has_more %}<p>{{ ui.link("See all in Applications", "/applications", icon_name="arrow-right") }}</p>{% endif %}
+    {% if part.more_applications %}<p>{{ ui.link("See all in Applications", "/applications", icon_name="arrow-right") }}</p>{% endif %}
   </section>
   {% endif %}
 </div>

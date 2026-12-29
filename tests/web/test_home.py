@@ -6,7 +6,9 @@ from applywell.db.connection import Database
 from applywell.schemas.application_answers import Answered
 from applywell.schemas.applications import WantedJob
 from applywell.services.applications import read_application, record_applied_by_hand
+from applywell.services.job_decisions import decide_on_job
 from applywell.web.application_form import field_name
+from tests.db.test_resume_facts import upload
 from tests.graphs.test_application import EMAIL, ai
 from tests.services.emailing import Mailing, mailing
 from tests.web.conftest import RunningApp
@@ -148,8 +150,40 @@ async def test_what_comes_next_is_named_with_what_it_needs_and_the_rest_is_count
     assert "Florist" not in after
     assert after.count("To approve") == 2
     assert "Add your resume" in after
-    assert "Say which jobs you want" not in after
+    assert "Say which jobs you want" in after
+    assert "See all in Applications" not in after
+
+
+async def test_only_applications_are_counted_without_their_names(
+    app: RunningApp, database: Database, ai: Settings
+) -> None:
+    await app.complete_setup()
+    for title in ("Baker", "Cook", "Florist", "Gardener", "Tailor"):
+        await ask(database, ai, await want(app, database, title), EMAIL)
+    async with app.signed_in_client() as (client, _):
+        page = await home(client)
+
+    after = page.split('id="home-after"')[1]
+    assert headline(page) == "One application to approve, then 6 more things"
+    assert after.count("To approve") == 3
     assert "See all in Applications" in after
+    assert "Add your resume" in after
+    assert "Say which jobs you want" in after
+
+
+async def test_what_was_done_in_another_tab_is_no_longer_asked_for(
+    chromium: Browser, app: RunningApp, database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask(database, ai, job, PRONOUNS)
+    page = await open_signed_in(chromium, app, "/")
+    title = page.get_by_role("heading", level=1)
+    await expect(title).to_have_text("One question for you, then 2 more things")
+
+    await decide_on_job(job.account_id, job.posting_id, "skip", database=database)
+    await expect(title).to_have_text("Add your resume, then 1 more thing")
+    await upload(database, job.account_id)
+    await expect(title).to_have_text("Say which jobs you want")
+    await page.close()
 
 
 async def test_a_job_only_the_person_can_apply_for_is_led_to(

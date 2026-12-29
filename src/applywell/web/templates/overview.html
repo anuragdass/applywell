@@ -7,7 +7,7 @@
 {% block content %}
 <div class="home" hx-ext="sse" sse-connect="/events" sse-close="session-expired">
   <div class="home__main stack">
-    <section class="next" id="home-next" aria-labelledby="home-heading" hx-get="{{ next_path }}" hx-include="#home-headline" hx-trigger="sse:applications, sse:refresh, htmx:sseOpen from:body" hx-sync="this:replace" hx-disinherit="hx-sync">
+    <section class="next" id="home-next" aria-labelledby="home-heading" hx-get="{{ next_path }}" hx-include="#home-headline" hx-trigger="sse:applications, sse:resume, sse:profile, sse:refresh, htmx:sseOpen from:body" hx-sync="this:replace" hx-disinherit="hx-sync">
       {% include "partials/home_next.html" %}
     </section>
     {% include "partials/connection_notice.html" %}

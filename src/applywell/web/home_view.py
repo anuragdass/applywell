@@ -58,7 +58,7 @@ class NextPart:
     thing: NextThing | None
     after: tuple[LaterThing, ...]
     """The first of those that come after it."""
-    has_more: bool
+    more_applications: bool
     thing_version: str
     version: str
 
@@ -167,20 +167,22 @@ def next_part(
     if not things and not applications:
         things = [_FIRST_JOB]
     thing = things[0] if things else None
-    later = [
-        *map(_later_application, waiting),
-        *map(_later_email, waiting_emails),
-        *(LaterThing(one.headline, one.path, icon=one.icon) for one in setup),
-    ][1:]
-    headline = _with_others(thing.headline, len(later)) if thing else NOTHING_WAITS
+    to_applications = [*map(_later_application, waiting), *map(_later_email, waiting_emails)]
+    in_profile = [LaterThing(one.headline, one.path, icon=one.icon) for one in setup]
+    if to_applications:
+        to_applications = to_applications[1:]
+    else:
+        in_profile = in_profile[1:]
+    later = len(to_applications) + len(in_profile)
+    headline = _with_others(thing.headline, later) if thing else NOTHING_WAITS
     thing_version = _digest(thing.path, thing.title, thing.seen) if thing else ""
-    after = tuple(later[:LATER_IN_VIEW])
+    after = (*to_applications[:LATER_IN_VIEW], *in_profile)
     shown = (f"{one.path} {one.note}" for one in after)
     return NextPart(
         headline=headline,
         thing=thing,
         after=after,
-        has_more=len(later) > len(after),
+        more_applications=len(to_applications) > LATER_IN_VIEW,
         thing_version=thing_version,
         version=_digest(headline, thing_version, *shown),
     )
