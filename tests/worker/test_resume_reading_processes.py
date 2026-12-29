@@ -525,3 +525,62 @@ async def test_a_resume_does_not_wait_for_the_job_boards(rig: Rig) -> None:
         await read_successfully(rig.database, resume_id)
         assert rig.broker.llen("boards") == 5
         rig.broker.delete("boards")
+
+
+async def test_the_sweep_adds_nothing_while_resumes_still_wait_in_the_queue(
+    database: Database, account_id: UUID, broker: Redis, celery_app: Celery, tmp_path: Path
+) -> None:
+    other_id = await add_account(database, "other@example.com")
+    third_id = await add_account(database, "third@example.com")
+    for owner in (account_id, other_id, third_id):
+        await upload(database, owner)
+    log = tmp_path / "quick.log"
+
+    async with quick_worker(celery_app, log):
+
+        async def sweep(number: int) -> None:
+            celery_app.send_task(SWEEP_RESUMES_TASK)
+            await logged(log, "succeeded in", number)
+
+        for number in (1, 2, 3):
+            await sweep(number)
+        assert broker.llen("resumes") == 3
+        broker.delete("resumes")
+        await sweep(4)
+        assert broker.llen("resumes") == 3
+        broker.delete("resumes")
+
+
+async def test_a_sweep_takes_no_more_than_its_limit(
+    database: Database, account_id: UUID, broker: Redis, celery_app: Celery, tmp_path: Path
+) -> None:
+    other_id = await add_account(database, "other@example.com")
+    for owner in (account_id, other_id):
+        await upload(database, owner)
+    log = tmp_path / "quick.log"
+
+    async with celery_process(
+        log, "worker", "--hostname", NODE, "--queues", "celery", RESUME_SWEEP_LIMIT="1"
+    ):
+        celery_app.send_task(SWEEP_RESUMES_TASK)
+        await logged(log, "succeeded in")
+        assert broker.llen("resumes") == 1
+        broker.delete("resumes")
+        await settled()
+
+
+async def test_a_sweep_that_cannot_reach_the_database_logs_one_warning(
+    broker: Redis, celery_app: Celery, tmp_path: Path
+) -> None:
+    log = tmp_path / "quick.log"
+
+    async with celery_process(
+        log, "worker", "--hostname", NODE, "--queues", "celery", POSTGRES_PORT="1"
+    ):
+        celery_app.send_task(SWEEP_RESUMES_TASK)
+        await logged(log, "raised expected: OperationalError")
+        await settled()
+
+    output = log.read_text()
+    assert output.count("Due resumes not read, the database is unreachable") == 1
+    assert "Traceback" not in output

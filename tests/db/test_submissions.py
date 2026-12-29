@@ -20,6 +20,7 @@ from applywell.db.models import (
     JobPostingRecord,
     SubmissionRecord,
 )
+from applywell.db.submission_guard import lock_applications
 from applywell.db.submissions import (
     begin_sending,
     claim_submission,
@@ -51,7 +52,13 @@ from applywell.services.applications import (
     withdraw_approval,
 )
 from applywell.services.job_decisions import decide_on_job
-from tests.conftest import add_account
+from tests.conftest import (
+    add_account,
+    count_blocked_on_a_lock,
+    eventually,
+    is_blocked_on_a_lock,
+)
+from tests.db.test_job_decisions import act
 from tests.graphs.test_application import (
     EMAIL,
     LEASE_SECONDS,
@@ -644,6 +651,10 @@ async def test_the_next_approval_says_anew_whether_the_person_attends(
     assert not (await claim(database, wanted)).attended
 
 
+async def are_blocked_on_a_lock(database: Database, count: int) -> bool:
+    return await count_blocked_on_a_lock(database) == count
+
+
 async def reopen(database: Database, claimed: SubmissionClaim) -> bool:
     async with database.unit_of_work() as session:
         return await reopen_sending(session, claimed)
@@ -782,6 +793,69 @@ async def test_a_job_applied_for_by_hand_is_not_applied_for_again(
     assert not await forget_applied_by_hand(wanted, database=database)
     assert await approve_as_shown(database, wanted)
     assert not await record_applied_by_hand(wanted, database=database)
+
+
+@pytest.mark.parametrize("action", ["skip", "undo"])
+async def test_nothing_is_recorded_by_hand_for_a_yes_that_is_just_going(
+    database: Database, ready: Ready, action: DecisionAction
+) -> None:
+    wanted = await ready("Gardener")
+    async with database.unit_of_work() as session:
+        await act(session, wanted.account_id, wanted.posting_id, action)
+        recorded = asyncio.create_task(record_applied_by_hand(wanted, database=database))
+        await eventually(lambda: is_blocked_on_a_lock(database))
+
+    with pytest.raises(ApplicationNotFoundError):
+        await recorded
+    assert await records(database) == []
+
+
+@pytest.mark.parametrize("action", ["skip", "undo"])
+async def test_a_preparation_that_begins_waits_for_a_decision_being_made(
+    database: Database, ready: Ready, action: DecisionAction
+) -> None:
+    wanted = await ready("Gardener")
+    await state(FullName(name="Someone Else"), database, wanted)
+    assert await due(database) == [wanted]
+    async with database.unit_of_work() as session:
+        await lock_applications(session, ApplicationRecord.account_id == wanted.account_id)
+        deciding = asyncio.create_task(
+            decide_on_job(wanted.account_id, wanted.posting_id, action, database=database)
+        )
+        await eventually(lambda: is_blocked_on_a_lock(database))
+        claiming = asyncio.create_task(try_claim(database, wanted))
+        await eventually(lambda: are_blocked_on_a_lock(database, 2))
+
+    await deciding
+    assert await claiming is None
+
+
+@pytest.mark.parametrize("ending", ["stopped", "opened again", "not arrived"])
+async def test_a_sending_ends_only_after_a_decision_being_made(
+    database: Database, approved: WantedJob, ending: str
+) -> None:
+    claimed = await claim(database, approved)
+    assert await begin(database, claimed)
+    if ending == "not arrived":
+        await end(database, claimed, "unconfirmed")
+
+    async def end_it() -> None:
+        if ending == "stopped":
+            await end(database, claimed, CAPTCHA)
+        elif ending == "opened again":
+            assert await reopen(database, claimed)
+        else:
+            assert await settle_unconfirmed(approved, arrived=False, database=database)
+
+    async with database.unit_of_work() as session:
+        await lock_applications(session, ApplicationRecord.account_id == approved.account_id)
+        ended = asyncio.create_task(end_it())
+        await eventually(lambda: is_blocked_on_a_lock(database))
+        assert await act(session, approved.account_id, approved.posting_id, "skip") == "applied"
+    await ended
+
+    after = "approved" if ending == "opened again" else "stopped"
+    assert (await shown(database, approved)).submission == after
 
 
 async def test_an_application_by_hand_takes_nothing_from_the_daily_limit(

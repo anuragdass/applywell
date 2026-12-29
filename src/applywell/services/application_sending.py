@@ -18,7 +18,7 @@ from applywell.clients.job_feed import JobNotFoundError
 from applywell.clients.lever_page import LeverPage
 from applywell.config import Settings
 from applywell.db.application_forms import replace_form
-from applywell.db.applications import prepare_anew
+from applywell.db.applications import prepare_anew, record_news
 from applywell.db.connection import Database
 from applywell.db.submissions import (
     begin_sending,
@@ -215,6 +215,7 @@ async def _tell_the_absent(
 ) -> None:
     if not claim.attended:
         await plan_alert(session, claim.account_id, settings)
+        await record_news(session, claim.account_id, [claim.posting_id])
 
 
 def _what_is_sent(claim: SubmissionClaim, basis: SubmissionBasis) -> SentAnswers:

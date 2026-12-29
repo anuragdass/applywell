@@ -25,6 +25,12 @@ const toast = (words) => {
   return shown;
 };
 
+const takeAway = (shown) => {
+  if (PAGE.hidesNotices === "class") shown.parentElement.className = "hidden";
+  else if (PAGE.hidesNotices === "style") shown.parentElement.style.display = "none";
+  else shown.remove();
+};
+
 // A value that could not be saved stays on the page, and nothing is said about it.
 const keep = async (path, operation, variables) => {
   saving.add(path);
@@ -32,7 +38,7 @@ const keep = async (path, operation, variables) => {
     await ask(operation, variables);
   } finally {
     saving.delete(path);
-    for (const shown of toasts) shown.remove();
+    for (const shown of toasts) takeAway(shown);
     toasts.clear();
   }
 };

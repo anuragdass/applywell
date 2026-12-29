@@ -92,6 +92,9 @@ class WantedApplication(FormModel):
     """None until the person approves the application."""
     stop: Stop | None = None
     ended_at: AwareDatetime | None = None
+    news_at: AwareDatetime | None = Field(default=None, exclude=True)
+    """When it last had something to tell the person. None when it never had. Not shown, so another
+    time makes no other version of what the person sees."""
     attended: bool = False
     """Whether the person chose to finish it on the page of the employer."""
     chosen_by_agent: bool = False

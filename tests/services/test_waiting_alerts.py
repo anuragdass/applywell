@@ -11,12 +11,15 @@ from sqlalchemy import func, select, update
 from applywell.config import Settings
 from applywell.db.connection import Database
 from applywell.db.models import JobPostingRecord, PushSubscriptionRecord, WaitingAlertRecord
+from applywell.db.submissions import end_interrupted_sendings
 from applywell.db.waiting_alerts import due_alerts
 from applywell.schemas.application_forms import Question
 from applywell.schemas.applications import WantedApplication, WantedJob
 from applywell.schemas.profile import FullName
 from applywell.schemas.push import PushMessage, new_vapid_private_key
 from applywell.schemas.recruiter_emails import EmailState, ListedEmail
+from applywell.services.alert_planning import plan_alert
+from applywell.services.application_sending import record_failed_attempt
 from applywell.services.job_decisions import decide_on_job
 from applywell.services.profile import save_user_fact
 from applywell.services.push_alerts import PushAlerts
@@ -31,7 +34,7 @@ from tests.db.test_autopilot import (
 from tests.db.test_connection import checked_out
 from tests.db.test_push_subscriptions import save
 from tests.db.test_resume_facts import upload
-from tests.db.test_submissions import approve_as_shown
+from tests.db.test_submissions import approve_as_shown, begin, claim
 from tests.graphs.test_application import EMAIL, ai, ask_in_form, board_id, job, prepare, state
 from tests.push_service import Browser, PushService
 from tests.services.application_answers.asking import asked
@@ -199,6 +202,124 @@ async def test_an_alert_waits_while_its_application_is_prepared_again(
     assert 115 <= waits <= 120
     [message] = read(browser, world.service.received)
     assert message.title == "An application needs your answers"
+    assert await world.waiting() == []
+
+
+@pytest.fixture
+async def told(world: Alerting, browser: Browser) -> WantedJob:
+    await world.ask(world.job, PRONOUNS)
+    await world.after_the_wait()
+    assert len(world.service.received) == 1
+    return world.job
+
+
+@pytest.mark.usefixtures("told")
+async def test_a_new_one_that_is_prepared_again_is_told_and_no_older_one_in_its_place(
+    world: Alerting, browser: Browser, other_job: WantedJob
+) -> None:
+    await world.ask(other_job, PAY)
+    await prepare_for_a_changed_form(world.database, other_job)
+    await world.after_the_wait()
+    received, waits = len(world.service.received), await world.seconds_to_wait()
+    await world.prepare(other_job)
+    await world.after_the_wait()
+
+    assert received == 1
+    assert 115 <= waits <= 120
+    [_, message] = read(browser, world.service.received)
+    assert message.title == "An application needs your answers"
+    assert message.path == f"/applications/{other_job.posting_id}"
+    assert await world.waiting() == []
+
+
+@pytest.mark.usefixtures("told")
+async def test_a_less_pressing_new_one_is_told_rather_than_an_older_one(
+    world: Alerting, browser: Browser, other_job: WantedJob
+) -> None:
+    await world.ask(other_job, EMAIL)
+    await world.after_the_wait()
+
+    [_, message] = read(browser, world.service.received)
+    assert message.title == "An application waits for your approval"
+    assert message.path == f"/applications/{other_job.posting_id}"
+
+
+@pytest.mark.usefixtures("told")
+async def test_an_older_one_is_not_told_again_when_the_new_one_is_gone(
+    world: Alerting, other_job: WantedJob
+) -> None:
+    await world.ask(other_job, PAY)
+    await decide_on_job(other_job.account_id, other_job.posting_id, "skip", database=world.database)
+    await world.after_the_wait()
+
+    assert len(world.service.received) == 1
+    assert await world.waiting() == []
+
+
+@pytest.mark.usefixtures("told")
+@pytest.mark.parametrize(
+    ("is_interrupted", "title"),
+    [
+        (False, "An application could not be sent"),
+        (True, "An application may not have arrived"),
+    ],
+)
+async def test_what_became_of_a_sending_is_told_rather_than_an_older_question(
+    world: Alerting, browser: Browser, other_job: WantedJob, *, is_interrupted: bool, title: str
+) -> None:
+    await world.ask(other_job, EMAIL)
+    await world.after_the_wait()
+    assert await approve_as_shown(world.database, other_job)
+    claimed = await claim(world.database, other_job)
+    if is_interrupted:
+        assert await begin(world.database, claimed)
+        async with world.database.unit_of_work() as session:
+            [account_id] = await end_interrupted_sendings(session, 0)
+            await plan_alert(session, account_id, world.settings)
+    else:
+        only_one = world.settings.model_copy(update={"submission_max_attempts": 1})
+        await record_failed_attempt(claimed, database=world.database, settings=only_one)
+    await world.after_the_wait()
+
+    last = read(browser, world.service.received)[-1]
+    assert (last.title, last.path) == (title, f"/applications/{other_job.posting_id}")
+
+
+async def test_what_an_alert_leaves_out_is_told_with_the_next(
+    world: Alerting, browser: Browser, other_job: WantedJob
+) -> None:
+    await world.ask(other_job, EMAIL)
+    await world.ask(world.job, PRONOUNS)
+    for _ in range(2):
+        await world.after_the_wait()
+
+    first, second = read(browser, world.service.received)
+    assert first.path == f"/applications/{world.job.posting_id}"
+    assert second.title == "An application waits for your approval"
+    assert second.path == f"/applications/{other_job.posting_id}"
+    assert await world.waiting() == []
+
+
+@pytest.mark.parametrize("is_first", [True, False])
+async def test_a_new_one_does_not_wait_for_another_that_is_told_once_it_is_prepared(
+    world: Alerting, browser: Browser, other_job: WantedJob, *, is_first: bool
+) -> None:
+    asked_in_turn = [world.job, other_job] if is_first else [other_job, world.job]
+    for one in asked_in_turn:
+        await world.ask(one, PRONOUNS)
+    await prepare_for_a_changed_form(world.database, other_job)
+    await world.after_the_wait()
+    waits = await world.seconds_to_wait()
+    await world.after_the_wait()
+    [first] = read(browser, world.service.received)
+    await world.prepare(other_job)
+    await world.after_the_wait()
+
+    assert first.path == f"/applications/{world.job.posting_id}"
+    assert 3590 <= waits <= 3600
+    [_, second] = read(browser, world.service.received)
+    assert second.title == "An application needs your answers"
+    assert second.path == f"/applications/{other_job.posting_id}"
     assert await world.waiting() == []
 
 

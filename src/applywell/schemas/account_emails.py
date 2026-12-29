@@ -38,5 +38,6 @@ class AccountEmailClaim(BaseModel):
     recipient: str = Field(repr=False)
     kind: AccountEmailKind
     due_at: AwareDatetime
+    claimed_at: AwareDatetime
     leased_until: AwareDatetime
     attempt: int = Field(ge=1)

@@ -14,7 +14,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 
 from applywell.config import Settings
-from applywell.db.applications import finish_preparation, load_basis
+from applywell.db.applications import finish_preparation, load_basis, record_news
 from applywell.db.autopilot import approve_for_the_person
 from applywell.db.connection import Database
 from applywell.db.fitted_resumes import keep_made_resume
@@ -165,6 +165,7 @@ async def _keep(state: _Finished, runtime: Runtime[PreparationContext]) -> None:
         )
         if outcome == "left_to_the_person" or (outcome in (None, "still_waits") and tells):
             await plan_alert(session, claim.account_id, settings)
+            await record_news(session, claim.account_id, [claim.posting_id])
 
 
 PREPARATION: Final = (

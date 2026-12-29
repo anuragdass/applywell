@@ -1,5 +1,5 @@
 (words) => {
-  const says = (node) => node.textContent.includes(words);
+  const says = (node) => node.nodeName !== "SCRIPT" && node.textContent.includes(words);
   let wasShown = false;
   const gone = new Promise((resolve) => {
     const observer = new MutationObserver((changes) => {
@@ -10,7 +10,12 @@
         resolve();
       }
     });
-    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    observer.observe(document.body, {
+      attributes: true,
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
   });
   return { gone };
 }
