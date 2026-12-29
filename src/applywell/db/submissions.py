@@ -76,6 +76,9 @@ async def approve(
     )
     if approved is None:
         return False
+    await session.execute(
+        update(_APPLICATION).where(_APPLICATION.id == ready).values(approval_ended=False)
+    )
     await publish_event(session, job.account_id, ApplicationsChanged())
     return True
 

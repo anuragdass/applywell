@@ -183,6 +183,7 @@ async def finish_preparation(
         unfinished_claims=0,
         basis_key=basis_key,
         held_back=or_(_APPLICATION.held_back, _the_person_deals_with_it()),
+        approval_ended=or_(_APPLICATION.approval_ended, _is_approved_by_the_person()),
     )
     if not kept:
         return False
@@ -243,6 +244,7 @@ async def list_wanted(
             func.coalesce(and_(_APPLICATION.state == "ready", is_due(basis_now)), false()).label(
                 "is_outdated"
             ),
+            func.coalesce(_APPLICATION.approval_ended, false()).label("approval_ended"),
             SubmissionRecord.state.label("submission"),
             SubmissionRecord.stop,
             SubmissionRecord.ended_at,
@@ -361,6 +363,15 @@ def _the_person_deals_with_it() -> ColumnElement[bool]:
         SubmissionRecord.account_id == _APPLICATION.account_id,
         SubmissionRecord.posting_id == _APPLICATION.posting_id,
         or_(SubmissionRecord.state == "stopped", SubmissionRecord.attended),
+    )
+
+
+def _is_approved_by_the_person() -> ColumnElement[bool]:
+    return exists().where(
+        SubmissionRecord.account_id == _APPLICATION.account_id,
+        SubmissionRecord.posting_id == _APPLICATION.posting_id,
+        SubmissionRecord.state == "approved",
+        ~SubmissionRecord.by_agent,
     )
 
 

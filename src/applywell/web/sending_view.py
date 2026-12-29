@@ -105,6 +105,19 @@ BY_HAND: Final = SendingChoice("by_hand", "I have applied myself")
 _NOT_BY_HAND: Final = SendingChoice("not_by_hand", "I have not applied")
 
 
+_TO_APPROVE: Final = (
+    "Every question has an answer. Read them, then send. Nothing is sent before you say so."
+)
+_TO_APPROVE_AGAIN: Final = (
+    "You approved this before, but it has not been sent: something that its answers rest on had "
+    "changed, such as your profile or the employer's form. Read it once more, then send."
+)
+_LOOKED_AT_AGAIN: Final = (
+    "Something that its answers rest on has changed, such as your profile, so "
+    f"{PRODUCT_NAME} looks at them again. That waits while the agent is paused."
+)
+
+
 def sending_part(
     view: ApplicationView, standing: Standing, surroundings: Surroundings
 ) -> SendingPart | None:
@@ -112,18 +125,10 @@ def sending_part(
     wanted = view.wanted
     match standing:
         case Standing.READY:
-            lead = (
-                "Every question has an answer. Read them, then send. Nothing is sent before you "
-                "say so."
-            )
+            lead = _TO_APPROVE_AGAIN if wanted.approval_ended else _TO_APPROVE
             return SendingPart(lead, choices=(_APPROVE, BY_HAND))
         case Standing.PREPARING if wanted.is_outdated:
-            return SendingPart(
-                "Something that its answers rest on has changed, such as your profile, so "
-                f"{PRODUCT_NAME} looks at them again. Nothing is sent before that is done, and it "
-                "waits while the agent is paused.",
-                choices=(_WITHDRAW if wanted.submission == "approved" else BY_HAND,),
-            )
+            return _outdated(wanted)
         case Standing.STOPPED if wanted.stop:
             return _stopped(wanted.stop, view.questions)
         case Standing.SENDING:
@@ -136,6 +141,22 @@ def sending_part(
 
 def day_of(moment: AwareDatetime | None, surroundings: Surroundings) -> str | None:
     return ShownDay.seen_from(surroundings.now, moment).date_words if moment else None
+
+
+def _outdated(wanted: WantedApplication) -> SendingPart:
+    if wanted.submission != "approved":
+        return SendingPart(
+            f"{_LOOKED_AT_AGAIN} Nothing is sent before it is done.", choices=(BY_HAND,)
+        )
+    if wanted.approved_by_agent:
+        return SendingPart(
+            f"{_LOOKED_AT_AGAIN} Autopilot then decides again whether it is sent.",
+            choices=(_WITHDRAW,),
+        )
+    return SendingPart(
+        f"{_LOOKED_AT_AGAIN} Your approval was for the answers as they were, so it no longer "
+        "counts. Nothing is sent before the new ones are approved."
+    )
 
 
 def _stopped(stop: Stop, questions: Sequence[SettledView]) -> SendingPart:

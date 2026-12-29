@@ -83,6 +83,8 @@ class WantedApplication(FormModel):
     open_questions: int = Field(ge=0)
     is_outdated: bool = False
     """Whether what a ready application rests on, such as the profile, has changed since."""
+    approval_ended: bool = False
+    """Whether the person had approved it, before its answers were looked at again."""
     submission: SubmissionState | None = None
     """None until the person approves the application."""
     stop: Stop | None = None

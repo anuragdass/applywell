@@ -610,6 +610,8 @@ class ApplicationRecord(Base):
     """Another one than that of the present profile means that the answers are out of date."""
     held_back: Mapped[bool] = mapped_column(server_default=false())
     """Whether it waits for the person also while autopilot is on."""
+    approval_ended: Mapped[bool] = mapped_column(server_default=false())
+    """Whether the person had approved it, before its answers were looked at again."""
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
