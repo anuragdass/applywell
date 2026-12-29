@@ -187,7 +187,7 @@ class ApplicationPage(ABC):
             for field in await self.fields()
             if field.refused
         )
-        return Stop(reason="page_differs" if problems else "page_failed", problems=problems)
+        return Stop(reason="page_differs" if problems else "no_reaction", problems=problems)
 
     async def _outcome_of(self, route: Route) -> SendingOutcome | Stop:
         try:

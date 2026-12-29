@@ -66,6 +66,7 @@ STOPS: Final[Mapping[StopReason, str]] = {
     "page_differs": "The form on the employer's page could not be filled in completely.",
     "form_gone": f"The employer's page no longer has a form that {PRODUCT_NAME} can fill in.",
     "page_failed": "The employer's page did not work.",
+    "no_reaction": "The employer's page did nothing when its button to send was pressed.",
     "security_code": "The employer's page asks for a code that it sends to your email address.",
     "captcha": "The employer's page asks for a check that only a person can do.",
     "answers_refused": "The employer's page did not accept every answer.",
@@ -76,6 +77,7 @@ STOPS: Final[Mapping[StopReason, str]] = {
 }
 _FOR_THE_PERSON: Final[tuple[StopReason, ...]] = (
     "page_differs",
+    "no_reaction",
     "security_code",
     "captcha",
     "answers_refused",

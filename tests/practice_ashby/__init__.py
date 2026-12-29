@@ -164,6 +164,8 @@ class PracticeAshby:
         self.operations.append(operation)
         asked = _variables(route.request)
         match operation:
+            case "ApiOrganizationFromHostedJobsPageName":
+                await route.fulfill(json={"data": {"organization": {"name": "Acme"}}})
             case "ApiJobPosting":
                 await route.fulfill(json=self.form)
             case "ApiAutocompleteGeoLocation":

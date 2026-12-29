@@ -116,11 +116,13 @@ async def test_what_the_page_misses_is_named_and_nothing_is_sent(
     assert (record.asked, practice.applications) == (0, [])
 
 
-async def test_a_page_that_does_nothing_has_failed(page: Page, practice: PracticeForm) -> None:
+async def test_a_page_that_does_nothing_is_reported_as_that(
+    page: Page, practice: PracticeForm
+) -> None:
     practice.sends["silent"] = True
     form, record = await filled(page, practice, ASHA), Record()
 
-    assert await form.send(record.begin) == Stop(reason="page_failed")
+    assert await form.send(record.begin) == Stop(reason="no_reaction")
     assert record.asked == 0
 
 
@@ -130,7 +132,7 @@ async def test_an_application_in_an_unknown_form_does_not_leave_unrecorded(
     practice.sends["unknown"] = True
     form, record = await filled(page, practice, ASHA), Record()
 
-    assert await form.send(record.begin) == Stop(reason="page_failed")
+    assert await form.send(record.begin) == Stop(reason="no_reaction")
     assert (record.asked, practice.applications) == (0, [])
 
 

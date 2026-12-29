@@ -354,12 +354,12 @@ async def test_a_failed_check_for_robots_is_left_to_the_person(page: Page) -> No
     assert (record.asked, practice.applications) == (0, [])
 
 
-async def test_a_page_that_does_nothing_has_failed(page: Page) -> None:
+async def test_a_page_that_does_nothing_is_reported_as_that(page: Page) -> None:
     practice = PracticeAshby()
     practice.behaves["captcha"] = "silent"
     form, _ = await filled(page, practice)
 
-    assert await form.send(Record().begin) == Stop(reason="page_failed")
+    assert await form.send(Record().begin) == Stop(reason="no_reaction")
 
 
 @pytest.mark.parametrize(
@@ -417,6 +417,12 @@ async def test_a_connection_that_breaks_leaves_it_unconfirmed(page: Page) -> Non
     assert await form.send(Record().begin) == "unconfirmed"
 
 
+async def press_once_all_is_saved(page: Page) -> None:
+    await page.evaluate("document.activeElement.blur()")
+    await page.wait_for_function("saving.size === 0")
+    await page.locator(".ashby-application-form-submit-button").click(no_wait_after=True)
+
+
 async def test_the_person_can_correct_an_answer_and_send_it_themselves(page: Page) -> None:
     practice, record = PracticeAshby(), Record()
     practice.says = submitted(refused(wrong("_systemfield_email")))
@@ -429,13 +435,12 @@ async def test_the_person_can_correct_an_answer_and_send_it_themselves(page: Pag
         return True
 
     following = asyncio.create_task(form.follow_the_person(record.begin, reopen, asyncio.Event()))
-    button = page.locator(".ashby-application-form-submit-button")
-    await button.click(no_wait_after=True)
-    await refusals.wait()
-    async with page.expect_response("**/*op=ApiSetFormValue"):
+    async with asyncio.timeout(20):
+        await press_once_all_is_saved(page)
+        await refusals.wait()
         await page.locator("#_systemfield_email").fill("asha.t@example.com")
-    await button.click(no_wait_after=True)
+        await press_once_all_is_saved(page)
 
-    assert await following == "sent"
+        assert await following == "sent"
     assert practice.saved["_systemfield_email"] == "asha.t@example.com"
     assert (record.asked, len(practice.applications)) == (2, 2)
