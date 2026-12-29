@@ -1,6 +1,7 @@
 import hashlib
 from datetime import date, timedelta
 
+import pycountry
 import pytest
 
 from applywell.schemas.application_answers import (
@@ -904,6 +905,7 @@ def test_an_answer_that_stays_true_is_kept(label: str, answer: str) -> None:
         ("Current location", "Texas to California"),
         ("Current location", "TEXAS TO CALIFORNIA"),
         ("Current location", "Dallas or Oklahoma"),
+        ("Current location", "Austin OR CA"),
         ("Degree", "BSc 3 out of 4"),
         ("Degree", "BSc 3/4"),
         ("Current location", "India to US"),
@@ -948,6 +950,28 @@ def test_an_answer_in_words_that_may_pass_counts_for_a_month(label: str, answer:
     given = kept(asked(label), TextAnswer(text=answer))
 
     assert given.counts_until == TODAY + timedelta(days=30)
+
+
+@pytest.mark.parametrize("word", ["or", "OR", "in", "IN", "to", "TO", "on", "ON"])
+def test_a_joining_word_before_any_state_is_no_code_of_a_state(word: str) -> None:
+    states = [one.name for one in pycountry.subdivisions if one.country_code in ("US", "CA", "IN")]
+    kept_long = [
+        state
+        for state in states
+        if kept(asked("Current location"), TextAnswer(text=f"Dallas {word} {state}")).counts_until
+        > TODAY + timedelta(days=30)
+    ]
+
+    assert len(states) > 100
+    assert kept_long == []
+
+
+@pytest.mark.parametrize("code", ["OR", "IN", "ME"])
+@pytest.mark.parametrize("country", ["US", "USA", "United States", "United States of America"])
+def test_a_code_of_a_state_before_its_country_is_no_joining_word(code: str, country: str) -> None:
+    given = kept(asked("Current location"), TextAnswer(text=f"Portland {code} {country}"))
+
+    assert given.counts_until == TODAY + timedelta(days=365)
 
 
 @pytest.mark.parametrize(

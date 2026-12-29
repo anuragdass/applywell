@@ -3,7 +3,7 @@ ever new words, so whatever is not known to last is not trusted."""
 
 import re
 import tomllib
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from functools import cache
 from importlib.resources import files
 from typing import Final
@@ -16,8 +16,8 @@ from applywell.services.application_answers.kept_with_facts import Basis, names_
 from applywell.services.application_answers.names_asked_about import CREDENTIALS, known_languages
 from applywell.services.application_answers.wording import plain_words
 from applywell.services.company_names import without_legal_form
-from applywell.services.countries import country_names
-from applywell.services.place_names import fold, gazetteer
+from applywell.services.countries import country_names, iso_countries
+from applywell.services.place_names import fold, gazetteer, words_of
 
 _NUMBER: Final = (
     r"(?:\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|thirty"
@@ -200,17 +200,18 @@ def _joins_places(said: str) -> bool:
 
 
 def _is_a_code(words: Sequence[str], place: int) -> bool:
-    """ "Portland OR USA" and "Toronto ON Canada", unlike "Austin or US" and "Dallas in 2027"."""
+    """ "Portland OR USA" and "Toronto ON Canada", unlike "Austin or US", "Dallas OR Oklahoma" and
+    "Dallas in 2027"."""
     before, code = [word.casefold() for word in words[:place]], words[place]
     after = " ".join(words[place + 1 :]).casefold()
-    country = _POSTCODE_IN_DIGITS.sub("", _POSTCODE.sub("", after)).split()
-    if not country:
+    without_postcode = _POSTCODE_IN_DIGITS.sub("", _POSTCODE.sub("", after)).split()
+    if not without_postcode:
         return True
-    meaning = gazetteer().names.get(tuple(country))
-    if meaning is None or meaning.kind == "city":
+    country = _countries().get(tuple(without_postcode))
+    if country is None:
         return False
-    return " ".join(country) != after or (
-        any(f"{one}-{code}" in _codes_of_regions() for one in meaning.countries)
+    return " ".join(without_postcode) != after or (
+        f"{country}-{code}" in _codes_of_regions()
         and not " ".join(words[:place]).isupper()
         and not _is_a_state_or_country(before)
     )
@@ -252,6 +253,16 @@ def _codes_of_places() -> frozenset[str]:
 @cache
 def _codes_of_regions() -> frozenset[str]:
     return frozenset(region.code for region in _regions())
+
+
+@cache
+def _countries() -> Mapping[tuple[str, ...], str]:
+    return {
+        words_of(name): one.alpha_2
+        for one in iso_countries()
+        for name in (one.name, one.common_name, one.official_name, one.alpha_2, one.alpha_3)
+        if name
+    }
 
 
 @cache

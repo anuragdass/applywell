@@ -21,7 +21,7 @@ PERSON = applicant(
     fact(Certification(name="PMP")),
     fact(WorkEligibility.for_market("us", authorized=True, needs_sponsorship=False)),
 )
-RULES = "11"
+RULES = "12"
 ANSWERS = {
     "Are you authorized to work in the US?": "1",
     "Will you require sponsorship?": "0",
@@ -56,6 +56,7 @@ DAYS = {
     ("City", "Dallas or Oklahoma"): 30,
     ("City", "India -> Canada"): 30,
     ("City", "India to US"): 30,
+    ("City", "Dallas OR Oklahoma"): 30,
     ("City", "Portland OR USA"): 365,
     ("City", "Toronto ON Canada"): 365,
     ("City", "Jammu & Kashmir, India"): 365,
