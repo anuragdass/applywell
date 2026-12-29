@@ -1,10 +1,13 @@
 """What the agent may do for a person without asking first."""
 
-from typing import Final
+from typing import Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 MOST_MISSING: Final = 2
+
+type ReadyOutcome = Literal["approved", "left_to_the_person", "still_waits", "prepared_again"]
+"""What became of an application that was ready."""
 
 
 class _AutopilotModel(BaseModel):

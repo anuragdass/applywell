@@ -22,7 +22,7 @@ from applywell.services.profile import save_user_fact
 from applywell.services.push_alerts import PushAlerts
 from applywell.services.waiting_alerts import send_waiting_alert, waiting_alert
 from tests.conftest import add_account, database_time
-from tests.db.test_autopilot import switch_on
+from tests.db.test_autopilot import change_the_name_during_the_next_preparation, switch_on
 from tests.db.test_connection import checked_out
 from tests.db.test_push_subscriptions import save
 from tests.db.test_resume_facts import upload
@@ -148,6 +148,20 @@ async def test_an_application_that_is_ready_asks_for_the_approval(
     [message] = read(browser, world.service.received)
     assert message.title == "An application waits for your approval"
     assert message.path == f"/applications/{world.job.posting_id}"
+
+
+async def test_a_profile_that_changes_meanwhile_delays_the_alert_but_does_not_lose_it(
+    world: Alerting, browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    change_the_name_during_the_next_preparation(monkeypatch, world.database, world.job)
+    await world.ask(world.job, EMAIL)
+    await world.after_the_wait()
+    assert world.service.received == []
+    await world.prepare(world.job)
+    await world.after_the_wait()
+
+    [message] = read(browser, world.service.received)
+    assert message.title == "An application waits for your approval"
 
 
 async def test_a_changed_profile_asks_again_only_for_what_was_approved(

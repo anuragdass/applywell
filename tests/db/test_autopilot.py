@@ -31,7 +31,8 @@ from applywell.db.models import (
     SubmissionRecord,
 )
 from applywell.db.restored_data import secure_restored_data
-from applywell.db.submissions import approve
+from applywell.db.submission_guard import withdraw_unsent
+from applywell.db.submissions import approve, hold_back
 from applywell.graphs import application
 from applywell.schemas.applications import (
     ApplicationClaim,
@@ -396,7 +397,17 @@ async def test_a_profile_that_changes_during_the_first_preparation_keeps_nothing
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     await ask_in_form(database, job.posting_id, EMAIL)
+    change_the_name_during_the_next_preparation(monkeypatch, database, job)
+    await prepare(database, ai, job, with_model=False)
+    assert await approvals(database) == []
+    await prepare(database, ai, job, with_model=False)
 
+    assert await approvals(database) == [True]
+
+
+def change_the_name_during_the_next_preparation(
+    monkeypatch: pytest.MonkeyPatch, database: Database, job: WantedJob
+) -> None:
     async def meanwhile(
         session: AsyncSession,
         claimed: ApplicationClaim,
@@ -409,11 +420,6 @@ async def test_a_profile_that_changes_during_the_first_preparation_keeps_nothing
         return await finish_preparation(session, claimed, basis_key, settled, became)
 
     monkeypatch.setattr(application, "finish_preparation", meanwhile)
-    await prepare(database, ai, job, with_model=False)
-    assert await approvals(database) == []
-    await prepare(database, ai, job, with_model=False)
-
-    assert await approvals(database) == [True]
 
 
 @pytest.mark.parametrize(
@@ -442,10 +448,10 @@ async def test_an_approval_that_ends_leaves_the_application_to_the_person(
                 await secure_restored_data(session)
     async with database.unit_of_work() as session:
         await turn_on(session, wanted.account_id, RULES)
-        approved = await approve_for_the_person(session, wanted, COMPANY_LIMIT)
+        outcome = await approve_for_the_person(session, wanted, COMPANY_LIMIT)
 
     assert (await shown(database, wanted)).held_back
-    assert not approved
+    assert outcome == "still_waits"
     assert await approvals(database) == []
 
 
@@ -462,6 +468,32 @@ async def test_what_it_had_approved_waits_for_the_person_once_it_was_turned_off(
         await prepare_for_a_changed_form(database, wanted)
     await prepare(database, ai, wanted)
 
+    assert await is_held_back(database)
+    assert await approvals(database) == []
+
+
+@pytest.mark.parametrize("again_after", ["the update", "a changed form", "a restored backup"])
+@pytest.mark.parametrize("turned_on_before", [False, True])
+async def test_what_an_earlier_version_left_to_the_person_goes_on_waiting(
+    database: Database, ai: Settings, ready: Ready, again_after: str, *, turned_on_before: bool
+) -> None:
+    wanted = await ready("Gardener")
+    if turned_on_before:
+        await switch_on(database, wanted.account_id)
+    async with database.unit_of_work() as session:
+        await session.execute(
+            update(ApplicationRecord).values(held_back=False, basis_key="of an earlier version")
+        )
+        if again_after == "a restored backup":
+            await secure_restored_data(session)
+            await set_paused(session, wanted.account_id, paused=False)
+    if again_after == "a changed form":
+        await prepare_for_a_changed_form(database, wanted)
+    told = await shown(database, wanted)
+    await switch_on(database, wanted.account_id)
+    await prepare(database, ai, wanted)
+
+    assert told.held_back
     assert await is_held_back(database)
     assert await approvals(database) == []
 
@@ -568,6 +600,22 @@ async def test_an_approval_that_is_just_being_made_is_withdrawn_too(
     assert await records(database) == []
 
 
+async def test_turning_it_off_waits_for_a_preparation_that_is_just_ending(
+    database: Database, on_autopilot: UUID, ready: Ready
+) -> None:
+    wanted = await ready("Gardener")
+    async with database.unit_of_work() as session:
+        await hold_back(session, wanted, held=False)
+        await withdraw_unsent(session, on_autopilot, [wanted.posting_id])
+        turned_off = asyncio.create_task(switch_off(database, on_autopilot))
+        await eventually(lambda: is_blocked_on_a_lock(database))
+        assert await approve_for_the_person(session, wanted, COMPANY_LIMIT) == "approved"
+    await turned_off
+
+    assert await records(database) == []
+    assert await is_held_back(database)
+
+
 @asynccontextmanager
 async def approving(
     database: Database, wanted: WantedJob
@@ -579,7 +627,7 @@ async def approving(
         await eventually(lambda: is_blocked_on_a_lock(database))
 
     async with database.unit_of_work() as session:
-        assert await approve_for_the_person(session, wanted, COMPANY_LIMIT)
+        assert await approve_for_the_person(session, wanted, COMPANY_LIMIT) == "approved"
         yield meanwhile
     await asyncio.gather(*waiting)
 

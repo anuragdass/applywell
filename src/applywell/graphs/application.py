@@ -156,10 +156,14 @@ async def _keep(state: _Finished, runtime: Runtime[PreparationContext]) -> None:
         if needs_a_look(outcomes, basis):
             await hold_back(session, job, held=True)
         settings = runtime.context.settings
-        approved = state_now == "ready" and await approve_for_the_person(
-            session, job, settings.company_limit
+        outcome = (
+            await approve_for_the_person(session, job, settings.company_limit)
+            if state_now == "ready"
+            else None
         )
-        if (is_news or made) and not approved:
+        if outcome == "left_to_the_person" or (
+            outcome in (None, "still_waits") and (is_news or made)
+        ):
             await plan_alert(session, claim.account_id, settings)
 
 
