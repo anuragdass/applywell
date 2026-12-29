@@ -19,7 +19,6 @@ from applywell.db.agent_state import set_paused
 from applywell.db.application_forms import find_form
 from applywell.db.connection import Database
 from applywell.db.models import ApplicationFormRecord, SubmissionRecord, WaitingAlertRecord
-from applywell.schemas.application_answers import TextAnswer
 from applywell.schemas.applications import WantedJob
 from applywell.schemas.form_entries import EntryProblem
 from applywell.schemas.profile import FullName
@@ -32,7 +31,6 @@ from applywell.services.application_sending import (
     send_application,
     stop_after_too_many_attempts,
 )
-from applywell.services.applications import AnswersGiven, answer_questions
 from applywell.services.resume_text import read_resume
 from tests.clients.test_greenhouse_form import application, question
 from tests.clients.test_greenhouse_form import field as form_field
@@ -48,11 +46,12 @@ from tests.db.test_submissions import (
     shown,
     to_send,
 )
-from tests.graphs.test_application import TODAY, ai, due, outcomes, prepare, state
+from tests.graphs.test_application import ai, due, outcomes, prepare, state
 from tests.practice_form import ACME, Answer, PracticeForm
 from tests.push_service import Browser as AlertedBrowser
 from tests.services.requirement_fit.asking import Asks, was_read
 from tests.services.resume_facts.fake_model import UseModel
+from tests.services.test_applications import answer
 from tests.services.test_open_jobs import Job, add_board, add_job, decide
 from tests.services.test_resume_choice import (
     BETTER_LARGE,
@@ -179,6 +178,7 @@ async def prepared(database: Database, tools: SendingTools, account_id: UUID) ->
     await state(FullName(name="Asha Testwell"), database, wanted)
     await decide(database, account_id, posting_id, "apply")
     await prepare(database, tools.settings, wanted, with_model=False)
+    await answer(database, wanted, first_name="Asha")
     return wanted
 
 
@@ -203,7 +203,7 @@ async def test_an_approved_application_is_filled_in_and_sent(
     assert (await shown(database, approved)).submission == "sent"
     kept = SentAnswers.model_validate((await only(database)).sent)
     assert [one.outcome.question_id for one in kept.settled] == ["first_name"]
-    assert [fact.value for fact in kept.facts] == [FullName(name="Asha Testwell")]
+    assert kept.facts == ()
     assert kept.resume_name is None
     assert opened(tools) == ["lightpanda"]
 
@@ -295,14 +295,7 @@ async def test_an_answer_goes_with_its_question_when_the_form_changes(
     tree = question("Favourite tree?", form_field("question_7"), required=True)
     employer.asks = application(FIRST_NAME, tree, bird, id=42)
     wanted = await prepared(database, tools, account_id)
-    await answer_questions(
-        wanted,
-        AnswersGiven(
-            {"question_7": TextAnswer(text="Oak"), "question_8": TextAnswer(text="Owl")}, TODAY
-        ),
-        database=database,
-        company_limit=tools.settings.company_limit,
-    )
+    await answer(database, wanted, question_7="Oak", question_8="Owl")
     assert await approve_as_shown(database, wanted)
     river = question("Favourite river?", form_field("question_7"), required=True)
     employer.asks = application(FIRST_NAME, river, bird, id=42)

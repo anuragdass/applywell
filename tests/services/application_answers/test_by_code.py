@@ -23,7 +23,7 @@ NAME = fact(FullName(name="Robin Sample"))
 PHONE = fact(Phone(number="+12025550123"))
 HOME = fact(Residence(city="Austin", region="Texas", country="US"))
 LINKEDIN = fact(Link(link_kind="linkedin", url="https://linkedin.com/in/robin-sample"))
-STUDY = fact(Education(institution="Hillside College", degree="BSc"))
+STUDY = fact(Education(institution="Hillside College", degree="BSc", level="bachelor"))
 WORK = fact(Job(employer="Example Farm", title="Gardener"))
 PRESENT = fact(Job(employer="Example Mill", title="Miller", current=True))
 
@@ -36,9 +36,7 @@ def settle(question: Question, person: Applicant) -> QuestionOutcome:
 @pytest.mark.parametrize(
     ("question", "source", "value"),
     [
-        (asked("First Name", field="first_name"), NAME, TextAnswer(text="Robin")),
         (asked("Full name", field="name"), NAME, TextAnswer(text="Robin Sample")),
-        (asked("Last Name", field="last_name"), NAME, TextAnswer(text="Sample")),
         (asked("Phone", field="phone"), PHONE, TextAnswer(text="+12025550123")),
         (
             asked("Location", field="location"),
@@ -131,8 +129,20 @@ def test_a_resume_that_cannot_be_sent_is_for_the_person(
     assert isinstance(settle(question, fitting), Answered)
 
 
-@pytest.mark.parametrize("name", ["Robin", "Robin de la Sample", "Mary Ann Sample"])
-def test_a_name_that_does_not_part_in_two_is_not_guessed(name: str) -> None:
+@pytest.mark.parametrize("required", [True, False])
+def test_studies_wait_until_the_person_has_said_the_level_of_each_degree(*, required: bool) -> None:
+    question = asked("Education", "education_history", required=required)
+    school = fact(Education(institution="Night School"))
+    unsaid = fact(Education(institution="Hillside College", degree="B.Tech"))
+
+    assert isinstance(settle(question, applicant(STUDY, school)), Answered)
+    assert settle(question, applicant(STUDY, unsaid)) == ForThePerson(question_id="question_1")
+
+
+@pytest.mark.parametrize(
+    "name", ["Robin", "Robin Sample", "S. Robin", "Dr. Robin", "Sample, Robin", "SAMPLE Robin"]
+)
+def test_which_word_of_a_name_is_which_is_not_guessed(name: str) -> None:
     person = applicant(fact(FullName(name=name)))
 
     for field in ("first_name", "last_name"):

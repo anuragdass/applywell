@@ -35,14 +35,13 @@ _LINK_LABELS: Final[Mapping[str, LinkKind]] = {
 _LINKS_OF_LEVER: Final = "urls["
 _RESUME: Final = ("resume", "_systemfield_resume")
 _PHONE_LABELS: Final = ("phone", "phone number", "mobile number")
-_FIRST_AND_LAST: Final = 2
 
 
 def copy_answer(question: Question, applicant: Applicant) -> Answered | None:
     match question.kind:
         case "file":
             return _resume(question, applicant)
-        case "education_history":
+        case "education_history" if not lacks_the_level_of_a_degree(question, applicant):
             return _history(question, applicant, Education)
         case "employment_history":
             return _history(question, applicant, Job)
@@ -54,6 +53,14 @@ def copy_answer(question: Question, applicant: Applicant) -> Answered | None:
 
 def asks_for_the_resume(question: Question) -> bool:
     return question.kind == "file" and question.id in _RESUME
+
+
+def lacks_the_level_of_a_degree(question: Question, applicant: Applicant) -> bool:
+    """Lists of employers name levels, and what a person calls their degree need not tell it."""
+    return question.kind == "education_history" and any(
+        isinstance(fact.value, Education) and fact.value.degree and fact.value.level is None
+        for fact in applicant.facts
+    )
 
 
 def takes_text_instead(question: Question) -> bool:
@@ -84,25 +91,6 @@ def _whole_name(question: Question, applicant: Applicant) -> Answered | None:
     if fact is None or not isinstance(fact.value, FullName):
         return None
     return _from_fact(question, fact, fact.value.name)
-
-
-def _part_of_name(question: Question, applicant: Applicant, part: int) -> Answered | None:
-    fact = applicant.single("full_name")
-    if fact is None or not isinstance(fact.value, FullName):
-        return None
-    # Which words of a longer name are the last name is for the person to say.
-    words = fact.value.name.split()
-    if len(words) != _FIRST_AND_LAST:
-        return None
-    return _from_fact(question, fact, words[part])
-
-
-def _first_name(question: Question, applicant: Applicant) -> Answered | None:
-    return _part_of_name(question, applicant, 0)
-
-
-def _last_name(question: Question, applicant: Applicant) -> Answered | None:
-    return _part_of_name(question, applicant, 1)
 
 
 def _phone(question: Question, applicant: Applicant) -> Answered | None:
@@ -168,8 +156,9 @@ def _not_in_the_profile(_question: Question, _applicant: Applicant) -> None:
 
 _STANDARD_FIELDS: Final[Mapping[str, Callable[[Question, Applicant], Answered | None]]] = {
     "name": _whole_name,
-    "first_name": _first_name,
-    "last_name": _last_name,
+    # Which word of a name is which is for the person to say.
+    "first_name": _not_in_the_profile,
+    "last_name": _not_in_the_profile,
     "preferred_name": _not_in_the_profile,
     "email": _email,
     "phone": _phone,

@@ -86,7 +86,7 @@ async def test_a_job_on_lever_is_applied_to_from_the_profile_alone(
         "email": "answered",
         "phone": "left_empty",
         "location": "answered",
-        "org": "answered",
+        "org": "left_empty",
     }
 
     await attempt(lever, approved)
