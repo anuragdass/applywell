@@ -21,7 +21,7 @@ PERSON = applicant(
     fact(Certification(name="PMP")),
     fact(WorkEligibility.for_market("us", authorized=True, needs_sponsorship=False)),
 )
-RULES = "6"
+RULES = "7"
 ANSWERS = {
     "Are you authorized to work in the US?": "1",
     "Will you require sponsorship?": "0",
@@ -52,14 +52,18 @@ TEXTS = {
 DAYS = {
     ("City", "Austin"): 365,
     ("City", "Austin on vacation"): 30,
+    ("City", "123 Main St, Austin TX"): 365,
     ("Notice period", "4 weeks"): 90,
     ("Notice period", "2 more weeks"): 30,
     ("Notice period", "Until June"): 14,
     ("Current job title", "Nurse"): 90,
     ("Current job title", "Career break"): 30,
     ("Expected salary", "60,000 USD"): 90,
+    ("Expected salary", "Over $100,000"): 90,
     ("Degree", "BSc"): 90,
     ("Degree", "High school senior"): 30,
+    ("Degree", "BA, in law school"): 30,
+    ("Degree", "Some college"): 90,
     ("Citizenship status", "US citizen"): 90,
     ("Visa status", "B2 now"): 30,
     ("Do you have a valid driving licence?", "Yes"): 90,

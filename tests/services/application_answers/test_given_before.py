@@ -712,6 +712,35 @@ def test_an_answer_that_time_overtakes_is_not_kept(label: str, answer: str) -> N
         ("Expected salary", "12 LPA"),
         ("Do you need a visa?", "Yes, now or at any time in the future"),
         ("Notice period", "Longer than 3 months"),
+        ("Expected salary", "$30 an hour"),
+        ("Expected salary", "60000 a year"),
+        ("Expected salary", "75,000 CAD"),
+        ("Expected salary", "As per market"),
+        ("Expected salary", "Flexible"),
+        ("Expected salary", "Over $100,000"),
+        ("Expected salary", "Less than 50,000"),
+        ("Expected salary", "More than 100,000"),
+        ("Expected salary", "100,000 or more"),
+        ("Highest level of education", "High school diploma or equivalent"),
+        ("Highest level of education", "Some college"),
+        ("Highest level of education", "Less than high school"),
+        ("Highest level of education", "Graduate degree"),
+        ("Highest level of education", "Bachelor's degree in business administration"),
+        ("Highest level of education", "BA in law from university"),
+        ("Postal code", "SW1A 1AA"),
+        ("Postal code", "M5V 3L9"),
+        ("Current location", "Austin TX"),
+        ("Current location", "Austin Texas USA"),
+        ("Current location", "Queens, NY"),
+        ("Current location", "123 Main St, Austin, TX 78701"),
+        ("Current location", "12 Oak Road, Apt 4B, Austin, TX"),
+        ("Current location", "The Netherlands"),
+        ("Current location", "Türkiye"),
+        ("Current location", "Montréal, Québec, Canada"),
+        ("Time zone", "AEST"),
+        ("Time zone", "Central European Time"),
+        ("Do you have a CPA license?", "Yes, New York"),
+        ("Do you need a visa?", "Yes, now"),
     ],
 )
 def test_an_answer_that_stays_true_is_kept(label: str, answer: str) -> None:
@@ -786,6 +815,25 @@ def test_an_answer_that_stays_true_is_kept(label: str, answer: str) -> None:
         ("Degree", "BSc last semester"),
         ("Degree", "Final exams"),
         ("Visa status", "B2 now"),
+        ("Degree", "BA, in law school"),
+        ("Degree", "Bachelor's, in business school"),
+        ("Degree", "MBA since 2025"),
+        ("Degree", "BSc since 2024"),
+        ("Degree", "BSc 3 of 4"),
+        ("Degree", "BSc, in MBA"),
+        ("Degree", "BSc, in a master's"),
+        ("Degree", "BA, in college"),
+        ("Degree", "Undergraduate"),
+        ("Do you have experience with Python?", "Not currently"),
+        ("Do you have experience with Python?", "No, not currently"),
+        ("Do you have experience with Python?", "Currently not"),
+        ("Do you have a CPA license?", "No, not current"),
+        ("Current location", "2 days on the road"),
+        ("Current location", "3 weeks at Oak Road"),
+        ("Current location", "To Austin"),
+        ("Current location", "Austin TX for now"),
+        ("Current job title", "Over"),
+        ("Current employer", "Less than before"),
     ],
 )
 def test_an_answer_in_words_that_may_pass_counts_for_a_month(label: str, answer: str) -> None:
@@ -837,6 +885,28 @@ def test_what_the_profile_names_stays_true(label: str, answer: str, held: FactVa
     assert unknown is not None
     assert known.counts_until >= TODAY + timedelta(days=90)
     assert unknown.counts_until == TODAY + timedelta(days=30)
+
+
+@pytest.mark.parametrize(
+    ("label", "name"),
+    [
+        ("Current employer", "Coming Soon Ltd"),
+        ("Current employer", "This Week in Tech"),
+        ("Current employer", "Soon's Bakery"),
+        ("Current job title", "Going to Market Lead"),
+        ("Current job title", "In Progress Reporter"),
+        ("Current job title", "Expiry Checker"),
+    ],
+)
+def test_a_name_in_the_profile_is_no_time(label: str, name: str) -> None:
+    part = "employer" if label == "Current employer" else "title"
+    profile = (fact(NURSE.model_copy(update={part: name})),)
+
+    known = to_keep(asked(label), TextAnswer(text=name), AMERICAN, profile)
+
+    assert known is not None
+    assert known.counts_until == TODAY + timedelta(days=90)
+    assert to_keep(asked(label), TextAnswer(text=f"{name}, until June"), AMERICAN, profile) is None
 
 
 def test_words_beside_a_choice_can_pass_too() -> None:

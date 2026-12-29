@@ -2,13 +2,13 @@
 
 import calendar
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from enum import IntEnum
 from typing import Final
 
 from applywell.schemas.application_answers import RestsOn
 from applywell.schemas.profile import ConfirmedFact
-from applywell.services.application_answers.kept_with_facts import Basis
+from applywell.services.application_answers.kept_with_facts import Basis, names_in_the_profile
 from applywell.services.application_answers.plain_answers import is_plain
 from applywell.services.application_answers.wording import plain_words
 
@@ -47,9 +47,10 @@ _LASTS: Final = re.compile(
     r"(?:(?:job )?offer|accept(?:ance|ing|ed)?|hired?|selection|selected|join(?:ing)?|resign(?:ing"
     r"|ation)?|giving (?:my )?notice|signing|confirmation)"
     r"|(?:when|once|if|as) (?:needed|required|necessary|requested|asked)"
-    r"|since (?:\w+ )?(?:19|20)\d\d|once an?|available now|after hours|24/7|as soon as possible)\b",
+    r"|once an?|available now|after hours|24/7|as soon as possible)\b",
     re.IGNORECASE,
 )
+_SINCE_A_YEAR: Final = re.compile(r"\bsince (?:\w+ )?(?:19|20)\d\d\b", re.IGNORECASE)
 _NAMES_A_TIME: Final = re.compile(
     rf"\b(?:(?:next|this|coming) {_SPAN}|soon|shortly|until|tomorrow|from now|relocating"
     r"|moving (?:to|from|out|back)|leaving (?:in|on|my|for|the)|about to|going to|pursuing"
@@ -93,11 +94,29 @@ def how_long_it_holds(said: str, basis: Basis, facts: Sequence[ConfirmedFact]) -
         of_age = plain_words(said).startswith("yes")
         return Holds.AS_LONG_AS_THE_PROFILE if of_age else Holds.UNTIL_IT_PASSES
     itself = _LASTS.sub(" ", said)
-    beside_names = _IN_THE_NAME_OF_A_JOB.sub(" ", itself) if part == "job" else itself
+    # Whoever studies since a year has not finished.
+    if part != "study":
+        itself = _SINCE_A_YEAR.sub(" ", itself)
+    beside_names = _without(names_in_the_profile(basis, facts), itself)
+    if part == "job":
+        beside_names = _IN_THE_NAME_OF_A_JOB.sub(" ", beside_names)
     if names_a_time(beside_names) or (part in _NAMES_STATES and _NAMES_A_STATE.search(itself)):
         return Holds.UNTIL_IT_PASSES
     lasts = is_plain(itself, basis, facts)
     return Holds.AS_LONG_AS_THE_PROFILE if lasts else Holds.FOR_AN_UNKNOWN_TIME
+
+
+def _without(names: Collection[str], said: str) -> str:
+    """The names are in plain words, and what was said is not."""
+    if not names:
+        return said
+    longest_first = sorted(names, key=len, reverse=True)
+    written = (r"[\W_]+".join(map(_with_apostrophes, name.split())) for name in longest_first)
+    return re.sub(rf"\b(?:{'|'.join(written)})\b", " ", said, flags=re.IGNORECASE)
+
+
+def _with_apostrophes(word: str) -> str:
+    return "['`\u2019]?".join(map(re.escape, word))
 
 
 def names_a_time(said: str) -> bool:

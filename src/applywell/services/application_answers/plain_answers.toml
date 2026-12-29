@@ -2,26 +2,39 @@
 # word, such as "resigned", may be true for a short time only. Numbers in digits always belong, and
 # so do the words of the question.
 home = [
-  "cdt", "central", "cest", "cet", "cst", "daylight", "eastern", "edt", "est", "gmt", "ist", "mdt",
-  "mountain", "mst", "no", "pacific", "pdt", "pst", "standard", "time", "utc", "yes", "zone",
+  "acst", "aedt", "aest", "africa", "akst", "america", "asia", "atlantic", "australian", "awst",
+  "bronx", "bst", "cdt", "central", "cest", "cet", "cst", "daylight", "eastern", "edt", "eest", "eet",
+  "est", "europe", "european", "gmt", "greenwich", "hkt", "hst", "indian", "ist", "japan", "jst",
+  "kst", "mdt", "mean", "mountain", "msk", "mst", "no", "nzdt", "nzst", "pacific", "pdt", "pkt", "pst",
+  "queens", "sast", "sgt", "standard", "time", "utc", "western", "yes", "zone",
 ]
 # Beside the names of the jobs in the profile.
 job = ["a", "am", "an", "as", "at", "for", "i", "of", "the", "with"]
 pay = [
-  "about", "and", "annual", "annually", "annum", "around", "at", "base", "between", "crore", "crores",
-  "ctc", "dollars", "eur", "euros", "from", "gbp", "gross", "hour", "hourly", "inr", "k", "lakh",
-  "lakhs", "least", "lpa", "max", "maximum", "min", "minimum", "month", "monthly", "negotiable",
-  "net", "open", "or", "p", "per", "plus", "pounds", "rs", "rupees", "starting", "to", "up", "usd",
-  "week", "weekly", "year", "yearly", "yr",
+  "a", "about", "aed", "an", "and", "annual", "annually", "annum", "around", "as", "at", "aud", "base",
+  "between", "brl", "cad", "chf", "cny", "company", "crore", "crores", "ctc", "daily", "day", "dkk",
+  "dollars", "eur", "euros", "flexible", "from", "gbp", "gross", "hkd", "hour", "hourly", "hr", "inr",
+  "jpy", "k", "lakh", "lakhs", "least", "lpa", "market", "max", "maximum", "min", "minimum", "month",
+  "monthly", "mxn", "myr", "negotiable", "net", "nok", "norms", "nzd", "open", "or", "p", "per", "php",
+  "pln", "plus", "pounds", "qar", "range", "rate", "rates", "rs", "rupees", "sar", "sek", "sgd",
+  "standards", "starting", "the", "to", "up", "usd", "week", "weekly", "year", "yearly", "yr", "zar",
 ]
 # Beside the names of the courses in the profile.
 study = [
-  "a", "an", "and", "associate", "associates", "b", "ba", "bachelor", "bachelors", "bba", "bcom",
-  "be", "bs", "bsc", "btech", "business", "administration", "completed", "degree", "diploma",
-  "doctor", "doctoral", "doctorate", "earned", "from", "ged", "gpa", "graduated", "have", "high",
-  "higher", "hold", "honors", "honours", "hons", "i", "in", "law", "m", "ma", "master", "masters",
-  "mba", "mcom", "md", "me", "ms", "msc", "mtech", "my", "no", "none", "of", "or", "out", "ph", "phd",
-  "philosophy", "s", "school", "science", "arts", "secondary", "tech", "the", "with", "yes", "d", "jd",
+  "a", "an", "and", "b", "certificate", "college", "completed", "d", "doctor", "doctoral", "earned",
+  "education", "equivalent", "formal", "from", "gpa", "graduate", "graduated", "have", "high",
+  "higher", "hold", "honors", "honours", "hons", "i", "in", "less", "m", "my", "no", "none", "of",
+  "or", "out", "ph", "postgraduate", "s", "school", "secondary", "some", "tech", "than", "the",
+  "trade", "undergraduate", "university", "vocational", "with", "yes",
+]
+# What a person can be in the middle of, unlike a field, which a degree is "in".
+courses = [
+  "associate", "associates", "ba", "bachelor", "bachelors", "bba", "bcom", "be", "bs", "bsc",
+  "btech", "degree", "diploma", "doctorate", "ged", "jd", "ma", "master", "masters", "mba", "mcom",
+  "md", "me", "ms", "msc", "mtech", "phd",
+]
+fields = [
+  "administration", "arts", "business", "law", "philosophy", "science",
 ]
 permission = [
   "1b", "a", "am", "america", "an", "and", "any", "applicable", "asylee", "authorised",
