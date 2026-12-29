@@ -127,10 +127,10 @@ async def approve_for_the_person(
     )
     if held_back is not False:
         return "still_waits"
-    if await prepare_again_if_outdated(session, job):
-        return "prepared_again"
     if await _may_approve(session, job, limit) and await approve(session, job, by_agent=True):
         return "approved"
+    if await prepare_again_if_outdated(session, job):
+        return "prepared_again"
     await hold_back(session, job, held=True)
     return "left_to_the_person"
 

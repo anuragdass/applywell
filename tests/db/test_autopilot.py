@@ -9,6 +9,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.config import Settings
+from applywell.db import autopilot
 from applywell.db.agent_state import set_paused
 from applywell.db.applications import finish_preparation, prepare_anew
 from applywell.db.autopilot import (
@@ -73,10 +74,12 @@ from tests.graphs.test_application import (
     ask_in_form,
     board_id,
     due,
+    end_wait,
     job,
     prepare,
     state,
     suggested_words,
+    try_claim,
 )
 from tests.services.application_answers.asking import asked
 from tests.services.application_answers.test_by_model import drafted, reviewed, text
@@ -397,7 +400,7 @@ async def test_a_profile_that_changes_during_the_first_preparation_keeps_nothing
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     await ask_in_form(database, job.posting_id, EMAIL)
-    change_the_name_during_the_next_preparation(monkeypatch, database, job)
+    during_the_next_preparation(monkeypatch, lambda: change_the_name(database, job))
     await prepare(database, ai, job, with_model=False)
     assert await approvals(database) == []
     await prepare(database, ai, job, with_model=False)
@@ -405,21 +408,104 @@ async def test_a_profile_that_changes_during_the_first_preparation_keeps_nothing
     assert await approvals(database) == [True]
 
 
-def change_the_name_during_the_next_preparation(
-    monkeypatch: pytest.MonkeyPatch, database: Database, job: WantedJob
+async def change_the_name(database: Database, job: WantedJob) -> None:
+    await state(FullName(name="Someone Else"), database, job)
+
+
+def during_the_next_preparation(
+    monkeypatch: pytest.MonkeyPatch, change: Callable[[], Awaitable[None]]
 ) -> None:
+    """Just before it writes what it found."""
+
     async def meanwhile(
         session: AsyncSession,
         claimed: ApplicationClaim,
         basis_key: str,
         settled: Sequence[SettledQuestion],
         became: ApplicationState,
-    ) -> bool:
+    ) -> bool | None:
         monkeypatch.undo()
-        await state(FullName(name="Someone Else"), database, job)
+        await change()
         return await finish_preparation(session, claimed, basis_key, settled, became)
 
     monkeypatch.setattr(application, "finish_preparation", meanwhile)
+
+
+@pytest.mark.usefixtures("on_autopilot")
+@pytest.mark.parametrize("overtaken_by", ["an answer", "a changed form", "a newer preparation"])
+async def test_a_preparation_that_was_overtaken_decides_nothing(
+    database: Database,
+    ai: Settings,
+    job: WantedJob,
+    *,
+    monkeypatch: pytest.MonkeyPatch,
+    overtaken_by: str,
+) -> None:
+    await ask_in_form(database, job.posting_id, EMAIL)
+
+    async def overtake() -> None:
+        match overtaken_by:
+            case "an answer":
+                await answer(database, job, email="new@example.com")
+            case "a changed form":
+                await prepare_for_a_changed_form(database, job)
+            case _:
+                await end_wait(database)
+                await try_claim(database, job)
+
+    during_the_next_preparation(monkeypatch, overtake)
+    await prepare(database, ai, job, with_model=False)
+    between = await shown(database, job)
+    await end_wait(database)
+    await prepare(database, ai, job, with_model=False)
+
+    assert (between.state, between.held_back) == ("preparing", False)
+    assert await approvals(database) == [True]
+
+
+async def test_a_preparation_that_ends_after_a_newer_one_changes_nothing(
+    database: Database,
+    ai: Settings,
+    on_autopilot: UUID,
+    job: WantedJob,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await ask_in_form(database, job.posting_id, EMAIL)
+
+    async def prepare_meanwhile() -> None:
+        await end_wait(database)
+        await prepare(database, ai, job, with_model=False)
+        await change_the_name(database, job)
+
+    during_the_next_preparation(monkeypatch, prepare_meanwhile)
+    await prepare(database, ai, job, with_model=False)
+    assert not await is_held_back(database)
+    await prepare(database, ai, job, with_model=False)
+
+    assert await approvals(database) == [True]
+
+
+async def test_a_profile_that_changes_during_the_decision_leads_to_another_look(
+    database: Database,
+    ai: Settings,
+    on_autopilot: UUID,
+    job: WantedJob,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await ask_in_form(database, job.posting_id, EMAIL)
+
+    async def changed_since(session: AsyncSession, wanted: WantedJob, *, by_agent: bool) -> bool:
+        monkeypatch.undo()
+        await change_the_name(database, job)
+        return await approve(session, wanted, by_agent=by_agent)
+
+    monkeypatch.setattr(autopilot, "approve", changed_since)
+    await prepare(database, ai, job, with_model=False)
+    between = await shown(database, job)
+    await prepare(database, ai, job, with_model=False)
+
+    assert (between.state, between.held_back) == ("preparing", False)
+    assert await approvals(database) == [True]
 
 
 @pytest.mark.parametrize(

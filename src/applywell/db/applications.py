@@ -182,9 +182,10 @@ async def finish_preparation(
     basis_key: str,
     settled: Sequence[SettledQuestion],
     state: ApplicationState,
-) -> bool:
+) -> bool | None:
     """Whether the person is now asked for something that they do not know of yet. What was approved
-    before has to be approved again."""
+    before has to be approved again. None, and nothing written, when a newer claim has taken over
+    or the application was changed meanwhile."""
     kept = await _end_claim(
         session,
         claim,
@@ -196,7 +197,7 @@ async def finish_preparation(
         approval_ended=or_(_APPLICATION.approval_ended, _is_approved_by_the_person()),
     )
     if not kept:
-        return False
+        return None
     withdrawn = await withdraw_unsent(session, claim.account_id, [claim.posting_id])
     before = await read_answers(session, claim.application_id)
     await _keep_answers(session, claim.application_id, settled)
