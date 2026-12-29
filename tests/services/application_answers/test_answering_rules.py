@@ -1,9 +1,12 @@
+from datetime import date, timedelta
+
 from applywell.db.applications import ANSWERING_RULES
 from applywell.schemas.application_answers import Answered, ChoiceAnswer, TextAnswer
 from applywell.schemas.career import Certification, Job, Language, Skill
 from applywell.schemas.profile import Residence, WorkEligibility
 from applywell.schemas.resume_facts import PartialDate
 from applywell.services.application_answers import JobAsked, answer_by_code
+from applywell.services.application_answers.given_before import last_day_in_its_application
 from tests.services.application_answers.asking import applicant, asked, fact, form
 
 PERSON = applicant(
@@ -18,7 +21,7 @@ PERSON = applicant(
     fact(Certification(name="PMP")),
     fact(WorkEligibility.for_market("us", authorized=True, needs_sponsorship=False)),
 )
-RULES = "5"
+RULES = "6"
 ANSWERS = {
     "Are you authorized to work in the US?": "1",
     "Will you require sponsorship?": "0",
@@ -46,6 +49,26 @@ TEXTS = {
     "How did you hear about this job?": "Your careers page",
     "How did you hear about us?": None,
 }
+DAYS = {
+    ("City", "Austin"): 365,
+    ("City", "Austin on vacation"): 30,
+    ("Notice period", "4 weeks"): 90,
+    ("Notice period", "2 more weeks"): 30,
+    ("Notice period", "Until June"): 14,
+    ("Current job title", "Nurse"): 90,
+    ("Current job title", "Career break"): 30,
+    ("Expected salary", "60,000 USD"): 90,
+    ("Degree", "BSc"): 90,
+    ("Degree", "High school senior"): 30,
+    ("Citizenship status", "US citizen"): 90,
+    ("Visa status", "B2 now"): 30,
+    ("Do you have a valid driving licence?", "Yes"): 90,
+    ("Do you have a valid driving licence?", "Suspended"): 30,
+    ("Do you have a PMP certification?", "Yes"): 90,
+    ("Do you have a PMP certification?", "Nearly there"): 30,
+    ("Do you speak Spanish?", "Fluent"): 90,
+    ("Do you speak Spanish?", "Learning it"): 30,
+}
 
 
 def test_other_answers_need_a_new_number_of_the_rules() -> None:
@@ -66,3 +89,18 @@ def test_other_answers_need_a_new_number_of_the_rules() -> None:
                 pass
 
     assert (ANSWERING_RULES, given) == (RULES, ANSWERS | TEXTS)
+
+
+def test_answers_that_count_for_another_time_need_a_new_number_too() -> None:
+    today = date(2026, 5, 4)
+    job = JobAsked("Example Orchard", "us")
+    days = {
+        (label, said): last_day_in_its_application(
+            asked(label), TextAnswer(text=said), job, PERSON.facts, today
+        )
+        - today
+        for label, said in DAYS
+    }
+
+    expected = {one: timedelta(days=count) for one, count in DAYS.items()}
+    assert (ANSWERING_RULES, days) == (RULES, expected)

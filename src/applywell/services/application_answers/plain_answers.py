@@ -3,7 +3,7 @@ ever new words, so whatever is not known to last is not trusted."""
 
 import re
 import tomllib
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable, Sequence
 from functools import cache
 from importlib.resources import files
 from typing import Final
@@ -11,7 +11,8 @@ from typing import Final
 import pycountry
 from pydantic import BaseModel, ConfigDict
 
-from applywell.services.application_answers.kept_with_facts import Basis
+from applywell.schemas.profile import ConfirmedFact
+from applywell.services.application_answers.kept_with_facts import Basis, names_in_the_profile
 from applywell.services.application_answers.names_asked_about import CREDENTIALS, known_languages
 from applywell.services.application_answers.wording import plain_words
 from applywell.services.company_names import without_legal_form
@@ -23,7 +24,8 @@ _NUMBER: Final = (
     r"|sixty|ninety|(?:a )?couple(?: of)?)"
 )
 _LENGTH_OF_NOTICE: Final = (
-    r"(?:(?:about|around|approximately|up to|at least|less than|more than|over|under|within"
+    r"(?:(?:about|around|approximately|up to|at least|less than|fewer than|more than|longer than"
+    r"|over|under|within"
     r"|between|from|minimum|min|maximum|max) )*"
     rf"{_NUMBER}(?: (?:(?:to|or|and) )?{_NUMBER})?"
     r" (?:(?:calendar|working|business|full) )?(?:day|week|month|year)s?"
@@ -48,31 +50,11 @@ _PLAIN_NOTICE: Final = re.compile(
     )
     + r")\b"
 )
-_ADDITION: Final = re.compile(
-    r"[(\[;]|,(?!\d{2,3}\b|\s*(?:19|20)\d\d\b)"
-    r"|\s[-\u2013\u2014|]\s(?!\W?\d[\d.,]*\s?(?:k|lpa|usd|inr)?\s*$)",
-    re.IGNORECASE,
-)
-_PASSING_JOB: Final = re.compile(
-    r"\b(?:currently|on (?:\w+ ){0,3}leave|(?:maternity|paternity|parental) (?:leave|cover)"
-    r"|sabbatical|furlough\w*|leaving|last (?:working )?day|(?:on|under|serving|in) (?:my )?notice"
-    r"|notice period|resigned|unemployed|jobless|not (?:employed|working)|no longer|looking"
-    r"|between jobs|laid off|redundan\w+|interim|acting|temporar\w+|ends|ending)\b"
-    r"|^\W*(?:no|none|nil|nothing|n/?a|not applicable)\W*$",
-    re.IGNORECASE,
-)
-_PASSING_STUDY: Final = re.compile(
-    r"\b(?:currently|expected|anticipated|awaiting|pending|ongoing|studying|student|candidate"
-    r"|enrolled|incomplete|unfinished|yet|not (?:completed|finished)|completing|finishing|appearing"
-    r"|results?|deferred|due|will|plann\w+|(?:first|second|third|fourth|fifth|\d(?:st|nd|rd|th))"
-    r" (?:year|semester|term))\b",
-    re.IGNORECASE,
-)
-_MORE_THAN_A_PLACE: Final = re.compile(
-    r"[(\[]|\b(?:in|for|at|but|then|from|to|now|currently|still|temporar\w+|travel\w*|stay(?:ing)?"
-    r"|visit(?:ing)?|mov(?:e|es|ing)|relocat\w+|sublet\w*|sublease\w*|lease|plan(?:s|ned|ning)?"
-    r"|ends|ending|between|(?:day|week|month|year)s?)\b",
-    re.IGNORECASE,
+# "In high school", and a year that the profile does not hold.
+_STILL_STUDYING: Final = re.compile(r"^in (?=\w)|\b(?:19|20)\d\d\b")
+_UNIT_AFTER_A_NUMBER: Final = re.compile(r"(?<=\d)(?=(?:k|lpa|yrs?|years?|months?)\b)")
+_NOW_AND_LATER: Final = re.compile(
+    r"\bnow (?:or|and|nor) (?:(?:at|any|some|time|in|the) )*(?:future|later)\b"
 )
 _BETWEEN_PLACES: Final = re.compile(r"[,;/|]|\s[-\u2013\u2014]\s")
 
@@ -80,6 +62,10 @@ _BETWEEN_PLACES: Final = re.compile(r"[,;/|]|\s[-\u2013\u2014]\s")
 class _PlainWords(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
+    home: frozenset[str]
+    job: frozenset[str]
+    pay: frozenset[str]
+    study: frozenset[str]
     permission: frozenset[str]
     nationalities: frozenset[str]
     certificate: frozenset[str]
@@ -95,46 +81,57 @@ class _Region(BaseModel):
     name: str
 
 
-def is_plain(said: str, basis: Basis) -> bool:
+def is_plain(said: str, basis: Basis, facts: Sequence[ConfirmedFact]) -> bool:
+    listed, named = _listed(), names_in_the_profile(basis, facts)
+    words = _UNIT_AFTER_A_NUMBER.sub(" ", plain_words(said))
     match basis.part:
         case "home":
-            return _is_only_a_place(said)
+            return _is_only_a_place(said, named)
         case "notice":
-            words = plain_words(said)
             return words.isdecimal() or not _PLAIN_NOTICE.sub("", words).strip()
         case "job":
-            itself = without_legal_form(said)
-            return not (_ADDITION.search(itself) or _PASSING_JOB.search(itself))
+            return _has_only(listed.pay, words) or _has_only(
+                listed.job, _without(named, plain_words(without_legal_form(said)))
+            )
         case "study":
-            return not (_ADDITION.search(said) or _PASSING_STUDY.search(said))
+            rest = _without(named, words)
+            return _STILL_STUDYING.search(rest) is None and _has_only(listed.study, rest)
         case "permission":
-            known = _listed().permission | _nationalities()
+            words = _NOW_AND_LATER.sub("", words)
+            known = listed.permission | _nationalities()
         case "certificate":
-            known = _listed().certificate | _single_words(CREDENTIALS)
+            known = listed.certificate | _single_words(CREDENTIALS) | _words_of_regions()
         case "situation":
-            known = _listed().situation
+            known = listed.situation | _words_of_regions()
         case "experience" | "skill":
-            known = _listed().skill
+            words = _without(named, words)
+            known = listed.skill
         case "languages" | "language":
-            known = _listed().language | _single_words(known_languages())
+            known = listed.language | _single_words(known_languages())
         case "name" | "link" | "age" | "nothing":
             return True
-    asked = (basis.about or "").split()
-    return all(
-        word.isdecimal() or word in known or word in asked for word in plain_words(said).split()
-    )
+    return _has_only(known | frozenset((basis.about or "").split()), words)
 
 
-def _is_only_a_place(said: str) -> bool:
-    """What follows the first name has to be a place that is known."""
-    if _MORE_THAN_A_PLACE.search(said):
-        return False
-    _, *around = _BETWEEN_PLACES.split(said)
-    names = (
+def _has_only(known: Collection[str], words: str) -> bool:
+    return all(word.isdecimal() or word in known for word in words.split())
+
+
+def _without(names: Iterable[str], words: str) -> str:
+    longest_first = sorted(map(re.escape, names), key=len, reverse=True)
+    return re.sub(rf"\b(?:{'|'.join(longest_first)})\b", "", words) if longest_first else words
+
+
+def _is_only_a_place(said: str, named: Collection[str]) -> bool:
+    """Every part of it has to be a place that is known."""
+    parts = (
         " ".join(word for word in plain_words(one).split() if not word.isdecimal())
-        for one in around
+        for one in _BETWEEN_PLACES.split(said.replace(".", ""))
     )
-    return all(not name or name in _known_places() for name in names)
+    return all(
+        not part or part in named or part in _known_places() or _has_only(_listed().home, part)
+        for part in parts
+    )
 
 
 @cache
@@ -148,6 +145,16 @@ def _known_places() -> frozenset[str]:
             *(plain_words(region.name) for region in regions),
             *(plain_words(region.code.partition("-")[2]) for region in regions),
         )
+    )
+
+
+@cache
+def _words_of_regions() -> frozenset[str]:
+    return frozenset(
+        word
+        for words, meaning in gazetteer().names.items()
+        if meaning.kind != "city"
+        for word in words
     )
 
 

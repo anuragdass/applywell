@@ -2,7 +2,7 @@
 
 import calendar
 import hashlib
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Final
@@ -17,7 +17,9 @@ from applywell.schemas.profile import (
 )
 from applywell.schemas.resume_facts import PartialDate
 from applywell.services.application_answers.names_asked_about import is_certainly_not_asked_about
+from applywell.services.application_answers.wording import plain_words
 from applywell.services.career_dates import latest_first
+from applywell.services.company_names import without_legal_form
 from applywell.services.time_worked import MONTHS_IN_YEAR, time_worked
 
 _LASTING: Final[frozenset[RestsOn]] = frozenset(("home", "name", "link", "nothing"))
@@ -94,6 +96,48 @@ def _what_it_goes_with(basis: Basis, facts: Sequence[ConfirmedFact]) -> Iterator
                     yield permission.model_dump_json()
             case _:
                 pass
+
+
+def names_in_the_profile(basis: Basis, facts: Sequence[ConfirmedFact]) -> frozenset[str]:
+    """In plain words, what the profile calls the things that such an answer may name."""
+    match basis.part:
+        case "job":
+            names = _names_of_jobs(_present_jobs(facts))
+        case "experience" | "skill":
+            names = _names_of_jobs(fact.value for fact in facts if isinstance(fact.value, Job))
+        case "study":
+            names = _names_of_courses(facts)
+        case "home":
+            names = (
+                name
+                for fact in facts
+                if isinstance(fact.value, Residence)
+                for name in (fact.value.city, fact.value.region)
+            )
+        case _:
+            return frozenset()
+    return frozenset(filter(None, (plain_words(name) for name in names if name)))
+
+
+def _names_of_jobs(jobs: Iterable[Job]) -> Iterator[str | None]:
+    for job in jobs:
+        yield from (job.title, job.employer, without_legal_form(job.employer or ""))
+
+
+def _names_of_courses(facts: Sequence[ConfirmedFact]) -> Iterator[str | None]:
+    for fact in facts:
+        if isinstance(fact.value, Education):
+            course = fact.value
+            yield from (course.institution, course.degree, course.field)
+            for day in filter(None, (course.start, course.end)):
+                yield from _ways_to_write(day)
+
+
+def _ways_to_write(day: PartialDate) -> Iterator[str]:
+    yield str(day.year)
+    if day.month:
+        for month in (calendar.month_name[day.month], calendar.month_abbr[day.month]):
+            yield f"{month} {day.year}"
 
 
 def _present_jobs(facts: Sequence[ConfirmedFact]) -> list[Job]:

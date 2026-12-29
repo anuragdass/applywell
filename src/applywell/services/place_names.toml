@@ -154,7 +154,7 @@ TW = [
   "Taipei",
 ]
 PH = [
-  "Manila",
+  "Manila", "Metro Manila", "Quezon City", "Makati",
 ]
 ID = [
   "Jakarta",

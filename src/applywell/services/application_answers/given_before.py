@@ -99,7 +99,7 @@ def answer_to_keep(
     if key is None or basis is None or value is None or _names_the_employer(value, job.company):
         return None
     words = _words_of(value)
-    if _holds(words, basis) is Holds.UNTIL_IT_PASSES:
+    if _holds(words, basis, facts) is Holds.UNTIL_IT_PASSES:
         return None
     return GivenAnswer(
         question_key=key,
@@ -117,7 +117,7 @@ def still_counts(given: GivenAnswer, facts: Sequence[ConfirmedFact], *, today: d
     basis, words = Basis(given.rests_on, given.about), _words_of(given.value)
     return (
         today <= given.counts_until <= _last_day(words, basis, facts, today)
-        and _holds(words, basis) is not Holds.UNTIL_IT_PASSES
+        and _holds(words, basis, facts) is not Holds.UNTIL_IT_PASSES
         and given.facts_key == facts_key(basis, facts)
     )
 
@@ -180,7 +180,7 @@ def _last_day(
     words: Sequence[str], basis: Basis, facts: Sequence[ConfirmedFact], today: date
 ) -> date:
     latest = counts_until(basis, facts, today=today)
-    match _holds(words, basis):
+    match _holds(words, basis, facts):
         case Holds.UNTIL_IT_PASSES:
             return min(latest, today + _WITH_A_DAY)
         case Holds.FOR_AN_UNKNOWN_TIME:
@@ -189,9 +189,10 @@ def _last_day(
             return latest
 
 
-def _holds(words: Sequence[str], basis: Basis) -> Holds:
+def _holds(words: Sequence[str], basis: Basis, facts: Sequence[ConfirmedFact]) -> Holds:
     return min(
-        (how_long_it_holds(one, basis) for one in words), default=Holds.AS_LONG_AS_THE_PROFILE
+        (how_long_it_holds(one, basis, facts) for one in words),
+        default=Holds.AS_LONG_AS_THE_PROFILE,
     )
 
 

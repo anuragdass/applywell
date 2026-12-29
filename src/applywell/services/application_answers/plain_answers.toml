@@ -1,12 +1,34 @@
 # The words of answers that go on being true, by what the question is about. An answer with any other
 # word, such as "resigned", may be true for a short time only. Numbers in digits always belong, and
 # so do the words of the question.
+home = [
+  "cdt", "central", "cest", "cet", "cst", "daylight", "eastern", "edt", "est", "gmt", "ist", "mdt",
+  "mountain", "mst", "no", "pacific", "pdt", "pst", "standard", "time", "utc", "yes", "zone",
+]
+# Beside the names of the jobs in the profile.
+job = ["a", "am", "an", "as", "at", "for", "i", "of", "the", "with"]
+pay = [
+  "about", "and", "annual", "annually", "annum", "around", "at", "base", "between", "crore", "crores",
+  "ctc", "dollars", "eur", "euros", "from", "gbp", "gross", "hour", "hourly", "inr", "k", "lakh",
+  "lakhs", "least", "lpa", "max", "maximum", "min", "minimum", "month", "monthly", "negotiable",
+  "net", "open", "or", "p", "per", "plus", "pounds", "rs", "rupees", "starting", "to", "up", "usd",
+  "week", "weekly", "year", "yearly", "yr",
+]
+# Beside the names of the courses in the profile.
+study = [
+  "a", "an", "and", "associate", "associates", "b", "ba", "bachelor", "bachelors", "bba", "bcom",
+  "be", "bs", "bsc", "btech", "business", "administration", "completed", "degree", "diploma",
+  "doctor", "doctoral", "doctorate", "earned", "from", "ged", "gpa", "graduated", "have", "high",
+  "higher", "hold", "honors", "honours", "hons", "i", "in", "law", "m", "ma", "master", "masters",
+  "mba", "mcom", "md", "me", "ms", "msc", "mtech", "my", "no", "none", "of", "or", "out", "ph", "phd",
+  "philosophy", "s", "school", "science", "arts", "secondary", "tech", "the", "with", "yes", "d", "jd",
+]
 permission = [
   "1b", "a", "am", "america", "an", "and", "any", "applicable", "asylee", "authorised",
   "authorization", "authorized", "b1", "b2", "birth", "by", "card", "citizen", "citizenship",
   "country", "do", "dual", "employer", "for", "from", "future", "gc", "green", "h", "h1b", "have",
   "held", "hold", "holder", "i", "in", "is", "it", "l1", "later", "lawful", "legal", "legally", "may",
-  "my", "n", "national", "naturalised", "naturalized", "need", "no", "none", "not", "now", "o1", "of",
+  "my", "n", "national", "naturalised", "naturalized", "need", "no", "none", "not", "o1", "of",
   "one", "or", "permanent", "permit", "refugee", "require", "required", "residency", "resident", "s",
   "sponsorship", "states", "status", "the", "this", "tn", "to", "u", "uk", "united", "us", "usa",
   "valid", "visa", "will", "with", "without", "work", "yes",
@@ -42,24 +64,24 @@ nationalities = [
   "vincentian", "welsh", "yemeni", "zambian", "zealander", "zimbabwean",
 ]
 certificate = [
-  "a", "active", "am", "an", "certificate", "certification", "certified", "class", "current", "do",
-  "have", "hold", "i", "it", "licence", "license", "licensed", "my", "never", "no", "none", "not",
-  "one", "registered", "the", "valid", "yes",
+  "a", "active", "am", "an", "cdl", "certificate", "certification", "certified", "class", "current", "do",
+  "full", "have", "hold", "i", "it", "licence", "license", "licensed", "my", "never", "no", "none", "not",
+  "one", "registered", "the", "uk", "us", "usa", "valid", "yes",
 ]
 situation = [
   "1st", "2nd", "3rd", "a", "am", "an", "and", "another", "answer", "any", "been", "car", "choose",
-  "class", "clean", "convicted", "crime", "decline", "disabilities", "disability", "disabled",
+  "class", "cdl", "clean", "convicted", "crime", "decline", "disabilities", "disability", "disabled",
   "divorced", "do", "domestic", "driver", "drivers", "driving", "ever", "felony", "for", "from",
   "full", "had", "have", "history", "hold", "i", "identify", "in", "it", "licence", "license",
   "licensed", "live", "manual", "married", "misdemeanor", "motorcycle", "my", "never", "no", "none",
   "not", "one", "or", "own", "partner", "partnership", "past", "prefer", "record", "say", "self",
-  "single", "state", "the", "to", "type", "unmarried", "valid", "want", "widowed", "wish", "with",
+  "single", "state", "the", "to", "type", "uk", "unmarried", "us", "usa", "valid", "want", "widowed", "wish", "with",
   "without", "yes",
   "b", "c", "d", "e",
 ]
 skill = [
-  "a", "about", "advanced", "almost", "an", "and", "approximately", "around", "at", "beginner",
-  "between", "daily", "day", "days", "decade", "decades", "eight", "eleven", "every", "excellent",
+  "a", "about", "advanced", "almost", "an", "and", "approximately", "around", "at", "basic",
+  "beginner", "between", "currently", "daily", "day", "days", "decade", "decades", "eight", "eleven", "every", "excellent",
   "experience", "experienced", "expert", "extensive", "fifteen", "five", "fluent", "four", "good",
   "half", "hands", "have", "hour", "hours", "i", "in", "intermediate", "it", "least", "less", "level",
   "many", "month", "months", "more", "my", "nearly", "never", "nil", "nine", "no", "none", "not", "of",
