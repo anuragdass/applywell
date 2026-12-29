@@ -68,12 +68,12 @@ class NextThing:
     """The job whose application asks the question."""
     profile_version: str = ""
     icon: str = "user-round"
+    resumes_the_agent: bool = False
 
     @property
     def suggestion_version(self) -> str:
         """Empty while the AI suggests nothing."""
-        suggested = self.field.suggested if self.field else ""
-        return _digest(suggested) if suggested else ""
+        return self.field.suggestion_version if self.field else ""
 
 
 @dataclass(frozen=True)
@@ -339,11 +339,12 @@ def _waiting_for_the_agent(under_way: UnderWay) -> NextThing:
         title="1 application waits for it"
         if waiting == 1
         else f"{waiting} applications wait for it",
-        lead="Nothing happens to them until you resume the agent on this page."
+        lead="Nothing happens to them until you resume it."
         if waiting > 1
-        else "Nothing happens to it until you resume the agent on this page.",
-        button="See your applications",
+        else "Nothing happens to it until you resume the agent.",
+        button="Resume the agent",
         path=APPLICATIONS_PATH,
+        resumes_the_agent=True,
     )
 
 

@@ -34,6 +34,7 @@ from tests.web.test_applications import (
     PAY,
     PRONOUNS,
     RESUME,
+    YEARS,
     ask,
     close,
     headings,
@@ -270,6 +271,18 @@ async def test_the_second_question_stays_when_the_first_is_asked_again(
     assert settled.status_code == 204
 
 
+type LiveIn = Callable[[str], Awaitable[None]]
+
+
+@pytest.fixture
+def live_in(database: Database, job: WantedJob, use_model: UseModel) -> LiveIn:
+    async def move(city: str) -> None:
+        await state(Residence(city=city, country="GB"), database, job)
+        use_model(drafted(text(city, LIVES)), reviewed(True))
+
+    return move
+
+
 async def test_another_suggestion_leaves_what_is_typed_over_the_first(
     app: RunningApp, database: Database, ai: Settings, job: WantedJob, use_model: UseModel
 ) -> None:
@@ -296,6 +309,21 @@ async def test_another_suggestion_leaves_what_is_typed_over_the_first(
     assert 'value="York"' in opened_anew
     assert news.headers["HX-Retarget"] == "#home-headline"
     assert "Your profile has changed since this was asked." in news.text
+
+
+async def test_a_suggestion_the_person_replaced_is_not_told_as_a_new_one(
+    app: RunningApp, database: Database, ai: Settings, job: WantedJob, live_in: LiveIn
+) -> None:
+    await live_in("Leeds")
+    await ask(database, ai, job, NEAR, YEARS)
+    async with app.signed_in_client() as (client, token):
+        page = (await client.get(path(job))).text
+        seen = {"suggested": shown(page)["suggested"]} | seen_profile(page)
+        typed = {field_name(NEAR): "Hull", field_name(YEARS): "soon"}
+        refused = await save(client, token, path(job), **typed, **seen)
+
+    assert refused.status_code == 422
+    assert "The AI now suggests" not in refused.text
 
 
 async def test_work_permission_that_was_skipped_is_named_until_it_is_said(
@@ -328,18 +356,6 @@ async def test_the_news_about_the_profile_can_be_read_and_keeps_what_is_typed(
             assert await told.evaluate(CONTRAST) >= 4.5, (width, scheme)
     await expect(answer).to_have_value("they/them")
     await page.close()
-
-
-type LiveIn = Callable[[str], Awaitable[None]]
-
-
-@pytest.fixture
-def live_in(database: Database, job: WantedJob, use_model: UseModel) -> LiveIn:
-    async def move(city: str) -> None:
-        await state(Residence(city=city, country="GB"), database, job)
-        use_model(drafted(text(city, LIVES)), reviewed(True))
-
-    return move
 
 
 async def test_a_suggestion_nobody_touched_follows_the_profile_and_a_changed_one_stays(
@@ -400,11 +416,13 @@ async def test_work_that_waits_for_a_paused_agent_is_not_said_to_go_on(
     await page.get_by_role("button", name="Pause").click()
     await expect(title).to_have_text("The agent is paused")
     await expect(page.get_by_role("heading", name="1 application waits for it")).to_be_visible()
+    main_action = page.get_by_role("button", name="Resume the agent")
+    await expect(main_action).to_be_visible()
     await expect(page.get_by_role("heading", name="Waiting until you resume")).to_be_visible()
     await expect(page.get_by_role("heading", name="Working on it now")).to_have_count(0)
 
     await after_the_quiet_moment(page)
-    await page.get_by_role("button", name="Resume").click()
+    await main_action.click()
     await expect(title).to_have_text("Nothing needs you now")
     await page.close()
 
@@ -607,3 +625,34 @@ async def test_what_can_be_pressed_after_the_question_has_a_place_of_its_own(
         for text_size in ("100%", "150%", "200%"):
             await page.evaluate("size => document.documentElement.style.fontSize = size", text_size)
             assert await page.evaluate(OVERLAPPING_TARGETS) == [], (text_size, width)
+
+
+async def test_a_long_suggestion_does_not_push_the_question_away(
+    app: RunningApp, database: Database, ai: Settings, job: WantedJob, live_in: LiveIn
+) -> None:
+    await live_in("Leeds")
+    await ask(database, ai, job, NEAR)
+    async with app.signed_in_client() as (client, _):
+        page = await home(client)
+        await live_in("Llanfair" * 11)
+        await prepare(database, ai, job)
+        news = await client.get("/overview/next", params=shown(page) | {"typed": "true"})
+
+    assert "The AI now suggests something else" in news.text
+    assert "Llanfair" not in news.text
+
+
+async def test_the_focus_stays_where_it_was_when_the_question_is_shown_anew(
+    chromium: Browser, app: RunningApp, database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask(database, ai, job, PRONOUNS)
+    page = await open_signed_in(chromium, app, "/")
+    for name, role in (("Save and go on", "button"), ("See the whole application", "link")):
+        focused = page.locator("#home-next").get_by_text(name)
+        press = page.locator("#next-save" if role == "button" else "#next-whole")
+        await expect(focused).to_be_visible()
+        await press.focus()
+        async with page.expect_response("**/overview/next?*"):
+            await save_user_fact(job.account_id, Skill(name=name), database=database)
+        await expect(press).to_be_focused()
+    await page.close()

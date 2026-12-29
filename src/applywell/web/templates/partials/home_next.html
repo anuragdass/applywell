@@ -14,13 +14,17 @@
   {% call forms.form("next-form", thing.path ~ "?back=home", session_csrf_token, class="stack", attributes={"novalidate": ""}) %}
     {{ forms.hidden_field("profile_version", thing.profile_version) }}
     {{ forms.hidden_field("only", thing.field.question.id) }}
-    {{ forms.hidden_field("suggested", thing.suggestion_version) }}
     {{ questions.question(thing.field) }}
-    {{ ui.button("Save and go on", busy_label="Saving") }}
+    {{ ui.button("Save and go on", busy_label="Saving", id="next-save") }}
   {% endcall %}
-  <p>{{ ui.link("See the whole application", thing.path, icon_name="arrow-right") }}</p>
+  <p>{{ ui.link("See the whole application", thing.path, icon_name="arrow-right", attributes={"id": "next-whole"}) }}</p>
+  {% elif thing.resumes_the_agent %}
+  {% call forms.form("next-resume", "/agent/resume", session_csrf_token) %}
+    {{ ui.button(thing.button, icon_name="play", busy_label="Resuming", id="next-do") }}
+  {% endcall %}
+  <p>{{ ui.link("See your applications", thing.path, icon_name="arrow-right", attributes={"id": "next-whole"}) }}</p>
   {% else %}
-  {{ ui.button(thing.button, href=thing.path) }}
+  {{ ui.button(thing.button, href=thing.path, id="next-do") }}
   {% endif %}
   {% else %}
   <h2>All caught up</h2>
