@@ -19,8 +19,9 @@ from tests.conftest import database_time
 from tests.db.test_autopilot import prepare_for_a_changed_form
 from tests.graphs.test_application import ai, ask_in_form, board_id, job, prepare
 from tests.services.application_answers.asking import asked
+from tests.services.test_applications import other_job
 
-__all__ = ["ai", "board_id", "job"]
+__all__ = ["ai", "board_id", "job", "other_job"]
 
 PRONOUNS = asked("Pronouns", field="question_pronouns")
 
@@ -123,6 +124,47 @@ async def test_an_email_waits_while_its_application_is_prepared_again(world: Wor
     assert (email.attempts, email.leased_until, email.failed_at) == (0, None, None)
     assert 115 <= waits <= 120
     assert (await world.mailroom.deliver_one())["Subject"] == "An application needs your answers"
+
+
+async def test_an_older_question_is_not_sent_again_in_place_of_a_new_one(
+    world: World, other_job: WantedJob
+) -> None:
+    await world.ask()
+    await world.make_due()
+    await world.mailroom.deliver_one()
+    await ask_in_form(world.database, other_job.posting_id, PRONOUNS)
+    await prepare(world.database, world.mailroom.settings, other_job)
+    await prepare_for_a_changed_form(world.database, other_job)
+    await world.make_due()
+    assert await world.mailroom.deliver() == []
+    await prepare(world.database, world.mailroom.settings, other_job)
+    await world.make_due()
+
+    [*_, message] = await world.mailroom.deliver()
+
+    assert message["Subject"] == "An application needs your answers"
+    assert f"/applications/{other_job.posting_id}" in words(message)
+    assert await world.waiting() == []
+
+
+async def test_a_new_question_is_sent_while_another_is_still_looked_at_again(
+    world: World, other_job: WantedJob
+) -> None:
+    await world.ask()
+    await ask_in_form(world.database, other_job.posting_id, PRONOUNS)
+    await prepare(world.database, world.mailroom.settings, other_job)
+    await prepare_for_a_changed_form(world.database, other_job)
+    await world.make_due()
+    first = words(await world.mailroom.deliver_one())
+    waits = await world.seconds_to_wait()
+    await prepare(world.database, world.mailroom.settings, other_job)
+    await world.make_due()
+    [*_, second] = await world.mailroom.deliver()
+
+    assert f"/applications/{world.job.posting_id}" in first
+    assert 3590 <= waits <= 3600
+    assert f"/applications/{other_job.posting_id}" in words(second)
+    assert await world.waiting() == []
 
 
 async def test_only_who_asked_for_emails_gets_them(world: World) -> None:

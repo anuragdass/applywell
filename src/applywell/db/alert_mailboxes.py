@@ -1,6 +1,6 @@
 """The accounts that want to hear by email that applications wait for them."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import delete, func, literal, or_, select, update
@@ -55,16 +55,27 @@ async def plan_alert_email(
     )
 
 
+async def read_last_alert_email(session: AsyncSession, account_id: UUID) -> datetime | None:
+    return await session.scalar(
+        select(_MAILBOX.alerted_at).where(_MAILBOX.account_id == account_id)
+    )
+
+
 async def record_alert_email(
-    session: AsyncSession, claim: AccountEmailClaim, *, spacing_seconds: float
+    session: AsyncSession,
+    claim: AccountEmailClaim,
+    *,
+    was_all: bool,
+    spacing_seconds: float,
 ) -> None:
+    """When that was not all there is to tell, the email goes on waiting for the rest."""
     await session.execute(
         update(_MAILBOX)
         .where(_MAILBOX.account_id == claim.account_id)
-        .values(alerted_at=from_now(0))
+        .values(alerted_at=claim.claimed_at)
     )
     await session.execute(
         update(_EMAIL)
-        .where(is_held(claim), _EMAIL.due_at != claim.due_at)
+        .where(is_held(claim), or_(_EMAIL.due_at != claim.due_at, literal(not was_all)))
         .values(due_at=func.greatest(_EMAIL.due_at, from_now(spacing_seconds)))
     )

@@ -1,4 +1,5 @@
 from collections.abc import Collection, Sequence
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import (
@@ -6,6 +7,7 @@ from sqlalchemy import (
     Date,
     Text,
     and_,
+    case,
     cast,
     delete,
     exists,
@@ -265,6 +267,7 @@ async def list_wanted(
             SubmissionRecord.state.label("submission"),
             SubmissionRecord.stop,
             SubmissionRecord.ended_at,
+            _news_at().label("news_at"),
             func.coalesce(SubmissionRecord.attended, false()).label("attended"),
             JobDecisionRecord.by_agent.label("chosen_by_agent"),
             func.coalesce(SubmissionRecord.by_agent, false()).label("approved_by_agent"),
@@ -294,6 +297,22 @@ async def list_wanted(
     return tuple(
         WantedApplication.model_validate(row) for row in (await session.execute(wanted)).mappings()
     )
+
+
+async def record_news(
+    session: AsyncSession, account_id: UUID, posting_ids: Collection[UUID]
+) -> None:
+    """After an alert was planned for them: one that is being sent has been claimed before that, and
+    what came up before the claim counts as told."""
+    these = _APPLICATION.account_id == account_id, _APPLICATION.posting_id.in_(posting_ids)
+    await lock_applications(session, *these)
+    await session.execute(update(_APPLICATION).where(*these).values(news_at=from_now(0)))
+
+
+def _news_at() -> ColumnElement[datetime | None]:
+    # Nobody comes back to record it for a sending that ended together with its process.
+    interrupted = case((SubmissionRecord.state == "unconfirmed", SubmissionRecord.ended_at))
+    return func.greatest(_APPLICATION.news_at, interrupted)
 
 
 async def find_application(

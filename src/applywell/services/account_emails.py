@@ -20,7 +20,8 @@ from applywell.db.account_emails import (
     put_back_email,
 )
 from applywell.db.account_links import create_link
-from applywell.db.alert_mailboxes import record_alert_email
+from applywell.db.alert_mailboxes import read_last_alert_email, record_alert_email
+from applywell.db.applications import record_news
 from applywell.db.connection import Database
 from applywell.schemas.account_emails import (
     AccountEmailClaim,
@@ -29,6 +30,7 @@ from applywell.schemas.account_emails import (
     NewLink,
 )
 from applywell.schemas.mail import OutgoingMessage
+from applywell.schemas.push import PushMessage
 from applywell.services.account_paths import (
     ALERTS_PATH,
     FORGOTTEN_PATH,
@@ -37,7 +39,7 @@ from applywell.services.account_paths import (
 )
 from applywell.services.secret_tokens import new_secret_token
 from applywell.services.time_in_words import wait_in_words
-from applywell.services.waiting_alerts import read_waiting_alert
+from applywell.services.waiting_alerts import News, read_news
 
 CONFIRMATION = """\
 Welcome to {product}.
@@ -140,12 +142,13 @@ async def send_account_email(
             await give_up_email(session, claim)
             return
         try:
-            message = await _message(session, claim, settings)
+            news = await _news(session, claim)
+            if news == "not_yet":
+                await postpone_email(session, claim, settings.alert_gather_seconds)
+                return
+            message = await _message(session, claim, news, settings)
             if message is None:
                 await end_email(session, claim)
-                return
-            if message == "not_yet":
-                await postpone_email(session, claim, settings.alert_gather_seconds)
                 return
         except ValidationError:
             logger.warning("An account email was not sent: its address cannot receive email")
@@ -158,19 +161,32 @@ async def send_account_email(
         await _after(error, claim, database, settings)
     else:
         async with database.unit_of_work() as session:
-            if claim.kind == "applications_wait":
+            if news is not None:
+                await record_news(session, claim.account_id, news.left_out)
                 await record_alert_email(
-                    session, claim, spacing_seconds=settings.alert_spacing_seconds
+                    session,
+                    claim,
+                    was_all=not news.left_out,
+                    spacing_seconds=settings.alert_spacing_seconds,
                 )
             await end_sent_email(session, claim)
 
 
+async def _news(
+    session: AsyncSession, claim: AccountEmailClaim
+) -> News | Literal["not_yet"] | None:
+    if claim.kind != "applications_wait":
+        return None
+    last = await read_last_alert_email(session, claim.account_id)
+    return await read_news(session, claim.account_id, since=last)
+
+
 async def _message(
-    session: AsyncSession, claim: AccountEmailClaim, settings: Settings
-) -> OutgoingMessage | Literal["not_yet"] | None:
+    session: AsyncSession, claim: AccountEmailClaim, news: News | None, settings: Settings
+) -> OutgoingMessage | None:
     """None when nothing waits any more for the person who would be told so."""
     if claim.kind == "applications_wait":
-        return await _applications_wait(session, claim, settings)
+        return None if news is None else _applications_wait(claim, news.message, settings)
     if claim.kind == "already_registered":
         text = ALREADY_REGISTERED.format(
             product=PRODUCT_NAME,
@@ -189,12 +205,9 @@ async def _message(
     return OutgoingMessage(recipient=claim.recipient, subject=SUBJECTS[claim.kind], text=text)
 
 
-async def _applications_wait(
-    session: AsyncSession, claim: AccountEmailClaim, settings: Settings
-) -> OutgoingMessage | Literal["not_yet"] | None:
-    alert = await read_waiting_alert(session, claim.account_id)
-    if alert is None or alert == "not_yet":
-        return alert
+def _applications_wait(
+    claim: AccountEmailClaim, alert: PushMessage, settings: Settings
+) -> OutgoingMessage:
     text = APPLICATIONS_WAIT.format(
         title=alert.title,
         link=f"{settings.public_url}{alert.path}",

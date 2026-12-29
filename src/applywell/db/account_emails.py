@@ -63,6 +63,7 @@ async def claim_account_email(
             func.coalesce(_EMAIL.recipient, AccountRecord.email).label("recipient"),
             _EMAIL.kind,
             _EMAIL.due_at,
+            from_now(0).label("claimed_at"),
             _EMAIL.leased_until,
             _EMAIL.attempts.label("attempt"),
         )

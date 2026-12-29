@@ -4,7 +4,7 @@ from datetime import timedelta
 from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
-from sqlalchemy import and_, delete, func, or_, select, update
+from sqlalchemy import and_, delete, func, literal, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
@@ -21,6 +21,8 @@ class AlertClaim(BaseModel):
     subscription_id: UUID
     account_id: UUID
     due_at: AwareDatetime
+    claimed_at: AwareDatetime
+    alerted_at: AwareDatetime | None
     leased_until: AwareDatetime
     attempt: int = Field(ge=1)
 
@@ -70,6 +72,8 @@ async def claim_alert(
             _ALERT.subscription_id,
             PushSubscriptionRecord.account_id,
             _ALERT.due_at,
+            from_now(0).label("claimed_at"),
+            PushSubscriptionRecord.alerted_at,
             _ALERT.leased_until,
             _ALERT.unfinished_claims.label("attempt"),
         )
@@ -92,16 +96,21 @@ async def end_alert(session: AsyncSession, claim: AlertClaim) -> None:
 
 
 async def end_sent_alert(
-    session: AsyncSession, claim: AlertClaim, *, spacing_seconds: float
+    session: AsyncSession,
+    claim: AlertClaim,
+    *,
+    was_all: bool,
+    spacing_seconds: float,
 ) -> None:
+    """When that was not all there is to tell, the alert goes on waiting for the rest."""
     await session.execute(
         update(PushSubscriptionRecord)
         .where(PushSubscriptionRecord.id == claim.subscription_id)
-        .values(alerted_at=from_now(0))
+        .values(alerted_at=claim.claimed_at)
     )
     await session.execute(
         update(_ALERT)
-        .where(_is_held(claim), _ALERT.due_at != claim.due_at)
+        .where(_is_held(claim), or_(_ALERT.due_at != claim.due_at, literal(not was_all)))
         .values(due_at=func.greatest(_ALERT.due_at, from_now(spacing_seconds)))
     )
     await end_alert(session, claim)

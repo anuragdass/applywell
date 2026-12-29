@@ -614,6 +614,8 @@ class ApplicationRecord(Base):
     """Whether the person had approved it, before its answers were looked at again."""
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    news_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """When an alert was last planned for it."""
 
 
 class FittedResumeRecord(Base):
