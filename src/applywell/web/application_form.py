@@ -30,6 +30,8 @@ LEAVE_EMPTY: Final = "leave-empty"
 ONLY: Final = "only"
 """The field that names the one question a form asks, where the application has more."""
 PROFILE_VERSION: Final = "profile_version"
+SUGGESTED: Final = "suggested"
+"""The field with the versions of the suggestions that a form showed."""
 AGREED: Final = "yes"
 MOST_CHOICES_IN_VIEW: Final = 8
 NOT_ANSWERED: Final = "This question needs an answer."
@@ -55,8 +57,10 @@ class QuestionField:
     beside_errors: tuple[str, ...] = ()
     because: tuple[str, ...] = field(default=(), repr=False)
     """The lines of the profile that a suggested answer rests on."""
-    suggested_instead: str = field(default="", repr=False)
-    """What the AI suggests, where something else was entered."""
+    suggested: str = field(default="", repr=False)
+    """What the AI suggests now, whatever is entered."""
+    suggestion_is_new: bool = False
+    """Whether the person entered something else before they could see it."""
 
     @property
     def name(self) -> str:
@@ -92,12 +96,13 @@ class QuestionField:
         return offered
 
     @property
-    def suggested(self) -> str:
-        """What the AI suggests, as long as that is what is entered."""
-        return self._entered_words if self.because else ""
+    def suggestion_version(self) -> str:
+        """Empty while the AI suggests nothing."""
+        said = f"{self.question.id}\n{self.suggested}"
+        return hashlib.sha256(said.encode()).hexdigest()[:16] if self.suggested else ""
 
     @property
-    def _entered_words(self) -> str:
+    def entered_words(self) -> str:
         labels = [self.options[one] for one in self.chosen if one in self.options]
         return ", ".join(filter(None, (self.text, *labels, self.beside)))
 
@@ -150,7 +155,11 @@ def field_name(question: Question) -> str:
 
 def filled_field(view: SettledView) -> QuestionField:
     """With the answer it has, or the one that is suggested."""
-    suggestion = suggestion_of(view)
+    filled = _filled_in(view, suggestion_of(view))
+    return replace(filled, suggested=filled.entered_words) if filled.because else filled
+
+
+def _filled_in(view: SettledView, suggestion: Suggestion | None) -> QuestionField:
     entered = QuestionField(
         view.question,
         view.counts_elsewhere,
@@ -213,8 +222,10 @@ def _entered(view: SettledView, form: FormData) -> QuestionField:
     )
     suggested = filled_field(view)
     if _says_the_same(entered, suggested):
-        return replace(entered, because=suggested.because)
-    return replace(entered, suggested_instead=suggested.suggested)
+        return replace(entered, because=suggested.because, suggested=suggested.suggested)
+    version = suggested.suggestion_version
+    is_new = bool(version) and version not in form.getlist(SUGGESTED)
+    return replace(entered, suggested=suggested.suggested, suggestion_is_new=is_new)
 
 
 def _says_the_same(entered: QuestionField, suggested: QuestionField) -> bool:

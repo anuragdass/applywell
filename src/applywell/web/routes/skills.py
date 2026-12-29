@@ -4,6 +4,7 @@ from typing import Annotated, Final
 from uuid import UUID
 
 from fastapi import APIRouter, Form, Query, Request
+from pydantic import Field
 from starlette.responses import RedirectResponse, Response
 
 from applywell.db.agent_state import get_agent_state
@@ -21,6 +22,7 @@ from applywell.web.dependencies import Context, CurrentSession
 from applywell.web.errors import ErrorPage, error_response
 from applywell.web.hidden_characters import clean_text
 from applywell.web.job_paths import JOBS_PATH
+from applywell.web.page_news import ShownPage, page_news
 from applywell.web.reading_words import reads_postings, what_comes
 from applywell.web.skills_view import (
     ADD_SKILL_PATH,
@@ -52,6 +54,10 @@ LISTS_FULL: Final = ErrorPage(
 router = APIRouter()
 
 
+class ShownSkills(ShownPage):
+    covered: int = Field(ge=0)
+
+
 async def handle_too_many_plans(request: Request, _: Exception) -> Response:
     return error_response(request, 409, LISTS_FULL)
 
@@ -69,14 +75,15 @@ async def _demand_of(account_id: UUID, context: AppContext) -> SkillDemand:
 async def show_skills(
     request: Request, context: Context, user: CurrentSession, added: bool = False
 ) -> Response:
-    demand = await _demand_of(user.account.id, context)
+    page = skills_page(await _demand_of(user.account.id, context))
     async with context.database.unit_of_work() as session:
         agent = await get_agent_state(session, user.account.id)
     return templates.TemplateResponse(
         request,
         "skills.html",
         {
-            "page": skills_page(demand),
+            "page": page,
+            "shown": {"seen": page.seen, "covered": page.covered},
             "plan_path": PLAN_PATH,
             "jobs_path": JOBS_PATH,
             "news_path": NEWS_PATH,
@@ -88,16 +95,13 @@ async def show_skills(
 
 @router.get(NEWS_PATH)
 async def show_skills_news(
-    request: Request, context: Context, user: CurrentSession, seen: str, told: bool = False
+    request: Request,
+    context: Context,
+    user: CurrentSession,
+    shown: Annotated[ShownSkills, Query()],
 ) -> Response:
-    has_changed = skills_seen(await _demand_of(user.account.id, context)) != seen
-    if has_changed == told:
-        return Response(status_code=204)
-    return templates.TemplateResponse(
-        request,
-        "partials/skills_news.html",
-        {"has_changed": has_changed, "skills_path": SKILLS_PATH},
-    )
+    demand = await _demand_of(user.account.id, context)
+    return page_news(request, shown, skills_seen(demand, shown.covered))
 
 
 @router.post(PLAN_PATH)

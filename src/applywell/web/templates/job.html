@@ -4,6 +4,7 @@
 {% block title %}{{ card.spoken_name }}{% endblock %}
 {% block back %}{{ ui.back_link("Jobs", "/jobs") }}{% endblock %}
 {% block content %}
+{% include "partials/page_news_area.html" %}
 {% call jobs.job_items() %}
   {{ jobs.job_card(card, session_csrf_token, level=1) }}
 {% endcall %}

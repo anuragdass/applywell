@@ -231,6 +231,21 @@ async def test_an_application_the_person_takes_back_is_never_approved_for_them(
     assert not await is_held_back(database)
 
 
+async def test_what_the_person_had_approved_waits_for_them_again(
+    database: Database, ai: Settings, ready: Ready, account_id: UUID
+) -> None:
+    wanted = await ready("Gardener")
+    await switch_on(database, account_id)
+    assert await approve_as_shown(database, wanted)
+    await state(FullName(name="Someone Else"), database, wanted)
+    await prepare(database, ai, wanted)
+
+    assert await approvals(database) == []
+    assert (await shown(database, wanted)).approval_ended
+    assert await approve_as_shown(database, wanted)
+    assert await approvals(database) == [False]
+
+
 @pytest.mark.parametrize("attended", [False, True])
 async def test_what_could_not_be_sent_or_is_being_finished_waits_for_the_person(
     database: Database, ai: Settings, on_autopilot: UUID, ready: Ready, attended: bool

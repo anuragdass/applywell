@@ -420,6 +420,12 @@ NURSE = Job(
     title="Nurse", employer="Riverside", start=PartialDate(year=2016, month=4), current=True
 )
 MATRON = NURSE.model_copy(update={"title": "Matron"})
+BIOLOGY = Education(
+    institution="University of Texas, Austin",
+    degree="BSc",
+    field="Biology",
+    end=PartialDate(year=2019, month=5),
+)
 
 
 @pytest.mark.parametrize(
@@ -523,18 +529,18 @@ def test_other_words_about_a_job_change_no_answer_about_it() -> None:
 
 
 @pytest.mark.parametrize(
-    "label",
+    ("label", "answer"),
     [
-        "Do you have a valid CPR certification?",
-        "Do you have a valid driving licence?",
-        "Do you need a visa?",
-        "Expected salary",
-        "Do you speak German?",
-        "Are you at least 18 years of age?",
+        ("Do you have a valid CPR certification?", "Yes"),
+        ("Do you have a valid driving licence?", "Yes"),
+        ("Do you need a visa?", "Yes"),
+        ("Expected salary", "60,000"),
+        ("Do you speak German?", "Yes"),
+        ("Are you at least 18 years of age?", "Yes"),
     ],
 )
-def test_what_can_change_by_itself_is_asked_again_after_a_while(label: str) -> None:
-    given = kept(asked(label), TextAnswer(text="Yes"))
+def test_what_can_change_by_itself_is_asked_again_after_a_while(label: str, answer: str) -> None:
+    given = kept(asked(label), TextAnswer(text=answer))
 
     assert still_counts(given, (), today=date(2026, 6, 13))
     assert not still_counts(given, (), today=date(2026, 6, 14))
@@ -620,8 +626,6 @@ def test_an_answer_that_time_overtakes_is_not_kept(label: str, answer: str) -> N
         ("How many years of Python experience do you have?", "1.5 years"),
         ("Expected salary", "2000 USD"),
         ("Expected salary", "1900/month"),
-        ("Current job title", "March Coordinator"),
-        ("Graduation date", "May 2019"),
         ("Are you at least 18 years of age?", "Yes, I am"),
         ("Citizenship status", "US citizen"),
         ("Citizenship status", "Permanent resident"),
@@ -649,17 +653,6 @@ def test_an_answer_that_time_overtakes_is_not_kept(label: str, answer: str) -> N
         ("Do you have a valid driving licence?", "Yes, from another state"),
         ("Do you need a visa?", "Yes, I may need one later"),
         ("Last name", "Till"),
-        ("Current job title", "Next.js Developer"),
-        ("Current job title", "Renewable Energy Engineer"),
-        ("Current job title", "Renewals Manager"),
-        ("Current job title", "Enrolled Nurse"),
-        ("Current job title", "End of Life Care Nurse"),
-        ("Current employer", "NEXT plc"),
-        ("Current employer", "USA Today"),
-        ("Current employer", "Till Payments"),
-        ("Degree", "School Leaving Certificate"),
-        ("Field of study", "Renewable Energy"),
-        ("Graduation date", "In May 2027"),
         ("Notice period", "2 weeks after resignation"),
         ("Notice period", "1 month after giving notice"),
         ("Notice period", "Two weeks once I accept"),
@@ -689,13 +682,6 @@ def test_an_answer_that_time_overtakes_is_not_kept(label: str, answer: str) -> N
         ("Notice period", "30"),
         ("Do you have a CPA license?", "Yes, active license"),
         ("Do you have a CPA license?", "Yes, CPA"),
-        ("Current job title", "Final Year Resident"),
-        ("Current job title", "End of Year Accountant"),
-        ("Current job title", "Maternity Nurse"),
-        ("Current job title", "Learning and Development Manager"),
-        ("Current employer", "Tomorrow.io"),
-        ("Current employer", "Next Day Air"),
-        ("Current employer", "Acme, Inc."),
         ("Expected salary", "$60,000"),
         ("Expected salary", "60,000 - 80,000 USD"),
         ("Expected salary", "12,00,000 INR"),
@@ -707,8 +693,25 @@ def test_an_answer_that_time_overtakes_is_not_kept(label: str, answer: str) -> N
         ("Current location", "Bengaluru, Karnataka, India"),
         ("Current location", "Toronto, Ontario, Canada"),
         ("Current location", "London, UK"),
-        ("Current location", "Winston-Salem, North Carolina"),
         ("Zip code", "78701"),
+        ("Current location", "Washington, D.C."),
+        ("Current location", "New York, NY, U.S.A."),
+        ("Current location", "Quezon City, Metro Manila, Philippines"),
+        ("Time zone", "EST"),
+        ("Time zone", "Pacific Time (UTC-8)"),
+        ("How many years of Python experience do you have?", "5yrs"),
+        ("Do you have experience with Python?", "Basic"),
+        ("Do you have experience with Python?", "Yes, currently using it"),
+        ("Do you have a CPA license?", "Yes, Texas"),
+        ("Do you have a valid driving licence?", "Yes, CDL"),
+        ("Do you have a valid driving licence?", "Yes, full UK licence"),
+        ("Highest level of education", "Bachelor's degree (BA, BS)"),
+        ("Degree", "BSc (Hons)"),
+        ("GPA", "3.8 out of 4.0"),
+        ("Expected salary", "60k"),
+        ("Expected salary", "12 LPA"),
+        ("Do you need a visa?", "Yes, now or at any time in the future"),
+        ("Notice period", "Longer than 3 months"),
     ],
 )
 def test_an_answer_that_stays_true_is_kept(label: str, answer: str) -> None:
@@ -758,12 +761,82 @@ def test_an_answer_that_stays_true_is_kept(label: str, answer: str) -> None:
         ("Current location", "Moving Dallas"),
         ("Current location", "Austin (short stay)"),
         ("Current location", "Austin, sublet ends June"),
+        ("Current location", "Austin on vacation"),
+        ("Current location", "Airbnb Austin"),
+        ("Current location", "Hotel"),
+        ("Current location", "On the road"),
+        ("Current location", "With friends, Austin"),
+        ("Current location", "Dallas next"),
+        ("Current job title", "Career break"),
+        ("Current job title", "Accountant"),
+        ("Current job title", "End of Year Accountant"),
+        ("Current job title", "Nurse on bench"),
+        ("Current job title", "Nurse for 3 months"),
+        ("Current job title", "Nurse, resigned"),
+        ("Current employer", "Between employers"),
+        ("Current employer", "Just left Riverside"),
+        ("Current employer", "Riverside contract finished"),
+        ("Current employer", "Tomorrow.io"),
+        ("Highest level of education", "High school senior"),
+        ("Highest level of education", "In my last year"),
+        ("Highest level of education", "In high school"),
+        ("Highest level of education", "Almost BSc"),
+        ("Highest level of education", "Doing BSc"),
+        ("Degree", "BSc 2027"),
+        ("Degree", "BSc last semester"),
+        ("Degree", "Final exams"),
+        ("Visa status", "B2 now"),
     ],
 )
 def test_an_answer_in_words_that_may_pass_counts_for_a_month(label: str, answer: str) -> None:
     given = kept(asked(label), TextAnswer(text=answer))
 
     assert given.counts_until == TODAY + timedelta(days=30)
+
+
+@pytest.mark.parametrize(
+    ("label", "answer", "held"),
+    [
+        ("Current job title", "Nurse", NURSE),
+        ("Current job title", "nurse at Riverside", NURSE),
+        ("Current employer", "Riverside, Inc.", NURSE),
+        ("Current employer", "Acme", NURSE.model_copy(update={"employer": "Acme, Inc."})),
+        (
+            "Current job title",
+            "Assistant Manager - Sales",
+            NURSE.model_copy(update={"title": "Assistant Manager - Sales"}),
+        ),
+        (
+            "Current job title",
+            "End of Year Accountant",
+            NURSE.model_copy(update={"title": "End of Year Accountant"}),
+        ),
+        (
+            "Current location",
+            "Winston-Salem, NC",
+            Residence(city="Winston-Salem", region="NC", country="US"),
+        ),
+        ("Degree", "BSc, Biology", BIOLOGY),
+        ("Degree", "BSc Biology 2019", BIOLOGY),
+        ("School", "University of Texas, Austin", BIOLOGY),
+        ("Graduation date", "May 2019", BIOLOGY),
+        (
+            "Do you have experience with Python?",
+            "Yes, at Riverside",
+            NURSE.model_copy(update={"start": None}),
+        ),
+    ],
+)
+def test_what_the_profile_names_stays_true(label: str, answer: str, held: FactValue) -> None:
+    said, question = TextAnswer(text=answer), asked(label)
+
+    known = to_keep(question, said, AMERICAN, (fact(held),))
+    unknown = to_keep(question, said)
+
+    assert known is not None
+    assert unknown is not None
+    assert known.counts_until >= TODAY + timedelta(days=90)
+    assert unknown.counts_until == TODAY + timedelta(days=30)
 
 
 def test_words_beside_a_choice_can_pass_too() -> None:

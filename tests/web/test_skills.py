@@ -173,7 +173,7 @@ async def test_an_open_page_is_told_of_other_skills_but_not_of_its_own_plans(
 ) -> None:
     await read_jobs(database, (DOCKER,), (DOCKER,))
     async with app.signed_in_client() as (client, token):
-        shown = element((await client.get(PATH)).text, "skills-news").attributes
+        shown = element((await client.get(PATH)).text, "page-news").attributes
         seen = json.loads(shown["hx-vals"] or "")
         news = shown["hx-get"] or ""
         same = await client.get(news, params=seen)
@@ -192,8 +192,8 @@ async def test_an_open_page_is_told_of_other_skills_but_not_of_its_own_plans(
     assert (taken_back.status_code, taken_back.text.strip()) == (200, "")
     assert same.status_code == 204
     assert planned == [204, 204, 204]
-    assert "This list has changed since you opened it." in added.text
-    assert 'id="skills-show"' in added.text
+    assert "This page has changed since you opened it." in added.text
+    assert 'href="/profile/skills"' in added.text
 
 
 async def test_a_plan_that_makes_room_for_another_skill_is_no_news(
@@ -206,17 +206,26 @@ async def test_a_plan_that_makes_room_for_another_skill_is_no_news(
     await read_jobs(database, many, many)
     async with app.signed_in_client() as (client, token):
         page = (await client.get(PATH)).text
-        shown = element(page, "skills-news").attributes
+        shown = element(page, "page-news").attributes
         name = next(
             one.attributes["value"]
             for one in elements(page)
             if one.attributes.get("name") == "name"
         )
         await plan(client, token, "not_for_me", name or "", **HTMX)
-        news = await client.get(shown["hx-get"] or "", params=json.loads(shown["hx-vals"] or ""))
+        path, seen = shown["hx-get"] or "", json.loads(shown["hx-vals"] or "")
+        planned = await client.get(path, params=seen)
+        in_view = [one for one in many if f">{one.names[0]}<" in page]
+        not_in_view = [one for one in many if one not in in_view]
+        await save_user_fact(account, Skill(name=not_in_view[-1].names[0]), database=database)
+        beyond = await client.get(path, params=seen)
+        await save_user_fact(account, Skill(name=in_view[-1].names[0]), database=database)
+        shown_before = await client.get(path, params=seen)
 
     assert page.count("I want to learn this") == MOST_SHOWN
-    assert news.status_code == 204
+    assert planned.status_code == 204
+    assert beyond.status_code == 204
+    assert shown_before.status_code == 200
 
 
 async def test_a_plan_for_what_no_job_asks_for_can_still_be_taken_off(

@@ -50,6 +50,10 @@ _CHANGED_BESIDE_THE_TEXT: Final = (
     "your resume. Your words are still here. Check everything and send it again."
 )
 
+_COPY_FIRST: Final = (
+    "Copy what you have typed if you want to keep it, because showing it now clears it."
+)
+
 router = APIRouter()
 
 
@@ -151,7 +155,9 @@ async def show_email_news(
     if page.version == query.seen:
         return Response(status_code=204)
     if query.typing:
-        return templates.TemplateResponse(request, "partials/application_news.html", {"page": page})
+        return templates.TemplateResponse(
+            request, "partials/application_news.html", {"page": page, "advice": _COPY_FIRST}
+        )
     return templates.TemplateResponse(
         request,
         "partials/recruiter_email_body.html",

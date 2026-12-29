@@ -12,6 +12,8 @@
 </div>
 {% endblock %}
 {% block content %}
+{% set follows_the_application = true %}
+{% include "partials/page_news_area.html" %}
 {% call forms.form("resume-form", action, session_csrf_token, class="stack") %}
   {{ forms.hidden_field("seen", page.version) }}
   {% if changes.rewordings %}

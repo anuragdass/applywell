@@ -57,7 +57,7 @@ from applywell.schemas.jobs import APPLIED_BY_HAND
 _APPLICATION = ApplicationRecord
 _ANSWER = ApplicationAnswerRecord
 # One higher whenever the rules change, so that whatever has not been sent is answered anew.
-ANSWERING_RULES = "5"
+ANSWERING_RULES = "6"
 
 
 async def applications_to_prepare(session: AsyncSession, limit: int) -> tuple[WantedJob, ...]:
@@ -182,7 +182,9 @@ async def finish_preparation(
         next_step_at=None,
         unfinished_claims=0,
         basis_key=basis_key,
-        held_back=or_(_APPLICATION.held_back, _the_person_deals_with_it()),
+        held_back=or_(
+            _APPLICATION.held_back, _the_person_deals_with_it(), _is_approved_by_the_person()
+        ),
         approval_ended=or_(_APPLICATION.approval_ended, _is_approved_by_the_person()),
     )
     if not kept:
@@ -314,7 +316,6 @@ async def change_answers(
 ) -> None:
     """A preparation that is under way is started again, since it has not seen these answers. What
     was approved before has to be approved again."""
-    await withdraw_unsent(session, job.account_id, [job.posting_id])
     await session.execute(
         update(_APPLICATION)
         .where(_APPLICATION.id == application_id)
@@ -325,9 +326,11 @@ async def change_answers(
             unfinished_claims=0,
             # Whoever changes a finished one is looking through it.
             held_back=or_(_APPLICATION.held_back, _APPLICATION.state == "ready"),
+            approval_ended=or_(_APPLICATION.approval_ended, _is_approved_by_the_person()),
             updated_at=func.now(),
         )
     )
+    await withdraw_unsent(session, job.account_id, [job.posting_id])
     await _write_answers(session, application_id, changed)
     await publish_event(session, job.account_id, ApplicationsChanged())
 

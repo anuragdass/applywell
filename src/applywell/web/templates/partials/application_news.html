@@ -2,6 +2,6 @@
 <div class="notice notice--info">
   {{ ui.icon("info") }}
   <div class="notice__body">
-    <p>This page has changed since you opened it. Save your answers first, because showing it now clears what you have typed. {{ ui.link("Show it now", page.path, attributes={"id": "application-show"}) }}</p>
+    <p>This page has changed since you opened it. {{ advice }} {{ ui.link("Show it now", page.path, attributes={"id": "application-show"}) }}</p>
   </div>
 </div>

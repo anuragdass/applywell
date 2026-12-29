@@ -109,12 +109,13 @@ _TO_APPROVE: Final = (
     "Every question has an answer. Read them, then send. Nothing is sent before you say so."
 )
 _TO_APPROVE_AGAIN: Final = (
-    "You approved this before, but it has not been sent: something that its answers rest on had "
-    "changed, such as your profile or the employer's form. Read it once more, then send."
+    "You approved this before, but it has not been sent, because its answers were changed or "
+    "looked at again since. Read it once more, then send."
 )
 _LOOKED_AT_AGAIN: Final = (
-    "Something that its answers rest on has changed, such as your profile, so "
-    f"{PRODUCT_NAME} looks at them again. That waits while the agent is paused."
+    "Something that its answers rest on has changed, such as your profile or the employer's form, "
+    f"so {PRODUCT_NAME} looks at them again. Nothing is sent before that is done, and it waits "
+    "while the agent is paused."
 )
 
 
@@ -127,7 +128,7 @@ def sending_part(
         case Standing.READY:
             lead = _TO_APPROVE_AGAIN if wanted.approval_ended else _TO_APPROVE
             return SendingPart(lead, choices=(_APPROVE, BY_HAND))
-        case Standing.PREPARING if wanted.is_outdated:
+        case Standing.PREPARING if wanted.is_outdated or loses_its_approval(wanted):
             return _outdated(wanted)
         case Standing.STOPPED if wanted.stop:
             return _stopped(wanted.stop, view.questions)
@@ -143,19 +144,21 @@ def day_of(moment: AwareDatetime | None, surroundings: Surroundings) -> str | No
     return ShownDay.seen_from(surroundings.now, moment).date_words if moment else None
 
 
+def loses_its_approval(wanted: WantedApplication) -> bool:
+    return wanted.approval_ended or (
+        wanted.submission == "approved" and not wanted.approved_by_agent
+    )
+
+
 def _outdated(wanted: WantedApplication) -> SendingPart:
-    if wanted.submission != "approved":
-        return SendingPart(
-            f"{_LOOKED_AT_AGAIN} Nothing is sent before it is done.", choices=(BY_HAND,)
-        )
-    if wanted.approved_by_agent:
-        return SendingPart(
-            f"{_LOOKED_AT_AGAIN} Autopilot then decides again whether it is sent.",
-            choices=(_WITHDRAW,),
-        )
+    then = ""
+    if loses_its_approval(wanted):
+        then = " Your approval was for the answers as they were, so you are asked for it again."
+    elif wanted.approved_by_agent:
+        then = " Autopilot then decides again whether it is sent."
+    is_approved = wanted.submission == "approved"
     return SendingPart(
-        f"{_LOOKED_AT_AGAIN} Your approval was for the answers as they were, so it no longer "
-        "counts. Nothing is sent before the new ones are approved."
+        f"{_LOOKED_AT_AGAIN}{then}", choices=(_WITHDRAW if is_approved else BY_HAND,)
     )
 
 

@@ -2,10 +2,12 @@
 
 import calendar
 import re
+from collections.abc import Sequence
 from enum import IntEnum
 from typing import Final
 
 from applywell.schemas.application_answers import RestsOn
+from applywell.schemas.profile import ConfirmedFact
 from applywell.services.application_answers.kept_with_facts import Basis
 from applywell.services.application_answers.plain_answers import is_plain
 from applywell.services.application_answers.wording import plain_words
@@ -82,7 +84,7 @@ _IN_THE_NAME_OF_A_JOB: Final = re.compile(
 )
 
 
-def how_long_it_holds(said: str, basis: Basis) -> Holds:
+def how_long_it_holds(said: str, basis: Basis, facts: Sequence[ConfirmedFact]) -> Holds:
     part = basis.part
     if part in _NEVER_PASSES:
         return Holds.AS_LONG_AS_THE_PROFILE
@@ -91,11 +93,11 @@ def how_long_it_holds(said: str, basis: Basis) -> Holds:
         of_age = plain_words(said).startswith("yes")
         return Holds.AS_LONG_AS_THE_PROFILE if of_age else Holds.UNTIL_IT_PASSES
     itself = _LASTS.sub(" ", said)
-    if part == "job":
-        itself = _IN_THE_NAME_OF_A_JOB.sub(" ", itself)
-    if names_a_time(itself) or (part in _NAMES_STATES and _NAMES_A_STATE.search(itself)):
+    beside_names = _IN_THE_NAME_OF_A_JOB.sub(" ", itself) if part == "job" else itself
+    if names_a_time(beside_names) or (part in _NAMES_STATES and _NAMES_A_STATE.search(itself)):
         return Holds.UNTIL_IT_PASSES
-    return Holds.AS_LONG_AS_THE_PROFILE if is_plain(itself, basis) else Holds.FOR_AN_UNKNOWN_TIME
+    lasts = is_plain(itself, basis, facts)
+    return Holds.AS_LONG_AS_THE_PROFILE if lasts else Holds.FOR_AN_UNKNOWN_TIME
 
 
 def names_a_time(said: str) -> bool:

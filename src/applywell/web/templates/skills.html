@@ -9,10 +9,7 @@
 </div>
 {% endblock %}
 {% block content %}
-<div class="stack page-news" hx-ext="sse" sse-connect="/events" sse-close="session-expired">
-  {% include "partials/connection_notice.html" %}
-  <div class="page-news__told" id="skills-news" role="status" hx-get="{{ news_path }}" hx-vals='{"seen": "{{ page.seen }}"}' hx-include="#skills-news" hx-trigger="sse:profile, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body"></div>
-</div>
+{% include "partials/page_news_area.html" %}
 {% if said %}{{ ui.notice(said, announce=true) }}{% endif %}
 <section aria-labelledby="open-heading">
   <h2 class="section-title" id="open-heading">Asked for by several jobs</h2>
