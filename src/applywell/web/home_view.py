@@ -5,6 +5,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Final
+from uuid import UUID
 
 from applywell import PRODUCT_NAME
 from applywell.schemas.applications import WantedApplication
@@ -40,6 +41,8 @@ class NextThing:
     """A question that can be answered right there."""
     seen: str = ""
     """What was asked, or what the application was."""
+    asked_for: UUID | None = None
+    """The job whose application asks the question."""
     profile_version: str = ""
     icon: str = "user-round"
 
@@ -151,6 +154,12 @@ def waiting_in_order(applications: Sequence[WantedApplication]) -> list[WantedAp
     return sorted(waiting, key=lambda one: order.index(standing_of(one)))
 
 
+def is_being_prepared(job_id: UUID | None, applications: Sequence[WantedApplication]) -> bool:
+    return any(
+        one.posting_id == job_id and standing_of(one) is Standing.PREPARING for one in applications
+    )
+
+
 def next_part(
     setup: Sequence[NextThing],
     applications: Sequence[WantedApplication],
@@ -254,7 +263,8 @@ def _about_application(page: ApplicationPage) -> NextThing:
         path=missing.path if missing else page.path,
         field=question,
         seen=_as_asked(question) if question else page.version,
-        profile_version=page.profile_version,
+        asked_for=page.job_id if question else None,
+        profile_version=page.profile_version if question else "",
     )
 
 

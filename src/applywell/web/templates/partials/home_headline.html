@@ -3,4 +3,8 @@
 <h1 id="home-heading">{{ part.headline }}</h1>
 {{ forms.hidden_field("seen", part.version) }}
 {{ forms.hidden_field("thing", part.thing_version) }}
-{% if outdated|default(false) %}<p>Your profile has changed since this was asked. {{ ui.link("Show it now", "/") }}</p>{% endif %}
+{% if part.thing and part.thing.asked_for %}{{ forms.hidden_field("asked_for", part.thing.asked_for) }}{% endif %}
+{% if outdated|default(false) %}
+<p>Your profile has changed since this was asked.</p>
+<p>{{ ui.link("Show it now", "/", icon_name="arrow-right") }}</p>
+{% endif %}
