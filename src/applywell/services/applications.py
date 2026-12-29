@@ -10,8 +10,10 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.db import applications, submissions
+from applywell.db.accounts import require_account
 from applywell.db.autopilot import approve_for_the_person
 from applywell.db.connection import Database
+from applywell.db.events import publish_event
 from applywell.db.given_answers import (
     forget_given_answer,
     keep_given_answer,
@@ -36,6 +38,7 @@ from applywell.schemas.applications import (
     WantedJob,
 )
 from applywell.schemas.autopilot import CompanyLimit
+from applywell.schemas.events import ProfileChanged
 from applywell.schemas.fitted_resumes import FittedResume
 from applywell.schemas.profile import ConfirmedFact
 from applywell.schemas.resume_document import ResumeDocument
@@ -160,6 +163,7 @@ async def answer_questions(
     """Whether every answer that was to count for all jobs is one that can."""
     counts_for_all = True
     async with database.unit_of_work() as session:
+        await require_account(session, job.account_id, one_at_a_time=True)
         stored = await applications.find_application(session, job, to_change=True)
         if stored is None:
             raise ApplicationNotFoundError
@@ -190,6 +194,7 @@ async def answer_questions(
             tuple(given.values()),
             state,
         )
+        given_before = await applications.read_given_key(session, job.account_id)
         for question in stored.form.questions:
             answer = answers.values.get(question.id)
             if answer is None or question.id not in answers.for_all_jobs:
@@ -199,6 +204,9 @@ async def answer_questions(
             else:
                 counts_for_all = False
         if state == "ready":
+            await applications.stay_up_to_date(
+                session, stored.application_id, given_before=given_before
+            )
             await approve_for_the_person(session, job, company_limit)
     return counts_for_all
 
@@ -251,7 +259,9 @@ async def list_answers_for_all_jobs(
 
 async def forget_answer_for_all_jobs(account_id: UUID, key: str, *, database: Database) -> None:
     async with database.unit_of_work() as session:
+        await require_account(session, account_id, one_at_a_time=True)
         await forget_given_answer(session, account_id, key)
+        await publish_event(session, account_id, ProfileChanged())
 
 
 async def view_application(

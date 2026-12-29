@@ -26,7 +26,7 @@ from tests.db.test_autopilot import switch_on
 from tests.db.test_connection import checked_out
 from tests.db.test_push_subscriptions import save
 from tests.db.test_submissions import approve_as_shown
-from tests.graphs.test_application import EMAIL, ai, ask_in_form, board_id, job, prepare
+from tests.graphs.test_application import EMAIL, ai, ask_in_form, board_id, job, prepare, state
 from tests.push_service import Browser, PushService
 from tests.services.application_answers.asking import asked
 from tests.services.test_applications import answer, other_job
@@ -217,9 +217,9 @@ async def test_the_same_question_is_told_once_and_a_new_one_after_the_spacing(
 ) -> None:
     await world.ask(world.job, PRONOUNS)
     await world.after_the_wait()
-    # Keeping an answer for all jobs has every application prepared again.
     await answer(world.database, world.job, keep=True, question_pronouns="they/them")
     await answer(world.database, world.job, question_pronouns=None)
+    await state(FullName(name="Robin Example"), world.database, world.job)
     await world.prepare(world.job)
     assert await world.waiting() == []
 
@@ -370,6 +370,7 @@ BASE = WantedApplication(
 QUESTIONS = BASE.model_copy(update={"state": "needs_you"})
 STOPPED = BASE.model_copy(update={"submission": "stopped"})
 UNCONFIRMED = BASE.model_copy(update={"submission": "unconfirmed", "still_open": False})
+OUTDATED = BASE.model_copy(update={"is_outdated": True})
 APPROVED = BASE.model_copy(update={"submission": "approved"})
 SENT = BASE.model_copy(update={"submission": "sent"})
 
@@ -381,6 +382,7 @@ SENT = BASE.model_copy(update={"submission": "sent"})
         ([BASE, UNCONFIRMED, STOPPED, STOPPED], "2 applications could not be sent"),
         ([BASE, UNCONFIRMED, SENT], "An application may not have arrived"),
         ([BASE] * 12, "12 applications wait for your approval"),
+        ([OUTDATED], "An application waits for your approval"),
     ],
 )
 def test_the_most_pressing_thing_is_told(applications: list[WantedApplication], title: str) -> None:

@@ -226,6 +226,9 @@ async def list_wanted(
         .correlate(_APPLICATION)
         .scalar_subquery()
     )
+    basis_now = (
+        select(basis_key(AccountRecord.id)).where(AccountRecord.id == account_id).scalar_subquery()
+    )
     wanted = (
         select(
             JobPostingRecord.id.label("posting_id"),
@@ -237,6 +240,9 @@ async def list_wanted(
             JobBoardRecord.platform.in_(APPLIED_BY_HAND).label("by_hand_only"),
             _APPLICATION.state,
             open_questions.label("open_questions"),
+            func.coalesce(and_(_APPLICATION.state == "ready", is_due(basis_now)), false()).label(
+                "is_outdated"
+            ),
             SubmissionRecord.state.label("submission"),
             SubmissionRecord.stop,
             SubmissionRecord.ended_at,
@@ -440,7 +446,28 @@ def is_due(basis_key: ColumnElement[str] | str) -> ColumnElement[bool]:
     )
 
 
-def basis_key(account_id: InstrumentedAttribute[UUID]) -> ColumnElement[str]:
+async def read_given_key(session: AsyncSession, account_id: UUID) -> str:
+    """Of the answers given for all jobs. Whoever changes them after it has the account locked."""
+    key = select(_given_key(AccountRecord.id)).where(AccountRecord.id == account_id)
+    return (await session.scalars(key)).one()
+
+
+async def stay_up_to_date(
+    session: AsyncSession, application_id: UUID, *, given_before: str
+) -> None:
+    """After answers given for all jobs came from this very application. Whatever else has changed
+    since it was prepared still counts, as the one statement sees both at the same moment."""
+    before = basis_key(_APPLICATION.account_id, given=literal(given_before))
+    await session.execute(
+        update(_APPLICATION)
+        .where(_APPLICATION.id == application_id, _APPLICATION.basis_key == before)
+        .values(basis_key=basis_key(_APPLICATION.account_id))
+    )
+
+
+def basis_key(
+    account_id: InstrumentedAttribute[UUID], *, given: ColumnElement[str] | None = None
+) -> ColumnElement[str]:
     """Changes with every confirmed fact, every answer given for all jobs, the resume, the email
     address and the rules by which questions are answered."""
     fact = func.concat(cast(ProfileFactRecord.id, Text), cast(ProfileFactRecord.value, Text))
@@ -458,20 +485,6 @@ def basis_key(account_id: InstrumentedAttribute[UUID]) -> ColumnElement[str]:
         .correlate_except(ResumeRecord)
         .scalar_subquery()
     )
-    kept = func.concat(
-        GivenAnswerRecord.question_key,
-        cast(GivenAnswerRecord.value, Text),
-        GivenAnswerRecord.facts_key,
-        cast(GivenAnswerRecord.counts_until, Text),
-    )
-    given = (
-        select(
-            func.string_agg(kept, aggregate_order_by(literal("\n"), GivenAnswerRecord.question_key))
-        )
-        .where(GivenAnswerRecord.account_id == account_id)
-        .correlate_except(GivenAnswerRecord)
-        .scalar_subquery()
-    )
     account = aliased(AccountRecord)
     email = (
         select(account.email)
@@ -479,5 +492,24 @@ def basis_key(account_id: InstrumentedAttribute[UUID]) -> ColumnElement[str]:
         .correlate_except(account)
         .scalar_subquery()
     )
-    parts = (literal(ANSWERING_RULES), facts, given, resume, email)
+    kept = _given_key(account_id) if given is None else given
+    parts = (literal(ANSWERING_RULES), facts, kept, resume, email)
     return func.md5(func.concat_ws("\n", *(func.coalesce(one, "") for one in parts)), type_=Text)
+
+
+def _given_key(account_id: InstrumentedAttribute[UUID]) -> ColumnElement[str]:
+    kept = func.concat(
+        GivenAnswerRecord.question_key,
+        cast(GivenAnswerRecord.value, Text),
+        GivenAnswerRecord.facts_key,
+        cast(GivenAnswerRecord.counts_until, Text),
+    )
+    all_kept = func.string_agg(
+        kept, aggregate_order_by(literal("\n"), GivenAnswerRecord.question_key)
+    )
+    return (
+        select(func.md5(func.coalesce(all_kept, ""), type_=Text))
+        .where(GivenAnswerRecord.account_id == account_id)
+        .correlate_except(GivenAnswerRecord)
+        .scalar_subquery()
+    )

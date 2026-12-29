@@ -36,6 +36,7 @@ from applywell.services.applications import (
     read_application,
 )
 from tests.conftest import add_account
+from tests.db.test_resume_facts import upload
 from tests.graphs.test_application import (
     AUSTIN,
     EMAIL,
@@ -430,6 +431,35 @@ async def test_an_answer_for_one_job_only_stays_there(
     assert await list_answers_for_all_jobs(job.account_id, today=TODAY, database=database) == ()
 
 
+async def test_the_last_answer_can_be_approved_at_once_though_it_counts_for_all_jobs(
+    database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask_in_form(database, job.posting_id, PRONOUNS)
+    await prepare(database, ai, job, with_model=False)
+
+    await answer(database, job, keep=True, question_pronouns="they/them")
+
+    assert not (await view(database, job)).wanted.is_outdated
+    assert await due(database) == []
+    async with database.unit_of_work() as session:
+        assert await approve(session, job)
+
+
+async def test_an_answer_for_all_jobs_hides_no_other_change(
+    database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask_in_form(database, job.posting_id, PRONOUNS)
+    await prepare(database, ai, job, with_model=False)
+    await upload(database, job.account_id)
+
+    await answer(database, job, keep=True, question_pronouns="they/them")
+
+    assert (await view(database, job)).wanted.is_outdated
+    assert await due(database) == [job]
+    async with database.unit_of_work() as session:
+        assert not await approve(session, job)
+
+
 async def test_a_changed_or_forgotten_answer_follows_where_it_was_used(
     database: Database, ai: Settings, job: WantedJob, other_job: WantedJob
 ) -> None:
@@ -450,6 +480,9 @@ async def test_a_changed_or_forgotten_answer_follows_where_it_was_used(
     await prepare(database, ai, other_job, with_model=False)
     [forgotten] = (await view(database, other_job)).questions
     assert forgotten.outcome.outcome == "for_the_person"
+    async with database.unit_of_work() as session:
+        kinds = (await session.scalars(select(EventRecord.kind))).all()
+    assert kinds.count("profile_changed") == 1
 
 
 @pytest.mark.parametrize(
