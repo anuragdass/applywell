@@ -9,6 +9,7 @@ from applywell.services.interviews import prepare_for_interview, read_interview
 from applywell.web.application_paths import APPLICATION_PATH, INTERVIEW_PATH
 from applywell.web.dependencies import Context, CurrentSession
 from applywell.web.interview_view import interview_page
+from applywell.web.leading import lead_to
 from applywell.web.routes.jobs import RequestedJob
 from applywell.web.templating import templates
 
@@ -20,7 +21,7 @@ router = APIRouter()
 async def _shown(request: Request, job: WantedJob, template: str, database: Database) -> Response:
     page = interview_page(await read_interview(job, database=database))
     if page is None:
-        return RedirectResponse(APPLICATION_PATH.format(job_id=job.posting_id), status_code=303)
+        return lead_to(request, APPLICATION_PATH.format(job_id=job.posting_id))
     return templates.TemplateResponse(
         request,
         template,

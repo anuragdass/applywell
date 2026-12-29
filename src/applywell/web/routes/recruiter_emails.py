@@ -30,6 +30,7 @@ from applywell.web.email_form import (
 )
 from applywell.web.email_list_view import grouped_emails
 from applywell.web.email_view import EmailPage, email_page
+from applywell.web.leading import lead_to
 from applywell.web.routes.applications import NewsQuery, surroundings_of
 from applywell.web.routes.jobs import RequestedJob
 from applywell.web.settings_answers import MAILBOX_PATH
@@ -88,8 +89,8 @@ def _said_at(job: WantedJob, said: str = "") -> Response:
     return RedirectResponse(f"{path}?said={said}" if said else path, status_code=303)
 
 
-def _to_the_application(job: WantedJob) -> Response:
-    return RedirectResponse(APPLICATION_PATH.format(job_id=job.posting_id), status_code=303)
+def _to_the_application(request: Request, job: WantedJob) -> Response:
+    return lead_to(request, APPLICATION_PATH.format(job_id=job.posting_id))
 
 
 async def _do_as_told(job: WantedJob, action: EmailAction, database: Database) -> bool:
@@ -135,7 +136,7 @@ async def show_email(
     job = WantedJob(account_id=user.account.id, posting_id=job_id)
     page = await _page(job, context)
     if page is None:
-        return _to_the_application(job)
+        return _to_the_application(request, job)
     fields = _fields(page, said=_SAID.get(said))
     return templates.TemplateResponse(request, "recruiter_email.html", fields)
 
@@ -152,7 +153,7 @@ async def show_email_news(
     job = WantedJob(account_id=user.account.id, posting_id=job_id)
     page = await _page(job, context)
     if page is None:
-        return _to_the_application(job)
+        return _to_the_application(request, job)
     if page.version == query.seen:
         return Response(status_code=204)
     if query.typing:
@@ -178,7 +179,7 @@ async def send_email(
     job = WantedJob(account_id=user.account.id, posting_id=job_id)
     page = await _page(job, context)
     if page is None:
-        return _to_the_application(job)
+        return _to_the_application(request, job)
     if page.draft is None:
         return _said_at(job, "changed")
     typed = form.model_copy(update={"seen": page.draft.seen})

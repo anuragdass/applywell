@@ -189,7 +189,7 @@ async def test_nobody_sees_the_page_of_another_person(
 async def test_nothing_is_shown_without_an_open_page(app: RunningApp, ready_job: WantedJob) -> None:
     async with app.signed_in_client() as (client, token):
         screen = await client.get(live(ready_job))
-        state = await client.get(f"{live(ready_job)}/state")
+        state = await state_of(client, ready_job)
         view = await client.get(f"{live(ready_job)}/view")
         acted = await hand(client, token, ready_job, MOVES.model_dump_json())
 
@@ -243,7 +243,7 @@ async def test_a_hand_needs_the_token_of_the_session(app: RunningApp, attended: 
 
 
 async def state_of(client: httpx2.AsyncClient, wanted: WantedJob) -> httpx2.Response:
-    return await client.get(f"{live(wanted)}/state")
+    return await client.get(f"{live(wanted)}/state", headers={"HX-Request": "true"})
 
 
 async def test_the_state_follows_the_application_to_its_end(
@@ -276,7 +276,11 @@ async def test_the_state_says_that_the_answers_are_looked_at_again_first(
         await save_user_fact(attended.account_id, FullName(name="Robin Reed"), database=database)
         waiting = (await state_of(client, attended)).text
 
-    assert "sse:profile" in (element(page, "live-state").attributes["hx-trigger"] or "")
+    heard = element(page, "live-state").attributes["hx-trigger"] or ""
+    assert {"sse:profile", "sse:session-expired", "htmx:sseError from:body"} <= set(
+        heard.split(", ")
+    )
+    assert "This page can no longer be sent" in waiting
     assert "Your answers are looked at again first" in waiting
     assert "is being opened" not in waiting
 

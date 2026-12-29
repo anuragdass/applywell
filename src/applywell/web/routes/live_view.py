@@ -5,7 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, ConfigDict, Json
-from starlette.responses import RedirectResponse, Response
+from starlette.responses import Response
 
 from applywell.clients.live_channel import LiveChannel, LiveChannelError
 from applywell.db.agent_state import get_agent_state
@@ -16,6 +16,7 @@ from applywell.services.applications import find_attended_submission, read_appli
 from applywell.web.application_paths import APPLICATION_PATH, LIVE_PATH
 from applywell.web.context import AppContext
 from applywell.web.dependencies import Context, CurrentSession
+from applywell.web.leading import lead_to
 from applywell.web.live.page_view import frames_until_the_session_ends
 from applywell.web.routes.applications import page_of
 from applywell.web.routes.events import session_has_ended
@@ -84,7 +85,7 @@ async def show_live_view(
 ) -> Response:
     fields = await _fields(context, user.account.id, job_id)
     if fields is None:
-        return RedirectResponse(APPLICATION_PATH.format(job_id=job_id), status_code=303)
+        return lead_to(request, APPLICATION_PATH.format(job_id=job_id))
     settings = context.settings
     times = {
         "live_path": LIVE_PATH.format(job_id=job_id),
@@ -101,8 +102,7 @@ async def show_live_state(
     """What became of the application is told on its own page."""
     fields = await _fields(context, user.account.id, job_id)
     if fields is None:
-        location = APPLICATION_PATH.format(job_id=job_id)
-        return Response(status_code=204, headers={"HX-Redirect": location})
+        return lead_to(request, APPLICATION_PATH.format(job_id=job_id))
     return templates.TemplateResponse(request, "partials/live_state.html", fields)
 
 
