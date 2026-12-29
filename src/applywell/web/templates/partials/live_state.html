@@ -1,4 +1,7 @@
 {% import "macros/ui.html" as ui %}
+{% if looked_at_again %}
+<div class="live__shown live__outdated" id="live-outdated">{{ ui.notice("Something that your answers rest on has changed, such as your profile, so they are looked at again first. What you enter on this page now is not sent. You see the application once more after that, and can go on from there.", tone="warning", title="This page can no longer be sent") }}</div>
+{% endif %}
 {% if paused %}
 <p>{{ product_name }} is paused, so no page is opened and nothing is sent. {{ ui.link("Resume it on the overview", "/", icon_name="arrow-right") }}</p>
 {% elif on_its_way %}

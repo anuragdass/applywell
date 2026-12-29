@@ -59,15 +59,20 @@ def wants_event_stream(request: Request) -> bool:
     return EVENT_STREAM in request.headers.get("accept", "")
 
 
+def is_from_a_script(request: Request) -> bool:
+    """A browser names what it does with an answer, on every page that is safe to sign in on."""
+    return request.headers.get("sec-fetch-mode", "navigate") != "navigate"
+
+
 def sign_in_required(request: Request) -> Response:
     stale = SESSION_COOKIE in request.cookies
     location = f"{LOGIN_PATH}?expired=1" if stale else LOGIN_PATH
     # A page asks for several parts at once, and each answer has to say that the session ended. So
     # the cookie stays until a whole page is asked for.
-    if wants_event_stream(request):
-        return PlainTextResponse("Sign in required", status_code=401)
     if "hx-request" in request.headers:
         return Response(status_code=401, headers={"HX-Redirect": location})
+    if wants_event_stream(request) or is_from_a_script(request):
+        return PlainTextResponse("Sign in required", status_code=401)
     response = RedirectResponse(location, status_code=303)
     if stale:
         clear_cookie(response, get_context(request).settings, SESSION_COOKIE)
