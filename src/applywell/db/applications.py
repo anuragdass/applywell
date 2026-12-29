@@ -102,6 +102,16 @@ async def claim_application(
     )
     if wanted is None:
         return None
+    # An upsert cannot ask for the submission of the row that it changes.
+    await session.execute(
+        update(_APPLICATION)
+        .where(
+            _APPLICATION.account_id == job.account_id,
+            _APPLICATION.posting_id == job.posting_id,
+            is_due(wanted),
+        )
+        .values(held_back=_waits_for_the_person())
+    )
     lease_end = lease_until(lease_seconds)
     claimed = {"state": "preparing", "next_step_at": lease_end, "leased_until": lease_end}
     result = await session.execute(
@@ -326,11 +336,7 @@ async def change_answers(
             leased_until=None,
             unfinished_claims=0,
             # Whoever changes a finished one is looking through it, also while it is prepared again.
-            held_back=or_(
-                _waits_for_the_person(),
-                _APPLICATION.state == "ready",
-                _is_approved(),
-            ),
+            held_back=or_(_waits_for_the_person(), _is_submitted()),
             approval_ended=or_(_APPLICATION.approval_ended, _is_approved_by_the_person()),
             updated_at=func.now(),
         )
@@ -351,7 +357,13 @@ async def prepare_anew(
             _APPLICATION.posting_id == posting_id,
             ~begun_for(_APPLICATION.account_id, _APPLICATION.posting_id),
         )
-        .values(state="preparing", next_step_at=func.now(), leased_until=None, unfinished_claims=0)
+        .values(
+            state="preparing",
+            next_step_at=func.now(),
+            leased_until=None,
+            unfinished_claims=0,
+            held_back=_waits_for_the_person(),
+        )
         .returning(_APPLICATION.id, _APPLICATION.account_id)
     )
     applications = again.all()
@@ -366,21 +378,19 @@ async def prepare_anew(
 
 
 def _waits_for_the_person() -> ColumnElement[bool]:
-    """Autopilot leaves it alone from its next preparation on: they held it back or had approved
-    it, it could not be sent, or they are finishing it themselves."""
+    """Autopilot leaves it alone from its next preparation on: it was ready and nobody had approved
+    it, they held it back or had approved it, it could not be sent, or they are finishing it
+    themselves."""
     return or_(
         _APPLICATION.held_back,
+        and_(_APPLICATION.state == "ready", ~_is_submitted()),
         _is_submitted(or_(SubmissionRecord.state == "stopped", SubmissionRecord.attended)),
         _is_approved_by_the_person(),
     )
 
 
 def _is_approved_by_the_person() -> ColumnElement[bool]:
-    return _is_approved(~SubmissionRecord.by_agent)
-
-
-def _is_approved(*by_whom: ColumnElement[bool]) -> ColumnElement[bool]:
-    return _is_submitted(SubmissionRecord.state == "approved", *by_whom)
+    return _is_submitted(SubmissionRecord.state == "approved", ~SubmissionRecord.by_agent)
 
 
 def _is_submitted(*how: ColumnElement[bool]) -> ColumnElement[bool]:

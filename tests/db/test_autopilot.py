@@ -33,7 +33,11 @@ from applywell.db.submissions import approve
 from applywell.schemas.applications import WantedJob
 from applywell.schemas.autopilot import Autopilot, AutopilotRules
 from applywell.schemas.profile import FullName
-from applywell.services.applications import record_applied_by_hand, withdraw_approval
+from applywell.services.applications import (
+    forget_applied_by_hand,
+    record_applied_by_hand,
+    withdraw_approval,
+)
 from applywell.services.job_decisions import decide_on_job
 from tests.conftest import add_account, delete_account, eventually, is_blocked_on_a_lock
 from tests.db.test_submissions import (
@@ -288,6 +292,60 @@ async def test_what_could_not_be_sent_or_is_being_finished_waits_for_the_person(
     assert (await shown(database, wanted)).state == "ready"
 
 
+@pytest.mark.parametrize("stopped", [False, True])
+async def test_what_was_not_applied_for_by_hand_after_all_waits_for_the_person(
+    database: Database, ai: Settings, on_autopilot: UUID, ready: Ready, stopped: bool
+) -> None:
+    wanted = await ready("Gardener")
+    if stopped:
+        claimed = await claim(database, wanted)
+        assert await begin(database, claimed)
+        await end(database, claimed, CAPTCHA)
+        await prepare_for_a_changed_form(database, wanted)
+    else:
+        assert await withdraw_approval(wanted, database=database)
+    assert await record_applied_by_hand(wanted, database=database)
+    assert await forget_applied_by_hand(wanted, database=database)
+    await prepare_for_a_changed_form(database, wanted)
+    await prepare(database, ai, wanted)
+
+    assert await approvals(database) == []
+    assert (await shown(database, wanted)).state == "ready"
+
+
+async def prepare_for_a_changed_form(database: Database, wanted: WantedJob) -> None:
+    async with database.unit_of_work() as session:
+        await prepare_anew(session, wanted.posting_id, ())
+
+
+@pytest.mark.parametrize("the_form_changes", [False, True])
+async def test_what_the_limit_of_a_company_left_to_the_person_stays_with_them(
+    database: Database, ai: Settings, on_autopilot: UUID, ready: Ready, the_form_changes: bool
+) -> None:
+    first, _, third = [await ready(title) for title in ("Gardener", "Florist", "Baker")]
+    await decide(database, on_autopilot, first.posting_id, "skip")
+    if the_form_changes:
+        await prepare_for_a_changed_form(database, third)
+    else:
+        await state(FullName(name="Someone Else"), database, third)
+    told = await shown(database, third)
+    await prepare(database, ai, third)
+
+    assert told.held_back
+    assert (await shown(database, third)).submission is None
+
+
+async def test_what_was_ready_while_it_was_off_waits_also_when_it_is_turned_on_meanwhile(
+    database: Database, ai: Settings, ready: Ready, account_id: UUID
+) -> None:
+    wanted = await ready("Gardener")
+    await prepare_for_a_changed_form(database, wanted)
+    await switch_on(database, account_id)
+    await prepare(database, ai, wanted)
+
+    assert await approvals(database) == []
+
+
 async def test_the_last_answer_lets_it_go_out_and_a_changed_one_holds_it_back(
     database: Database, ai: Settings, on_autopilot: UUID, job: WantedJob, use_model: UseModel
 ) -> None:
@@ -380,8 +438,6 @@ async def test_an_approval_that_is_just_being_made_is_withdrawn_too(
 ) -> None:
     wanted = await ready("Gardener")
     await switch_on(database, account_id)
-    async with database.unit_of_work() as session:
-        await session.execute(update(ApplicationRecord).values(held_back=False))
 
     async with approving(database, wanted) as switching:
         turned_off = asyncio.create_task(switch_off(database, account_id))
