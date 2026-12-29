@@ -56,7 +56,7 @@ from applywell.schemas.jobs import APPLIED_BY_HAND
 _APPLICATION = ApplicationRecord
 _ANSWER = ApplicationAnswerRecord
 # One higher whenever the rules change, so that whatever has not been sent is answered anew.
-_ANSWERING_RULES = "2"
+ANSWERING_RULES = "3"
 
 
 async def applications_to_prepare(session: AsyncSession, limit: int) -> tuple[WantedJob, ...]:
@@ -448,7 +448,11 @@ def basis_key(account_id: InstrumentedAttribute[UUID]) -> ColumnElement[str]:
         .correlate_except(ResumeRecord)
         .scalar_subquery()
     )
-    kept = func.concat(GivenAnswerRecord.question_key, cast(GivenAnswerRecord.value, Text))
+    kept = func.concat(
+        GivenAnswerRecord.question_key,
+        cast(GivenAnswerRecord.value, Text),
+        GivenAnswerRecord.facts_key,
+    )
     given = (
         select(
             func.string_agg(kept, aggregate_order_by(literal("\n"), GivenAnswerRecord.question_key))
@@ -464,5 +468,5 @@ def basis_key(account_id: InstrumentedAttribute[UUID]) -> ColumnElement[str]:
         .correlate_except(account)
         .scalar_subquery()
     )
-    parts = (literal(_ANSWERING_RULES), facts, given, resume, email)
+    parts = (literal(ANSWERING_RULES), facts, given, resume, email)
     return func.md5(func.concat_ws("\n", *(func.coalesce(one, "") for one in parts)), type_=Text)

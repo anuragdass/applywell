@@ -735,7 +735,10 @@ class GivenAnswerRecord(Base):
     """What the person answered once and wants to be used wherever the same is asked again."""
 
     __tablename__ = "given_answers"
-    __table_args__ = (CheckConstraint("jsonb_typeof(value) = 'object'", name="value_object"),)
+    __table_args__ = (
+        CheckConstraint("jsonb_typeof(value) = 'object'", name="value_object"),
+        CheckConstraint("(rests_on IS NULL) = (facts_key IS NULL)", name="both_or_neither"),
+    )
 
     account_id: Mapped[UUID] = mapped_column(
         ForeignKey(AccountRecord.id, ondelete="CASCADE"), primary_key=True
@@ -743,6 +746,9 @@ class GivenAnswerRecord(Base):
     question_key: Mapped[str] = mapped_column(String(64), primary_key=True)
     label: Mapped[str] = mapped_column(Text)
     value: Mapped[dict[str, object]] = mapped_column(JSONB)
+    rests_on: Mapped[str | None] = mapped_column(Text)
+    """The part of the profile that the answer goes with. Not known of the oldest answers."""
+    facts_key: Mapped[str | None] = mapped_column(String(64))
     given_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

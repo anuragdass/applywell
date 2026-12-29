@@ -75,12 +75,14 @@ results = [
   "magna cum laude", "summa cum laude", "very good", "good", "excellent", "outstanding",
 ]
 
-# Behind the name of a school, these say something else about the course.
+# In the name of a school, these say something else about the course.
 not_a_school = [
-  "abandoned", "attended", "audited", "classes", "completed", "coursework", "course", "courses",
-  "credits", "deferred", "did", "discontinued", "dropped", "enrolled", "exchange", "expelled",
-  "incomplete", "left", "never", "no", "not", "ongoing", "pursuing", "semester", "semesters",
-  "stopped", "suspended", "transferred", "unfinished", "withdrawn", "withdrew", "without",
+  "abandoned", "abd", "attended", "audit", "audited", "classes", "completed", "coursework", "course", "courses",
+  "credits", "deferred", "did", "discontinued", "dropout", "dropped", "enrolled",
+  "exchange", "expected", "expelled", "failed",
+  "incomplete", "interrupted", "left", "mooc", "never", "no", "non", "not", "ongoing", "progress",
+  "pursuing", "quit", "semester", "semesters", "stopped", "summer", "suspended", "term", "terms",
+  "transferred", "unfinished", "withdrawn", "withdrew", "without", "year", "years",
 ]
 
 # Every level with its names and what lists of employers call it, the most exact first.

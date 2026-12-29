@@ -4,6 +4,7 @@ import hashlib
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
+from datetime import date
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -44,6 +45,7 @@ from applywell.services.application_answers import (
     fact_ids_of,
     question_key,
     state_of,
+    still_counts,
     with_facts_keys,
 )
 
@@ -54,6 +56,22 @@ class ApplicationNotFoundError(Exception):
 
 class ApplicationSentError(Exception):
     pass
+
+
+@dataclass(frozen=True, slots=True)
+class AnswersGiven:
+    values: Mapping[str, PersonAnswer | None] = field(repr=False)
+    """By question. None leaves it empty."""
+    today: date
+    for_all_jobs: AbstractSet[str] = frozenset()
+    """The questions whose answers count wherever the same is asked."""
+
+
+@dataclass(frozen=True, slots=True)
+class AnswerForAllJobs:
+    given: GivenAnswer = field(repr=False)
+    still_counts: bool
+    """Not once the profile says something else than when it was given."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,13 +126,11 @@ async def read_application(
 
 async def answer_questions(
     job: WantedJob,
-    answers: Mapping[str, PersonAnswer | None],
+    answers: AnswersGiven,
     *,
-    for_all_jobs: AbstractSet[str],
     database: Database,
     company_limit: CompanyLimit,
 ) -> None:
-    """None leaves a question empty. Answers for all jobs count wherever the same is asked."""
     async with database.unit_of_work() as session:
         stored = await applications.find_application(session, job, to_change=True)
         if stored is None:
@@ -122,9 +138,9 @@ async def answer_questions(
         if await has_begun(session, job.account_id, job.posting_id):
             raise ApplicationSentError
         given = {
-            question.id: _said(question, answers[question.id])
+            question.id: _said(question, answers.values[question.id])
             for question in stored.form.questions
-            if question.id in answers
+            if question.id in answers.values
         }
         before = {one.outcome.question_id: one.outcome for one in stored.settled}
         outcomes = tuple((before | given).values())
@@ -136,15 +152,22 @@ async def answer_questions(
             with_facts_keys(tuple(given.values()), ()),
             state,
         )
-        for question in stored.form.questions:
-            answer = answers.get(question.id)
-            asked = JobAsked.at(stored.company, stored.locations)
-            if answer is None or question.id not in for_all_jobs:
-                continue
-            if kept := answer_to_keep(question, answer, asked):
-                await keep_given_answer(session, job.account_id, kept)
+        await _keep_for_all_jobs(session, job.account_id, stored, answers)
         if state == "ready":
             await approve_for_the_person(session, job, company_limit)
+
+
+async def _keep_for_all_jobs(
+    session: AsyncSession, account_id: UUID, stored: StoredApplication, answers: AnswersGiven
+) -> None:
+    asked = JobAsked.at(stored.company, stored.locations)
+    facts = await list_confirmed_facts(session, account_id)
+    for question in stored.form.questions:
+        answer = answers.values.get(question.id)
+        if answer is None or question.id not in answers.for_all_jobs:
+            continue
+        if kept := answer_to_keep(question, answer, asked, facts, today=answers.today):
+            await keep_given_answer(session, account_id, kept)
 
 
 async def approve_application(
@@ -185,10 +208,12 @@ async def forget_applied_by_hand(job: WantedJob, *, database: Database) -> bool:
 
 
 async def list_answers_for_all_jobs(
-    account_id: UUID, *, database: Database
-) -> tuple[GivenAnswer, ...]:
+    account_id: UUID, *, today: date, database: Database
+) -> tuple[AnswerForAllJobs, ...]:
     async with database.unit_of_work() as session:
-        return await list_given_answers(session, account_id)
+        given = await list_given_answers(session, account_id)
+        facts = await list_confirmed_facts(session, account_id)
+    return tuple(AnswerForAllJobs(one, still_counts(one, facts, today=today)) for one in given)
 
 
 async def forget_answer_for_all_jobs(account_id: UUID, key: str, *, database: Database) -> None:

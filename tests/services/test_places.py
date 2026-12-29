@@ -1,7 +1,7 @@
 import pytest
 
 from applywell.schemas.profile import Residence
-from applywell.services.places import place_spellings, place_words
+from applywell.services.places import home_spellings, place_spellings, place_words
 
 
 def test_a_country_alone_has_other_names_too() -> None:
@@ -34,6 +34,17 @@ def test_a_region_and_a_country_have_other_names(
 
     assert region <= set(regions)
     assert country <= set(countries)
+
+
+@pytest.mark.parametrize("country", ["BQ", "SH"])
+def test_a_country_with_a_comma_in_its_name_is_one_part(country: str) -> None:
+    home = Residence(city="Jamestown", country=country)
+
+    city, names = place_spellings(place_words(home))
+
+    assert city == ("Jamestown",)
+    assert names == home_spellings(home).country
+    assert "," in names[0]
 
 
 @pytest.mark.parametrize("place", ["Austin, IN", "Boston, England", "Pune", "Pune, ", ","])

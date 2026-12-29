@@ -32,7 +32,7 @@ from applywell.services.application_sending import (
     send_application,
     stop_after_too_many_attempts,
 )
-from applywell.services.applications import answer_questions
+from applywell.services.applications import AnswersGiven, answer_questions
 from applywell.services.resume_text import read_resume
 from tests.clients.test_greenhouse_form import application, question
 from tests.clients.test_greenhouse_form import field as form_field
@@ -48,7 +48,7 @@ from tests.db.test_submissions import (
     shown,
     to_send,
 )
-from tests.graphs.test_application import ai, due, outcomes, prepare, state
+from tests.graphs.test_application import TODAY, ai, due, outcomes, prepare, state
 from tests.practice_form import ACME, Answer, PracticeForm
 from tests.push_service import Browser as AlertedBrowser
 from tests.services.requirement_fit.asking import Asks, was_read
@@ -297,8 +297,9 @@ async def test_an_answer_goes_with_its_question_when_the_form_changes(
     wanted = await prepared(database, tools, account_id)
     await answer_questions(
         wanted,
-        {"question_7": TextAnswer(text="Oak"), "question_8": TextAnswer(text="Owl")},
-        for_all_jobs=set(),
+        AnswersGiven(
+            {"question_7": TextAnswer(text="Oak"), "question_8": TextAnswer(text="Owl")}, TODAY
+        ),
         database=database,
         company_limit=tools.settings.company_limit,
     )

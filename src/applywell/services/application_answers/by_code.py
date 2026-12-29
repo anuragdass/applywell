@@ -1,7 +1,5 @@
 """The first pass over a form: what needs no judgement is settled, the rest is handed on."""
 
-from datetime import date
-
 from applywell.schemas.application_answers import (
     Answered,
     ChoiceAnswer,
@@ -25,14 +23,12 @@ _KINDS_FOR_THE_MODEL = ("short_text", "long_text", "single_choice", "multiple_ch
 
 
 def answer_by_code(
-    form: ApplicationForm, applicant: Applicant, job: JobAsked, *, today: date
+    form: ApplicationForm, applicant: Applicant, job: JobAsked
 ) -> tuple[QuestionOutcome, ...]:
-    return tuple(_settle(question, applicant, job, today) for question in form.questions)
+    return tuple(_settle(question, applicant, job) for question in form.questions)
 
 
-def _settle(
-    question: Question, applicant: Applicant, job: JobAsked, today: date
-) -> QuestionOutcome:
+def _settle(question: Question, applicant: Applicant, job: JobAsked) -> QuestionOutcome:
     if question.kind == "hidden":
         return LeftEmpty(question_id=question.id)
     if copied := copy_answer(question, applicant):
@@ -41,7 +37,7 @@ def _settle(
         return permitted
     topic = topic_for_the_person(question, job.company)
     if topic is None and question.kind in _KINDS_FOR_THE_MODEL and not is_only_copied(question):
-        known = answer_from_profile(question, applicant.facts, company=job.company, today=today)
+        known = answer_from_profile(question, applicant.facts, company=job.company)
         return known or ForTheModel(question_id=question.id)
     # Even where a resume is optional, nobody wants to apply without one and not know it.
     if question.required or asks_for_the_resume(question):

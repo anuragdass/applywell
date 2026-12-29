@@ -119,7 +119,7 @@ def _time_worked(facts: Sequence[ConfirmedFact], today: date) -> Iterator[KnownF
     worked = time_worked(facts, today)
     if years := full_years_if_certain(worked):
         counted = tuple(fact.id for fact in facts if fact.id in worked.counted)
-        yield KnownFact(f"Has worked for {years} full years in all jobs together.", counted)
+        yield KnownFact(f"Has worked for about {years} years in all jobs together.", counted)
 
 
 def _job_line(job: Job) -> str:

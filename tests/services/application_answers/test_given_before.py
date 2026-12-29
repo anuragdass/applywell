@@ -1,4 +1,5 @@
 import hashlib
+from datetime import date
 
 import pytest
 
@@ -17,17 +18,28 @@ from applywell.schemas.application_answers import (
     TextAnswer,
 )
 from applywell.schemas.application_forms import AnswerKind, Choice, Question, SectionKind
+from applywell.schemas.career import Certification, Education, Job, Language, Link, Skill
+from applywell.schemas.profile import (
+    ConfirmedFact,
+    FactValue,
+    FullName,
+    Residence,
+    WorkEligibility,
+)
+from applywell.schemas.resume_facts import PartialDate
 from applywell.services.application_answers import (
     JobAsked,
     answer_to_keep,
     question_key,
     recall_given,
+    still_counts,
 )
-from tests.services.application_answers.asking import asked, form
+from tests.services.application_answers.asking import asked, fact, form
 
 AMERICAN = JobAsked("Example Orchard", "us")
 INDIAN = JobAsked("Example Meadow", "india")
 SOMEWHERE = JobAsked("Example Orchard", None)
+TODAY = date(2026, 3, 15)
 
 
 def choosing(label: str, *choices: str, kind: AnswerKind = "single_choice") -> Question:
@@ -42,8 +54,17 @@ def choosing(label: str, *choices: str, kind: AnswerKind = "single_choice") -> Q
     )
 
 
+def to_keep(
+    question: Question,
+    answer: PersonAnswer,
+    job: JobAsked = AMERICAN,
+    facts: tuple[ConfirmedFact, ...] = (),
+) -> GivenAnswer | None:
+    return answer_to_keep(question, answer, job, facts, today=TODAY)
+
+
 def kept(question: Question, answer: PersonAnswer, job: JobAsked = AMERICAN) -> GivenAnswer:
-    given = answer_to_keep(question, answer, job)
+    given = to_keep(question, answer, job)
     assert given is not None
     return given
 
@@ -80,8 +101,6 @@ def recalled(
         "Do you have a valid driving licence?",
         "How many years of Python experience do you have?",
         "Do you have at least 5 years of experience with Python?",
-        "Are you willing to travel up to 25% of the time?",
-        "Are you able to work remotely?",
         "Current location",
         "Current company",
         "Current job title",
@@ -139,6 +158,16 @@ def test_a_question_about_the_person_is_the_same_everywhere(label: str) -> None:
         "Do you speak the required language?",
         "Location",
         "Title",
+        "Age",
+        "Region",
+        "What is your home country?",
+        "Home city",
+        "Can you work remotely?",
+        "Are you willing to travel up to 25% of the time?",
+        "Are you willing to work weekends?",
+        "Do you have a Security+ certification?",
+        "Do you have experience with C\u266f?",
+        "Do you have experience with C\uff0b\uff0b?",
         "What salary do you expect for this position?",
         "In-person attendance is required 3 days a week. Is that fine?",
         "What did you like about the application?",
@@ -237,15 +266,15 @@ def test_a_company_is_known_without_its_legal_form(company: str) -> None:
 def test_an_answer_that_names_the_employer_is_not_kept(company: str, answer: str) -> None:
     question = asked("Current title")
 
-    assert answer_to_keep(question, TextAnswer(text=answer), JobAsked(company, "us")) is None
-    assert answer_to_keep(question, TextAnswer(text=answer), AMERICAN) is not None
+    assert to_keep(question, TextAnswer(text=answer), JobAsked(company, "us")) is None
+    assert to_keep(question, TextAnswer(text=answer), AMERICAN) is not None
 
 
 def test_a_choice_that_names_the_employer_is_not_kept() -> None:
     question = choosing("Current employer", "Meadow", "Orchard")
     chosen = ChoiceAnswer(choice_ids=("2-Meadow",))
 
-    assert answer_to_keep(question, chosen, JobAsked("Meadow, Inc.", "us")) is None
+    assert to_keep(question, chosen, JobAsked("Meadow, Inc.", "us")) is None
 
 
 def test_a_long_text_is_written_for_one_employer() -> None:
@@ -258,6 +287,8 @@ def test_what_was_kept_for_a_cover_letter_before_is_not_filled_in() -> None:
         question_key=hashlib.sha256(b"written\n\ncover letter").hexdigest(),
         label="Cover letter",
         value=GivenText(text="Dear Meadow team"),
+        rests_on="nothing",
+        facts_key="",
     )
 
     assert recalled(letter, given, INDIAN) == ForThePerson(question_id="question_1")
@@ -342,8 +373,8 @@ def test_a_choice_with_words_of_its_own_and_a_ticked_box_are_not_kept() -> None:
     question = choosing("Gender", "Woman", "Other")
 
     with_words = ChoiceAnswer(choice_ids=("2-Other",), free_text="Another")
-    assert answer_to_keep(question, with_words, AMERICAN) is None
-    assert answer_to_keep(asked("Agreed", "consent"), AgreedAnswer(), AMERICAN) is None
+    assert to_keep(question, with_words, AMERICAN) is None
+    assert to_keep(asked("Agreed", "consent"), AgreedAnswer(), AMERICAN) is None
 
 
 def test_only_what_is_open_is_recalled() -> None:
@@ -371,3 +402,82 @@ def test_only_a_number_comes_back_for_a_number(text: str, *, fits: bool) -> None
 
 def test_a_day_is_asked_each_time() -> None:
     assert question_key(asked("Your birthday", "date"), AMERICAN) is None
+
+
+@pytest.mark.parametrize("label", ["City", "Where are you located?", "Current location", "State"])
+def test_a_place_on_a_list_is_asked_each_time(label: str) -> None:
+    assert question_key(asked(label), AMERICAN) is not None
+    assert question_key(choosing(label, "Portland", "Seattle"), AMERICAN) is None
+
+
+AUSTIN, DALLAS = (
+    Residence(city=city, region="Texas", country="US") for city in ("Austin", "Dallas")
+)
+NURSE = Job(
+    title="Nurse", employer="Riverside", start=PartialDate(year=2016, month=4), current=True
+)
+MATRON = NURSE.model_copy(update={"title": "Matron"})
+
+
+@pytest.mark.parametrize(
+    ("label", "before", "after"),
+    [
+        ("City", AUSTIN, DALLAS),
+        ("Legal name", FullName(name="Robin Sample"), FullName(name="Robin Example")),
+        ("Current job title", NURSE, MATRON),
+        ("What are your salary expectations?", NURSE, MATRON),
+        ("How many years of experience do you have?", NURSE, MATRON),
+        ("Do you have experience with Python?", Skill(name="Go"), Skill(name="Python")),
+        ("Highest level of education", Education(degree="BSc"), Education(degree="MSc")),
+        ("Do you have a Master's degree?", Education(degree="BSc"), Education(degree="MSc")),
+        ("Do you speak German?", Language(name="English"), Language(name="German")),
+        ("Do you have a PMP certification?", Certification(name="CPR"), Certification(name="PMP")),
+        (
+            "LinkedIn profile URL",
+            Link(link_kind="linkedin", url="https://linkedin.com/in/robin"),
+            Link(link_kind="linkedin", url="https://linkedin.com/in/robin-sample"),
+        ),
+        (
+            "Will you require visa sponsorship?",
+            WorkEligibility.for_market("us", authorized=True, needs_sponsorship=True),
+            WorkEligibility.for_market("us", authorized=True, needs_sponsorship=False),
+        ),
+    ],
+)
+def test_an_answer_counts_until_the_profile_says_something_else(
+    label: str, before: FactValue, after: FactValue
+) -> None:
+    given = to_keep(asked(label), TextAnswer(text="As I said"), AMERICAN, (fact(before),))
+
+    assert given is not None
+    assert still_counts(given, (fact(before),), today=TODAY)
+    assert not still_counts(given, (fact(after),), today=TODAY)
+    assert not still_counts(given, (), today=TODAY)
+
+
+def test_what_the_profile_does_not_hold_counts_whatever_it_says() -> None:
+    given = to_keep(asked("Pronouns"), TextAnswer(text="they/them"), AMERICAN, (fact(AUSTIN),))
+
+    assert given is not None
+    assert still_counts(given, (fact(DALLAS), fact(NURSE)), today=date(2030, 1, 1))
+
+
+@pytest.mark.parametrize(
+    ("today", "expected"),
+    [(date(2026, 3, 31), True), (date(2026, 4, 1), False), (date(2027, 1, 1), False)],
+)
+def test_experience_is_asked_again_as_it_grows(today: date, *, expected: bool) -> None:
+    facts = (fact(NURSE.model_copy(update={"start": PartialDate(year=2016, month=5)})),)
+    question = asked("How many years of experience do you have?")
+    given = to_keep(question, TextAnswer(text="9"), AMERICAN, facts)
+
+    assert given is not None
+    assert still_counts(given, facts, today=today) is expected
+
+
+def test_an_old_answer_of_which_nothing_is_known_does_not_count() -> None:
+    given = kept(asked("Pronouns"), TextAnswer(text="they/them"))
+
+    assert not still_counts(
+        given.model_copy(update={"rests_on": None, "facts_key": None}), (), today=TODAY
+    )

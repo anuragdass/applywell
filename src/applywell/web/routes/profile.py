@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from typing import Final
 from uuid import UUID
 
@@ -41,7 +42,9 @@ async def read_parts(account_id: UUID, database: Database) -> tuple[ProfilePart,
         await count_facts(account_id, database=database),
         CHECK_PATH,
     )
-    given = await list_answers_for_all_jobs(account_id, database=database)
+    given = await list_answers_for_all_jobs(
+        account_id, today=datetime.now(UTC).date(), database=database
+    )
     return (*parts, skills_worth_having(SKILLS_PATH), *given_answers_parts(given))
 
 

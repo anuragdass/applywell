@@ -1,11 +1,13 @@
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Final
 
 from fastapi import APIRouter, Request
 from starlette.responses import RedirectResponse, Response
 
-from applywell.schemas.application_answers import GivenAnswer, GivenChoices, GivenText
+from applywell.schemas.application_answers import GivenChoices, GivenText
 from applywell.services.applications import (
+    AnswerForAllJobs,
     forget_answer_for_all_jobs,
     list_answers_for_all_jobs,
 )
@@ -26,19 +28,22 @@ class RememberedAnswer:
     label: str
     lines: tuple[str, ...] = field(repr=False)
     remove_path: str
+    still_counts: bool
 
 
-def remembered(answer: GivenAnswer) -> RememberedAnswer:
-    match answer.value:
+def remembered(answer: AnswerForAllJobs) -> RememberedAnswer:
+    given = answer.given
+    match given.value:
         case GivenText(text=text):
             lines = tuple(text.splitlines())
         case GivenChoices(labels=labels):
             lines = labels
     return RememberedAnswer(
-        element_id=f"answer-{answer.question_key[:16]}",
-        label=clean_text(answer.label),
+        element_id=f"answer-{given.question_key[:16]}",
+        label=clean_text(given.label),
         lines=tuple(filter(None, map(clean_text, lines))),
-        remove_path=REMOVE_PATH.format(question_key=answer.question_key),
+        remove_path=REMOVE_PATH.format(question_key=given.question_key),
+        still_counts=answer.still_counts,
     )
 
 
@@ -46,7 +51,9 @@ def remembered(answer: GivenAnswer) -> RememberedAnswer:
 async def show_given_answers(
     request: Request, context: Context, user: CurrentSession, removed: bool = False
 ) -> Response:
-    given = await list_answers_for_all_jobs(user.account.id, database=context.database)
+    given = await list_answers_for_all_jobs(
+        user.account.id, today=datetime.now(UTC).date(), database=context.database
+    )
     return templates.TemplateResponse(
         request,
         "given_answers.html",

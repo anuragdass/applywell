@@ -64,7 +64,7 @@ def test_each_fact_becomes_a_line_with_the_present_job_first() -> None:
         "Looks for work as: Gardener.",
         "Accepts jobs that are: partly in an office, fully on site.",
         "Is not willing to move to another city for a job.",
-        "Has worked for 5 full years in all jobs together.",
+        "Has worked for about 5 years in all jobs together.",
         "Worked as Head gardener at Example Farm in Austin from March 2022 until today, the "
         "present job.",
         "Worked as Gardener from January 2019 until January 2020.",
@@ -101,7 +101,7 @@ def test_years_that_the_dates_leave_open_are_not_stated() -> None:
     undated = Job(title="Gardener")
 
     for jobs in ((by_year,), (PRESENT_JOB, undated)):
-        assert not any("full years" in text for text in texts(*jobs))
+        assert not any("in all jobs" in text for text in texts(*jobs))
 
 
 def test_what_does_not_fit_is_left_out_from_the_end() -> None:

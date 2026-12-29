@@ -6,6 +6,7 @@ from applywell.services.application_answers.given_before import (
     question_key,
     recall_given,
 )
+from applywell.services.application_answers.kept_with_facts import still_counts
 from applywell.services.application_answers.settling import (
     fact_ids_of,
     keep_settled,
@@ -29,5 +30,6 @@ __all__ = [
     "questions_for_the_model",
     "recall_given",
     "state_of",
+    "still_counts",
     "with_facts_keys",
 ]

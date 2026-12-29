@@ -1,6 +1,7 @@
 """How a place is written, and how lists of places may write it instead."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from functools import cache
 from types import MappingProxyType
 from typing import Final
@@ -28,26 +29,55 @@ _SHORT_NAMES: Final[Mapping[str, tuple[str, ...]]] = {
 }
 
 
+@dataclass(frozen=True, slots=True)
+class SpelledHome:
+    """Where a person lives, each part with its other names and codes."""
+
+    city: str
+    region: tuple[str, ...]
+    """Empty unless it is a known one of the country."""
+    country: tuple[str, ...]
+
+
 def place_words(home: Residence) -> str:
     return ", ".join(filter(None, (home.city, home.region, country_names()[home.country])))
 
 
+def home_spellings(home: Residence) -> SpelledHome:
+    region = home.region or ""
+    known = _regions_by_name(home.country).get(folded_place_name(region), ())
+    return SpelledHome(
+        city=home.city,
+        region=_with(region, known) if known else (),
+        country=_names_of_countries()[home.country],
+    )
+
+
 def place_spellings(place: str) -> tuple[tuple[str, ...], ...]:
     """The parts of a place, from the city to the country, each with its other names and codes."""
-    city, *others = [part for part in map(str.strip, place.split(",")) if part] or [place]
-    if not others:
-        alone = _countries_by_name().get(folded_place_name(city))
-        return (_with(city, _names_of_countries()[alone] if alone else ()),)
-    *regions, last = others
-    country = _countries_by_name().get(folded_place_name(last))
+    parts = [part for part in map(str.strip, place.split(",")) if part] or [place]
+    before, written, country = _country_at_the_end(parts)
     if country is None:
-        return tuple((part,) for part in (city, *others))
+        return tuple((part,) for part in parts)
+    named = _with(written, _names_of_countries()[country])
+    if not before:
+        return (named,)
+    city, *regions = before
     known = _regions_by_name(country)
     return (
         (city,),
         *(_with(region, known.get(folded_place_name(region), ())) for region in regions),
-        _with(last, _names_of_countries()[country]),
+        named,
     )
+
+
+def _country_at_the_end(parts: Sequence[str]) -> tuple[Sequence[str], str, str | None]:
+    """The names of some countries hold a comma themselves."""
+    for start in range(len(parts)):
+        written = ", ".join(parts[start:])
+        if country := _countries_by_name().get(folded_place_name(written)):
+            return parts[:start], written, country
+    return parts, "", None
 
 
 def _with(written: str, others: tuple[str, ...]) -> tuple[str, ...]:
