@@ -307,6 +307,23 @@ async def test_a_suggestion_waits_with_its_reasons_until_the_person_saves_it(
     assert "Suggested by the AI" not in saved
 
 
+async def test_a_suggestion_keeps_its_reasons_while_another_answer_is_corrected(
+    app: RunningApp, database: Database, ai: Settings, job: WantedJob, use_model: UseModel
+) -> None:
+    await state(Residence(city="Leeds", country="GB"), database, job)
+    use_model(drafted(text("Leeds", LIVES)), reviewed(True))
+    await ask(database, ai, job, NEAR, GENDER)
+    wrong = {field_name(GENDER): "not offered"}
+    async with app.signed_in_client() as (client, token):
+        kept = await save(client, token, path(job), **wrong, **{field_name(NEAR): " Leeds "})
+        changed = await save(client, token, path(job), **wrong, **{field_name(NEAR): "York"})
+
+    assert (kept.status_code, changed.status_code) == (422, 422)
+    assert "Suggested by the AI" in kept.text
+    assert "What it is based on" in kept.text
+    assert "Suggested by the AI" not in changed.text
+
+
 async def test_an_optional_suggestion_is_named_and_stays_out_until_it_is_saved(
     app: RunningApp, database: Database, ai: Settings, job: WantedJob, use_model: UseModel
 ) -> None:

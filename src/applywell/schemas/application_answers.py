@@ -6,7 +6,8 @@ from pydantic import Field
 from applywell.schemas.application_forms import FormModel
 from applywell.schemas.jobs import ExternalId
 
-type AnswerOrigin = Literal["profile", "account", "resume", "person", "given_before"]
+type AnswerOrigin = Literal["profile", "account", "resume", "model", "person", "given_before"]
+"""Of the model: only answers from before it could but suggest them."""
 PERSON_TEXT_MAX_LENGTH: Final = 5000
 type NotForTheModel = Literal[
     "work_permission", "pay", "identity", "record", "agreement", "relationship", "document", "plans"

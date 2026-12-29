@@ -151,7 +151,7 @@ def _job_row(job: Job) -> JobRow:
 def _study_row(study: Education) -> StudyRow:
     return StudyRow(
         schools=_or_not_listed(study.institution),
-        degrees=names_of_degree(study.degree) if study.degree else (),
+        degrees=names_of_degree(study),
         disciplines=_or_not_listed(study.field),
         start=study.start,
         end=study.end,

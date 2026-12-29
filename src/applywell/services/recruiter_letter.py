@@ -19,7 +19,7 @@ from applywell.config import Settings
 from applywell.schemas.letter_draft import DraftedSentence, LetterDraft
 from applywell.schemas.profile import ConfirmedFact, FullName, Phone
 from applywell.schemas.recruiter_contact import RecruiterContact
-from applywell.schemas.recruiter_emails import EmailText, LetterBasis
+from applywell.schemas.recruiter_emails import BODY_MAX_LENGTH, EmailText, LetterBasis
 from applywell.schemas.requirements import Requirement
 from applywell.services.application_answers.known_facts import KnownFact, facts_about_work
 from applywell.services.quoting.instructions import POSTING_ORDERS, find_orders
@@ -52,17 +52,22 @@ async def write_letter(
     if not names:
         raise NoNameError
     title = _title(basis.title)
-    told = await _what_the_person_did(basis, today, settings, is_read_first=is_read_first)
     company = f" at {basis.company}" if basis.company else ""
-    paragraphs = (
+    before = (
         f"Hello{f' {contact.first_name}' if contact.first_name else ''},",
         f"I have applied for the job {title}{company}.",
-        told,
+    )
+    after = (
         "My resume is attached, and I am glad to answer any questions.",
         "\n".join(("Kind regards,", names[0], *_phone(basis.facts))),
     )
+    room = BODY_MAX_LENGTH - len("\n\n".join((*before, "", *after)))
+    told = await _what_the_person_did(
+        basis, today, settings, quotes_within=None if is_read_first else room
+    )
     return EmailText(
-        subject=f"Application for {title}: {names[0]}", body="\n\n".join(filter(None, paragraphs))
+        subject=f"Application for {title}: {names[0]}",
+        body="\n\n".join(filter(None, (*before, told, *after))),
     )
 
 
@@ -80,7 +85,7 @@ def _phone(facts: Sequence[ConfirmedFact]) -> Iterator[str]:
 
 
 async def _what_the_person_did(
-    basis: LetterBasis, today: date, settings: Settings, *, is_read_first: bool
+    basis: LetterBasis, today: date, settings: Settings, *, quotes_within: int | None
 ) -> str:
     wanted = [
         one
@@ -99,13 +104,13 @@ async def _what_the_person_did(
             "nonce": secrets.token_hex(8),
         }
     )
-    if not is_read_first:
-        return _quoted(draft, known)
+    if quotes_within is not None:
+        return _quoted(draft, known, quotes_within)
     possible = tuple(_possible(draft, wanted, known))[:_MOST_SENTENCES]
     return " ".join(one.text for one in await _true_ones(possible, settings))
 
 
-def _quoted(draft: LetterDraft, known: Sequence[KnownFact]) -> str:
+def _quoted(draft: LetterDraft, known: Sequence[KnownFact], room: int) -> str:
     cited = (
         known[number - 1]
         for one in draft.sentences
@@ -113,8 +118,11 @@ def _quoted(draft: LetterDraft, known: Sequence[KnownFact]) -> str:
         if 1 <= number <= len(known)
     )
     points = tuple(dict.fromkeys(fact.own_words for fact in cited if fact.own_words))
-    listed = (f"- {point}" for point in points[:_MOST_SENTENCES])
-    return "\n".join(("From my work so far:", *listed)) if points else ""
+    quoted = ""
+    for point in points[:_MOST_SENTENCES]:
+        longer = f"{quoted or 'From my work so far:'}\n- {point}"
+        quoted = longer if len(longer) <= room else quoted
+    return quoted
 
 
 def _possible(

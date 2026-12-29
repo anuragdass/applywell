@@ -24,6 +24,8 @@ from applywell.services.application_answers.settled_questions import (
     speaks,
 )
 from applywell.services.application_answers.wording import plain_words
+from applywell.services.application_answers.work_permission import JobAsked
+from applywell.services.job_places import read_only_country
 from applywell.services.places import place_spellings, place_words
 from applywell.services.time_worked import full_years_if_certain, time_worked
 
@@ -34,13 +36,13 @@ type _Settled = tuple[Settles, tuple[UUID, ...]]
 
 
 def answer_from_profile(
-    question: Question, facts: Sequence[ConfirmedFact], *, company: str | None, today: date
+    question: Question, facts: Sequence[ConfirmedFact], job: JobAsked, *, today: date
 ) -> Answered | None:
     # A description can turn the question into a narrower one.
     if plain_words(question.description) or _TOLD_APART_BY_SIGNS & set(question.label):
         return None
     asked = plain_words(question.label)
-    for settles, fact_ids in _what_is_settled(facts, company, today):
+    for settles, fact_ids in _what_is_settled(facts, job, today):
         if value := _value(question, asked, settles):
             return Answered(
                 question_id=question.id, value=value, origin="profile", fact_ids=fact_ids
@@ -73,29 +75,22 @@ def _value(question: Question, asked: str, settles: Settles) -> AnswerValue | No
 
 
 def _what_is_settled(
-    facts: Sequence[ConfirmedFact], company: str | None, today: date
+    facts: Sequence[ConfirmedFact], job: JobAsked, today: date
 ) -> Iterator[_Settled]:
-    yield FoundOnOwnPage(company), ()
+    yield FoundOnOwnPage(job.company), ()
     studies = [fact for fact in facts if isinstance(fact.value, Education)]
     present = [fact for fact in facts if isinstance(fact.value, Job) and fact.value.current]
-    country = next((one.value.country for one in facts if isinstance(one.value, Residence)), None)
     worked = time_worked(facts, today)
     if years := full_years_if_certain(worked):
         yield HasWorked(years), tuple(fact.id for fact in facts if fact.id in worked.counted)
+    yield from _where(facts, job)
     for fact in facts:
         match fact.value:
-            case Residence() as home:
-                written = place_words(home)
-                parts = place_spellings(written)
-                yield LivesIn(written, parts, home.country), (fact.id,)
-            case JobPreferences() as wanted:
-                yield AcceptsWorkplaces(wanted.workplaces), (fact.id,)
-                yield WouldMove(wanted.open_to_relocation, country), (fact.id,)
             case Job(title=title, employer=employer) if present == [fact]:
                 yield HasJob(title, employer), (fact.id,)
-            case Education(degree=str() as degree) as study if _is_finished(study, today):
-                names = names_of_degree(degree)
-                yield HoldsDegree(names, study.field, is_only=len(studies) == 1), (fact.id,)
+            case Education() as study if _is_finished(study, today):
+                if len(names := names_of_degree(study)) > 1:
+                    yield HoldsDegree(names, study.field, is_only=len(studies) == 1), (fact.id,)
             case Skill(name=name) if not _TOLD_APART_BY_SIGNS & set(name):
                 yield has_skill(name), (fact.id,)
             case Language(name=name):
@@ -104,6 +99,33 @@ def _what_is_settled(
                 yield is_certified(name), (fact.id,)
             case _:
                 pass
+
+
+def _where(facts: Sequence[ConfirmedFact], job: JobAsked) -> Iterator[_Settled]:
+    home: tuple[LivesIn, UUID] | None = None
+    for fact in facts:
+        if isinstance(fact.value, Residence):
+            written = place_words(fact.value)
+            lives_in = LivesIn(written, place_spellings(written), fact.value.country)
+            home = lives_in, fact.id
+            yield lives_in, (fact.id,)
+    for fact in facts:
+        if isinstance(fact.value, JobPreferences):
+            yield from _what_is_accepted(fact.value, fact.id, home, job)
+
+
+def _what_is_accepted(
+    wanted: JobPreferences, fact_id: UUID, home: tuple[LivesIn, UUID] | None, job: JobAsked
+) -> Iterator[_Settled]:
+    if home is None:
+        yield AcceptsWorkplaces(wanted.workplaces, job_is_in_reach=False), (fact_id,)
+        return
+    lives_in, home_id = home
+    country = read_only_country(job.locations)
+    is_near = bool(job.locations) and all(map(lives_in.is_certainly_at, job.locations))
+    in_reach = is_near or (wanted.open_to_relocation and country == lives_in.country)
+    yield AcceptsWorkplaces(wanted.workplaces, in_reach), (fact_id, home_id)
+    yield WouldMove(wanted.open_to_relocation, lives_in, country), (fact_id, home_id)
 
 
 def _is_finished(study: Education, today: date) -> bool:
