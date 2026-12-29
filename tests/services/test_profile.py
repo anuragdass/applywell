@@ -6,15 +6,17 @@ from uuid import UUID, uuid4
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import exc
+from sqlalchemy import exc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.config import Settings
 from applywell.db import profile_facts, skipped_questions
 from applywell.db.accounts import AccountNotFoundError
 from applywell.db.connection import Database
+from applywell.db.models import EventRecord
 from applywell.db.profile_facts import FactKindMismatchError, FactNotFoundError, UnreadableFactError
 from applywell.schemas.profile import (
+    JOB_PREFERENCES_KIND,
     BasicFact,
     Basics,
     ConfirmedFact,
@@ -50,6 +52,7 @@ from applywell.services.profile import (
     should_ask_for_job_preferences,
     skip_questions,
 )
+from applywell.services.resumes import skip_resume_unless_stored
 from tests.conftest import (
     TEST_APPLICATION_NAME,
     add_account,
@@ -1075,3 +1078,34 @@ async def test_preferences_stay_out_of_the_logs(
 
     assert "INSERT INTO profile_facts" in caplog.text
     assert "Secret" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda account_id, database: save_user_fact(account_id, NAME, database=database),
+        lambda account_id, database: save_basics(
+            account_id,
+            Basics(full_name=NAME, residence=RESIDENCE, phone=PHONE, markets=MARKETS),
+            database=database,
+        ),
+        lambda account_id, database: save_work_eligibility(account_id, ANSWERS, database=database),
+        lambda account_id, database: save_job_preferences(
+            account_id, PREFERENCES, database=database
+        ),
+        lambda account_id, database: skip_questions(
+            account_id, {JOB_PREFERENCES_KIND}, database=database
+        ),
+        lambda account_id, database: skip_resume_unless_stored(account_id, database=database),
+    ],
+    ids=["one fact", "basics", "work permission", "jobs wanted", "skipped", "resume skipped"],
+)
+async def test_every_change_is_told_to_open_pages(
+    database: Database,
+    account_id: UUID,
+    change: Callable[[UUID, Database], Coroutine[object, object, object]],
+) -> None:
+    await change(account_id, database)
+
+    async with database.unit_of_work() as session:
+        assert list(await session.scalars(select(EventRecord.kind))) == ["profile_changed"]

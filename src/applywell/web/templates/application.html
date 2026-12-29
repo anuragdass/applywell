@@ -16,7 +16,7 @@
 {% block content %}
 <div class="stack" hx-ext="sse" sse-connect="/events" sse-close="session-expired">
   {% include "partials/connection_notice.html" %}
-  <div class="check-news" id="application-news" role="status" hx-get="{{ news_path }}" hx-include="#application-shown" hx-trigger="sse:applications, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body"></div>
+  <div class="check-news" id="application-news" role="status" hx-get="{{ news_path }}" hx-include="#application-shown" hx-trigger="sse:applications, sse:profile, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body"></div>
   {% include "partials/application_body.html" %}
 </div>
 {% endblock %}

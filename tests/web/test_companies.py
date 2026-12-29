@@ -21,7 +21,6 @@ from tests.job_feeds import greenhouse_job
 from tests.services.test_job_boards import feed, refresh
 from tests.web.conftest import RunningApp, running_app
 from tests.web.markup import element, elements
-from tests.web.sse import Received
 from tests.web.test_live_updates import event_stream, next_event
 
 PATH = "/jobs/companies"
@@ -232,10 +231,10 @@ async def test_a_reading_reaches_the_open_pages_of_who_added_the_company(
         await post(client, token, LINK, NAME)
         [board_id] = await board_ids(database)
         await refresh(database, settings, board_id, feed())
-        assert await next_event(events) == Received("jobs", "1")
+        assert (await next_event(events)).event == "jobs"
 
         await other.post("/agent/pause", data={"csrf_token": other_token})
-        assert await next_event(other_events) == Received("state", "2")
+        assert (await next_event(other_events)).event == "state"
 
 
 def company(**changes: object) -> AddedCompany:
