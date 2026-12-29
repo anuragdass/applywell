@@ -324,8 +324,13 @@ async def change_answers(
             next_step_at=func.now() if state == "preparing" else None,
             leased_until=None,
             unfinished_claims=0,
-            # Whoever changes a finished one is looking through it.
-            held_back=or_(_APPLICATION.held_back, _APPLICATION.state == "ready"),
+            # Whoever changes a finished one is looking through it, also while it is prepared again.
+            held_back=or_(
+                _APPLICATION.held_back,
+                _APPLICATION.state == "ready",
+                _the_person_deals_with_it(),
+                _is_approved(),
+            ),
             approval_ended=or_(_APPLICATION.approval_ended, _is_approved_by_the_person()),
             updated_at=func.now(),
         )
@@ -370,11 +375,15 @@ def _the_person_deals_with_it() -> ColumnElement[bool]:
 
 
 def _is_approved_by_the_person() -> ColumnElement[bool]:
+    return _is_approved(~SubmissionRecord.by_agent)
+
+
+def _is_approved(*by_whom: ColumnElement[bool]) -> ColumnElement[bool]:
     return exists().where(
         SubmissionRecord.account_id == _APPLICATION.account_id,
         SubmissionRecord.posting_id == _APPLICATION.posting_id,
         SubmissionRecord.state == "approved",
-        ~SubmissionRecord.by_agent,
+        *by_whom,
     )
 
 
