@@ -123,7 +123,10 @@ async def show_login(
         notice = Notice("Your session ended. Sign in again.")
     elif retry:
         notice = Notice("That sign-in page was too old to use. Enter your details again.")
-    return form_page(request, context, "login.html", FormState(notice=notice))
+    page = form_page(request, context, "login.html", FormState(notice=notice))
+    if SESSION_COOKIE in request.cookies:
+        clear_cookie(page, context.settings, SESSION_COOKIE)
+    return page
 
 
 @router.post(LOGIN_PATH)

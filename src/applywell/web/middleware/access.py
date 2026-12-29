@@ -62,14 +62,13 @@ def wants_event_stream(request: Request) -> bool:
 def sign_in_required(request: Request) -> Response:
     stale = SESSION_COOKIE in request.cookies
     location = f"{LOGIN_PATH}?expired=1" if stale else LOGIN_PATH
-    # The cookie stays on a refused stream, or the page behind it could not say the session ended.
+    # A page asks for several parts at once, and each answer has to say that the session ended. So
+    # the cookie stays until a whole page is asked for.
     if wants_event_stream(request):
         return PlainTextResponse("Sign in required", status_code=401)
-    response: Response
     if "hx-request" in request.headers:
-        response = Response(status_code=401, headers={"HX-Redirect": location})
-    else:
-        response = RedirectResponse(location, status_code=303)
+        return Response(status_code=401, headers={"HX-Redirect": location})
+    response = RedirectResponse(location, status_code=303)
     if stale:
         clear_cookie(response, get_context(request).settings, SESSION_COOKIE)
     return response
