@@ -2,17 +2,11 @@
 {% import "macros/jobs.html" as jobs %}
 {% import "macros/ui.html" as ui %}
 {% block title %}{{ card.spoken_name }}{% endblock %}
-{% block heading %}<h1>Jobs</h1>{% endblock %}
+{% block back %}{{ ui.back_link("Jobs", "/jobs") }}{% endblock %}
 {% block content %}
+{% call jobs.job_items() %}
+  {{ jobs.job_card(card, session_csrf_token, level=1) }}
+{% endcall %}
+{% if unread_words and card.state != "closed" %}<p class="muted">{{ unread_words }}</p>{% endif %}
 {% include "partials/applying_notice.html" %}
-<div>
-  {{ ui.button("All jobs to decide on", variant="secondary", href="/jobs") }}
-</div>
-<section aria-labelledby="job-heading">
-  <h2 class="job-list__heading" id="job-heading">One job</h2>
-  {% if unread_words and card.state != "closed" %}<p class="job-list__lead">{{ unread_words }}</p>{% endif %}
-  {% call jobs.job_items() %}
-    {{ jobs.job_card(card, session_csrf_token) }}
-  {% endcall %}
-</section>
 {% endblock %}

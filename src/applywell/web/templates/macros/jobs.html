@@ -51,21 +51,21 @@
       <h{{ level }} class="job__title">
         {%- if job.state == "closed" %}<bdi>{{ job.shown_title }}</bdi>{% else %}{{ ui.external_link(job.shown_title, job.url, "opens the employer’s page in a new tab") }}{% endif -%}
       </h{{ level }}>
-      <p>{% if job.company %}<bdi>{{ job.company }}</bdi>{% else %}<span class="muted">Company not given</span>{% endif %}</p>
-      {{ _place(job) }}
+      <div class="job__place">
+        {{ _company_and_place(job) }}
+        {% if job.workplace_words %}{{ ui.badge(job.workplace_words) }}{% endif %}
+        {% if job.published %}<p class="job__published">Posted {{ job.published.age_words or "on " ~ job.published.date_words }}</p>{% endif %}
+      </div>
       {{ _other_places(job) }}
       {% if job.place_unclear and job.state != "closed" %}
       <p class="job__check">{{ ui.icon("circle-alert", size="sm") }}<span>Check the place: {{ product_name }} cannot tell whether this job is in a country you chose.</span></p>
-      {% endif %}
-      {% if job.published %}
-      <p class="job__published">Published {{ job.published.age_words ~ "," if job.published.age_words else "on" }} <time datetime="{{ job.published.day.isoformat() }}">{{ job.published.date_words }}</time></p>
       {% endif %}
     </div>
   </div>
   {% if (job.reasons_for or job.reasons_against) and job.state != "closed" %}
   <div class="job__reasons">
-    {{ _reasons(job.element_id ~ "-for", "Why it fits", "it fits", "check", job.reasons_for) }}
-    {{ _reasons(job.element_id ~ "-against", "Why it may not fit", "it may not fit", "minus", job.reasons_against) }}
+    {{ _reasons(job.element_id ~ "-for", "Why it fits", "it fits", "check", job.reasons_for, 1) }}
+    {{ _reasons(job.element_id ~ "-against", "Why it may not fit", "it may not fit", "minus", job.reasons_against, 3) }}
   </div>
   {% endif %}
   <div class="job__decision">
@@ -79,6 +79,7 @@
       "hx-post": job.decision_path, "hx-target": "#" ~ job.element_id, "hx-swap": "outerHTML", "hx-sync": "this:drop",
       "data-notices": job.element_id ~ "-notices"
     }) %}
+      {% if level == 1 %}{{ forms.hidden_field("alone", "true") }}{% endif %}
       {% if job.state == "undecided" %}
       {% if job.by_hand_only %}<p class="job__check">{{ ui.icon("user-round", size="sm") }}<span>You apply for this one yourself, on the company’s page.</span></p>{% endif %}
       <div class="job__actions">
@@ -96,30 +97,26 @@
 </li>
 {% endmacro %}
 
-{% macro _place(job) %}
-{% if job.workplace_words or job.places %}
-<div class="job__place">
-  {% if job.workplace_words %}{{ ui.badge(job.workplace_words) }}{% endif %}
-  {% if job.places|length == 1 %}
-  <p><bdi>{{ job.places[0] }}</bdi></p>
-  {% elif job.places|length == 2 %}
-  <p><bdi>{{ job.places[0] }}</bdi> or <bdi>{{ job.places[1] }}</bdi></p>
-  {% elif job.places %}
-  {% call ui.disclosure(" and " ~ (job.places|length - 1) ~ " more places", outside=job.places[0]) %}
-    <ul class="job__places" role="list" tabindex="0" aria-label="More places">
-      {% for place in job.places[1:] %}
-      <li><bdi>{{ place }}</bdi></li>
-      {% endfor %}
-    </ul>
-  {% endcall %}
-  {% elif job.workplace != "remote" %}
-  <p class="muted">Place not given</p>
-  {% endif %}
-</div>
+{% macro _company_and_place(job) %}
+{% if job.places|length > 2 %}
+<p>{{ _company(job) }}</p>
+{% call ui.disclosure(" and " ~ (job.places|length - 1) ~ " more places", outside=job.places[0]) %}
+  <ul class="job__places" role="list" tabindex="0" aria-label="More places">
+    {% for place in job.places[1:] %}
+    <li><bdi>{{ place }}</bdi></li>
+    {% endfor %}
+  </ul>
+{% endcall %}
+{% elif job.places %}
+<p>{{ _company(job) }}, {% for place in job.places %}<bdi>{{ place }}</bdi>{{ " or " if not loop.last }}{% endfor %}</p>
 {% else %}
-<p class="muted">Place not given</p>
+<p>{{ _company(job) }}{% if job.workplace != "remote" %}, <span class="muted">place not given</span>{% endif %}</p>
 {% endif %}
 {% endmacro %}
+
+{% macro _company(job) %}
+{% if job.company %}<bdi>{{ job.company }}</bdi>{% else %}<span class="muted">Company not given</span>{% endif %}
+{%- endmacro %}
 
 {# Each link leads to the posting for that place, where it can be chosen instead of this one. #}
 {% macro _other_places(job) %}
@@ -134,9 +131,9 @@
 {% endif %}
 {% endmacro %}
 
-{% macro _reasons(id, heading, claim, icon_name, reasons) %}
+{% macro _reasons(id, heading, claim, icon_name, reasons, in_view) %}
 {% if reasons %}
-{% set shown = reasons if reasons|length <= 4 else reasons[:3] %}
+{% set shown = reasons if reasons|length <= in_view + 1 else reasons[:in_view] %}
 <div class="reasons">
   <p class="reasons__heading" id="{{ id }}">{{ heading }}</p>
   <ul class="reasons__list" role="list" aria-labelledby="{{ id }}">

@@ -153,6 +153,6 @@ async def test_the_page_says_when_the_search_by_skills_is_done(
     await run_due(database, settings)
 
     await expect(page.locator("#jobs-news")).to_contain_text(LOOKED_UP)
-    await page.get_by_role("link", name="Show the list as it is now").click()
+    await page.get_by_role("link", name="Show the new jobs").click()
     await expect(page.get_by_text("are still being looked up")).to_have_count(0)
     await page.context.close()

@@ -100,7 +100,7 @@ async def test_without_javascript_a_person_goes_to_all_jobs_and_back(
     await expect(page).to_have_url(f"{quiet_app.url}/jobs?show=all")
     await expect(headings).to_have_count(3)
 
-    await page.get_by_role("link", name="Show only jobs that fit me").press("Enter")
+    await page.get_by_role("link", name="Back to Jobs that fit you").press("Enter")
     await expect(page).to_have_url(f"{quiet_app.url}/jobs")
     await expect(headings).to_have_count(1)
 
@@ -137,7 +137,7 @@ async def test_without_javascript_a_job_has_its_own_page_to_undo_on(
     ).to_be_visible()
     await page.get_by_role("button", name=f"Skip {name('Gardener')}").click()
     await expect(page.locator(".job")).to_contain_text("Skipped")
-    await page.get_by_role("link", name="All jobs to decide on").click()
+    await page.get_by_role("link", name="Back to Jobs").click()
     await expect(page).to_have_url(f"{quiet_app.url}/jobs")
     await expect(page.get_by_role("heading", level=3)).to_have_count(2)
 

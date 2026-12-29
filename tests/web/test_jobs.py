@@ -109,6 +109,7 @@ async def test_the_page_lists_the_open_jobs_and_claims_nothing_more(
         "h3",
         "h3",
         "h2",
+        "h2",
     ]
 
 
@@ -128,7 +129,7 @@ async def test_without_preferences_the_page_asks_which_jobs_are_wanted(
     async with app.signed_in_client() as (client, _):
         page = (await client.get("/jobs")).text
 
-    assert "Showing all open jobs in your countries." in page
+    assert "All open jobs in your countries, newest first." in page
     assert "Tell Applywell which jobs you want" in page
     assert PREFERENCES_PATH in links(page)
     assert "/jobs?show=all" not in links(page)
@@ -147,14 +148,14 @@ async def test_the_page_says_it_shows_the_preferred_roles_and_leads_to_all_jobs_
         every = (await client.get("/jobs?show=all")).text
 
     assert titles(matching) == ["Gardener"]
-    assert "title fits one of your preferred roles" in matching
+    assert "Their title fits one of your preferred roles." in matching
     assert "1 job for you" in matching
     assert "2 open jobs" in every
     assert "for you" not in every
     assert "/jobs?show=all" in links(matching)
     assert titles(every) == ["Gardener", "Baker"]
     assert "whatever the role" in every
-    assert "Show only jobs that fit me" in every
+    assert "Jobs that fit you" in every
     assert links(every).count("/jobs") >= 2
     for page in (matching, every):
         assert "Change which jobs you want" in page
@@ -226,9 +227,10 @@ async def test_a_person_with_skills_is_told_what_decides_and_what_is_left_out(
         [more] = [path for path in links(first) if "cursor=" in path]
         second = (await client.get(more)).text
 
-    assert "or that name two or more of your less common skills" in first
+    assert "or they name two or more of your less common skills" in first
     assert "The best fits come first." in first
-    assert "1 job is left out because it clearly does not fit your profile" in first
+    assert "1 job left out" in first
+    assert "It clearly does not fit your profile" in first
     assert "Jobs that fit your skills are still being looked up." in first
     assert "Show more jobs" in first
     assert "the best 2 of 3" in first
@@ -256,13 +258,11 @@ async def test_without_skills_the_jobs_are_newest_first_and_those_left_out_are_c
     async with app.signed_in_client() as (client, _):
         first = (await client.get("/jobs")).text
 
-    assert (
-        "2 jobs are left out because they clearly do not fit your profile or what you want."
-        in first
-    )
+    assert "2 jobs left out" in first
+    assert "They clearly do not fit your profile or what you want." in first
     assert "the newest 2 of 3" in first
     assert "Show older jobs" in first
-    assert "best" not in first
+    assert "best fits" not in first
 
 
 async def test_an_empty_list_never_says_nothing_fits_while_the_skills_are_looked_up(
@@ -371,6 +371,24 @@ async def test_a_choice_changes_the_card_and_can_be_undone_with_htmx(
         assert element(response.text, f"job-{job_id}-apply").attributes["value"] == "apply"
 
 
+async def test_a_choice_on_the_page_of_the_job_keeps_its_title(
+    app: RunningApp, database: Database
+) -> None:
+    await app.complete_setup()
+    [job_id] = await add_jobs(database, "Gardener")
+    async with app.signed_in_client() as (client, token):
+        own = (await client.get(f"/jobs/{job_id}")).text
+        chosen = await client.post(
+            f"/jobs/{job_id}/decision",
+            data={"decision": "skip", "alone": "true", "csrf_token": token},
+            headers=HTMX,
+        )
+
+    assert 'name="alone" value="true"' in own
+    assert "Skipped" in chosen.text
+    assert [item.tag for item in elements(chosen.text) if item.tag in {"h1", "h3"}] == ["h1"]
+
+
 async def test_without_htmx_a_choice_leads_to_the_page_of_the_job(
     app: RunningApp, database: Database
 ) -> None:
@@ -384,8 +402,8 @@ async def test_without_htmx_a_choice_leads_to_the_page_of_the_job(
 
     assert (chosen.status_code, chosen.headers["location"]) == (303, f"/jobs/{job_id}")
     assert "Skipped" in page
-    assert "All jobs to decide on" in page
-    assert 'href="/jobs"' in page
+    assert 'back-link" href="/jobs"' in page
+    assert [item.tag for item in elements(page) if item.tag in {"h1", "h2", "h3"}] == ["h1"]
     assert (undone.status_code, undone.headers["location"]) == (303, f"/jobs/{job_id}")
     assert titles(back) == ["Gardener"]
 
@@ -614,7 +632,7 @@ async def test_a_job_left_out_is_found_with_its_reasons(
         left_out = (await client.get("/jobs?show=more")).text
 
     assert titles(matching) == []
-    assert "1 job is left out because it clearly does not fit" in matching
+    assert "1 job left out" in matching
     assert links(matching).count("/jobs?show=more") == 1
     assert links(matching).count("/jobs?show=all") == 1
     assert links(matching).count(PREFERENCES_PATH) == 1
@@ -623,7 +641,7 @@ async def test_a_job_left_out_is_found_with_its_reasons(
     assert "the education in your profile is below that" in left_out
     assert "A master&#39;s degree &lt;b&gt;is&lt;/b&gt; required." in left_out
     assert "/profile/check/add/skill?name=Espalier+%26+topiary" in links(left_out)
-    assert "Show only jobs that fit me" in left_out
+    assert "Jobs that fit you" in left_out
     assert "read in full" not in left_out
 
 
@@ -677,7 +695,7 @@ async def test_a_job_against_a_preference_is_left_out_and_says_why(
         left_out = (await client.get("/jobs?show=more")).text
 
     assert titles(matching) == []
-    assert "1 job is left out because it clearly does not fit" in matching
+    assert "1 job left out" in matching
     assert titles(left_out) == ["Lead Gardener"]
     assert "By its title the level is Lead, and you look for Mid level" in left_out
 
