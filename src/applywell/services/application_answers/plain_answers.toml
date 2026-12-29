@@ -1,0 +1,27 @@
+# The words of answers that go on being true, by what the question is about. An answer with any other
+# word, such as "resigned", may be true for a short time only. Numbers in digits always belong.
+notice = [
+  "a", "about", "accept", "after", "am", "an", "and", "applicable", "approximately", "around", "as",
+  "at", "available", "be", "between", "can", "company", "contractual", "couple", "day", "days",
+  "eight", "eleven", "first", "five", "flexible", "four", "from", "have", "i", "immediate",
+  "immediately", "is", "it", "joiner", "least", "less", "max", "maximum", "min", "minimum", "month",
+  "months", "more", "my", "n", "na", "need", "negotiable", "nil", "nine", "no", "none", "not",
+  "notice", "now", "of", "one", "or", "over", "per", "period", "policy", "required", "s",
+  "serve", "seven", "six", "standard", "statutory", "ten", "than", "the", "three", "to", "twelve",
+  "two", "under", "up", "week", "weeks", "within", "year", "years", "yes", "zero",
+]
+permission = [
+  "1b", "a", "am", "america", "american", "an", "any", "applicable", "asylee", "authorised",
+  "authorization", "authorized", "b1", "b2", "birth", "by", "canadian", "card", "citizen",
+  "citizenship", "country", "do", "dual", "employer", "for", "french", "from", "future", "gc",
+  "german", "green", "h", "h1b", "have", "held", "hold", "holder", "i", "in", "india", "indian",
+  "is", "it", "l1", "later", "legally", "may", "my", "n", "national", "naturalised", "naturalized",
+  "need", "no", "none", "not", "now", "o1", "of", "one", "or", "permanent", "permit", "refugee",
+  "require", "required", "residency", "resident", "s", "sponsorship", "states", "status", "the",
+  "this", "tn", "to", "u", "united", "us", "usa", "valid", "visa", "will", "with", "without", "work",
+  "yes",
+]
+certificate = [
+  "a", "active", "am", "an", "certified", "class", "current", "do", "have", "hold", "i", "it",
+  "licensed", "never", "no", "none", "not", "one", "the", "valid", "yes",
+]

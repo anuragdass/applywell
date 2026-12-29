@@ -20,7 +20,6 @@ from applywell.schemas.application_answers import (
     NotForTheModel,
     PersonAnswer,
     QuestionOutcome,
-    RestsOn,
     TextAnswer,
 )
 from applywell.schemas.application_forms import ApplicationForm, Question, SectionKind
@@ -32,8 +31,9 @@ from applywell.services.application_answers.kept_with_facts import (
     facts_key,
 )
 from applywell.services.application_answers.passing_days import (
-    names_a_day,
-    names_a_passing_state,
+    Holds,
+    how_long_it_holds,
+    names_a_time,
 )
 from applywell.services.application_answers.topics import (
     is_for_one_employer,
@@ -63,11 +63,6 @@ _FOR_WHAT_WAS_WRITTEN: Final = timedelta(days=90)
 _WITHOUT_A_DAY: Final = timedelta(days=30)
 _WITH_A_DAY: Final = timedelta(days=14)
 _TIME_ZONE: Final = re.compile(r"\btime ?zone\b")
-# A name may be Till or Coming.
-_NEVER_PASSES: Final[frozenset[RestsOn]] = frozenset(("name", "link"))
-_PASSES_WITH_ITS_DAY: Final[frozenset[RestsOn]] = frozenset(
-    ("notice", "skill", "certificate", "permission", "situation")
-)
 
 
 def question_key(question: Question, job: JobAsked) -> str | None:
@@ -103,7 +98,8 @@ def answer_to_keep(
     value = _value_to_keep(question, answer)
     if key is None or basis is None or value is None or _names_the_employer(value, job.company):
         return None
-    if not _stays_true(value, basis):
+    words = _words_of(value)
+    if _holds(words, basis) is Holds.UNTIL_IT_PASSES:
         return None
     return GivenAnswer(
         question_key=key,
@@ -112,7 +108,17 @@ def answer_to_keep(
         rests_on=basis.part,
         about=basis.about,
         facts_key=facts_key(basis, facts),
-        counts_until=counts_until(basis, facts, today=today),
+        counts_until=_last_day(words, basis, facts, today),
+    )
+
+
+def still_counts(given: GivenAnswer, facts: Sequence[ConfirmedFact], *, today: date) -> bool:
+    """One that was to count for longer than it would now was kept by rules that have changed."""
+    basis, words = Basis(given.rests_on, given.about), _words_of(given.value)
+    return (
+        today <= given.counts_until <= _last_day(words, basis, facts, today)
+        and _holds(words, basis) is not Holds.UNTIL_IT_PASSES
+        and given.facts_key == facts_key(basis, facts)
     )
 
 
@@ -142,13 +148,12 @@ def last_day_in_its_application(
     today: date,
 ) -> date:
     """An application can wait for long, and its answers then say what was true once."""
-    basis, value = basis_of(question, job), _value_to_keep(question, answer)
+    basis, words = basis_of(question, job), _words_in(question, answer)
     if question.kind == "long_text":
         return today + _FOR_WHAT_WAS_WRITTEN
-    if basis is not None and (value is None or _stays_true(value, basis)):
-        return counts_until(basis, facts, today=today)
-    passes = value is not None and any(map(_names_a_time, _words_of(value)))
-    return today + (_WITH_A_DAY if passes or basis else _WITHOUT_A_DAY)
+    if basis is not None:
+        return _last_day(words, basis, facts, today)
+    return today + (_WITH_A_DAY if any(map(names_a_time, words)) else _WITHOUT_A_DAY)
 
 
 def basis_of(question: Question, job: JobAsked) -> Basis | None:
@@ -171,19 +176,34 @@ def basis_of(question: Question, job: JobAsked) -> Basis | None:
             return Basis(part)
 
 
-def _stays_true(value: GivenValue, basis: Basis) -> bool:
-    """Everybody comes of age, and a day or a state that was named passes."""
-    said = _words_of(value)
-    if basis.part == "age":
-        return all(plain_words(one).startswith("yes") for one in said)
-    if basis.part in _NEVER_PASSES:
-        return True
-    passes = _names_a_time if basis.part in _PASSES_WITH_ITS_DAY else names_a_passing_state
-    return not any(map(passes, said))
+def _last_day(
+    words: Sequence[str], basis: Basis, facts: Sequence[ConfirmedFact], today: date
+) -> date:
+    latest = counts_until(basis, facts, today=today)
+    match _holds(words, basis):
+        case Holds.UNTIL_IT_PASSES:
+            return min(latest, today + _WITH_A_DAY)
+        case Holds.FOR_AN_UNKNOWN_TIME:
+            return min(latest, today + _WITHOUT_A_DAY)
+        case Holds.AS_LONG_AS_THE_PROFILE:
+            return latest
 
 
-def _names_a_time(said: str) -> bool:
-    return names_a_day(said) or names_a_passing_state(said)
+def _holds(words: Sequence[str], basis: Basis) -> Holds:
+    return min(
+        (how_long_it_holds(one, basis.part) for one in words), default=Holds.AS_LONG_AS_THE_PROFILE
+    )
+
+
+def _words_in(question: Question, answer: AnswerValue) -> tuple[str, ...]:
+    match answer:
+        case TextAnswer(text=text):
+            return (text,)
+        case ChoiceAnswer(choice_ids=chosen, free_text=beside):
+            labels = (one.label for one in question.choices if one.id in chosen)
+            return (*labels, *((beside,) if beside else ()))
+        case _:
+            return ()
 
 
 def _words_of(value: GivenValue) -> tuple[str, ...]:

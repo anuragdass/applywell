@@ -26,10 +26,7 @@ from applywell.services.application_answers.given_before import (
     last_day_in_its_application,
     question_key,
 )
-from applywell.services.application_answers.kept_with_facts import (
-    Basis,
-    facts_key,
-)
+from applywell.services.application_answers.kept_with_facts import facts_key
 from applywell.services.application_answers.work_permission import JobAsked
 
 
@@ -45,7 +42,7 @@ def keep_settled(
         kept.outcome
         if (kept := before.get(outcome.question_id))
         and (
-            _still_stands(kept, basis_of(questions[outcome.question_id], job), basis.facts, today)
+            _still_stands(kept, questions[outcome.question_id], job, basis.facts, today)
             if is_of_the_person(kept.outcome)
             else isinstance(outcome, ForTheModel) and _still_holds(kept, basis.facts)
         )
@@ -168,14 +165,19 @@ def settled_questions(
 
 def _still_stands(
     settled: SettledQuestion,
-    goes_with: Basis | None,
+    question: Question,
+    job: JobAsked,
     facts: Sequence[ConfirmedFact],
     today: date,
 ) -> bool:
-    if isinstance(settled.outcome, LeftEmpty):
+    """One without a last day, or that was to count for longer than it would now, was given while
+    other rules held."""
+    if not isinstance(settled.outcome, Answered):
         return True
-    if settled.counts_until and settled.counts_until < today:
+    latest = last_day_in_its_application(question, settled.outcome.value, job, facts, today)
+    if settled.counts_until is None or not today <= settled.counts_until <= latest:
         return False
+    goes_with = basis_of(question, job)
     return goes_with is None or settled.facts_key == facts_key(goes_with, facts)
 
 

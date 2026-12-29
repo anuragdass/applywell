@@ -1,5 +1,5 @@
 import asyncio
-from datetime import timedelta
+from datetime import date, timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -299,6 +299,24 @@ async def test_a_ready_application_is_prepared_again_when_an_answer_in_it_has_ru
     await prepare(database, ai, job, with_model=False)
     assert await outcomes(database) == {"question_notice": "for_the_person"}
     assert await due(database) == []
+
+
+@pytest.mark.parametrize("until", [None, TODAY + timedelta(days=90)])
+async def test_an_answer_stored_by_other_rules_is_asked_for_again(
+    database: Database, ai: Settings, job: WantedJob, until: date | None
+) -> None:
+    await ask_in_form(
+        database, job.posting_id, asked("When can you start?", field="question_start")
+    )
+    await prepare(database, ai, job, with_model=False)
+    await answer(database, job, question_start="On 1 April")
+    async with database.unit_of_work() as session:
+        await session.execute(update(ApplicationAnswerRecord).values(counts_until=until))
+        await session.execute(update(ApplicationRecord).values(basis_key="other rules"))
+
+    await prepare(database, ai, job, with_model=False)
+
+    assert await outcomes(database) == {"question_start": "for_the_person"}
 
 
 async def test_a_question_left_empty_on_purpose_does_not_run_out(

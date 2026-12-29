@@ -18,7 +18,7 @@ PERSON = applicant(
     fact(Certification(name="PMP")),
     fact(WorkEligibility.for_market("us", authorized=True, needs_sponsorship=False)),
 )
-RULES = "4"
+RULES = "5"
 ANSWERS = {
     "Are you authorized to work in the US?": "1",
     "Will you require sponsorship?": "0",
