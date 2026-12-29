@@ -38,6 +38,7 @@ from applywell.schemas.profile import FullName
 from applywell.schemas.submission_states import SendingOutcome, Stop
 from applywell.schemas.submissions import SentAnswers, SubmissionClaim
 from applywell.services.applications import (
+    AnswersGiven,
     ApplicationNotFoundError,
     ApplicationSentError,
     answer_questions,
@@ -53,6 +54,7 @@ from tests.conftest import add_account
 from tests.graphs.test_application import (
     EMAIL,
     LEASE_SECONDS,
+    TODAY,
     ai,
     ask_in_form,
     board_id,
@@ -457,8 +459,7 @@ async def test_a_changed_answer_has_to_be_approved_again(
 
     await answer_questions(
         approved,
-        {"email": TextAnswer(text="other@example.com")},
-        for_all_jobs=set(),
+        AnswersGiven({"email": TextAnswer(text="other@example.com")}, TODAY),
         company_limit=COMPANY_LIMIT,
         database=database,
     )
@@ -476,8 +477,7 @@ async def test_an_answer_cannot_be_changed_once_it_was_sent(
     with pytest.raises(ApplicationSentError):
         await answer_questions(
             approved,
-            {"email": TextAnswer(text="other@example.com")},
-            for_all_jobs=set(),
+            AnswersGiven({"email": TextAnswer(text="other@example.com")}, TODAY),
             company_limit=COMPANY_LIMIT,
             database=database,
         )
@@ -690,8 +690,7 @@ async def test_only_what_the_person_saw_is_approved(database: Database, ready: R
     seen = (await read_application(wanted.account_id, wanted.posting_id, database=database)).version
     await answer_questions(
         wanted,
-        {"email": TextAnswer(text="new@example.com")},
-        for_all_jobs=set(),
+        AnswersGiven({"email": TextAnswer(text="new@example.com")}, TODAY),
         company_limit=COMPANY_LIMIT,
         database=database,
     )

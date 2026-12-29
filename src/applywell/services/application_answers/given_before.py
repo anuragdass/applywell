@@ -1,7 +1,10 @@
 """Answers of the person that count again where another form asks the very same."""
 
 import hashlib
+import re
+import unicodedata
 from collections.abc import Sequence
+from datetime import date
 from typing import Final
 
 from applywell.schemas.application_answers import (
@@ -16,10 +19,13 @@ from applywell.schemas.application_answers import (
     NotForTheModel,
     PersonAnswer,
     QuestionOutcome,
+    RestsOn,
     TextAnswer,
 )
 from applywell.schemas.application_forms import ApplicationForm, Question, SectionKind
-from applywell.services.application_answers.about_the_person import asks_about_the_person
+from applywell.schemas.profile import ConfirmedFact
+from applywell.services.application_answers.about_the_person import rests_on
+from applywell.services.application_answers.kept_with_facts import facts_key
 from applywell.services.application_answers.topics import (
     is_for_one_employer,
     topic_for_the_person,
@@ -41,6 +47,8 @@ _CHOOSING_KINDS: Final = ("single_choice", "multiple_choice", "yes_no")
 # Below such a question a form explains the law, which changes nothing about the answer.
 _EXPLAINED_BY_LAW: Final[frozenset[SectionKind]] = frozenset(("compliance", "demographic"))
 _DIFFERS_BY_COUNTRY: Final[frozenset[NotForTheModel]] = frozenset(("work_permission", "pay"))
+# In plain words C, C++ and C# are one, and so are Security+ and security. "5+ years" is not meant.
+_SIGN_IN_A_NAME: Final = re.compile(r"(?<!\d)[+#\u266f]")
 
 
 def question_key(question: Question, job: JobAsked) -> str | None:
@@ -48,15 +56,14 @@ def question_key(question: Question, job: JobAsked) -> str | None:
     if question.kind not in (*_WRITTEN_KINDS, *_CHOOSING_KINDS):
         return None
     asked = plain_words(f"{question.label} {question.description}")
-    if is_for_one_employer(question) or names_company(asked, job.company):
+    part = _part_of_the_profile(question)
+    if part is None or is_for_one_employer(question) or names_company(asked, job.company):
         return None
-    explained = question.section in _EXPLAINED_BY_LAW
-    itself = plain_words(question.label) if explained else asked
-    about_permission = asks_about_permission(itself)
-    if not (about_permission or asks_about_the_person(itself)):
+    # Cities on a list share their names with others, which the next list may mean.
+    if part == "home" and question.kind in _CHOOSING_KINDS:
         return None
     topic = topic_for_the_person(question, job.company)
-    by_country = about_permission or topic in _DIFFERS_BY_COUNTRY
+    by_country = part == "permission" or topic in _DIFFERS_BY_COUNTRY
     if by_country and job.market is None:
         return None
     market = job.market if by_country else None
@@ -64,12 +71,25 @@ def question_key(question: Question, job: JobAsked) -> str | None:
     return hashlib.sha256("\n".join((way, market or "", asked)).encode()).hexdigest()
 
 
-def answer_to_keep(question: Question, answer: PersonAnswer, job: JobAsked) -> GivenAnswer | None:
-    key = question_key(question, job)
+def answer_to_keep(
+    question: Question,
+    answer: PersonAnswer,
+    job: JobAsked,
+    facts: Sequence[ConfirmedFact],
+    *,
+    today: date,
+) -> GivenAnswer | None:
+    key, part = question_key(question, job), _part_of_the_profile(question)
     value = _value_to_keep(question, answer)
-    if key is None or value is None or _names_the_employer(value, job.company):
+    if key is None or part is None or value is None or _names_the_employer(value, job.company):
         return None
-    return GivenAnswer(question_key=key, label=question.label, value=value)
+    return GivenAnswer(
+        question_key=key,
+        label=question.label,
+        value=value,
+        rests_on=part,
+        facts_key=facts_key(part, facts, today=today),
+    )
 
 
 def recall_given(
@@ -88,6 +108,16 @@ def recall_given(
         else outcome
         for outcome in outcomes
     )
+
+
+def _part_of_the_profile(question: Question) -> RestsOn | None:
+    if _SIGN_IN_A_NAME.search(unicodedata.normalize("NFKC", question.label)):
+        return None
+    explained = question.section in _EXPLAINED_BY_LAW
+    itself = plain_words(
+        question.label if explained else f"{question.label} {question.description}"
+    )
+    return "permission" if asks_about_permission(itself) else rests_on(itself)
 
 
 def _recalled(

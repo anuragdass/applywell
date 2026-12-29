@@ -12,7 +12,7 @@ _GIVEN = GivenAnswerRecord
 
 async def list_given_answers(session: AsyncSession, account_id: UUID) -> tuple[GivenAnswer, ...]:
     given = await session.execute(
-        select(_GIVEN.question_key, _GIVEN.label, _GIVEN.value)
+        select(_GIVEN.question_key, _GIVEN.label, _GIVEN.value, _GIVEN.rests_on, _GIVEN.facts_key)
         .where(_GIVEN.account_id == account_id)
         .order_by(_GIVEN.given_at.desc(), _GIVEN.question_key)
     )
@@ -27,6 +27,8 @@ async def keep_given_answer(session: AsyncSession, account_id: UUID, answer: Giv
             set_={
                 "label": statement.excluded.label,
                 "value": statement.excluded.value,
+                "rests_on": statement.excluded.rests_on,
+                "facts_key": statement.excluded.facts_key,
                 "given_at": func.now(),
             },
         )

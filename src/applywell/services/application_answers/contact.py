@@ -121,18 +121,6 @@ def _residence(question: Question, applicant: Applicant) -> Answered | None:
     return _from_fact(question, fact, written)
 
 
-def _present_employer(question: Question, applicant: Applicant) -> Answered | None:
-    present = [
-        (fact, fact.value.employer)
-        for fact in applicant.facts
-        if isinstance(fact.value, Job) and fact.value.current and fact.value.employer
-    ]
-    if len(present) != 1:
-        return None
-    [(fact, employer)] = present
-    return _from_fact(question, fact, employer)
-
-
 def _link(question: Question, applicant: Applicant) -> Answered | None:
     kind = _LINK_LABELS.get(plain_words(question.label))
     links = [
@@ -186,7 +174,6 @@ _STANDARD_FIELDS: Final[Mapping[str, Callable[[Question, Applicant], Answered | 
     "email": _email,
     "phone": _phone,
     "location": _residence,
-    "org": _present_employer,
     "comments": _not_in_the_profile,
     "_systemfield_name": _whole_name,
     "_systemfield_email": _email,

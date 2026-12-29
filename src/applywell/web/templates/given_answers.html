@@ -19,6 +19,9 @@
       {% for line in answer.lines %}
       <p><bdi>{{ line }}</bdi></p>
       {% endfor %}
+      {% if not answer.still_counts %}
+      <p>Your profile has changed since, or some time has passed. You are asked again the next time.</p>
+      {% endif %}
       <div class="fact__tools">
         {% call ui.disclosure("Remove", about=answer.label) %}
           {% call forms.form(answer.element_id ~ "-remove", answer.remove_path, session_csrf_token, class="fact__remove") %}
