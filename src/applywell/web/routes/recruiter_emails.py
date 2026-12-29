@@ -46,8 +46,9 @@ _SAID: Final[Mapping[str, str]] = {
     "changed": "Nothing was done, because this email has changed. Look at it again.",
 }
 _CHANGED_BESIDE_THE_TEXT: Final = (
-    "It was not sent, because something else about it has changed: the recipient, your mailbox or "
-    "your resume. Your words are still here. Check everything and send it again."
+    "It was not sent, because something else about it has changed: the recipient, your name, your "
+    "mailbox or your resume. Your words are still here, and may still say it the old way. Check "
+    "everything, also the subject, and send it again."
 )
 
 _COPY_FIRST: Final = (

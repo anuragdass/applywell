@@ -171,6 +171,7 @@ async def test_an_email_whose_recipient_changed_is_not_sent_and_keeps_the_words(
 
     assert refused.status_code == 422
     assert "something else about it has changed" in refused.text
+    assert "the recipient, your name, your mailbox or your resume" in refused.text
     assert draft(refused.text)["body"] == "My own words"
     assert POSTED.address in refused.text
     assert again.status_code == 303
