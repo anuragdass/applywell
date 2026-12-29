@@ -2,6 +2,7 @@
 
 import hashlib
 from collections.abc import Mapping, Sequence
+from uuid import UUID
 
 from applywell.schemas.application_answers import (
     Answered,
@@ -9,6 +10,7 @@ from applywell.schemas.application_answers import (
     ForThePerson,
     LeftEmpty,
     QuestionOutcome,
+    Suggestion,
 )
 from applywell.schemas.application_forms import ApplicationForm, Question
 from applywell.schemas.applications import ApplicationState, SettledQuestion
@@ -25,7 +27,7 @@ def keep_settled(
     facts: Sequence[ConfirmedFact],
 ) -> tuple[QuestionOutcome, ...]:
     """What the person said stays. The model is asked once about a question, unless the facts of its
-    answer have changed."""
+    suggestion have changed."""
     before = {one.outcome.question_id: one for one in settled}
     return tuple(
         kept.outcome
@@ -49,6 +51,18 @@ def is_of_the_person(outcome: QuestionOutcome) -> bool:
             return False
 
 
+def fact_ids_of(outcome: QuestionOutcome) -> tuple[UUID, ...]:
+    match outcome:
+        case Answered(fact_ids=fact_ids):
+            return fact_ids
+        case ForThePerson(suggestion=Suggestion(fact_ids=fact_ids)):
+            return fact_ids
+        case LeftEmpty(suggestion=Suggestion(fact_ids=fact_ids)):
+            return fact_ids
+        case _:
+            return ()
+
+
 def questions_for_the_model(
     form: ApplicationForm, outcomes: Sequence[QuestionOutcome]
 ) -> tuple[Question, ...]:
@@ -59,12 +73,12 @@ def questions_for_the_model(
 def leave_the_rest(
     form: ApplicationForm,
     outcomes: Sequence[QuestionOutcome],
-    answered: Mapping[str, Answered],
+    suggested: Mapping[str, Suggestion],
 ) -> tuple[QuestionOutcome, ...]:
-    """What the model could not answer goes to the person, or stays empty where it may."""
+    """The person answers it, or it stays empty where it may, with what the model suggests."""
     required = {question.id for question in form.questions if question.required}
     return tuple(
-        answered.get(outcome.question_id) or _unanswered(outcome.question_id, required)
+        _unanswered(outcome.question_id, required, suggested.get(outcome.question_id))
         if isinstance(outcome, ForTheModel)
         else outcome
         for outcome in outcomes
@@ -98,21 +112,23 @@ def _can_be_answered(question: Question) -> bool:
     return question.kind != "unsupported"
 
 
-def _unanswered(question_id: str, required: set[str]) -> ForThePerson | LeftEmpty:
+def _unanswered(
+    question_id: str, required: set[str], suggestion: Suggestion | None
+) -> ForThePerson | LeftEmpty:
     if question_id in required:
-        return ForThePerson(question_id=question_id)
-    return LeftEmpty(question_id=question_id)
+        return ForThePerson(question_id=question_id, suggestion=suggestion)
+    return LeftEmpty(question_id=question_id, suggestion=suggestion)
 
 
 def _still_holds(settled: SettledQuestion, facts: Sequence[ConfirmedFact]) -> bool:
     match settled.outcome:
-        case ForTheModel() | Answered(origin="given_before"):
-            return False
-        case outcome:
+        case ForThePerson() | LeftEmpty() as outcome:
             return _facts_key(outcome, facts) == settled.facts_key
+        case _:
+            return False
 
 
 def _facts_key(outcome: QuestionOutcome, facts: Sequence[ConfirmedFact]) -> str:
-    used = set(outcome.fact_ids) if isinstance(outcome, Answered) else set()
+    used = set(fact_ids_of(outcome))
     said = sorted(f"{fact.id} {fact.value.model_dump_json()}" for fact in facts if fact.id in used)
     return hashlib.sha256("\n".join(said).encode()).hexdigest()

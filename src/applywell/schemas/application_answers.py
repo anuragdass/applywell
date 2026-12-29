@@ -6,7 +6,7 @@ from pydantic import Field
 from applywell.schemas.application_forms import FormModel
 from applywell.schemas.jobs import ExternalId
 
-type AnswerOrigin = Literal["profile", "account", "resume", "model", "person", "given_before"]
+type AnswerOrigin = Literal["profile", "account", "resume", "person", "given_before"]
 PERSON_TEXT_MAX_LENGTH: Final = 5000
 type NotForTheModel = Literal[
     "work_permission", "pay", "identity", "record", "agreement", "relationship", "document", "plans"
@@ -59,12 +59,22 @@ class Answered(FormModel):
     fact_ids: tuple[UUID, ...] = ()
 
 
+class Suggestion(FormModel):
+    """What the model would answer. It counts for nothing until the person has taken it."""
+
+    value: PersonAnswer
+    because: tuple[str, ...] = Field(min_length=1, repr=False)
+    """The lines of the profile that it rests on."""
+    fact_ids: tuple[UUID, ...] = ()
+
+
 class LeftEmpty(FormModel):
     """Not needed: optional, or filled in by the form itself."""
 
     outcome: Literal["left_empty"] = "left_empty"
     question_id: ExternalId
     by_the_person: bool = False
+    suggestion: Suggestion | None = None
 
 
 class ForTheModel(FormModel):
@@ -76,6 +86,7 @@ class ForThePerson(FormModel):
     outcome: Literal["for_the_person"] = "for_the_person"
     question_id: ExternalId
     topic: NotForTheModel | None = None
+    suggestion: Suggestion | None = None
 
 
 type QuestionOutcome = Annotated[

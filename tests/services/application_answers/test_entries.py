@@ -111,9 +111,9 @@ def test_the_resume_is_attached_as_it_was_uploaded() -> None:
 def test_only_what_is_answered_is_entered_and_in_the_order_of_the_form() -> None:
     questions = [asked("One", field="a"), asked("Two", field="b"), asked("Three", field="c")]
     outcomes: list[QuestionOutcome] = [
-        Answered(question_id="c", value=TextAnswer(text="3"), origin="model"),
+        Answered(question_id="c", value=TextAnswer(text="3"), origin="person"),
         LeftEmpty(question_id="b"),
-        Answered(question_id="a", value=TextAnswer(text="1"), origin="model"),
+        Answered(question_id="a", value=TextAnswer(text="1"), origin="person"),
     ]
 
     entries = entries_for(form(*questions), outcomes, (), None)

@@ -60,6 +60,13 @@ def most_years_if_certain(worked: TimeWorked) -> float | None:
     return worked.most_months / MONTHS_IN_YEAR
 
 
+def full_years_if_certain(worked: TimeWorked) -> int | None:
+    """None where the dates leave the full years open, as without a month."""
+    years = worked.fewest_months // MONTHS_IN_YEAR
+    is_open = worked.uncounted or years != worked.most_months // MONTHS_IN_YEAR
+    return None if is_open else years
+
+
 def _period(job: Job, this_month: int) -> _Period | UncountedReason:
     if job.start is None:
         return UncountedReason.NO_START_DATE

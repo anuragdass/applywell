@@ -24,7 +24,7 @@ The person and the companies in these pictures are invented.
 
 ## What it doesn't do
 
-- **It doesn't guess.** Every answer comes from your resume or from something you told it. Questions about visas, work permission, pay and diversity are only ever answered by you.
+- **It doesn't guess.** Every answer comes from your profile or from you. Questions about visas, work permission, pay and diversity are only ever answered by you.
 - **It doesn't get around CAPTCHAs.** If a site shows one, you finish that application yourself in a live view of the browser.
 - **It doesn't automate LinkedIn.** LinkedIn's rules prohibit it. Applywell uses the companies' own career pages.
 
@@ -44,7 +44,7 @@ flowchart LR
     G --> H[Confirm it<br>was received]
 ```
 
-Code checks each AI answer before it is used: the facts it cites must exist, and a chosen option must be one the form offers. An attempt is recorded before the form is sent. If the result is unclear, the application is marked unconfirmed and is not sent again automatically.
+What your profile settles without doubt, such as your name, your current employer or whether you know a skill, is filled in by code. For everything else the AI can only suggest an answer, shown with the facts it rests on, and nothing it writes is sent before you have taken it. An attempt is recorded before the form is sent. If the result is unclear, the application is marked unconfirmed and is not sent again automatically.
 
 ## Getting started
 
@@ -242,7 +242,7 @@ graph TD;
 	__start__([<p>__start__</p>]):::first
 	load(load)
 	settle_by_code(settle_by_code)
-	settle_by_model(settle_by_model)
+	suggest(suggest)
 	fit_resume(fit_resume)
 	keep(keep)
 	__end__([<p>__end__</p>]):::last
@@ -252,9 +252,9 @@ graph TD;
 	load -.-> settle_by_code;
 	settle_by_code -.-> fit_resume;
 	settle_by_code -.-> keep;
-	settle_by_code -.-> settle_by_model;
-	settle_by_model -.-> fit_resume;
-	settle_by_model -.-> keep;
+	settle_by_code -.-> suggest;
+	suggest -.-> fit_resume;
+	suggest -.-> keep;
 	keep --> __end__;
 	classDef default fill:#f2f0ff,line-height:1.2
 	classDef first fill-opacity:0

@@ -26,7 +26,7 @@
 <section class="panel stack" aria-labelledby="sending-heading">
   <h2 id="sending-heading">{{ "Emails are sent without asking you" if mailbox.sends_automatically else "You are asked before an email is sent" }}</h2>
   {% if mailbox.sends_automatically %}
-  <p>When an application has been sent and an address is found, the email goes out by itself. You can read every email afterwards. An address that you wrote to before never gets a second one without you.</p>
+  <p>When an application has been sent and an address is found, the email goes out by itself. It quotes your work from your profile, word for word. You can read every email afterwards. An address that you wrote to before never gets a second one without you.</p>
   {% call forms.form("sending-form", sending_path, session_csrf_token) %}
     {{ forms.hidden_field("automatic", "false") }}
     {{ ui.button("Ask me first again", variant="secondary", busy_label="Saving") }}

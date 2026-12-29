@@ -49,15 +49,20 @@ from tests.db.test_submissions import (
     to_send,
 )
 from tests.graphs.test_application import (
+    AUSTIN,
     EMAIL,
     HOME,
+    LIVES,
+    NEAR,
     ai,
     ask_in_form,
     board_id,
     job,
     prepare,
     state,
+    suggested_words,
 )
+from tests.services.application_answers.test_by_model import drafted, reviewed, text
 from tests.services.resume_facts.fake_model import UseModel
 from tests.services.test_applications import COMPANY_LIMIT, answer
 from tests.services.test_open_jobs import Job, add_board, add_job, decide
@@ -240,6 +245,19 @@ async def test_the_last_answer_lets_it_go_out_and_a_changed_one_holds_it_back(
     assert answered == [True]
     assert await approvals(database) == []
     assert await is_held_back(database)
+
+
+async def test_a_suggestion_keeps_an_application_waiting(
+    database: Database, ai: Settings, on_autopilot: UUID, job: WantedJob, use_model: UseModel
+) -> None:
+    await ask_in_form(database, job.posting_id, EMAIL, NEAR)
+    await state(AUSTIN, database, job)
+    use_model(drafted(text("Austin", LIVES)), reviewed(True))
+
+    await prepare(database, ai, job)
+
+    assert await suggested_words(database) == "Austin"
+    assert await approvals(database) == []
 
 
 async def test_a_company_gets_no_more_than_its_share(

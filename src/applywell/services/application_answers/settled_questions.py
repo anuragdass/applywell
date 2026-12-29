@@ -1,14 +1,14 @@
-"""What a line of the profile settles, so that a yes or a no can rest on it.
+"""The questions that the profile answers by itself, and what it answers.
 
 As with work permission, a question counts only when every word of it is known: "remote" in "Have
-you led remote teams?" asks nothing about the workplaces that a person accepts.
+you led remote teams?" asks nothing about the workplaces that a person accepts. Names are compared
+as a whole, so that "Excel" is not "Microsoft Excel VBA". Whatever is not certain has no answer.
 """
 
 import re
 from dataclasses import dataclass
-from typing import Final, Literal
+from typing import Final, Literal, Protocol
 
-from applywell.schemas.application_forms import Question
 from applywell.schemas.jobs import Workplace
 from applywell.services.application_answers.wording import plain_words
 from applywell.services.comparable_text import fold
@@ -17,7 +17,8 @@ from applywell.services.places import with_larger_country
 
 _NOW: Final = r"(?: currently| presently| now| already)?"
 _WISHES: Final = (
-    rf"(?:are|would) you{_NOW}(?: be)? (?:open|willing|happy|comfortable|prepared|ready|ok|okay)"
+    rf"(?:are|would) you{_NOW}(?: be)?"
+    r" (?:able|open|willing|happy|comfortable|prepared|ready|ok|okay)"
 )
 _THIS_JOB: Final = r"(?: for (?:this|the) (?:job|position|role))?"
 _YOUR: Final = r"(?:(?:what|which) (?:is|are) your |your )?"
@@ -29,12 +30,14 @@ _HOME: Final = re.compile(
     rf"|are you{_NOW} a resident of (?:the )?(?P<resident_of>\w+(?: \w+){{0,5}})"
 )
 _WHERE: Final = re.compile(
-    rf"{_YOUR}(?:(?:current|home) )?(?:city|state|region|country|location)(?: of residence)?"
-    rf"|(?:where|(?:what|which) (?:city|state|country)) do you{_NOW} (?:live|reside)(?: in)?"
+    rf"{_YOUR}(?:(?:current|home) )?(?P<part>city|state|region|country|location)(?: of residence)?"
+    rf"|(?:(?:what|which) (?P<asked_part>city|state|country)|where) do you{_NOW}"
+    r" (?:live|reside)(?: in)?"
     rf"|where are you{_NOW} (?:located|based|living)"
 )
 _WORKPLACE: Final = re.compile(
-    rf"{_WISHES}(?: to| with)?(?: work| working)?(?: in)?(?: an?)?(?: fully)?"
+    rf"(?:{_WISHES}(?: to| with)?(?: work| working)?|(?:can|could) you work)"
+    r"(?: in)?(?: an?)?(?: fully)?"
     r" (?:(?P<remote>remote|remotely|from home)|(?P<hybrid>hybrid)"
     r"|on ?site|in person|in (?:an|the|our) office|in office)"
     rf"(?: work)?(?: (?:job|position|role|setting|environment|model|schedule))?{_THIS_JOB}"
@@ -43,25 +46,24 @@ _WHICH_WORKPLACE: Final = re.compile(
     rf"{_YOUR}(?:preferred|desired) work(?:ing|place)?"
     r"(?: (?:arrangement|location|mode|model|setting|style|type))?(?: preference)?"
 )
-_WORKPLACES: Final[tuple[tuple[Workplace, re.Pattern[str]], ...]] = (
-    ("remote", re.compile(r"(?:fully )?remote")),
-    ("hybrid", re.compile(r"hybrid")),
-    ("onsite", re.compile(r"(?:fully )?(?:on ?site|in person|in (?:the )?office)")),
+_WORKPLACES: Final[tuple[tuple[Workplace, str, re.Pattern[str]], ...]] = (
+    ("remote", "Remote", re.compile(r"(?:fully )?remote")),
+    ("hybrid", "Hybrid", re.compile(r"hybrid")),
+    ("onsite", "On-site", re.compile(r"(?:fully )?(?:on ?site|in person|in (?:the )?office)")),
 )
 _MOVING: Final = re.compile(
     rf"(?:{_WISHES} (?:to|with) (?:relocate|relocating|relocation|move|moving)"
     rf"|(?:would|can|could) you (?:consider )?(?:relocate|relocating|move|moving))"
     rf"(?: to (?:(?P<elsewhere>another (?:city|state|country))|{_PLACE}))?{_THIS_JOB}"
 )
+_OF_WORK: Final = r"(?: (?:total|overall|full time|professional|work|working))*"
 _YEARS: Final = re.compile(
     r"do you have (?:at least |a minimum of |(?P<over>over |more than ))?"
     rf"(?P<years>\d+|{'|'.join(_NUMBERS)})"
-    r"(?: or more| plus)? years(?: or more)?(?: of)?"
-    r" (?:(?:total|overall|full time|professional|work|working) )*experience(?: in total)?"
+    rf"(?: or more| plus)? years(?: or more)?(?: of)?{_OF_WORK} experience(?: in total)?"
 )
 _HOW_MANY_YEARS: Final = re.compile(
-    r"(?:how many )?(?:total )?years of(?: (?:total|overall|full time|professional|work|working))*"
-    r" experience(?: do you have)?(?: in total)?"
+    rf"(?:how many )?(?:total )?years of{_OF_WORK} experience(?: do you have)?(?: in total)?"
 )
 _LENGTH: Final = re.compile(
     r"(?:(?P<more>more than|over|>)|(?P<least>at least|from))?\s*(?P<low>\d+)\s*"
@@ -69,30 +71,67 @@ _LENGTH: Final = re.compile(
     r"(?P<up_behind>\s*(?:\+|or more|and above))?(?: of experience)?"
 )
 _DEGREE: Final = re.compile(
-    r"do you (?:have|hold) (?:an? )?(?P<degree>\w+(?: \w+){0,4}?)"
-    r"(?: or (?:higher|above|equivalent))?"
+    r"(?:do you (?:have|hold)|have you (?:completed|earned|obtained|received))"
+    r" (?:an? )?(?P<degree>\w+(?: \w+){0,7}?)(?: or (?:higher|above|equivalent))?"
 )
 _HIGHEST: Final = re.compile(
-    rf"{_YOUR}highest (?:level of )?(?:education|degree|qualification)"
+    rf"{_YOUR}(?:the )?highest (?:level of )?(?:education|degree|qualification)"
     r"(?: (?:level|obtained|completed|earned|achieved|attained))?"
+    r"|what is the highest (?:level of education|degree|qualification)"
+    r" you have (?:obtained|completed|earned|achieved|attained)"
 )
 _FOUND: Final = re.compile(
-    r"(?:how|where) did you (?:first )?(?:hear|learn|find out|find)(?: about| of)?"
+    r"(?:how|where) did you (?:first )?(?:hear|learn|find out|find|see)(?: about| of)?"
     r" (?:us|(?:this|the|our) (?:job|position|role|opening|opportunity|vacancy|company))"
+    r"(?: posted| advertised)?(?: (?:at|with) us)?"
 )
 _OWN_PAGE: Final = re.compile(
     r"(?:(?:the|your|our|company|companys|corporate|employer|employers|career|careers) )*"
     r"(?:web ?site|careers? (?:page|site|website))"
+)
+_PRESENT_TITLE: Final = re.compile(
+    rf"{_YOUR}(?:current|present) (?:job title|title|job|position|role)"
+)
+_PRESENT_EMPLOYER: Final = re.compile(rf"{_YOUR}(?:current|present) (?:employer|company)")
+_IS_EMPLOYED: Final = re.compile(r"are you (?:currently|presently|now) (?:employed|working)")
+_SKILL: Final = (
+    re.compile(
+        r"(?:do you have|have you)(?: (?:any|some|prior|previous|hands on|work|working))*"
+        r" experience (?:with|in|using|of|working with) (?P<name>.+)"
+    ),
+    re.compile(r"do you have(?: any)? (?P<name>.+) experience"),
+    re.compile(r"have you(?: ever)? (?:used|worked with) (?P<name>.+)"),
+    re.compile(r"do you know(?: how to use)? (?P<name>.+)"),
+    re.compile(r"are you familiar with (?P<name>.+)"),
+)
+_LANGUAGE: Final = (re.compile(r"(?:do|can) you speak (?P<name>.+)"),)
+_CERTIFICATE: Final = (
+    re.compile(
+        r"do you (?:have|hold) (?:an? |the )?(?P<name>.+?)(?: (?:certification|certificate))?"
+    ),
+    re.compile(r"are you (?P<name>.+) certified"),
 )
 
 type Verdict = Literal["yes", "no", "unknown"]
 """Unknown: the question is about this fact, but goes further than the fact does."""
 
 
+class Settles(Protocol):
+    def verdict(self, asked: str) -> Verdict | None:
+        """None when it is no question for a yes or a no about this fact alone."""
+
+    def says(self, asked: str) -> str | None:
+        """The answer in words."""
+
+    def is_named(self, asked: str, said: str) -> bool:
+        """Whether a choice on offer is another name for the answer, such as "5+" for 7 years."""
+
+
 @dataclass(frozen=True, slots=True)
 class LivesIn:
-    names: frozenset[str]
-    """Every name of the city, the region and the country, in plain words."""
+    written: str
+    parts: tuple[tuple[str, ...], ...]
+    """Every name of the city, the region where it is known, and the country."""
     country: str
 
     def verdict(self, asked: str) -> Verdict | None:
@@ -101,16 +140,36 @@ class LivesIn:
         countries = _countries_of(place) if place else None
         if countries is None:
             return None
-        if place in self.names:
+        if any(place in _plain(part) for part in self.parts):
             return "yes"
         # Only another country is certain: a city can have two names, or lie in the area of another.
         home = with_larger_country(frozenset((self.country,)))
         return "unknown" if with_larger_country(countries) & home else "no"
 
+    def says(self, asked: str) -> str | None:
+        if _WHERE.fullmatch(asked) is None:
+            return None
+        names = self._names(asked)
+        return self.written if len(names) == len(self.parts) else names[0][0] if names else None
+
     def is_named(self, asked: str, said: str) -> bool:
-        names = "|".join(map(re.escape, self.names))
+        if _WHERE.fullmatch(asked) is None:
+            return False
+        names = "|".join(re.escape(name) for part in self._names(asked) for name in _plain(part))
         place = re.compile(rf"(?:{names})(?: (?:{names}))*")
-        return bool(_WHERE.fullmatch(asked) and place.fullmatch(plain_words(said)))
+        return bool(names) and place.fullmatch(plain_words(said)) is not None
+
+    def _names(self, asked: str) -> tuple[tuple[str, ...], ...]:
+        found = _WHERE.fullmatch(asked)
+        match found and (found["part"] or found["asked_part"]):
+            case "city":
+                return self.parts[:1]
+            case "country":
+                return self.parts[-1:]
+            case "state" | "region":
+                return self.parts[1:-1]
+            case _:
+                return self.parts
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,9 +188,15 @@ class AcceptsWorkplaces:
         # Partly in an office is some of both.
         return "no" if wanted == "remote" or self.accepted == {"remote"} else "unknown"
 
+    def says(self, asked: str) -> str | None:
+        """Who accepts several has not said which of them they like best."""
+        if len(self.accepted) > 1 or _WHICH_WORKPLACE.fullmatch(asked) is None:
+            return None
+        return next(name for one, name, _ in _WORKPLACES if one in self.accepted)
+
     def is_named(self, asked: str, said: str) -> bool:
-        named = {one for one, names in _WORKPLACES if names.fullmatch(plain_words(said))}
-        return _WHICH_WORKPLACE.fullmatch(asked) is not None and bool(named & self.accepted)
+        named = (one for one, _, names in _WORKPLACES if names.fullmatch(plain_words(said)))
+        return self.says(asked) is not None and any(one in self.accepted for one in named)
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,6 +218,12 @@ class WouldMove:
         goes_further = found["elsewhere"] in ("another state", "another country")
         return "unknown" if is_abroad or goes_further else "yes"
 
+    def says(self, asked: str) -> None:
+        return None
+
+    def is_named(self, asked: str, said: str) -> bool:
+        return False
+
 
 @dataclass(frozen=True, slots=True)
 class HasWorked:
@@ -167,6 +238,9 @@ class HasWorked:
         if found["over"] and wanted == self.full_years:
             return "unknown"
         return "yes" if wanted <= self.full_years else "no"
+
+    def says(self, asked: str) -> str | None:
+        return str(self.full_years) if _HOW_MANY_YEARS.fullmatch(asked) else None
 
     def is_named(self, asked: str, said: str) -> bool:
         found = _LENGTH.fullmatch(fold(said).strip())
@@ -183,45 +257,102 @@ class HasWorked:
 
 @dataclass(frozen=True, slots=True)
 class HoldsDegree:
-    names: frozenset[str]
-    """What the degree and its level are called, in plain words."""
+    """A finished one."""
+
+    names: tuple[str, ...]
+    """What the degree and its level are called, the person's own words first."""
+    subject: str | None
     is_only: bool
 
     def verdict(self, asked: str) -> Verdict | None:
         """Never a no, since the profile may not list every degree."""
         found = _DEGREE.fullmatch(asked)
-        return "yes" if found and found["degree"] in self.names else None
+        if found is None:
+            return None
+        names = _plain(self.names)
+        held = names | {"degree"} if any("degree" in name for name in names) else names
+        if self.subject:
+            held |= {f"{name} in {plain_words(self.subject)}" for name in held}
+        return "yes" if found["degree"] in held else None
+
+    def says(self, asked: str) -> str | None:
+        return self.names[0] if self.is_only and _HIGHEST.fullmatch(asked) else None
 
     def is_named(self, asked: str, said: str) -> bool:
-        is_asked = self.is_only and _HIGHEST.fullmatch(asked) is not None
-        return is_asked and plain_words(said) in self.names
+        return self.says(asked) is not None and plain_words(said) in _plain(self.names)
+
+
+@dataclass(frozen=True, slots=True)
+class HasJob:
+    """The one that the person has now."""
+
+    title: str | None
+    employer: str | None
+
+    def verdict(self, asked: str) -> Verdict | None:
+        return "yes" if _IS_EMPLOYED.fullmatch(asked) else None
+
+    def says(self, asked: str) -> str | None:
+        if _PRESENT_TITLE.fullmatch(asked):
+            return self.title
+        return self.employer if _PRESENT_EMPLOYER.fullmatch(asked) else None
+
+    def is_named(self, asked: str, said: str) -> bool:
+        return plain_words(said) == plain_words(self.says(asked) or "") != ""
+
+
+@dataclass(frozen=True, slots=True)
+class HasListed:
+    """A skill, a language or a certificate, by its whole name."""
+
+    name: str
+    questions: tuple[re.Pattern[str], ...]
+
+    def verdict(self, asked: str) -> Verdict | None:
+        """Never a no, since the profile may not list everything."""
+        found = (question.fullmatch(asked) for question in self.questions)
+        name = plain_words(self.name)
+        return "yes" if any(one and one["name"] == name for one in found) else None
+
+    def says(self, asked: str) -> None:
+        return None
+
+    def is_named(self, asked: str, said: str) -> bool:
+        return False
 
 
 @dataclass(frozen=True, slots=True)
 class FoundOnOwnPage:
     """The job, on the employer's own page."""
 
-    def is_named(self, asked: str, said: str) -> bool:
-        is_asked = _FOUND.fullmatch(asked) is not None
-        return is_asked and _OWN_PAGE.fullmatch(plain_words(said)) is not None
+    company: str | None
 
-
-type Settles = LivesIn | AcceptsWorkplaces | WouldMove | HasWorked | HoldsDegree | FoundOnOwnPage
-
-
-def verdict_on(question: Question, settles: Settles) -> Verdict | None:
-    """None when the question asks for anything else as well."""
-    # A description can turn the question into a narrower one.
-    if plain_words(question.description) or isinstance(settles, FoundOnOwnPage):
+    def verdict(self, asked: str) -> None:
         return None
-    return settles.verdict(plain_words(question.label))
+
+    def says(self, asked: str) -> str | None:
+        name = plain_words(self.company or "")
+        about_us = re.sub(rf"\b{re.escape(name)}\b", "us", asked) if name else asked
+        return "Your careers page" if _FOUND.fullmatch(about_us) else None
+
+    def is_named(self, asked: str, said: str) -> bool:
+        return self.says(asked) is not None and _OWN_PAGE.fullmatch(plain_words(said)) is not None
 
 
-def names_the_fact(question: Question, settles: Settles, said: str) -> bool:
-    """Whether the answer is another name for what the fact says, such as "5+ years" for ten."""
-    if plain_words(question.description) or isinstance(settles, WouldMove):
-        return False
-    return settles.is_named(plain_words(question.label), said)
+def has_skill(name: str) -> HasListed:
+    return HasListed(name, _SKILL)
+
+
+def speaks(name: str) -> HasListed:
+    return HasListed(name, _LANGUAGE)
+
+
+def is_certified(name: str) -> HasListed:
+    return HasListed(re.sub(r"(?i)\s+(?:certification|certificate)$", "", name), _CERTIFICATE)
+
+
+def _plain(names: tuple[str, ...]) -> frozenset[str]:
+    return frozenset(map(plain_words, names))
 
 
 def _usual_country_of(words: str) -> str | None:

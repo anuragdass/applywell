@@ -1,4 +1,5 @@
-"""Prepares one application: code answers first, then the model, and the rest waits for the person.
+"""Prepares one application: code answers what the profile settles, and the rest waits for the
+person, with what the model suggests.
 A resume fitted to the job is made only when the person asked for it.
 
 It keeps no checkpoints: the wait for the person is the row of the application, and a run that was
@@ -32,7 +33,7 @@ from applywell.services.application_answers import (
     state_of,
     with_facts_keys,
 )
-from applywell.services.application_answers.by_model import answer_by_model
+from applywell.services.application_answers.by_model import suggest_answers
 from applywell.services.resume_fitting import has_to_be_made, make_fitted_resume
 
 
@@ -90,13 +91,14 @@ def _unless_withdrawn(state: _Loaded) -> Literal["settle_by_code", "__end__"]:
     return "__end__" if state["basis"] is None else "settle_by_code"
 
 
-def _settle_by_code(state: _WithBasis) -> _FoundOutcomes:
+def _settle_by_code(state: _WithBasis, runtime: Runtime[PreparationContext]) -> _FoundOutcomes:
     basis = state["basis"]
     job = JobAsked.at(basis.company, basis.locations)
     outcomes = answer_by_code(
         basis.form,
         Applicant(basis.email, basis.resume_format, basis.facts),
         job,
+        today=runtime.context.today,
     )
     kept = keep_settled(outcomes, basis.settled, basis.facts)
     return {"outcomes": recall_given(basis.form, kept, basis.given, job)}
@@ -104,20 +106,20 @@ def _settle_by_code(state: _WithBasis) -> _FoundOutcomes:
 
 def _if_the_model_can_help(
     state: _Settled,
-) -> Literal["settle_by_model", "fit_resume", "keep"]:
+) -> Literal["suggest", "fit_resume", "keep"]:
     # A form that cannot be filled in is not worth asking the model about.
     open_to_it = state_of(state["basis"].form, state["outcomes"]) == "preparing"
-    return "settle_by_model" if open_to_it else _if_a_resume_is_wanted(state)
+    return "suggest" if open_to_it else _if_a_resume_is_wanted(state)
 
 
 def _if_a_resume_is_wanted(state: _Settled) -> Literal["fit_resume", "keep"]:
     return "fit_resume" if has_to_be_made(state["basis"]) else "keep"
 
 
-async def _settle_by_model(state: _Settled, runtime: Runtime[PreparationContext]) -> _FoundOutcomes:
+async def _suggest(state: _Settled, runtime: Runtime[PreparationContext]) -> _FoundOutcomes:
     context, basis, outcomes = runtime.context, state["basis"], state["outcomes"]
-    answered = (
-        await answer_by_model(
+    suggested = (
+        await suggest_answers(
             questions_for_the_model(basis.form, outcomes),
             basis.facts,
             today=context.today,
@@ -126,7 +128,7 @@ async def _settle_by_model(state: _Settled, runtime: Runtime[PreparationContext]
         if context.may_ask_the_model
         else {}
     )
-    return {"outcomes": leave_the_rest(basis.form, outcomes, answered)}
+    return {"outcomes": leave_the_rest(basis.form, outcomes, suggested)}
 
 
 async def _fit_resume(state: _Settled, runtime: Runtime[PreparationContext]) -> _FoundResume:
@@ -163,13 +165,13 @@ PREPARATION: Final = (
     StateGraph(_State, context_schema=PreparationContext, input_schema=_Claimed)
     .add_node("load", _load)
     .add_node("settle_by_code", _settle_by_code)
-    .add_node("settle_by_model", _settle_by_model)
+    .add_node("suggest", _suggest)
     .add_node("fit_resume", _fit_resume)
     .add_node("keep", _keep)
     .add_edge(START, "load")
     .add_conditional_edges("load", _unless_withdrawn)
     .add_conditional_edges("settle_by_code", _if_the_model_can_help)
-    .add_conditional_edges("settle_by_model", _if_a_resume_is_wanted)
+    .add_conditional_edges("suggest", _if_a_resume_is_wanted)
     .add_edge("fit_resume", "keep")
     .add_edge("keep", END)
     .compile()

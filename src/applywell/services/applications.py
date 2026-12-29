@@ -41,6 +41,7 @@ from applywell.schemas.resume_document import ResumeDocument
 from applywell.services.application_answers import (
     JobAsked,
     answer_to_keep,
+    fact_ids_of,
     question_key,
     state_of,
     with_facts_keys,
@@ -260,5 +261,5 @@ def _views(
 
 
 def _used(outcome: QuestionOutcome, facts: tuple[ConfirmedFact, ...]) -> tuple[ConfirmedFact, ...]:
-    cited = outcome.fact_ids if isinstance(outcome, Answered) else ()
+    cited = fact_ids_of(outcome)
     return tuple(fact for fact in facts if fact.id in cited)

@@ -7,6 +7,7 @@ from applywell.services.application_answers.given_before import (
     recall_given,
 )
 from applywell.services.application_answers.settling import (
+    fact_ids_of,
     keep_settled,
     leave_the_rest,
     questions_for_the_model,
@@ -21,6 +22,7 @@ __all__ = [
     "answer_by_code",
     "answer_to_keep",
     "asks_for_the_resume",
+    "fact_ids_of",
     "keep_settled",
     "leave_the_rest",
     "question_key",

@@ -8,6 +8,7 @@ from applywell.clients.hunter import LookupLaterError
 from applywell.db.agent_state import set_paused
 from applywell.db.models import ProfileFactRecord, ResumeRecord
 from applywell.schemas.applications import WantedJob
+from applywell.schemas.career import Job
 from applywell.schemas.recruiter_contact import RecruiterContact
 from applywell.schemas.recruiter_emails import EmailClaim
 from applywell.services.email_preparation import (
@@ -16,10 +17,12 @@ from applywell.services.email_preparation import (
     put_back_email_after,
     record_failed_email,
 )
+from applywell.services.profile import save_user_fact
 from tests.services.emailing import MEERA, Mailing, ai, board_id, job, mailing
 from tests.services.resume_facts.fake_model import UseModel
 from tests.services.test_applications import other_job
 from tests.services.test_post_contacts import sorted_as
+from tests.services.test_recruiter_letter import drafted, reviewed
 
 __all__ = ["ai", "board_id", "job", "mailing", "other_job"]
 
@@ -271,6 +274,47 @@ async def test_the_agent_approves_only_what_it_writes_after_it_was_allowed_to(
     assert await mailing.state() == ("to_check", None)
     record = await mailing.record(other_job)
     assert (record.state, record.by_agent) == ("approved", True)
+
+
+@pytest.fixture
+async def planted(mailing: Mailing) -> str:
+    """A point of the profile, which the model finds under number 2."""
+    point = "Planted 400 trees"
+    worked = Job(title="Gardener", employer="Example Farm", highlights=(point,))
+    await save_user_fact(mailing.job.account_id, worked, database=mailing.database)
+    return point
+
+
+@pytest.mark.parametrize("by_itself", [False, True], ids=["read first", "automatic"])
+async def test_only_an_email_that_is_read_first_has_sentences_of_the_ai(
+    mailing: Mailing, use_model: UseModel, planted: str, by_itself: bool
+) -> None:
+    await mailing.send_automatically(turned_on=by_itself)
+    use_model(drafted(("I have planted 400 trees.", [2])), reviewed(True))
+
+    await mailing.write()
+
+    content = (await mailing.view()).content
+    assert content is not None
+    assert ("I have planted 400 trees." in content.text.body) is not by_itself
+    assert (f"- {planted}" in content.text.body) is by_itself
+    assert await mailing.state() == ("approved" if by_itself else "to_check", None)
+
+
+@pytest.mark.parametrize("by_itself", [False, True], ids=["turned on", "turned off"])
+async def test_an_email_waits_when_the_choice_changes_while_it_is_written(
+    mailing: Mailing, use_model: UseModel, planted: str, by_itself: bool
+) -> None:
+    await mailing.send_automatically(turned_on=by_itself)
+    use_model(
+        drafted(("I have planted 400 trees.", [2])),
+        reviewed(True),
+        meanwhile=lambda: mailing.send_automatically(turned_on=not by_itself),
+    )
+
+    await mailing.write()
+
+    assert await mailing.state() == ("to_check", None)
 
 
 async def test_the_agent_never_writes_to_one_address_twice_by_itself(

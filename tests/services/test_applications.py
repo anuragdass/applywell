@@ -31,6 +31,7 @@ from tests.graphs.test_application import (
     EMAIL,
     HOME,
     LIVES,
+    NEAR,
     WHY,
     ai,
     answers,
@@ -147,15 +148,33 @@ async def test_an_answer_is_shown_with_the_facts_it_rests_on(
     database: Database, ai: Settings, use_model: UseModel, job: WantedJob
 ) -> None:
     hidden = asked("Latitude", "hidden", field="latitude")
-    await ask_in_form(database, job.posting_id, HOME, hidden)
+    await ask_in_form(database, job.posting_id, HOME, NEAR, hidden)
     fact_id = await state(AUSTIN, database, job)
     use_model(drafted(text("Austin", LIVES)), reviewed(True))
     await prepare(database, ai, job)
 
-    [shown] = (await view(database, job)).questions
+    known, suggested = (await view(database, job)).questions
 
-    assert shown.question == HOME
-    assert [(fact.id, fact.value) for fact in shown.facts] == [(fact_id, AUSTIN)]
+    assert (known.question, suggested.question) == (HOME, NEAR)
+    for shown in (known, suggested):
+        assert [(fact.id, fact.value) for fact in shown.facts] == [(fact_id, AUSTIN)]
+
+
+async def test_a_suggestion_that_the_person_takes_is_their_own_answer(
+    database: Database, ai: Settings, use_model: UseModel, job: WantedJob
+) -> None:
+    await ask_in_form(database, job.posting_id, NEAR)
+    await state(AUSTIN, database, job)
+    use_model(drafted(text("Austin", LIVES)), reviewed(True))
+    await prepare(database, ai, job)
+
+    await answer(database, job, question_near="Austin")
+    await state(Residence(city="Boston", country="US"), database, job)
+    await prepare(database, ai, job)
+
+    kept = (await answers(database))["question_near"]
+    assert (kept["origin"], kept["value"]) == ("person", {"kind": "text", "text": "Austin"})
+    assert (await stored(database)).state == "ready"
 
 
 async def test_a_question_that_cannot_be_read_is_named(

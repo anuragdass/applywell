@@ -1,9 +1,8 @@
 """Fits a resume to a job without changing what it says.
 
-The model puts first what the job asks for and may reword points. Code refuses a rewording that
-changes a number or what it counts, states what was denied, claims a larger role or adds a word
-that is not the equal of one in the original. A second call then has to find that it claims
-nothing new. What fails either check keeps the person's own words.
+The model puts first what the job asks for and may reword points. Code refuses a rewording with
+other numbers or names, or with what only the job asks for. A second call then has to find that it
+claims nothing new. The person sees what is left beside their own words, and chooses.
 """
 
 import secrets
@@ -20,12 +19,8 @@ from applywell.schemas.requirements import PostingRequirements, Requirement
 from applywell.schemas.tailoring import Rewording, Tailoring
 from applywell.schemas.tailoring_draft import TailoringDraft
 from applywell.services.career_dates import latest_first
-from applywell.services.claimed_role import claims_a_larger_role
-from applywell.services.quoting.denials import turns_a_denial_round
 from applywell.services.quoting.instructions import POSTING_ORDERS, find_orders
-from applywell.services.quoting.new_claims import adds_a_claim
-from applywell.services.quoting.number_claims import keeps_all_numbers
-from applywell.services.quoting.word_proof import adds_a_number_or_name, words_of
+from applywell.services.quoting.word_proof import adds_a_number_or_name, numbers_of, words_of
 from applywell.services.written_requirement import written_requirement
 
 _MOST_GROWTH: Final = 1.3
@@ -109,11 +104,7 @@ def _keeps_to(original: str, text: str, wanted: Sequence[Requirement]) -> bool:
     longest = min(HIGHLIGHT_MAX_LENGTH, round(len(original) * _MOST_GROWTH))
     if not text or text == original or len(text) > longest:
         return False
-    if adds_a_number_or_name(text, original) or not keeps_all_numbers(text, original):
-        return False
-    if claims_a_larger_role(text, original) or turns_a_denial_round(text, original):
-        return False
-    if adds_a_claim(text, original):
+    if adds_a_number_or_name(text, original) or numbers_of(text) != numbers_of(original):
         return False
     names = [one.name for requirement in wanted for one in requirement.any_of if one.name]
     if any(_says(text, name) and not _says(original, name) for name in names):

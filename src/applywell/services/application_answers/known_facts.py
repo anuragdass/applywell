@@ -12,22 +12,10 @@ from uuid import UUID
 from applywell.schemas.career import Achievement, Certification, Education, Job, Language, Skill
 from applywell.schemas.profile import ConfirmedFact, JobPreferences, Residence
 from applywell.schemas.resume_facts import PartialDate
-from applywell.services.application_answers.degree_names import names_of_degree
-from applywell.services.application_answers.settled_questions import (
-    AcceptsWorkplaces,
-    FoundOnOwnPage,
-    HasWorked,
-    HoldsDegree,
-    LivesIn,
-    Settles,
-    WouldMove,
-)
-from applywell.services.application_answers.wording import plain_words
-from applywell.services.places import place_spellings, place_words
-from applywell.services.time_worked import time_worked
+from applywell.services.places import place_words
+from applywell.services.time_worked import full_years_if_certain, time_worked
 
 FOUND_HERE: Final = "This job was found on the careers page of the employer's own website."
-_MONTHS_IN_YEAR: Final = 12
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,9 +24,8 @@ class KnownFact:
     fact_ids: tuple[UUID, ...] = ()
     detail_of: str | None = None
     """The line this one belongs to, without which it says too little."""
-    settles: Settles | None = None
-    """What a question has to ask about, and nothing else, for a no to rest on this line. Jobs and
-    skills settle nothing, since the profile may not list them all."""
+    own_words: str | None = None
+    """What the person wrote about their work, as they wrote it."""
 
     @property
     def whole_text(self) -> str:
@@ -77,18 +64,14 @@ def facts_about_work(
 
 
 def _most_telling_first(facts: Sequence[ConfirmedFact], today: date) -> Iterator[KnownFact]:
-    yield KnownFact(FOUND_HERE, settles=FoundOnOwnPage())
-    studies = tuple(_held(facts, Education))
+    yield KnownFact(FOUND_HERE)
     jobs = sorted(_held(facts, Job), key=lambda held: _latest_first(held[1]), reverse=True)
-    country = next((home.country for _, home in _held(facts, Residence)), None)
     for fact in facts:
         match fact.value:
             case Residence() as home:
-                yield KnownFact(
-                    f"Lives in {place_words(home)}.", (fact.id,), settles=_lives_in(home)
-                )
+                yield KnownFact(f"Lives in {place_words(home)}.", (fact.id,))
             case JobPreferences() as wanted:
-                yield from _preferences(fact.id, wanted, country)
+                yield from _preferences(fact.id, wanted)
             case _:
                 pass
     yield from _time_worked(facts, today)
@@ -96,8 +79,7 @@ def _most_telling_first(facts: Sequence[ConfirmedFact], today: date) -> Iterator
     for fact in facts:
         match fact.value:
             case Education() as study:
-                settles = _holds(study, today, is_only=len(studies) == 1)
-                yield KnownFact(_study_line(study), (fact.id,), settles=settles)
+                yield KnownFact(_study_line(study), (fact.id,))
             case Certification() | Language() | Skill() | Achievement() as held:
                 said = f"{_SAID_AS[held.kind]}: {held.name.removesuffix('.')}."
                 yield KnownFact(said, (fact.id,))
@@ -105,7 +87,12 @@ def _most_telling_first(facts: Sequence[ConfirmedFact], today: date) -> Iterator
                 pass
     for fact_id, job in jobs:
         for highlight in job.highlights:
-            yield KnownFact(f"There: {highlight}", (fact_id,), detail_of=_job_line(job))
+            yield KnownFact(
+                f"There: {highlight}",
+                (fact_id,),
+                detail_of=_job_line(job),
+                own_words=highlight,
+            )
 
 
 def _held[ValueT](
@@ -119,45 +106,20 @@ def _latest_first(job: Job) -> tuple[bool, int, int]:
     return (job.current, last.year if last else 0, (last.month or 0) if last else 0)
 
 
-def _preferences(fact_id: UUID, wanted: JobPreferences, country: str | None) -> Iterator[KnownFact]:
+def _preferences(fact_id: UUID, wanted: JobPreferences) -> Iterator[KnownFact]:
     yield KnownFact(f"Looks for work as: {', '.join(wanted.roles)}.", (fact_id,))
     names = {"remote": "remote", "hybrid": "partly in an office", "onsite": "fully on site"}
     places = ", ".join(names[one] for one in sorted(wanted.workplaces))
-    yield KnownFact(
-        f"Accepts jobs that are: {places}.",
-        (fact_id,),
-        settles=AcceptsWorkplaces(wanted.workplaces),
-    )
+    yield KnownFact(f"Accepts jobs that are: {places}.", (fact_id,))
     moves = "Is" if wanted.open_to_relocation else "Is not"
-    yield KnownFact(
-        f"{moves} willing to move to another city for a job.",
-        (fact_id,),
-        settles=WouldMove(wanted.open_to_relocation, country),
-    )
-
-
-def _lives_in(home: Residence) -> LivesIn:
-    spellings = place_spellings(place_words(home))
-    names = {plain_words(name) for part in spellings for name in part}
-    return LivesIn(frozenset(names), home.country)
-
-
-def _holds(study: Education, today: date, *, is_only: bool) -> HoldsDegree | None:
-    """None for a degree that the profile does not show as finished."""
-    if not study.degree or study.end is None or study.end.year >= today.year:
-        return None
-    return HoldsDegree(frozenset(map(plain_words, names_of_degree(study.degree))), is_only)
+    yield KnownFact(f"{moves} willing to move to another city for a job.", (fact_id,))
 
 
 def _time_worked(facts: Sequence[ConfirmedFact], today: date) -> Iterator[KnownFact]:
     worked = time_worked(facts, today)
-    years = worked.fewest_months // _MONTHS_IN_YEAR
-    # Dates without a month can leave the full years open.
-    if worked.uncounted or years != worked.most_months // _MONTHS_IN_YEAR or not years:
-        return
-    counted = tuple(fact.id for fact in facts if fact.id in worked.counted)
-    total = f"Has worked for {years} full years in all jobs together."
-    yield KnownFact(total, counted, settles=HasWorked(years))
+    if years := full_years_if_certain(worked):
+        counted = tuple(fact.id for fact in facts if fact.id in worked.counted)
+        yield KnownFact(f"Has worked for {years} full years in all jobs together.", counted)
 
 
 def _job_line(job: Job) -> str:

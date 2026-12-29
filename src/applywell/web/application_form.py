@@ -14,7 +14,10 @@ from applywell.schemas.application_answers import (
     AgreedAnswer,
     Answered,
     ChoiceAnswer,
+    ForThePerson,
+    LeftEmpty,
     PersonAnswer,
+    Suggestion,
     TextAnswer,
 )
 from applywell.schemas.application_forms import Choice, Question
@@ -45,6 +48,8 @@ class QuestionField:
     beside: str = field(default="", repr=False)
     for_all_jobs: bool = True
     errors: tuple[str, ...] = ()
+    because: tuple[str, ...] = field(default=(), repr=False)
+    """The lines of the profile that a suggested answer rests on."""
 
     @property
     def name(self) -> str:
@@ -114,15 +119,18 @@ def field_name(question: Question) -> str:
     return f"question-{hashlib.sha256(question.id.encode()).hexdigest()[:16]}"
 
 
-def empty_field(view: SettledView) -> QuestionField:
-    return QuestionField(view.question, view.counts_elsewhere)
-
-
 def filled_field(view: SettledView) -> QuestionField:
-    entered = empty_field(view)
-    if not isinstance(view.outcome, Answered):
-        return replace(entered, chosen=() if view.question.required else (LEAVE_EMPTY,))
-    match view.outcome.value:
+    """With the answer it has, or the one that is suggested."""
+    suggestion = suggestion_of(view)
+    entered = QuestionField(
+        view.question,
+        view.counts_elsewhere,
+        because=tuple(map(clean_text, suggestion.because)) if suggestion else (),
+    )
+    answer = view.outcome.value if isinstance(view.outcome, Answered) else None
+    match suggestion.value if suggestion else answer:
+        case None:
+            return replace(entered, chosen=() if view.question.required else (LEAVE_EMPTY,))
         case TextAnswer(text=text):
             return replace(entered, text=text)
         case ChoiceAnswer(choice_ids=chosen, free_text=beside):
@@ -131,6 +139,14 @@ def filled_field(view: SettledView) -> QuestionField:
             return replace(entered, chosen=(AGREED,))
         case _:
             return entered
+
+
+def suggestion_of(view: SettledView) -> Suggestion | None:
+    match view.outcome:
+        case ForThePerson(suggestion=suggestion) | LeftEmpty(suggestion=suggestion):
+            return suggestion
+        case _:
+            return None
 
 
 def read_submitted(views: Sequence[SettledView], form: FormData, *, all_at_once: bool) -> Submitted:
