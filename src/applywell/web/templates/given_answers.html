@@ -21,7 +21,7 @@
       <p><bdi>{{ line }}</bdi></p>
       {% endfor %}
       {% if not answer.still_counts %}
-      <p>Your profile has changed since, or some time has passed. You are asked again the next time.</p>
+      <p>Your profile has changed since, or this was some time ago. You are asked again the next time.</p>
       {% endif %}
       <div class="fact__tools">
         {% call ui.disclosure("Remove", about=answer.label) %}

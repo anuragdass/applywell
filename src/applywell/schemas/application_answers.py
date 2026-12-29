@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Annotated, Final, Literal
 from uuid import UUID
 
@@ -18,14 +19,19 @@ type RestsOn = Literal[
     "name",
     "job",
     "experience",
+    "skill",
     "study",
+    "languages",
     "language",
     "certificate",
     "link",
     "permission",
+    "age",
+    "situation",
     "nothing",
 ]
-"""The part of the profile that an answer of the person goes with, if any."""
+"""The part of the profile that an answer of the person goes with. The last three are in no
+profile, and of these an age and a situation, such as a driving licence, change all the same."""
 
 
 class TextAnswer(FormModel):
@@ -130,9 +136,12 @@ class GivenAnswer(FormModel):
     question_key: str
     label: str
     value: GivenValue
-    rests_on: RestsOn | None
-    facts_key: str | None
+    rests_on: RestsOn
+    about: str | None
+    """What narrows that part down, such as the one skill that was asked about."""
+    facts_key: str
     """What that part said when the answer was given."""
+    counts_until: date
 
 
 class PersonOnlyTopics(FormModel):

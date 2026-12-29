@@ -3,6 +3,7 @@ from uuid import UUID
 
 from sqlalchemy import (
     ColumnElement,
+    Date,
     Text,
     and_,
     cast,
@@ -56,7 +57,7 @@ from applywell.schemas.jobs import APPLIED_BY_HAND
 _APPLICATION = ApplicationRecord
 _ANSWER = ApplicationAnswerRecord
 # One higher whenever the rules change, so that whatever has not been sent is answered anew.
-ANSWERING_RULES = "3"
+ANSWERING_RULES = "4"
 
 
 async def applications_to_prepare(session: AsyncSession, limit: int) -> tuple[WantedJob, ...]:
@@ -363,7 +364,9 @@ def _open_questions(settled: Sequence[SettledQuestion]) -> set[str]:
 
 async def read_answers(session: AsyncSession, application_id: UUID) -> tuple[SettledQuestion, ...]:
     answers = await session.execute(
-        select(_ANSWER.outcome, _ANSWER.facts_key).where(_ANSWER.application_id == application_id)
+        select(_ANSWER.outcome, _ANSWER.facts_key, _ANSWER.counts_until).where(
+            _ANSWER.application_id == application_id
+        )
     )
     return tuple(SettledQuestion.model_validate(row) for row in answers.mappings())
 
@@ -406,6 +409,7 @@ async def _write_answers(
                 "question_id": one.outcome.question_id,
                 "outcome": one.outcome.model_dump(mode="json"),
                 "facts_key": one.facts_key,
+                "counts_until": one.counts_until,
             }
             for one in settled
         ]
@@ -416,16 +420,22 @@ async def _write_answers(
             set_={
                 "outcome": statement.excluded.outcome,
                 "facts_key": statement.excluded.facts_key,
+                "counts_until": statement.excluded.counts_until,
             },
         )
     )
 
 
 def is_due(basis_key: ColumnElement[str] | str) -> ColumnElement[bool]:
+    today = cast(func.timezone("UTC", func.clock_timestamp()), Date)
+    has_an_answer_of_the_past = exists().where(
+        _ANSWER.application_id == _APPLICATION.id, _ANSWER.counts_until < today
+    )
     return or_(
         _APPLICATION.next_step_at <= func.clock_timestamp(),
         and_(
-            _APPLICATION.next_step_at.is_(None), _APPLICATION.basis_key.is_distinct_from(basis_key)
+            _APPLICATION.next_step_at.is_(None),
+            or_(_APPLICATION.basis_key.is_distinct_from(basis_key), has_an_answer_of_the_past),
         ),
     )
 
@@ -452,6 +462,7 @@ def basis_key(account_id: InstrumentedAttribute[UUID]) -> ColumnElement[str]:
         GivenAnswerRecord.question_key,
         cast(GivenAnswerRecord.value, Text),
         GivenAnswerRecord.facts_key,
+        cast(GivenAnswerRecord.counts_until, Text),
     )
     given = (
         select(

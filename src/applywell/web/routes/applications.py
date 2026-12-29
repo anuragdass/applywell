@@ -13,6 +13,7 @@ from applywell.services.applications import (
     AnswersGiven,
     ApplicationSentError,
     ApplicationView,
+    ProfileChangedError,
     SettledView,
     answer_questions,
     list_applications,
@@ -51,6 +52,8 @@ SAID: Final[Mapping[str, str]] = {
     "saved": "Your answers are saved.",
     "nothing": "Nothing was filled in, so nothing was saved.",
     "settled": "Nothing was saved, because these answers can no longer be changed.",
+    "profile_changed": "Nothing has been saved yet, because your profile has changed since this "
+    "page was opened. Check your answers, then save them again.",
     "approve": "You have approved this application.",
     "withdraw": "This application is not sent until you approve it again.",
     "arrived": "Saved: this application has arrived.",
@@ -122,26 +125,42 @@ def asked_about(view: ApplicationView, question_id: str) -> SettledView:
     raise HTTPException(status_code=404)
 
 
-def change_response(request: Request, page: ApplicationPage, entered: QuestionField) -> Response:
+def change_response(
+    request: Request, page: ApplicationPage, entered: QuestionField, *, said: str | None = None
+) -> Response:
     errors = entered.named_errors
     return templates.TemplateResponse(
         request,
         "application_change.html",
-        {"page": page, "field": entered, "errors": errors, "action": str(request.url.path)},
-        status_code=422 if errors else 200,
+        {
+            "page": page,
+            "field": entered,
+            "errors": errors,
+            "said": SAID.get(said) if said else None,
+            "action": str(request.url.path),
+        },
+        status_code=422 if errors or said else 200,
     )
 
 
 async def keep_answers(
     job: WantedJob, submitted: Submitted, context: AppContext, back: Back = None
-) -> Response:
+) -> Response | None:
+    """None when the profile has changed since the person was asked, and nothing is saved."""
     try:
         await answer_questions(
             job,
-            AnswersGiven(submitted.answers, datetime.now(UTC).date(), submitted.for_all_jobs),
+            AnswersGiven(
+                submitted.answers,
+                datetime.now(UTC).date(),
+                submitted.profile_version,
+                submitted.for_all_jobs,
+            ),
             database=context.database,
             company_limit=context.settings.company_limit,
         )
+    except ProfileChangedError:
+        return None
     except ApplicationSentError:
         return said_at(job.posting_id, "settled", back)
     return said_at(job.posting_id, "saved", back)
@@ -232,7 +251,9 @@ async def save_answers(
     if not submitted.answers:
         return said_at(job_id, "nothing", back)
     job = WantedJob(account_id=user.account.id, posting_id=job_id)
-    return await keep_answers(job, submitted, context, back)
+    return await keep_answers(job, submitted, context, back) or application_response(
+        request, page, fields=submitted.fields, said="profile_changed"
+    )
 
 
 @router.get(CHANGE_PATH)
@@ -258,4 +279,6 @@ async def save_change(
     if submitted.errors:
         return change_response(request, page, submitted.fields[0])
     job = WantedJob(account_id=user.account.id, posting_id=job_id)
-    return await keep_answers(job, submitted, context)
+    return await keep_answers(job, submitted, context) or change_response(
+        request, page, submitted.fields[0], said="profile_changed"
+    )

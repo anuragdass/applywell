@@ -18,6 +18,7 @@ from applywell.db.applications import finish_preparation, load_basis
 from applywell.db.autopilot import approve_for_the_person
 from applywell.db.connection import Database
 from applywell.db.fitted_resumes import keep_made_resume
+from applywell.db.submissions import hold_back
 from applywell.schemas.application_answers import QuestionOutcome
 from applywell.schemas.applications import ApplicationBasis, ApplicationClaim, WantedJob
 from applywell.schemas.fitted_resumes import FittedResume
@@ -28,11 +29,12 @@ from applywell.services.application_answers import (
     answer_by_code,
     keep_settled,
     leave_the_rest,
+    needs_a_look,
     questions_for_the_model,
     recall_given,
+    settled_questions,
     state_of,
     still_counts,
-    with_facts_keys,
 )
 from applywell.services.application_answers.by_model import suggest_answers
 from applywell.services.resume_fitting import has_to_be_made, make_fitted_resume
@@ -97,7 +99,7 @@ def _settle_by_code(state: _WithBasis, runtime: Runtime[PreparationContext]) -> 
     job = JobAsked.at(basis.company, basis.locations)
     applicant = Applicant(basis.email, basis.resume_format, basis.facts)
     outcomes = answer_by_code(basis.form, applicant, job)
-    kept = keep_settled(outcomes, basis.settled, basis.facts)
+    kept = keep_settled(outcomes, basis, today=today)
     given = [one for one in basis.given if still_counts(one, basis.facts, today=today)]
     return {"outcomes": recall_given(basis.form, kept, given, job)}
 
@@ -147,10 +149,12 @@ async def _keep(state: _Finished, runtime: Runtime[PreparationContext]) -> None:
             session,
             claim,
             basis.basis_key,
-            with_facts_keys(outcomes, basis.facts),
+            settled_questions(outcomes, basis),
             state_now,
         )
         job = WantedJob(account_id=claim.account_id, posting_id=claim.posting_id)
+        if needs_a_look(outcomes, basis):
+            await hold_back(session, job, held=True)
         settings = runtime.context.settings
         approved = state_now == "ready" and await approve_for_the_person(
             session, job, settings.company_limit

@@ -13,6 +13,7 @@ from applywell.db.applications import list_wanted
 from applywell.db.connection import Database
 from applywell.db.models import (
     AccountRecord,
+    ApplicationAnswerRecord,
     ApplicationRecord,
     EventRecord,
     JobDecisionRecord,
@@ -452,14 +453,20 @@ async def test_a_yes_taken_back_while_the_click_is_recorded_leaves_one_clear_res
     assert len(await records(database)) == int(begun)
 
 
+async def profile_version(database: Database, job: WantedJob) -> str:
+    view = await read_application(job.account_id, job.posting_id, database=database)
+    return view.profile_version
+
+
 async def test_a_changed_answer_has_to_be_approved_again(
     database: Database, approved: WantedJob
 ) -> None:
     claimed = await claim(database, approved)
+    profile = await profile_version(database, approved)
 
     await answer_questions(
         approved,
-        AnswersGiven({"email": TextAnswer(text="other@example.com")}, TODAY),
+        AnswersGiven({"email": TextAnswer(text="other@example.com")}, TODAY, profile),
         company_limit=COMPANY_LIMIT,
         database=database,
     )
@@ -472,12 +479,13 @@ async def test_a_changed_answer_has_to_be_approved_again(
 async def test_an_answer_cannot_be_changed_once_it_was_sent(
     database: Database, approved: WantedJob
 ) -> None:
+    profile = await profile_version(database, approved)
     await send(database, approved)
 
     with pytest.raises(ApplicationSentError):
         await answer_questions(
             approved,
-            AnswersGiven({"email": TextAnswer(text="other@example.com")}, TODAY),
+            AnswersGiven({"email": TextAnswer(text="other@example.com")}, TODAY, profile),
             company_limit=COMPANY_LIMIT,
             database=database,
         )
@@ -495,6 +503,19 @@ async def test_a_changed_profile_withdraws_the_approval_and_prepares_again(
     await prepare(database, settings, approved, with_model=False)
     assert await records(database) == []
     assert not await begin(database, claimed)
+
+
+async def test_an_answer_that_has_run_out_is_not_sent(
+    database: Database, approved: WantedJob
+) -> None:
+    claimed = await claim(database, approved)
+    yesterday = TODAY - timedelta(days=1)
+    async with database.unit_of_work() as session:
+        await session.execute(update(ApplicationAnswerRecord).values(counts_until=yesterday))
+
+    assert not await is_loaded(database, claimed)
+    assert not await begin(database, claimed)
+    assert await due(database) == [approved]
 
 
 async def test_a_changed_email_address_reaches_what_is_not_sent_yet(
@@ -687,15 +708,15 @@ async def test_what_was_sent_goes_with_the_account(database: Database, approved:
 
 async def test_only_what_the_person_saw_is_approved(database: Database, ready: Ready) -> None:
     wanted = await ready("Gardener")
-    seen = (await read_application(wanted.account_id, wanted.posting_id, database=database)).version
+    seen = await read_application(wanted.account_id, wanted.posting_id, database=database)
     await answer_questions(
         wanted,
-        AnswersGiven({"email": TextAnswer(text="new@example.com")}, TODAY),
+        AnswersGiven({"email": TextAnswer(text="new@example.com")}, TODAY, seen.profile_version),
         company_limit=COMPANY_LIMIT,
         database=database,
     )
 
-    assert not await approve_application(wanted, seen=seen, database=database)
+    assert not await approve_application(wanted, seen=seen.version, database=database)
     assert await records(database) == []
     assert await approve_as_shown(database, wanted)
 

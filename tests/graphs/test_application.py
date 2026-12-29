@@ -1,5 +1,6 @@
 import asyncio
-from datetime import date
+from collections import Counter
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import pytest
@@ -59,7 +60,7 @@ from tests.services.application_answers.test_by_model import drafted, reviewed, 
 from tests.services.resume_facts.fake_model import UseModel
 from tests.services.test_open_jobs import add_board, add_job, decide
 
-TODAY = date(2026, 3, 15)
+TODAY = datetime.now(UTC).date()
 LEASE_SECONDS = 60
 EMAIL = asked("Email", field="email")
 FIRST_NAME = asked("First Name", field="first_name")
@@ -392,7 +393,7 @@ async def test_a_resume_is_asked_for_even_where_the_form_does_not_need_one(
 async def test_a_new_fact_answers_what_was_open(
     database: Database, ai: Settings, job: WantedJob
 ) -> None:
-    await ask_in_form(database, job.posting_id, FIRST_NAME)
+    await ask_in_form(database, job.posting_id, asked("Full name", field="name"))
     await prepare(database, ai, job)
     assert (await stored(database)).state == "needs_you"
 
@@ -547,7 +548,11 @@ async def test_each_account_has_its_own_application_and_hears_only_of_that(
         events = await session.scalars(
             select(EventRecord).where(EventRecord.kind == "applications_changed")
         )
-        assert [event.account_id for event in events] == [job.account_id]
+        heard = Counter(event.account_id for event in events)
+        assert heard == {
+            job.account_id: len(("decided", "prepared")),
+            other.account_id: len(("decided",)),
+        }
 
 
 async def test_without_the_model_its_questions_go_to_the_person(

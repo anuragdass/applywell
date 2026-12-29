@@ -16,8 +16,10 @@
 </div>
 {% endblock %}
 {% block content %}
+{% if said %}{{ ui.notice(said, tone="warning", announce=true) }}{% endif %}
 {% if errors %}{{ forms.error_summary(errors, "Save", "Nothing has been saved.") }}{% endif %}
 {% call forms.form("change-form", action, session_csrf_token, class="panel form", attributes={"novalidate": ""}) %}
+  {{ forms.hidden_field("profile_version", page.profile_version) }}
   {{ questions.question(field) }}
   {% call ui.button_row() %}
   {{ ui.button("Save", busy_label="Saving") }}

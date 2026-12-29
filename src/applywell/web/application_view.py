@@ -146,6 +146,7 @@ class ApplicationPage:
     heading: str
     lead: str
     version: str
+    profile_version: str
     chosen_by_agent: bool
     skip_path: str | None
     """Where the person says that they do not want the job after all."""
@@ -201,6 +202,7 @@ def application_page(
         heading=GROUPS[standing].heading,
         lead=sending.lead if sending else _lead(view, standing, len(open_views)),
         version=view.version,
+        profile_version=view.profile_version,
         chosen_by_agent=wanted.chosen_by_agent,
         skip_path=None if _is_settled(wanted, standing) else decision_path(wanted.posting_id),
         sending=sending,
@@ -346,6 +348,9 @@ def _missing(question: Question) -> MissingPart:
     if asks_for_the_resume(question):
         path = Journey.PROFILE.path_of(RESUME)
         return MissingPart("This application needs your resume", "Add your resume", path)
+    if question.kind == "education_history":
+        title = "This application asks for your studies and the level of each degree"
+        return MissingPart(title, "Complete them in your profile", CHECK_PATH)
     title = f"This application needs: {question_words(question)}"
     return MissingPart(title, "Add it to your profile", CHECK_PATH)
 

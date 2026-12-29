@@ -53,7 +53,7 @@ async def approve(
     if ready is None:
         return False
     if not by_agent:
-        await _hold_back(session, job, held=False)
+        await hold_back(session, job, held=False)
     fresh = {
         "state": "approved",
         "next_step_at": func.now(),
@@ -85,7 +85,7 @@ async def take_back(
 ) -> bool:
     """An approval only until the sending has begun, which then goes on."""
     if state == "approved":
-        await _hold_back(session, job, held=True)
+        await hold_back(session, job, held=True)
     removed = await session.scalar(
         delete(_SUBMISSION)
         .where(
@@ -101,7 +101,8 @@ async def take_back(
     return True
 
 
-async def _hold_back(session: AsyncSession, job: WantedJob, *, held: bool) -> None:
+async def hold_back(session: AsyncSession, job: WantedJob, *, held: bool) -> None:
+    """Whether it waits for the person although autopilot is on."""
     await session.execute(
         update(_APPLICATION)
         .where(_APPLICATION.account_id == job.account_id, _APPLICATION.posting_id == job.posting_id)

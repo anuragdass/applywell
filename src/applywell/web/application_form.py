@@ -27,6 +27,7 @@ from applywell.services.applications import SettledView
 from applywell.web.hidden_characters import clean_text
 
 LEAVE_EMPTY: Final = "leave-empty"
+PROFILE_VERSION: Final = "profile_version"
 AGREED: Final = "yes"
 MOST_CHOICES_IN_VIEW: Final = 8
 NOT_ANSWERED: Final = "This question needs an answer."
@@ -104,6 +105,8 @@ class Submitted:
     fields: tuple[QuestionField, ...] = field(repr=False)
     answers: Mapping[str, PersonAnswer | None] = field(repr=False)
     for_all_jobs: frozenset[str]
+    profile_version: str
+    """Of the profile as it was when the page with the questions was opened."""
 
     @property
     def errors(self) -> dict[str, tuple[str, ...]]:
@@ -179,7 +182,7 @@ def read_submitted(views: Sequence[SettledView], form: FormData, *, all_at_once:
         if not checked.named_errors and not stays_open:
             answers[view.question.id] = answer
     kept = frozenset(one.question.id for one in fields if one.for_all_jobs)
-    return Submitted(tuple(fields), answers, kept)
+    return Submitted(tuple(fields), answers, kept, _typed(form, PROFILE_VERSION))
 
 
 def _entered(view: SettledView, form: FormData) -> QuestionField:

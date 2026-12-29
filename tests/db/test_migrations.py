@@ -7,6 +7,7 @@ from alembic.config import Config
 from sqlalchemy import delete, text
 
 from applywell.db.connection import Database
+from applywell.db.given_answers import list_given_answers
 from applywell.db.models import AccountRecord
 from applywell.schemas.profile import SKIPPABLE_KINDS
 from tests.conftest import ROOT, add_account
@@ -24,6 +25,7 @@ BEFORE_PLACES_REVISION = "d99cd0bca2cf"
 BEFORE_EXPERIENCE_REVISION = "965050480faa"
 BEFORE_CORRECTIONS_REVISION = "31c39760a55d"
 BEFORE_SEARCH_REVISION = "05b45a2e632b"
+BEFORE_END_DATES_REVISION = "0c281d5580bb"
 
 
 async def test_models_and_migrations_agree(migrated: None) -> None:
@@ -256,6 +258,31 @@ async def test_postings_already_stored_can_be_searched_right_after_the_upgrade(
                 )
             )
             assert found == 1
+    finally:
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+
+async def test_answers_kept_before_they_had_an_end_date_are_asked_for_again(
+    database: Database,
+) -> None:
+    config = Config(ROOT / "alembic.ini")
+    await asyncio.to_thread(command.downgrade, config, BEFORE_END_DATES_REVISION)
+    try:
+        account_id = await add_account(database)
+        async with database.unit_of_work() as session:
+            await session.execute(
+                text(
+                    "INSERT INTO given_answers (account_id, question_key, label, value) "
+                    "VALUES (:account_id, 'key', 'Pronouns', '{}')"
+                ),
+                {"account_id": account_id},
+            )
+
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+        async with database.unit_of_work() as session:
+            assert await list_given_answers(session, account_id) == ()
+        await asyncio.to_thread(command.downgrade, config, BEFORE_END_DATES_REVISION)
     finally:
         await asyncio.to_thread(command.upgrade, config, "head")
 

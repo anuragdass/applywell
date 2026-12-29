@@ -89,6 +89,7 @@
     {% if page.choices and not to_approve %}{{ choices() }}{% endif %}
     {% if fields %}
     {% call forms.form("answers-form", page.path, session_csrf_token, class="panel form", attributes={"novalidate": ""}) %}
+      {{ forms.hidden_field("profile_version", page.profile_version) }}
       {% for field in fields %}
       {{ questions.question(field) }}
       {% endfor %}

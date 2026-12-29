@@ -40,6 +40,7 @@ class NextThing:
     """A question that can be answered right there."""
     seen: str = ""
     """What an application was when its question was asked."""
+    profile_version: str = ""
     icon: str = "user-round"
 
 
@@ -253,6 +254,7 @@ def _about_application(page: ApplicationPage) -> NextThing:
         path=missing.path if missing else page.path,
         field=question,
         seen=page.version,
+        profile_version=page.profile_version,
     )
 
 

@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Final, Literal, get_args
 from uuid import UUID
 
@@ -32,6 +33,8 @@ class ApplicationClaim(FormModel):
 class SettledQuestion(FormModel):
     outcome: QuestionOutcome
     facts_key: str
+    counts_until: date | None = None
+    """The last day of an answer of the person that can change by itself."""
 
 
 class ApplicationBasis(FormModel):

@@ -2,6 +2,7 @@
 
 import hashlib
 from collections.abc import Mapping, Sequence
+from datetime import date
 from uuid import UUID
 
 from applywell.schemas.application_answers import (
@@ -11,33 +12,77 @@ from applywell.schemas.application_answers import (
     LeftEmpty,
     QuestionOutcome,
     Suggestion,
+    TextAnswer,
 )
 from applywell.schemas.application_forms import ApplicationForm, Question
-from applywell.schemas.applications import ApplicationState, SettledQuestion
+from applywell.schemas.applications import ApplicationBasis, ApplicationState, SettledQuestion
 from applywell.schemas.profile import ConfirmedFact
 from applywell.services.application_answers.contact import (
     asks_for_the_resume,
     takes_text_instead,
 )
+from applywell.services.application_answers.given_before import basis_of, question_key
+from applywell.services.application_answers.kept_with_facts import (
+    Basis,
+    counts_until,
+    facts_key,
+)
+from applywell.services.application_answers.work_permission import JobAsked
 
 
 def keep_settled(
-    outcomes: Sequence[QuestionOutcome],
-    settled: Sequence[SettledQuestion],
-    facts: Sequence[ConfirmedFact],
+    outcomes: Sequence[QuestionOutcome], basis: ApplicationBasis, *, today: date
 ) -> tuple[QuestionOutcome, ...]:
-    """What the person said stays. The model is asked once about a question, unless the facts of its
-    suggestion have changed."""
-    before = {one.outcome.question_id: one for one in settled}
+    """What the person said stays while their profile says what it said then. The model is asked
+    once about a question, unless the facts of its suggestion have changed."""
+    questions = {question.id: question for question in basis.form.questions}
+    before = {one.outcome.question_id: one for one in basis.settled}
+    job = JobAsked.at(basis.company, basis.locations)
     return tuple(
         kept.outcome
         if (kept := before.get(outcome.question_id))
         and (
-            is_of_the_person(kept.outcome)
-            or (isinstance(outcome, ForTheModel) and _still_holds(kept, facts))
+            _still_stands(kept, basis_of(questions[outcome.question_id], job), basis.facts, today)
+            if is_of_the_person(kept.outcome)
+            else isinstance(outcome, ForTheModel) and _still_holds(kept, basis.facts)
         )
         else outcome
         for outcome in outcomes
+    )
+
+
+def needs_a_look(outcomes: Sequence[QuestionOutcome], basis: ApplicationBasis) -> bool:
+    """Whether the profile has changed since the person gave an answer of which it is not known what
+    it goes with."""
+    questions = {question.id: question for question in basis.form.questions}
+    before = {one.outcome.question_id: one for one in basis.settled}
+    job, whole_profile = JobAsked.at(basis.company, basis.locations), facts_key(None, basis.facts)
+    return any(
+        _is_an_answer_of_the_person(outcome)
+        and before[outcome.question_id].facts_key != whole_profile
+        and basis_of(questions[outcome.question_id], job) is None
+        for outcome in outcomes
+    )
+
+
+def settle_for_the_person(
+    question: Question,
+    outcome: Answered | LeftEmpty,
+    job: JobAsked,
+    facts: Sequence[ConfirmedFact],
+    *,
+    today: date,
+) -> SettledQuestion:
+    """What the person has just said, with what it goes with."""
+    goes_with = basis_of(question, job)
+    until = None
+    if isinstance(outcome, Answered):
+        until = counts_until(goes_with, facts, today=today) if goes_with else None
+        # An earliest day to start can have passed before the application is sent.
+        if question.kind == "date":
+            until = _that_day_if_ahead(outcome, today) or until
+    return SettledQuestion(
+        outcome=outcome, facts_key=facts_key(goes_with, facts), counts_until=until
     )
 
 
@@ -97,13 +142,49 @@ def state_of(form: ApplicationForm, outcomes: Sequence[QuestionOutcome]) -> Appl
     return "needs_you" if asked else "ready"
 
 
-def with_facts_keys(
-    outcomes: Sequence[QuestionOutcome], facts: Sequence[ConfirmedFact]
+def settled_questions(
+    outcomes: Sequence[QuestionOutcome], basis: ApplicationBasis
 ) -> tuple[SettledQuestion, ...]:
-    return tuple(
-        SettledQuestion(outcome=outcome, facts_key=_facts_key(outcome, facts))
-        for outcome in outcomes
-    )
+    """With what each goes with, and for how long an answer that was given before still counts."""
+    questions = {question.id: question for question in basis.form.questions}
+    before = {one.outcome.question_id: one for one in basis.settled}
+    given = {one.question_key: one.counts_until for one in basis.given}
+    job = JobAsked.at(basis.company, basis.locations)
+    settled: list[SettledQuestion] = []
+    for outcome in outcomes:
+        question, until = questions[outcome.question_id], None
+        key = _facts_key(outcome, basis.facts)
+        if is_of_the_person(outcome):
+            key = facts_key(basis_of(question, job), basis.facts)
+            until = before[outcome.question_id].counts_until
+        elif isinstance(outcome, Answered) and outcome.origin == "given_before":
+            until = given.get(question_key(question, job) or "")
+        settled.append(SettledQuestion(outcome=outcome, facts_key=key, counts_until=until))
+    return tuple(settled)
+
+
+def _still_stands(
+    settled: SettledQuestion,
+    goes_with: Basis | None,
+    facts: Sequence[ConfirmedFact],
+    today: date,
+) -> bool:
+    if isinstance(settled.outcome, LeftEmpty):
+        return True
+    if settled.counts_until and settled.counts_until < today:
+        return False
+    return goes_with is None or settled.facts_key == facts_key(goes_with, facts)
+
+
+def _is_an_answer_of_the_person(outcome: QuestionOutcome) -> bool:
+    return isinstance(outcome, Answered) and outcome.origin == "person"
+
+
+def _that_day_if_ahead(outcome: Answered, today: date) -> date | None:
+    if not isinstance(outcome.value, TextAnswer):
+        return None
+    day = date.fromisoformat(outcome.value.text)
+    return day if day >= today else None
 
 
 def _can_be_answered(question: Question) -> bool:

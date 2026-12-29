@@ -6,14 +6,16 @@ from applywell.services.application_answers.given_before import (
     question_key,
     recall_given,
 )
-from applywell.services.application_answers.kept_with_facts import still_counts
+from applywell.services.application_answers.kept_with_facts import facts_key, still_counts
 from applywell.services.application_answers.settling import (
     fact_ids_of,
     keep_settled,
     leave_the_rest,
+    needs_a_look,
     questions_for_the_model,
+    settle_for_the_person,
+    settled_questions,
     state_of,
-    with_facts_keys,
 )
 from applywell.services.application_answers.work_permission import JobAsked
 
@@ -24,12 +26,15 @@ __all__ = [
     "answer_to_keep",
     "asks_for_the_resume",
     "fact_ids_of",
+    "facts_key",
     "keep_settled",
     "leave_the_rest",
+    "needs_a_look",
     "question_key",
     "questions_for_the_model",
     "recall_given",
+    "settle_for_the_person",
+    "settled_questions",
     "state_of",
     "still_counts",
-    "with_facts_keys",
 ]
