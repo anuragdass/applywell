@@ -345,6 +345,37 @@ async def test_a_page_that_is_still_saving_is_waited_for(page: Page) -> None:
     assert practice.saved["_systemfield_name"] == "Asha T."
 
 
+@pytest.mark.parametrize("means", ["class", "style"])
+async def test_a_notice_that_is_only_hidden_counts_as_gone(page: Page, means: str) -> None:
+    practice = PracticeAshby()
+    practice.behaves["hidesNotices"] = means
+    form, _ = await filled(page, practice)
+    practice.save_seconds = 0.3
+
+    assert await form.send(Record().begin) == "sent"
+    assert practice.applications == ["ApiSubmitSingleApplicationFormAction"]
+
+
+async def test_a_script_that_holds_the_words_of_the_notice_is_no_notice(page: Page) -> None:
+    practice = PracticeAshby()
+    practice.behaves["captcha"] = "silent"
+    form, _ = await filled(page, practice)
+    await page.evaluate(
+        """() => {
+          window.presses = 0;
+          document.querySelector(".ashby-application-form-submit-button").onclick = () => {
+            window.presses += 1;
+            const script = document.createElement("script");
+            script.textContent = `"please try again when they're finished"`;
+            document.body.append(script);
+          };
+        }"""
+    )
+
+    assert await form.send(Record().begin) == Stop(reason="no_reaction")
+    assert await page.evaluate("window.presses") == 1
+
+
 async def test_a_button_that_is_locked_at_the_second_press_is_left_to_the_person(
     page: Page,
 ) -> None:

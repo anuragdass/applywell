@@ -138,6 +138,7 @@ class PracticeAshby:
             "times": 1,
             "forgetsChoices": False,
             "locksWhileSaving": False,
+            "hidesNotices": None,
         }
         self.saved: Json = {}
         self.cannot_save: set[str] = set()
