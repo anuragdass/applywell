@@ -1,6 +1,6 @@
 {% extends "app.html" %}
 {% import "macros/ui.html" as ui %}
-{% block title %}{% if errors %}Not saved{% else %}{{ page.title }}{% endif %}{% endblock %}
+{% block title %}{% if errors or refused %}Not saved{% else %}{{ page.title }}{% endif %}{% endblock %}
 {% block head %}
 {{ super() }}
 <script src="/static/js/fields.js" defer></script>

@@ -39,7 +39,7 @@ class NextThing:
     field: QuestionField | None = field(default=None, repr=False)
     """A question that can be answered right there."""
     seen: str = ""
-    """What an application was when its question was asked."""
+    """What was asked, or what the application was."""
     profile_version: str = ""
     icon: str = "user-round"
 
@@ -185,7 +185,7 @@ def next_part(
         after=after,
         more_applications=len(to_applications) > LATER_IN_VIEW,
         thing_version=thing_version,
-        version=_digest(headline, thing_version, *shown),
+        version=_digest(headline, thing_version, thing.profile_version if thing else "", *shown),
     )
 
 
@@ -253,9 +253,13 @@ def _about_application(page: ApplicationPage) -> NextThing:
         button=missing.words if missing else asking.button,
         path=missing.path if missing else page.path,
         field=question,
-        seen=page.version,
+        seen=_as_asked(question) if question else page.version,
         profile_version=page.profile_version,
     )
+
+
+def _as_asked(question: QuestionField) -> str:
+    return _digest(question.question.model_dump_json(), question.text, *question.chosen)
 
 
 def _about_email(email: ListedEmail) -> NextThing:

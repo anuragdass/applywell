@@ -64,6 +64,7 @@ def agent_status_fragment(request: Request, context: AppContext, agent: AgentSta
 class NextQuery(BaseModel):
     seen: str
     thing: str
+    profile_version: str = ""
 
 
 async def missing_setup(account_id: UUID, database: Database) -> list[NextThing]:
@@ -137,7 +138,13 @@ async def show_next_part(
     return templates.TemplateResponse(
         request,
         "partials/home_news.html",
-        {"part": part, "same_thing": same_thing},
+        {
+            "part": part,
+            "same_thing": same_thing,
+            "outdated": same_thing
+            and part.thing is not None
+            and part.thing.profile_version != shown.profile_version,
+        },
         headers={"HX-Retarget": "#home-headline"} if same_thing else None,
     )
 

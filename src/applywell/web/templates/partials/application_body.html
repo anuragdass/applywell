@@ -63,7 +63,7 @@
       {{ forms.hidden_field("seen", page.version) }}
       {% if fields %}{{ forms.hidden_field("typing", "true") }}{% endif %}
     </div>
-    {% if said %}{{ ui.notice(said, announce=true) }}{% endif %}
+    {% if said %}{{ ui.notice(said, tone="warning" if refused else "info", announce=true) }}{% endif %}
     {% if errors %}{{ forms.error_summary(errors, "Save answers", "Nothing has been saved.") }}{% endif %}
     <div>
       <h2 class="job-list__heading{% if was_sent %} application__sent{% endif %}">{% if was_sent %}{{ ui.icon("check") }}{% endif %}{{ page.heading }}</h2>

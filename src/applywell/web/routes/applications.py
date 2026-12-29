@@ -1,4 +1,5 @@
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Annotated, Final, Literal
 from uuid import UUID
@@ -22,6 +23,7 @@ from applywell.services.applications import (
 from applywell.services.recruiter_emails import list_emails
 from applywell.services.waiting_alerts import EMAILS_PATH
 from applywell.web.application_form import (
+    ONLY,
     QuestionField,
     Submitted,
     can_be_entered,
@@ -48,11 +50,12 @@ HOME_PATH: Final = "/"
 LIST_PATH: Final = f"{APPLICATIONS_PATH}/list"
 CHANGE_PATH: Final = f"{APPLICATION_PATH}/change"
 NEWS_PATH: Final = f"{APPLICATION_PATH}/news"
+PROFILE_CHANGED: Final = "profile_changed"
 SAID: Final[Mapping[str, str]] = {
     "saved": "Your answers are saved.",
     "nothing": "Nothing was filled in, so nothing was saved.",
     "settled": "Nothing was saved, because these answers can no longer be changed.",
-    "profile_changed": "Nothing has been saved yet, because your profile has changed since this "
+    PROFILE_CHANGED: "Nothing has been saved yet, because your profile has changed since this "
     "page was opened. Check your answers, then save them again.",
     "approve": "You have approved this application.",
     "withdraw": "This application is not sent until you approve it again.",
@@ -112,6 +115,7 @@ def fields_of(
         "fields": shown,
         "errors": errors_of(shown),
         "said": SAID.get(said) if said else None,
+        "refused": said == PROFILE_CHANGED,
         "news_path": f"{page.path}/news",
         "sending_path": f"{page.path}/sending",
         "resume_path": f"{page.path}/resume",
@@ -137,7 +141,7 @@ def change_response(
             "field": entered,
             "errors": errors,
             "said": SAID.get(said) if said else None,
-            "action": str(request.url.path),
+            "action": f"{request.url.path}?{request.url.query}",
         },
         status_code=422 if errors or said else 200,
     )
@@ -228,6 +232,17 @@ async def show_application_news(
     )
 
 
+def _beside_the_others(page: ApplicationPage, submitted: Submitted) -> tuple[QuestionField, ...]:
+    """What was entered, and as before what the form did not ask for."""
+    entered = {one.question.id: one for one in submitted.fields}
+    return tuple(entered.get(one.question.id, one) for one in page.fields)
+
+
+def _as_it_was_seen(page: ApplicationPage, submitted: Submitted) -> ApplicationPage:
+    """A mistake is named first. That the profile has changed is still to be said after it."""
+    return replace(page, profile_version=submitted.profile_version)
+
+
 @router.post(APPLICATION_PATH)
 async def save_answers(
     request: Request,
@@ -238,21 +253,25 @@ async def save_answers(
 ) -> Response:
     view = await read_application(user.account.id, job_id, database=context.database)
     page = page_of(view, context)
+    form = await request.form()
     asked = [
         one
         for one in view.questions
-        if isinstance(one.outcome, ForThePerson) and can_be_entered(one.question)
+        if isinstance(one.outcome, ForThePerson)
+        and can_be_entered(one.question)
+        and form.get(ONLY, one.question.id) == one.question.id
     ]
-    if not page.fields:
+    if not page.fields or not asked:
         return said_at(job_id, "settled", back)
-    submitted = read_submitted(asked, await request.form(), all_at_once=True)
+    submitted = read_submitted(asked, form, all_at_once=True)
+    fields = _beside_the_others(page, submitted)
     if submitted.errors:
-        return application_response(request, page, fields=submitted.fields)
+        return application_response(request, _as_it_was_seen(page, submitted), fields=fields)
     if not submitted.answers:
         return said_at(job_id, "nothing", back)
     job = WantedJob(account_id=user.account.id, posting_id=job_id)
     return await keep_answers(job, submitted, context, back) or application_response(
-        request, page, fields=submitted.fields, said="profile_changed"
+        request, page, fields=fields, said=PROFILE_CHANGED
     )
 
 
@@ -277,8 +296,8 @@ async def save_change(
         return said_at(job_id, "settled")
     submitted = read_submitted([asked], await request.form(), all_at_once=False)
     if submitted.errors:
-        return change_response(request, page, submitted.fields[0])
+        return change_response(request, _as_it_was_seen(page, submitted), submitted.fields[0])
     job = WantedJob(account_id=user.account.id, posting_id=job_id)
     return await keep_answers(job, submitted, context) or change_response(
-        request, page, submitted.fields[0], said="profile_changed"
+        request, page, submitted.fields[0], said=PROFILE_CHANGED
     )
