@@ -58,6 +58,7 @@ from tests.conftest import (
     eventually,
     is_blocked_on_a_lock,
 )
+from tests.db.test_job_decisions import act
 from tests.graphs.test_application import (
     EMAIL,
     LEASE_SECONDS,
@@ -795,6 +796,21 @@ async def test_a_job_applied_for_by_hand_is_not_applied_for_again(
 
 
 @pytest.mark.parametrize("action", ["skip", "undo"])
+async def test_nothing_is_recorded_by_hand_for_a_yes_that_is_just_going(
+    database: Database, ready: Ready, action: DecisionAction
+) -> None:
+    wanted = await ready("Gardener")
+    async with database.unit_of_work() as session:
+        await act(session, wanted.account_id, wanted.posting_id, action)
+        recorded = asyncio.create_task(record_applied_by_hand(wanted, database=database))
+        await eventually(lambda: is_blocked_on_a_lock(database))
+
+    with pytest.raises(ApplicationNotFoundError):
+        await recorded
+    assert await records(database) == []
+
+
+@pytest.mark.parametrize("action", ["skip", "undo"])
 async def test_a_preparation_that_begins_waits_for_a_decision_being_made(
     database: Database, ready: Ready, action: DecisionAction
 ) -> None:
@@ -812,6 +828,34 @@ async def test_a_preparation_that_begins_waits_for_a_decision_being_made(
 
     await deciding
     assert await claiming is None
+
+
+@pytest.mark.parametrize("ending", ["stopped", "opened again", "not arrived"])
+async def test_a_sending_ends_only_after_a_decision_being_made(
+    database: Database, approved: WantedJob, ending: str
+) -> None:
+    claimed = await claim(database, approved)
+    assert await begin(database, claimed)
+    if ending == "not arrived":
+        await end(database, claimed, "unconfirmed")
+
+    async def end_it() -> None:
+        if ending == "stopped":
+            await end(database, claimed, CAPTCHA)
+        elif ending == "opened again":
+            assert await reopen(database, claimed)
+        else:
+            assert await settle_unconfirmed(approved, arrived=False, database=database)
+
+    async with database.unit_of_work() as session:
+        await lock_applications(session, ApplicationRecord.account_id == approved.account_id)
+        ended = asyncio.create_task(end_it())
+        await eventually(lambda: is_blocked_on_a_lock(database))
+        assert await act(session, approved.account_id, approved.posting_id, "skip") == "applied"
+    await ended
+
+    after = "approved" if ending == "opened again" else "stopped"
+    assert (await shown(database, approved)).submission == after
 
 
 async def test_an_application_by_hand_takes_nothing_from_the_daily_limit(

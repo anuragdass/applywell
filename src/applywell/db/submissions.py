@@ -143,6 +143,7 @@ async def leave_to_the_person(session: AsyncSession, job: WantedJob) -> bool:
 
 async def settle_unconfirmed(session: AsyncSession, job: WantedJob, *, arrived: bool) -> bool:
     """Only the person can find out what became of it."""
+    await _lock_application(session, job)
     stop = None if arrived else Stop(reason="not_arrived").model_dump(mode="json")
     settled = await session.scalar(
         update(_SUBMISSION)
@@ -161,8 +162,8 @@ async def settle_unconfirmed(session: AsyncSession, job: WantedJob, *, arrived: 
 
 
 async def record_applied_by_hand(session: AsyncSession, job: WantedJob) -> bool:
-    """From then on it counts as applied to, so that no second application is sent."""
-    await require_account(session, job.account_id, one_at_a_time=True)
+    """From then on it counts as applied to, so that no second application is sent. Whoever calls it
+    holds the account and the decision."""
     await _lock_application(session, job)
     done = {"state": "by_hand", "stop": None, "ended_at": func.now(), "by_agent": False}
     recorded = await session.scalar(
@@ -338,6 +339,7 @@ async def begin_sending(
 
 async def reopen_sending(session: AsyncSession, claim: SubmissionClaim) -> bool:
     """After a refusal that is certain, while the page is still open under the same claim."""
+    await _lock_application(session, claim)
     reopened = await session.scalar(
         update(_SUBMISSION)
         .where(
@@ -363,6 +365,7 @@ async def end_sending(
     session: AsyncSession, claim: SubmissionClaim, outcome: SendingOutcome | Stop
 ) -> bool:
     """False when it had not begun, or has ended already."""
+    await _lock_application(session, claim)
     stop = outcome if isinstance(outcome, Stop) else None
     ended = await session.scalar(
         update(_SUBMISSION)

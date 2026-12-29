@@ -19,6 +19,7 @@ from applywell.db.given_answers import (
     keep_given_answer,
     list_given_answers,
 )
+from applywell.db.job_decisions import hold_decision
 from applywell.db.posting_readings import read_requirements
 from applywell.db.profile_facts import list_confirmed_facts
 from applywell.db.submission_guard import has_begun
@@ -244,6 +245,8 @@ async def settle_unconfirmed(job: WantedJob, *, arrived: bool, database: Databas
 
 async def record_applied_by_hand(job: WantedJob, *, database: Database) -> bool:
     async with database.unit_of_work() as session:
+        await require_account(session, job.account_id, one_at_a_time=True)
+        await hold_decision(session, job.account_id, job.posting_id)
         if not await applications.list_wanted(session, job.account_id, only=job.posting_id):
             raise ApplicationNotFoundError
         return await submissions.record_applied_by_hand(session, job)
