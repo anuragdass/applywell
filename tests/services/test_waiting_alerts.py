@@ -25,6 +25,7 @@ from tests.conftest import add_account, database_time
 from tests.db.test_autopilot import switch_on
 from tests.db.test_connection import checked_out
 from tests.db.test_push_subscriptions import save
+from tests.db.test_resume_facts import upload
 from tests.db.test_submissions import approve_as_shown
 from tests.graphs.test_application import EMAIL, ai, ask_in_form, board_id, job, prepare, state
 from tests.push_service import Browser, PushService
@@ -236,6 +237,7 @@ async def test_an_open_question_that_stays_open_is_not_told_again(
     await world.ask(world.job, PRONOUNS, PAY)
     await world.after_the_wait()
     await answer(world.database, world.job, keep=True, question_pronouns="they/them")
+    await upload(world.database, world.job.account_id)
     await world.prepare(world.job)
 
     assert await world.waiting() == []

@@ -177,6 +177,7 @@ async def test_a_listed_job_carries_what_a_card_shows(
         by_skills=False,
         skill_search="up_to_date",
         moment=page.moment,
+        profile_version=page.profile_version,
         companies_avoided=False,
     )
 
@@ -194,7 +195,7 @@ async def test_the_company_is_the_boards_then_the_postings_then_unknown(
     assert [shown.job.company for shown in page.jobs] == ["Example Orchard", "Said", None]
 
 
-def nothing_to_show(moment: ListMoment) -> OpenJobsPage:
+def nothing_to_show(moment: ListMoment, profile_version: str) -> OpenJobsPage:
     return OpenJobsPage(
         jobs=(),
         total=0,
@@ -205,6 +206,7 @@ def nothing_to_show(moment: ListMoment) -> OpenJobsPage:
         by_skills=False,
         skill_search="up_to_date",
         moment=moment,
+        profile_version=profile_version,
         companies_avoided=False,
     )
 
@@ -212,7 +214,7 @@ def nothing_to_show(moment: ListMoment) -> OpenJobsPage:
 async def test_no_jobs_is_an_empty_page(database: Database, american: UUID) -> None:
     page = await read(database, american)
 
-    assert page == nothing_to_show(page.moment)
+    assert page == nothing_to_show(page.moment, page.profile_version)
 
 
 @pytest.mark.parametrize(
@@ -407,7 +409,7 @@ async def test_a_page_after_everything_is_gone_is_empty(
         await decide(database, american, job_id, "skip")
 
     emptied = await read(database, american, first.next_cursor)
-    assert emptied == nothing_to_show(emptied.moment)
+    assert emptied == nothing_to_show(emptied.moment, emptied.profile_version)
 
 
 def encoded(**content: object) -> str:
@@ -476,7 +478,7 @@ async def test_a_cursor_longer_than_the_limit_is_refused_whatever_it_holds(
 
     assert (len(longest), len(too_long)) == (200, 204)
     page = await read(database, american, longest)
-    assert page == nothing_to_show(page.moment)
+    assert page == nothing_to_show(page.moment, page.profile_version)
     with pytest.raises(InvalidCursorError):
         await read(database, american, too_long)
 

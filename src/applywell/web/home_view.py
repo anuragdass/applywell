@@ -13,7 +13,7 @@ from applywell.schemas.recruiter_emails import WAITING_STATES, ListedEmail
 from applywell.services.application_standing import Standing, standing_of
 from applywell.services.waiting_alerts import email_path
 from applywell.web.application_form import QuestionField
-from applywell.web.application_paths import application_path
+from applywell.web.application_paths import APPLICATIONS_PATH, application_path
 from applywell.web.application_standing import GROUPS, Surroundings
 from applywell.web.application_view import ApplicationPage
 from applywell.web.hidden_characters import clean_text
@@ -27,6 +27,13 @@ _SENDING_STEP: Final = 3
 SENT_IN_VIEW: Final = 3
 LATER_IN_VIEW: Final = 3
 NOTHING_WAITS: Final = "Nothing needs you now"
+_UNDER_WAY_WORDS: Final[Mapping[tuple[bool, bool], str]] = {
+    (True, False): "Approved, and being sent",
+    (True, True): "Approved, and sent once you resume",
+    (False, False): "Getting the answers ready",
+    (False, True): "The answers are looked at once you resume",
+}
+"""By whether it is being sent, and whether that waits for the person."""
 
 
 @dataclass(frozen=True)
@@ -35,6 +42,14 @@ class OpenQuestion:
 
     job_id: UUID
     question_id: str
+
+
+@dataclass(frozen=True)
+class Beside:
+    """What decides besides the work itself about what comes next."""
+
+    paused: bool
+    being_answered: OpenQuestion | None = None
 
 
 @dataclass(frozen=True)
@@ -53,6 +68,12 @@ class NextThing:
     """The job whose application asks the question."""
     profile_version: str = ""
     icon: str = "user-round"
+
+    @property
+    def suggestion_version(self) -> str:
+        """Empty while the AI suggests nothing."""
+        suggested = self.field.suggested if self.field else ""
+        return _digest(suggested) if suggested else ""
 
 
 @dataclass(frozen=True)
@@ -82,6 +103,8 @@ class UnderWay:
     words: str
     path: str
     others: int
+    waits: bool
+    """Whether nothing happens before the person lets the agent go on."""
 
 
 @dataclass(frozen=True)
@@ -180,18 +203,21 @@ def next_part(
     applications: Sequence[WantedApplication],
     emails: Sequence[ListedEmail],
     asked: ApplicationPage | None,
-    being_answered: OpenQuestion | None = None,
+    beside: Beside,
 ) -> NextPart:
     """One thing at a time. The page of the first waiting application carries its question."""
-    waiting = waiting_in_order(applications, being_answered)
+    waiting = waiting_in_order(applications, beside.being_answered)
     waiting_emails = [one for one in emails if one.state in WAITING_STATES]
     things = [
-        *([_about_application(asked, being_answered)] if asked else []),
+        *([_about_application(asked, beside.being_answered)] if asked else []),
         *([_about_email(waiting_emails[0])] if waiting_emails else []),
         *setup,
     ]
     if not things and not applications:
         things = [_FIRST_JOB]
+    under_way = _under_way(applications, paused=beside.paused)
+    if not things and under_way and under_way.waits:
+        things = [_waiting_for_the_agent(under_way)]
     thing = things[0] if things else None
     to_applications = [*map(_later_application, waiting), *map(_later_email, waiting_emails)]
     in_profile = [LaterThing(one.headline, one.path, icon=one.icon) for one in setup]
@@ -210,7 +236,13 @@ def next_part(
         after=after,
         more_applications=len(to_applications) > LATER_IN_VIEW,
         thing_version=thing_version,
-        version=_digest(headline, thing_version, thing.profile_version if thing else "", *shown),
+        version=_digest(
+            headline,
+            thing_version,
+            thing.profile_version if thing else "",
+            thing.suggestion_version if thing else "",
+            *shown,
+        ),
     )
 
 
@@ -232,14 +264,16 @@ def _later_email(email: ListedEmail) -> LaterThing:
     )
 
 
-def activity(applications: Sequence[WantedApplication], surroundings: Surroundings) -> Activity:
+def activity(
+    applications: Sequence[WantedApplication], surroundings: Surroundings, *, paused: bool
+) -> Activity:
     sent = sorted(
         (one for one in applications if standing_of(one) is Standing.SENT),
         key=lambda one: one.ended_at or datetime.min.replace(tzinfo=UTC),
         reverse=True,
     )
     return Activity(
-        under_way=_under_way(applications),
+        under_way=_under_way(applications, paused=paused),
         sent=tuple(
             SentOut(
                 title=clean_text(one.title),
@@ -298,20 +332,41 @@ def _about_email(email: ListedEmail) -> NextThing:
     )
 
 
-def _under_way(applications: Sequence[WantedApplication]) -> UnderWay | None:
+def _waiting_for_the_agent(under_way: UnderWay) -> NextThing:
+    waiting = under_way.others + 1
+    return NextThing(
+        headline="The agent is paused",
+        title="1 application waits for it"
+        if waiting == 1
+        else f"{waiting} applications wait for it",
+        lead="Nothing happens to them until you resume the agent on this page."
+        if waiting > 1
+        else "Nothing happens to it until you resume the agent on this page.",
+        button="See your applications",
+        path=APPLICATIONS_PATH,
+    )
+
+
+def _under_way(applications: Sequence[WantedApplication], *, paused: bool) -> UnderWay | None:
     by_standing = {
         standing: [one for one in applications if standing_of(one) is standing]
         for standing in (Standing.SENDING, Standing.PREPARING)
     }
-    moving = [one for found in by_standing.values() for one in found]
+    # What is on its way to the employer is not stopped.
+    moving = sorted(
+        (one for found in by_standing.values() for one in found),
+        key=lambda one: one.submission != "sending",
+    )
     if not moving:
         return None
     first = moving[0]
-    sending = bool(by_standing[Standing.SENDING])
+    sending = standing_of(first) is Standing.SENDING
+    waits = paused and first.submission != "sending"
     return UnderWay(
         about=_about(first.title, first.company),
         step=_SENDING_STEP if sending else _PREPARING_STEP,
-        words="Approved, and being sent" if sending else "Getting the answers ready",
+        words=_UNDER_WAY_WORDS[sending, waits],
         path=application_path(first),
         others=len(moving) - 1,
+        waits=waits,
     )

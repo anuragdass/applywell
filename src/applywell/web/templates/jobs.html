@@ -20,7 +20,7 @@
 {% set change_label = "Change which jobs you want" if page.preferences_saved else "Tell " ~ product_name ~ " which jobs you want" %}
 <div class="stack page-news" hx-ext="sse" sse-connect="/events" sse-close="session-expired">
   {% include "partials/connection_notice.html" %}
-  <div class="page-news__told" id="jobs-news" role="status" hx-get="{{ news_path }}" hx-include="#jobs-news" hx-trigger="sse:jobs, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body"></div>
+  <div class="page-news__told" id="jobs-news" role="status" hx-get="{{ news_path }}" hx-include="#jobs-news" hx-trigger="sse:jobs, sse:profile, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body"></div>
 </div>
 <div class="jobs-page{% if list.total %} jobs-page--two-columns{% endif %}">
   <div class="stack">

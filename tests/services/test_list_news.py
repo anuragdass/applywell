@@ -50,7 +50,9 @@ async def test_a_job_with_a_fitting_title_is_new_once_it_is_stored(
     await wants(database, person, "Gardener")
     await add_job(database, board_id, "Gardener", new())
     page = await listed(database, person)
-    assert await news(database, person, page) == ListNews(new_jobs=0, skill_search="up_to_date")
+    assert await news(database, person, page) == ListNews(
+        new_jobs=0, skill_search="up_to_date", profile_version=page.profile_version
+    )
 
     await add_job(database, board_id, "Head Gardener", new())
     await add_job(database, board_id, "Baker", new())
@@ -86,7 +88,9 @@ async def test_the_end_of_a_first_search_is_news(
 
     await run_due(database, settings)
 
-    assert await news(database, person, page) == ListNews(new_jobs=1, skill_search="up_to_date")
+    assert await news(database, person, page) == ListNews(
+        new_jobs=1, skill_search="up_to_date", profile_version=page.profile_version
+    )
 
 
 async def test_a_search_that_was_given_up_is_news(
@@ -97,7 +101,9 @@ async def test_a_search_that_was_given_up_is_news(
 
     await give_up_matching(database, person)
 
-    assert await news(database, person, page) == ListNews(new_jobs=0, skill_search="failed")
+    assert await news(database, person, page) == ListNews(
+        new_jobs=0, skill_search="failed", profile_version=page.profile_version
+    )
 
 
 async def test_only_what_the_list_would_show_counts_as_new(

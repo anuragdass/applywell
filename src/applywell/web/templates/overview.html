@@ -3,11 +3,12 @@
 {% block head %}
 {{ super() }}
 <script src="/static/js/fields.js" defer></script>
+<script src="/static/js/home.js" defer></script>
 {% endblock %}
 {% block content %}
 <div class="home" hx-ext="sse" sse-connect="/events" sse-close="session-expired">
   <div class="home__main stack">
-    <section class="next" id="home-next" aria-labelledby="home-heading" hx-get="{{ next_path }}" hx-include="#home-headline, #next-form [name=profile_version], #next-form [name=only]" hx-trigger="sse:applications, sse:resume, sse:profile, sse:refresh, htmx:sseOpen from:body" hx-sync="this:replace" hx-disinherit="hx-sync">
+    <section class="next" id="home-next" aria-labelledby="home-heading" hx-get="{{ next_path }}" hx-include="#home-headline, #next-form [name=profile_version], #next-form [name=only], #next-form [name=suggested]" hx-trigger="sse:applications, sse:resume, sse:profile, sse:state, sse:refresh, redraw, htmx:sseOpen from:body" hx-sync="this:replace" hx-disinherit="hx-sync">
       {% include "partials/home_next.html" %}
     </section>
     {% include "partials/connection_notice.html" %}
@@ -16,7 +17,7 @@
     <div class="stack" id="overview-profile" hx-get="{{ profile_link_path }}" hx-trigger="sse:resume, sse:profile, sse:refresh, htmx:sseOpen from:body" hx-sync="this:replace" hx-disinherit="hx-sync">{% include "partials/overview_profile.html" %}</div>
   </div>
   <div class="home__side">
-    <div id="home-activity" hx-get="{{ activity_path }}" hx-trigger="sse:applications, sse:profile, sse:resume, sse:refresh, htmx:sseOpen from:body" hx-sync="this:replace" hx-disinherit="hx-sync">{% include "partials/home_activity.html" %}</div>
+    <div id="home-activity" hx-get="{{ activity_path }}" hx-trigger="sse:applications, sse:profile, sse:resume, sse:state, sse:refresh, htmx:sseOpen from:body" hx-sync="this:replace" hx-disinherit="hx-sync">{% include "partials/home_activity.html" %}</div>
     <section class="panel" id="agent-status" aria-label="Agent status" aria-live="polite" data-redrawn-after-answers
       hx-get="/agent/status" hx-sync="this:replace" hx-disinherit="hx-sync"
       hx-trigger="sse:state, sse:worker, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body, redraw">

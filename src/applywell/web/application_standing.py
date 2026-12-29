@@ -50,7 +50,8 @@ GROUPS: Final[Mapping[Standing, GroupWords]] = {
     ),
     Standing.PREPARING: GroupWords(
         "Being prepared",
-        "There is nothing for you to do. You are asked here if something is missing.",
+        "There is nothing for you to do now. You are asked when they are ready to be sent, or if "
+        "something is missing.",
     ),
     Standing.SENDING: GroupWords(
         "Being sent",

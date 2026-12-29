@@ -32,7 +32,7 @@ from applywell.web.job_cards import (
     ListWords,
     OtherPlace,
 )
-from applywell.web.job_news import ShownList, news_sentence, shown_list
+from applywell.web.job_news import PROFILE_CHANGED, ShownList, news_sentence, shown_list
 from applywell.web.job_paths import (
     COMPANIES_PATH,
     JOB_NEWS_PATH,
@@ -198,8 +198,15 @@ async def show_news(
     words = news_sentence(news, shown)
     if (words or "") == shown.told:
         return Response(status_code=204)
+    same_list = words == PROFILE_CHANGED
     return templates.TemplateResponse(
-        request, "partials/job_news.html", {"words": words, "list_path": list_path(shown.view)}
+        request,
+        "partials/job_news.html",
+        {
+            "words": words,
+            "link_words": "Show it now" if same_list else "Show the new jobs",
+            "list_path": list_path(shown.page if same_list else shown.view),
+        },
     )
 
 

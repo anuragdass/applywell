@@ -1708,6 +1708,11 @@ html:not(.can-upload) .file[data-view="empty"]:not([data-state]) .file__body {
   min-width: 0;
 }
 
+/* Keeps the press area of the summary off the buttons below. */
+.fact > .disclosure {
+  margin-bottom: var(--space-1);
+}
+
 .disclosure + p:has(> .link--standalone) {
   margin-top: var(--space-3);
 }

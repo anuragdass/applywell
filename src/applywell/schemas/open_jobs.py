@@ -144,6 +144,7 @@ class ListNews(BaseModel):
 
     new_jobs: int = Field(ge=0)
     skill_search: SkillSearchState
+    profile_version: str
 
 
 class OpenListing(BaseModel):
@@ -181,6 +182,8 @@ class OpenJobsPage(BaseModel):
     by_skills: bool
     skill_search: SkillSearchState
     moment: ListMoment
+    profile_version: str
+    """Another one when the profile says something else that jobs are set against."""
     next_cursor: str | None
     view: JobView
     preferences_saved: bool

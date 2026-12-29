@@ -8,8 +8,15 @@ from playwright.async_api import Browser, expect
 from applywell.config import Settings
 from applywell.db.connection import Database
 from applywell.schemas.open_jobs import ListNews, NewsView, SkillSearchState
-from applywell.services.profile import save_job_preferences
-from applywell.web.job_news import LOOKED_UP, NOT_FINISHED, ShownList, news_sentence
+from applywell.schemas.profile import FullName
+from applywell.services.profile import save_job_preferences, save_user_fact
+from applywell.web.job_news import (
+    LOOKED_UP,
+    NOT_FINISHED,
+    PROFILE_CHANGED,
+    ShownList,
+    news_sentence,
+)
 from tests.services.test_fitting_jobs import has_skills, refresh_postings
 from tests.services.test_open_jobs import Job, add_board, add_job
 from tests.services.test_skill_matching import run_due
@@ -57,9 +64,12 @@ async def add_new(database: Database, board_id: UUID) -> None:
 def test_the_news_is_one_plain_sentence(
     view: NewsView, before: SkillSearchState, now: SkillSearchState, count: int, words: str | None
 ) -> None:
-    shown = ShownList(view=view, read_at=NOW, search=before)
+    shown = ShownList(view=view, profile_version="1", read_at=NOW, search=before)
 
-    assert news_sentence(ListNews(new_jobs=count, skill_search=now), shown) == words
+    assert (
+        news_sentence(ListNews(new_jobs=count, skill_search=now, profile_version="1"), shown)
+        == words
+    )
 
 
 @pytest.mark.parametrize("show", ["", "?show=all", "?show=more"])
@@ -81,6 +91,35 @@ async def test_each_list_asks_for_its_own_news(
     link = element(told.text, "jobs-show").attributes["href"]
     assert link == ("/jobs?show=all" if show == "?show=all" else "/jobs")
     assert again.status_code == 204
+
+
+@pytest.mark.parametrize("show", ["", "?show=all", "?show=more"])
+async def test_each_list_says_when_the_profile_it_was_made_from_has_changed(
+    app: RunningApp, database: Database, account: UUID, show: str
+) -> None:
+    async with app.signed_in_client() as (client, _):
+        ask = element((await client.get(f"/jobs{show}")).text, "jobs-news").attributes["hx-get"]
+        assert ask
+        await save_user_fact(account, FullName(name="Robin Reed"), database=database)
+        renamed = await client.get(ask)
+        await has_skills(database, account, "Docker")
+        told = await client.get(ask)
+
+    assert renamed.status_code == 204
+    assert PROFILE_CHANGED in told.text
+    assert element(told.text, "jobs-show").attributes["href"] == f"/jobs{show}"
+
+
+async def test_an_open_list_of_jobs_follows_the_profile(
+    chromium: Browser, app: RunningApp, database: Database, account: UUID
+) -> None:
+    page = await open_jobs_page(chromium, app)
+    await has_skills(database, account, "Docker")
+    news = page.locator("#jobs-news")
+    await expect(news).to_contain_text(PROFILE_CHANGED)
+    await news.get_by_role("link", name="Show it now").click()
+    await expect(news.locator(".notice")).to_have_count(0)
+    await page.context.close()
 
 
 def query_of(path: str) -> dict[str, str]:

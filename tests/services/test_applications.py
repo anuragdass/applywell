@@ -65,6 +65,7 @@ __all__ = ["ai", "board_id", "job"]
 
 COMPANY_LIMIT = CompanyLimit(applications=2, days=30)
 PRONOUNS = asked("Pronouns", field="question_pronouns")
+SHIRT = asked("Shirt size", field="question_shirt")
 
 
 async def view(database: Database, job: WantedJob) -> ApplicationView:
@@ -441,6 +442,23 @@ async def test_the_last_answer_can_be_approved_at_once_though_it_counts_for_all_
 
     assert not (await view(database, job)).wanted.is_outdated
     assert await due(database) == []
+    async with database.unit_of_work() as session:
+        assert await approve(session, job)
+
+
+async def test_answers_for_all_jobs_given_one_by_one_do_not_make_their_application_outdated(
+    database: Database, ai: Settings, job: WantedJob, other_job: WantedJob
+) -> None:
+    for one in (job, other_job):
+        await ask_in_form(database, one.posting_id, PRONOUNS, SHIRT)
+        await prepare(database, ai, one, with_model=False)
+
+    await answer(database, job, keep=True, question_pronouns="they/them")
+    after_the_first = await due(database)
+    await answer(database, job, keep=True, question_shirt="M")
+
+    assert after_the_first == [other_job]
+    assert not (await view(database, job)).wanted.is_outdated
     async with database.unit_of_work() as session:
         assert await approve(session, job)
 
