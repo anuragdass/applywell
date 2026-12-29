@@ -466,6 +466,32 @@ async def test_what_it_had_approved_waits_for_the_person_once_it_was_turned_off(
     assert await approvals(database) == []
 
 
+@pytest.mark.parametrize("again_after", ["the update", "a changed form", "a restored backup"])
+@pytest.mark.parametrize("turned_on_before", [False, True])
+async def test_what_an_earlier_version_left_to_the_person_goes_on_waiting(
+    database: Database, ai: Settings, ready: Ready, again_after: str, *, turned_on_before: bool
+) -> None:
+    wanted = await ready("Gardener")
+    if turned_on_before:
+        await switch_on(database, wanted.account_id)
+    async with database.unit_of_work() as session:
+        await session.execute(
+            update(ApplicationRecord).values(held_back=False, basis_key="of an earlier version")
+        )
+        if again_after == "a restored backup":
+            await secure_restored_data(session)
+            await set_paused(session, wanted.account_id, paused=False)
+    if again_after == "a changed form":
+        await prepare_for_a_changed_form(database, wanted)
+    told = await shown(database, wanted)
+    await switch_on(database, wanted.account_id)
+    await prepare(database, ai, wanted)
+
+    assert told.held_back
+    assert await is_held_back(database)
+    assert await approvals(database) == []
+
+
 async def test_the_last_answer_lets_it_go_out_and_a_changed_one_holds_it_back(
     database: Database, ai: Settings, on_autopilot: UUID, job: WantedJob, use_model: UseModel
 ) -> None:

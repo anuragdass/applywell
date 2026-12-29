@@ -102,6 +102,16 @@ async def claim_application(
     )
     if wanted is None:
         return None
+    # An upsert cannot ask for the submission of the row that it changes.
+    await session.execute(
+        update(_APPLICATION)
+        .where(
+            _APPLICATION.account_id == job.account_id,
+            _APPLICATION.posting_id == job.posting_id,
+            is_due(wanted),
+        )
+        .values(held_back=_waits_for_the_person())
+    )
     lease_end = lease_until(lease_seconds)
     claimed = {"state": "preparing", "next_step_at": lease_end, "leased_until": lease_end}
     result = await session.execute(
@@ -363,7 +373,13 @@ async def prepare_anew(
             _APPLICATION.posting_id == posting_id,
             ~begun_for(_APPLICATION.account_id, _APPLICATION.posting_id),
         )
-        .values(state="preparing", next_step_at=func.now(), leased_until=None, unfinished_claims=0)
+        .values(
+            state="preparing",
+            next_step_at=func.now(),
+            leased_until=None,
+            unfinished_claims=0,
+            held_back=_waits_for_the_person(),
+        )
         .returning(_APPLICATION.id, _APPLICATION.account_id)
     )
     applications = again.all()
@@ -382,6 +398,8 @@ def _waits_for_the_person() -> ColumnElement[bool]:
     approved it, it could not be sent, or they are finishing it themselves."""
     return or_(
         _APPLICATION.held_back,
+        # Earlier versions stored what they left to the person without the mark.
+        and_(_APPLICATION.state == "ready", ~_is_submitted()),
         _is_submitted(or_(SubmissionRecord.state == "stopped", SubmissionRecord.attended)),
         _is_approved_by_the_person(),
     )
