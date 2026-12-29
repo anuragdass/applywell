@@ -3,9 +3,11 @@ from collections.abc import AsyncGenerator
 
 import httpx2
 import pytest
+from sqlalchemy import select
 
 from applywell.config import Settings
 from applywell.db.connection import Database
+from applywell.db.models import EventRecord
 from applywell.services.passwords import PasswordHashingUnavailableError
 from tests.account_mail import Mailroom, link_token, open_mailroom, words
 from tests.web.conftest import (
@@ -59,7 +61,14 @@ async def can_sign_in(app: RunningApp, email: str) -> bool:
     return (await submit(app, email=email)).status_code == 303
 
 
-async def test_on_a_persons_own_computer_the_address_changes_at_once(app: RunningApp) -> None:
+async def events(database: Database) -> list[str]:
+    async with database.unit_of_work() as session:
+        return list(await session.scalars(select(EventRecord.kind)))
+
+
+async def test_on_a_persons_own_computer_the_address_changes_at_once(
+    app: RunningApp, database: Database
+) -> None:
     async with app.signed_in_client() as (client, _):
         changed = await ask(client, " New.Address@Example.com ")
         settings = await client.get(changed.headers["location"])
@@ -69,10 +78,11 @@ async def test_on_a_persons_own_computer_the_address_changes_at_once(app: Runnin
     assert NEW_EMAIL in settings.text
     assert await can_sign_in(app, NEW_EMAIL)
     assert not await can_sign_in(app, EMAIL)
+    assert await events(database) == ["profile_changed"]
 
 
 async def test_a_confirmed_address_changes_only_by_the_link_and_the_password(
-    confirming_app: RunningApp, mailroom: Mailroom
+    confirming_app: RunningApp, mailroom: Mailroom, database: Database
 ) -> None:
     app = confirming_app
     async with app.signed_in_client() as (client, _):
@@ -99,6 +109,7 @@ async def test_a_confirmed_address_changes_only_by_the_link_and_the_password(
     notice = await mailroom.deliver_one()
     assert notice["To"] == EMAIL
     assert "has a new email address" in words(notice)
+    assert await events(database) == ["profile_changed"]
 
 
 async def test_whoever_reads_the_former_address_gets_in_by_no_older_link(

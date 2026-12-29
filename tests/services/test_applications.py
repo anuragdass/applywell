@@ -1,5 +1,5 @@
 import asyncio
-from datetime import timedelta
+from datetime import date, timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -36,6 +36,7 @@ from applywell.services.applications import (
     read_application,
 )
 from tests.conftest import add_account
+from tests.db.test_resume_facts import upload
 from tests.graphs.test_application import (
     AUSTIN,
     EMAIL,
@@ -301,6 +302,24 @@ async def test_a_ready_application_is_prepared_again_when_an_answer_in_it_has_ru
     assert await due(database) == []
 
 
+@pytest.mark.parametrize("until", [None, TODAY + timedelta(days=90)])
+async def test_an_answer_stored_by_other_rules_is_asked_for_again(
+    database: Database, ai: Settings, job: WantedJob, until: date | None
+) -> None:
+    await ask_in_form(
+        database, job.posting_id, asked("When can you start?", field="question_start")
+    )
+    await prepare(database, ai, job, with_model=False)
+    await answer(database, job, question_start="On 1 April")
+    async with database.unit_of_work() as session:
+        await session.execute(update(ApplicationAnswerRecord).values(counts_until=until))
+        await session.execute(update(ApplicationRecord).values(basis_key="other rules"))
+
+    await prepare(database, ai, job, with_model=False)
+
+    assert await outcomes(database) == {"question_start": "for_the_person"}
+
+
 async def test_a_question_left_empty_on_purpose_does_not_run_out(
     database: Database, ai: Settings, job: WantedJob
 ) -> None:
@@ -412,6 +431,35 @@ async def test_an_answer_for_one_job_only_stays_there(
     assert await list_answers_for_all_jobs(job.account_id, today=TODAY, database=database) == ()
 
 
+async def test_the_last_answer_can_be_approved_at_once_though_it_counts_for_all_jobs(
+    database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask_in_form(database, job.posting_id, PRONOUNS)
+    await prepare(database, ai, job, with_model=False)
+
+    await answer(database, job, keep=True, question_pronouns="they/them")
+
+    assert not (await view(database, job)).wanted.is_outdated
+    assert await due(database) == []
+    async with database.unit_of_work() as session:
+        assert await approve(session, job)
+
+
+async def test_an_answer_for_all_jobs_hides_no_other_change(
+    database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask_in_form(database, job.posting_id, PRONOUNS)
+    await prepare(database, ai, job, with_model=False)
+    await upload(database, job.account_id)
+
+    await answer(database, job, keep=True, question_pronouns="they/them")
+
+    assert (await view(database, job)).wanted.is_outdated
+    assert await due(database) == [job]
+    async with database.unit_of_work() as session:
+        assert not await approve(session, job)
+
+
 async def test_a_changed_or_forgotten_answer_follows_where_it_was_used(
     database: Database, ai: Settings, job: WantedJob, other_job: WantedJob
 ) -> None:
@@ -432,6 +480,9 @@ async def test_a_changed_or_forgotten_answer_follows_where_it_was_used(
     await prepare(database, ai, other_job, with_model=False)
     [forgotten] = (await view(database, other_job)).questions
     assert forgotten.outcome.outcome == "for_the_person"
+    async with database.unit_of_work() as session:
+        kinds = (await session.scalars(select(EventRecord.kind))).all()
+    assert kinds.count("profile_changed") == 1
 
 
 @pytest.mark.parametrize(

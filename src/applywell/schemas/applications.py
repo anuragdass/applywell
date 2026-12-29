@@ -81,6 +81,8 @@ class WantedApplication(FormModel):
     state: ApplicationState | None
     """None until its form is read."""
     open_questions: int = Field(ge=0)
+    is_outdated: bool = False
+    """Whether what a ready application rests on, such as the profile, has changed since."""
     submission: SubmissionState | None = None
     """None until the person approves the application."""
     stop: Stop | None = None

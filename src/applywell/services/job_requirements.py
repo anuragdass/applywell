@@ -92,7 +92,7 @@ def _name_of(value: FactValue) -> str | None:
         case Job():
             return value.title or value.employer
         case Education():
-            return value.degree or value.field or value.institution
+            return value.degree_held or value.field or value.institution
         case (
             FullName()
             | Phone()

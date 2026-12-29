@@ -7,7 +7,7 @@ from sqlalchemy import func, select, update
 
 from applywell.config import Settings
 from applywell.db.connection import Database
-from applywell.db.models import JobBoardRecord, JobPostingRecord
+from applywell.db.models import ApplicationRecord, JobBoardRecord, JobPostingRecord
 from applywell.schemas.application_answers import (
     Answered,
     ChoiceAnswer,
@@ -22,7 +22,7 @@ from applywell.schemas.profile import FullName, Residence
 from applywell.services.applications import list_answers_for_all_jobs, read_application
 from applywell.services.job_decisions import decide_on_job
 from applywell.services.profile import save_user_fact
-from applywell.web.application_form import AGREED, LEAVE_EMPTY, field_name
+from applywell.web.application_form import AGREED, LEAVE_EMPTY, ONLY, field_name
 from tests.graphs.test_application import EMAIL, LIVES, NEAR, TODAY, ai, ask_in_form, prepare, state
 from tests.services.application_answers.asking import asked
 from tests.services.application_answers.test_by_model import drafted, reviewed, text
@@ -517,7 +517,7 @@ async def test_live_news_replaces_a_page_only_when_nothing_is_typed_on_it(
     assert changed.headers["hx-retarget"] == "#application-body"
     assert typing["typing"] == "true"
     assert "hx-retarget" not in told.headers
-    assert "This page has changed since you opened it." in told.text
+    assert "This page has changed since you opened it. Save your answers first" in told.text
 
 
 async def again(database: Database, job: WantedJob) -> WantedJob:
@@ -704,3 +704,61 @@ async def test_an_answer_that_cannot_count_elsewhere_is_said_to_be_used_only_her
 
     assert saved.headers["location"].endswith("?said=saved_only_here")
     assert "You are asked again for the next application" in told
+
+
+async def test_own_words_beside_a_choice_are_said_to_be_used_only_here(
+    app: RunningApp, database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask(database, ai, job, GENDER)
+    name = field_name(GENDER)
+    entered = {name: "3", f"{name}-beside": "Non-binary", f"{name}-everywhere": "yes"}
+    async with app.signed_in_client() as (client, token):
+        saved = await save(client, token, path(job), **entered)
+        told = (await client.get(saved.headers["location"])).text
+
+    assert "or adds your own words to a choice" in told
+
+
+async def test_answers_that_were_given_elsewhere_first_are_kept_and_named(
+    app: RunningApp, database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask(database, ai, job, PRONOUNS, NICKNAME, PAY, GENDER)
+    mine = {field_name(PRONOUNS): "she/her", field_name(PAY): "20"}
+    async with app.signed_in_client() as (client, token):
+        await save(client, token, path(job), **{field_name(PRONOUNS): "they/them"})
+        mistaken = await save(client, token, path(job), **mine, **{field_name(GENDER): "none"})
+        saved = await save(client, token, path(job), **mine)
+        told = (await client.get(saved.headers["location"])).text
+        same = await save(
+            client, token, path(job), **(mine | {field_name(GENDER): "1"}), **{ONLY: GENDER.id}
+        )
+        every = await save(client, token, path(job), **mine)
+        nothing = (await client.get(every.headers["location"])).text
+
+    kept = "“Pronouns” had already been answered, and that answer was kept."
+    assert kept in mistaken.text
+    assert f"Your answers are saved. {kept}" in told
+    assert same.headers["location"].endswith("?said=saved")
+    assert "Nothing was saved, because this has been answered in the meantime." in nothing
+    assert "open the application under" not in nothing
+
+
+async def test_nothing_is_said_to_be_done_above_a_form_that_waits_to_be_saved(
+    app: RunningApp, database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask(database, ai, job, PRONOUNS)
+    async with app.signed_in_client() as (client, token):
+        seen = seen_profile((await client.get(path(job))).text)
+        await state(Residence(city="Dallas", country="US"), database, job)
+        async with database.unit_of_work() as session:
+            await session.execute(
+                update(ApplicationRecord).values(state="preparing", next_step_at=func.now())
+            )
+        preparing = (await client.get(path(job))).text
+        refused = await save(
+            client, token, path(job), **seen, **{field_name(PRONOUNS): "they/them"}
+        )
+
+    assert "There is nothing for you to do" in preparing
+    assert 'value="they/them"' in refused.text
+    assert "There is nothing for you to do" not in refused.text

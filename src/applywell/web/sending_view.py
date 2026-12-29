@@ -117,18 +117,18 @@ def sending_part(
                 "say so."
             )
             return SendingPart(lead, choices=(_APPROVE, BY_HAND))
+        case Standing.PREPARING if wanted.is_outdated:
+            return SendingPart(
+                "Something that its answers rest on has changed, such as your profile, so "
+                f"{PRODUCT_NAME} looks at them again. Nothing is sent before that is done, and it "
+                "waits while the agent is paused.",
+                choices=(_WITHDRAW if wanted.submission == "approved" else BY_HAND,),
+            )
         case Standing.STOPPED if wanted.stop:
             return _stopped(wanted.stop, view.questions)
         case Standing.SENDING:
             return _sending(wanted, surroundings.per_day)
-        case Standing.UNCONFIRMED:
-            return SendingPart(
-                f"This application was sent{_on(wanted.ended_at, surroundings)}, but the page of "
-                "the employer did not say whether it arrived. Look for an email from them, also "
-                "among your spam. It is not sent again unless you say that it has not arrived.",
-                choices=(_ARRIVED, _NOT_ARRIVED),
-            )
-        case Standing.SENT:
+        case Standing.SENT | Standing.UNCONFIRMED:
             return _sent(view, surroundings)
         case _:
             return None
@@ -210,6 +210,13 @@ def _sending(wanted: WantedApplication, per_day: int) -> SendingPart:
 def _sent(view: ApplicationView, surroundings: Surroundings) -> SendingPart:
     wanted = view.wanted
     day = _on(wanted.ended_at, surroundings)
+    if wanted.submission == "unconfirmed":
+        return SendingPart(
+            f"This application was sent{day}, but the page of the employer did not say whether it "
+            "arrived. Look for an email from them, also among your spam. It is not sent again "
+            "unless you say that it has not arrived.",
+            choices=(_ARRIVED, _NOT_ARRIVED),
+        )
     if wanted.submission == "by_hand":
         return SendingPart(
             f"You said{day} that you have applied yourself.", choices=(_NOT_BY_HAND,)

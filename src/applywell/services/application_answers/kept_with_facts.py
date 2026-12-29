@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Final
 
-from applywell.schemas.application_answers import GivenAnswer, RestsOn
+from applywell.schemas.application_answers import RestsOn
 from applywell.schemas.career import Certification, Education, Job, Language, Link, Skill
 from applywell.schemas.profile import (
     ConfirmedFact,
@@ -36,12 +36,6 @@ class Basis:
     about: str | None = None
     """The question in plain words where it names one skill or the like, and the kind of permission
     where it is about one country."""
-
-
-def still_counts(given: GivenAnswer, facts: Sequence[ConfirmedFact], *, today: date) -> bool:
-    return today <= given.counts_until and given.facts_key == facts_key(
-        Basis(given.rests_on, given.about), facts
-    )
 
 
 def facts_key(basis: Basis | None, facts: Sequence[ConfirmedFact]) -> str:

@@ -592,6 +592,18 @@ def test_a_degree_is_asked_about_again_when_the_course_ends(
         ("Current location", "Dallas from 1 April"),
         ("Graduation date", "Next month"),
         ("Current employer", "None, starting at Riverside on 1 April"),
+        ("Notice period", "Currently in notice period"),
+        ("Notice period", "15 days notice remaining"),
+        ("Notice period", "Already resigned"),
+        ("Notice period", "Notice period running, 20 days"),
+        ("Notice period", "20 more days"),
+        ("Notice period", "EOM"),
+        ("Visa status", "H-1B transfer filed"),
+        ("Do you have a CPA license?", "Planning to take it"),
+        ("Do you have a CPA license?", "Currently pursuing"),
+        ("Degree", "Final year of BSc"),
+        ("Degree", "BSc, graduating in June"),
+        ("Current location", "Dallas in May"),
     ],
 )
 def test_an_answer_that_time_overtakes_is_not_kept(label: str, answer: str) -> None:
@@ -637,10 +649,81 @@ def test_an_answer_that_time_overtakes_is_not_kept(label: str, answer: str) -> N
         ("Do you have a valid driving licence?", "Yes, from another state"),
         ("Do you need a visa?", "Yes, I may need one later"),
         ("Last name", "Till"),
+        ("Current job title", "Next.js Developer"),
+        ("Current job title", "Renewable Energy Engineer"),
+        ("Current job title", "Renewals Manager"),
+        ("Current job title", "Enrolled Nurse"),
+        ("Current job title", "End of Life Care Nurse"),
+        ("Current employer", "NEXT plc"),
+        ("Current employer", "USA Today"),
+        ("Current employer", "Till Payments"),
+        ("Degree", "School Leaving Certificate"),
+        ("Field of study", "Renewable Energy"),
+        ("Graduation date", "In May 2027"),
+        ("Notice period", "2 weeks after resignation"),
+        ("Notice period", "1 month after giving notice"),
+        ("Notice period", "Two weeks once I accept"),
+        ("Do you have experience with Python?", "Yes, Python 3.11"),
+        ("Do you have experience with Python?", "Yes, 8/10"),
+        ("Do you have experience with Python?", "Yes, 2000 hours"),
+        ("How many years of Python experience do you have?", "2.75"),
+        ("Do you have a valid driving licence?", "Yes, 1st class"),
+        ("Expected salary", "Starting at 60000"),
     ],
 )
 def test_an_answer_that_stays_true_is_kept(label: str, answer: str) -> None:
-    assert to_keep(asked(label), TextAnswer(text=answer)) is not None
+    given = kept(asked(label), TextAnswer(text=answer))
+
+    assert given.counts_until >= TODAY + timedelta(days=90)
+
+
+@pytest.mark.parametrize(
+    ("label", "answer"),
+    [
+        ("Notice period", "Contract still has some weeks"),
+        ("Visa status", "OPT"),
+        ("Do you have a CPA license?", "Two of four parts"),
+        ("Current location", "Austin for 3 months"),
+        ("Current location", "Temporarily in Austin"),
+        ("Current location", "Travelling"),
+    ],
+)
+def test_an_answer_in_words_that_may_pass_counts_for_a_month(label: str, answer: str) -> None:
+    given = kept(asked(label), TextAnswer(text=answer))
+
+    assert given.counts_until == TODAY + timedelta(days=30)
+
+
+def test_words_beside_a_choice_can_pass_too() -> None:
+    question = choosing("Notice period", "None", "Other")
+    chosen = ChoiceAnswer(choice_ids=("2-Other",), free_text="Free from 1 April")
+
+    last_day = last_day_in_its_application(question, chosen, AMERICAN, (), TODAY)
+
+    assert last_day == TODAY + timedelta(days=14)
+
+
+@pytest.mark.parametrize(
+    ("answer", "days", "expected"),
+    [
+        ("Serving notice period", 14, False),
+        ("Contract still has some weeks", 31, False),
+        ("Contract still has some weeks", 30, True),
+        ("4 weeks", 90, True),
+    ],
+)
+def test_what_was_kept_by_other_rules_counts_no_longer_than_now(
+    answer: str, days: int, *, expected: bool
+) -> None:
+    question = asked("Notice period")
+    given = kept(question, TextAnswer(text="4 weeks")).model_copy(
+        update={
+            "value": GivenText(text=answer),
+            "counts_until": TODAY + timedelta(days=days),
+        }
+    )
+
+    assert still_counts(given, (), today=TODAY) is expected
 
 
 @pytest.mark.parametrize(
@@ -658,6 +741,8 @@ def test_an_answer_that_stays_true_is_kept(label: str, answer: str) -> None:
         ("Notice period", "Between 1 and 3 months", True),
         ("Do you need a visa?", "Yes, I may need one later", True),
         ("Do you need a visa?", "Yes, now or in the future", True),
+        ("Do you need a visa?", "No, not now or in the future", True),
+        ("Notice period", "In notice period", False),
         ("Do you have experience with Python?", "0-1.5 years", True),
     ],
 )

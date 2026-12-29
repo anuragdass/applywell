@@ -20,7 +20,7 @@ from applywell.services.profile import save_user_fact
 from applywell.web.application_form import field_name
 from applywell.web.routes import applications
 from tests.db.test_submissions import approve_as_shown, claim, end, records
-from tests.graphs.test_application import EMAIL, ai
+from tests.graphs.test_application import EMAIL, ai, prepare
 from tests.services.application_answers.asking import asked, form
 from tests.web.conftest import RunningApp
 from tests.web.markup import elements
@@ -141,6 +141,39 @@ async def test_an_application_that_changed_is_shown_again_before_it_is_approved(
     assert "new@example.com" in page
     assert offered(page) == ["approve", "by_hand"]
     assert await records(database) == []
+
+
+@pytest.mark.parametrize("approved", [False, True])
+async def test_nothing_can_be_sent_until_the_answers_were_looked_at_again(
+    app: RunningApp, database: Database, ai: Settings, ready_job: WantedJob, *, approved: bool
+) -> None:
+    async with app.signed_in_client() as (client, token):
+        if approved:
+            await act(client, token, ready_job, "approve")
+        await save_user_fact(ready_job.account_id, FullName(name="Robin Reed"), database=database)
+        outdated = (await client.get(path(ready_job))).text
+        listed = (await client.get("/applications/list")).text
+        first = (await client.get("/")).text
+        await prepare(database, ai, ready_job)
+        again = (await client.get(path(ready_job))).text
+
+    assert "Something that its answers rest on has changed, such as your profile" in outdated
+    assert offered(outdated) == (["withdraw"] if approved else ["by_hand"])
+    assert "Being prepared" in listed
+    assert headline(first) == "Add your resume, then 1 more thing"
+    assert "Getting the answers ready" in first
+    assert offered(again) == ["approve", "by_hand"]
+
+
+async def test_what_is_being_sent_stays_so_when_the_profile_changes(
+    app: RunningApp, database: Database, ready_job: WantedJob, bring: Bring
+) -> None:
+    await bring(None)
+    await save_user_fact(ready_job.account_id, FullName(name="Robin Reed"), database=database)
+    async with app.signed_in_client() as (client, _):
+        page = (await client.get(path(ready_job))).text
+
+    assert "It is being sent right now." in page
 
 
 async def test_changing_an_answer_takes_the_approval_back(

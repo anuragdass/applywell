@@ -23,7 +23,7 @@ from applywell.db.waiting_alerts import (
 from applywell.schemas.applications import WantedApplication
 from applywell.schemas.push import PushMessage
 from applywell.schemas.recruiter_emails import WAITING_STATES, ListedEmail
-from applywell.services.application_standing import Standing, standing_of
+from applywell.services.application_standing import Standing, last_known_standing
 from applywell.services.push_alerts import AlertsNotOnError, OtherKeysError, PushAlerts
 
 APPLICATIONS_PATH = "/applications"
@@ -101,9 +101,10 @@ async def read_waiting_alert(session: AsyncSession, account_id: UUID) -> PushMes
 def waiting_alert(
     applications: Sequence[WantedApplication], emails: Sequence[ListedEmail] = ()
 ) -> PushMessage | None:
-    """The most pressing thing. Names no employer: whoever stands beside the screen can read it."""
+    """The most pressing thing. Names no employer: whoever stands beside the screen can read it.
+    What is only looked at again still counts, since nothing is told a second time."""
     for standing, words in _WORDS.items():
-        waiting = [one for one in applications if standing_of(one) is standing]
+        waiting = [one for one in applications if last_known_standing(one) is standing]
         if len(waiting) == 1:
             path = f"{APPLICATIONS_PATH}/{waiting[0].posting_id}"
             return PushMessage(title=words.one, body=words.body, topic="applications", path=path)

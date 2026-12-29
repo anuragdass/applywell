@@ -13,6 +13,7 @@ from applywell.db.accounts import (
     stored_email,
 )
 from applywell.db.connection import Database
+from applywell.db.events import publish_event
 from applywell.schemas.accounts import (
     AccountEmail,
     AccountModel,
@@ -20,6 +21,7 @@ from applywell.schemas.accounts import (
     LiveSession,
     SignedIn,
 )
+from applywell.schemas.events import ProfileChanged
 from applywell.services.account_links import LinkNotUsableError
 from applywell.services.accounts import (
     AccountService,
@@ -62,6 +64,7 @@ class AddressChange:
                 raise SameAddressError
             if not self._confirmed_addresses_only:
                 await change_address(session, account_id, address, confirmed=False)
+                await publish_event(session, account_id, ProfileChanged())
                 return
             await drop_account_emails(session, account_id, "change_address")
             await end_links(session, account_id, "change_address")
@@ -97,4 +100,6 @@ class AddressChange:
             except AccountExistsError:
                 raise LinkNotUsableError from None
             await plan_account_email(session, account_id, "address_changed", asked.present)
-            return await self._accounts.start_session(session, changed)
+            signed_in = await self._accounts.start_session(session, changed)
+            await publish_event(session, account_id, ProfileChanged())
+            return signed_in

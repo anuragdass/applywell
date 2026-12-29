@@ -22,7 +22,13 @@ from applywell.web.errors import ErrorPage, error_response
 from applywell.web.hidden_characters import clean_text
 from applywell.web.job_paths import JOBS_PATH
 from applywell.web.reading_words import reads_postings, what_comes
-from applywell.web.skills_view import ADD_SKILL_PATH, SKILLS_PATH, card_after, skills_page
+from applywell.web.skills_view import (
+    ADD_SKILL_PATH,
+    SKILLS_PATH,
+    card_after,
+    skills_page,
+    skills_seen,
+)
 from applywell.web.templating import templates
 from applywell.web.used_skill_form import (
     JOB_IS_FULL,
@@ -34,6 +40,7 @@ from applywell.web.used_skill_form import (
 )
 
 PLAN_PATH: Final = f"{SKILLS_PATH}/plan"
+NEWS_PATH: Final = f"{SKILLS_PATH}/news"
 ADDED: Final = (
     "The skill is in your profile. Your resume file stays as it is, so add it there too when "
     "you next change it."
@@ -72,9 +79,21 @@ async def show_skills(
             "page": skills_page(demand),
             "plan_path": PLAN_PATH,
             "jobs_path": JOBS_PATH,
+            "news_path": NEWS_PATH,
             "said": ADDED if added else None,
             "what_comes": what_comes(agent.paused, reads_postings(context.settings)),
         },
+    )
+
+
+@router.get(NEWS_PATH)
+async def show_skills_news(
+    request: Request, context: Context, user: CurrentSession, seen: str
+) -> Response:
+    if skills_seen(await _demand_of(user.account.id, context)) == seen:
+        return Response(status_code=204)
+    return templates.TemplateResponse(
+        request, "partials/skills_news.html", {"skills_path": SKILLS_PATH}
     )
 
 

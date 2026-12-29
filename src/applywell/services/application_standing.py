@@ -44,12 +44,20 @@ def standing_of(application: WantedApplication) -> Standing:
     if application.state is None:
         return Standing.PREPARING
     if application.state == "ready":
-        return _standing_of_ready(application.submission)
+        return _standing_of_ready(application)
     return _NOT_READY[application.state]
 
 
-def _standing_of_ready(submission: SubmissionState | None) -> Standing:
-    match submission:
+def last_known_standing(application: WantedApplication) -> Standing:
+    """What the person was told of it, also while its answers are looked at again."""
+    return standing_of(application.model_copy(update={"is_outdated": False}))
+
+
+def _standing_of_ready(application: WantedApplication) -> Standing:
+    """Nothing can be sent while its answers have to be looked at again."""
+    if application.is_outdated:
+        return Standing.PREPARING
+    match application.submission:
         case "approved":
             return Standing.SENDING
         case "stopped":

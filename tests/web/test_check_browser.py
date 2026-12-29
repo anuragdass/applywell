@@ -5,8 +5,9 @@ import pytest
 from playwright.async_api import Browser, FilePayload, Locator, Page, Route, ViewportSize, expect
 
 from applywell.db.connection import Database
+from applywell.schemas.career import Skill
 from applywell.schemas.resume_facts import UnusedLines
-from applywell.services.profile import read_confirmed_facts
+from applywell.services.profile import read_confirmed_facts, save_user_fact
 from tests.db.test_resume_facts import claim, finish, read, upload
 from tests.services.checked_resumes import checked, employment, position, skill
 from tests.services.resume_facts.claims import entry, names, stated
@@ -510,6 +511,31 @@ async def test_a_new_reading_does_not_move_the_list_under_the_finger(
     await show.click()
     await expect(title(page, "Budding")).to_be_visible()
     await expect(title(page, "Pruning")).to_have_count(0)
+
+
+async def test_a_change_made_elsewhere_is_offered_and_an_own_one_is_not(
+    chromium: Browser, app: RunningApp, database: Database
+) -> None:
+    await app.complete_setup()
+    account_id = await account_of(app)
+    await read(database, account_id, checked(skills=(skill("Pruning"), skill("Grafting"))))
+    page = await open_signed_in(chromium, app, PATH)
+    await open_streams(app, 1)
+    await page.get_by_role("button", name="This is right for Grafting").click()
+    await expect(page.get_by_role("button", name="This is right for Grafting")).to_have_count(0)
+    removed = fact(page, "Grafting")
+    await removed.locator("summary", has_text="Remove").click()
+    await after_the_quiet_moment(page)
+    async with page.expect_response(lambda one: "/profile/check/news" in one.url):
+        await removed.get_by_role("button", name="Yes, remove it").click()
+    await expect(page.locator(".fact__removed")).to_be_visible()
+    show = page.get_by_role("link", name="Show it now")
+    await expect(show).to_have_count(0)
+
+    await save_user_fact(account_id, Skill(name="Weeding"), database=database)
+
+    await expect(show).to_be_visible()
+    await expect(title(page, "Weeding")).to_have_count(0)
 
 
 async def test_the_first_facts_appear_by_themselves(

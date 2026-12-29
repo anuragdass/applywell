@@ -11,9 +11,11 @@ from applywell.schemas.accounts import LiveSession
 from applywell.schemas.agent import AgentState
 from applywell.schemas.applications import WantedApplication
 from applywell.services.applications import (
+    ApplicationNotFoundError,
     ApplicationView,
     list_applications,
     list_with_one_read,
+    read_application,
 )
 from applywell.services.autopilot import read_autopilot_state
 from applywell.services.career_facts import count_facts
@@ -31,6 +33,7 @@ from applywell.web.home_view import (
     STEPS,
     NextPart,
     NextThing,
+    OpenQuestion,
     activity,
     details_first,
     is_being_prepared,
@@ -40,8 +43,9 @@ from applywell.web.home_view import (
     waiting_in_order,
 )
 from applywell.web.journey import Journey
-from applywell.web.routes.applications import SAID, page_of, surroundings_of
+from applywell.web.routes.applications import SaidQuery, labels_of, page_of, surroundings_of
 from applywell.web.routes.check import profile_link
+from applywell.web.saved_words import said_at_home
 from applywell.web.settings_answers import AUTOPILOT_PATH
 from applywell.web.setup_steps import (
     BASICS,
@@ -71,7 +75,12 @@ class NextQuery(BaseModel):
     seen: str
     thing: str
     asked_for: UUID | None = None
+    only: str = ""
     profile_version: str = ""
+
+    @property
+    def being_answered(self) -> OpenQuestion | None:
+        return OpenQuestion(self.asked_for, self.only) if self.asked_for else None
 
 
 async def missing_setup(account_id: UUID, database: Database) -> list[NextThing]:
@@ -88,27 +97,48 @@ async def missing_setup(account_id: UUID, database: Database) -> list[NextThing]
 type ApplicationsRead = tuple[tuple[WantedApplication, ...], ApplicationView | None]
 
 
-async def read_waiting(account_id: UUID, database: Database) -> ApplicationsRead:
+async def read_waiting(
+    account_id: UUID, database: Database, being_answered: OpenQuestion | None = None
+) -> ApplicationsRead:
     """All, and the one that comes next."""
     return await list_with_one_read(
-        account_id, lambda listed: next(iter(waiting_in_order(listed)), None), database=database
+        account_id,
+        lambda listed: next(iter(waiting_in_order(listed, being_answered)), None),
+        database=database,
     )
 
 
-async def read_next_part(account_id: UUID, read: ApplicationsRead, context: AppContext) -> NextPart:
+async def read_next_part(
+    account_id: UUID,
+    read: ApplicationsRead,
+    context: AppContext,
+    being_answered: OpenQuestion | None = None,
+) -> NextPart:
     applications, first = read
     setup = await missing_setup(account_id, context.database)
     emails = await list_emails(account_id, database=context.database)
     asked = page_of(first, context) if first else None
-    return next_part(setup, applications, emails.emails, asked)
+    return next_part(setup, applications, emails.emails, asked, being_answered)
+
+
+async def named_questions(account_id: UUID, query: SaidQuery, database: Database) -> list[str]:
+    if query.job is None:
+        return []
+    try:
+        view = await read_application(account_id, query.job, database=database)
+    except ApplicationNotFoundError:
+        return []
+    return labels_of(view, query.question)
 
 
 @router.get("/")
 async def show_overview(
-    request: Request, context: Context, user: CurrentSession, said: str | None = None
+    request: Request,
+    context: Context,
+    user: CurrentSession,
+    query: Annotated[SaidQuery, Query()],
 ) -> Response:
     account_id, database = user.account.id, context.database
-    questions = await read_work_eligibility_questions(account_id, database=database)
     autopilot = await read_autopilot_state(account_id, database=database, settings=context.settings)
     async with database.unit_of_work() as session:
         agent = await get_agent_state(session, account_id)
@@ -122,17 +152,11 @@ async def show_overview(
                 account_id, await read_waiting(account_id, database), context
             ),
             "next_path": NEXT_PATH,
-            "said": SAID.get(said) if said else None,
+            "said": said_at_home(query.said, await named_questions(account_id, query, database)),
             **await profile_fields(account_id, database),
             **await activity_fields(account_id, context),
             "autopilot": summary_of(autopilot) if autopilot.can_be_set_up else None,
             "autopilot_path": AUTOPILOT_PATH,
-            "skipped_path": Journey.PROFILE.path_of(WORK_ELIGIBILITY),
-            "skipped_places": [
-                MARKET_NAMES_IN_A_SENTENCE[market]
-                for market in questions.markets
-                if market in questions.skipped
-            ],
         },
     )
 
@@ -143,10 +167,10 @@ async def show_next_part(
 ) -> Response:
     """Leaves a question alone that the person may be answering, unless it is not asked any more.
     While its application is prepared again, that is not known yet."""
-    read = await read_waiting(user.account.id, context.database)
+    read = await read_waiting(user.account.id, context.database, shown.being_answered)
     if is_being_prepared(shown.asked_for, read[0]):
         return Response(status_code=204)
-    part = await read_next_part(user.account.id, read, context)
+    part = await read_next_part(user.account.id, read, context, shown.being_answered)
     if part.version == shown.seen:
         return Response(status_code=204)
     same_thing = part.thing_version == shown.thing
@@ -167,12 +191,19 @@ async def show_next_part(
 
 async def profile_fields(account_id: UUID, database: Database) -> dict[str, object]:
     link = profile_link(await count_facts(account_id, database=database), ready=True)
+    questions = await read_work_eligibility_questions(account_id, database=database)
     return {
         "profile_link": link,
         "profile_link_path": PROFILE_LINK_PATH,
         "waiting_words": check_wording.waiting_sentence(link.to_check)
         if link and link.to_check
         else None,
+        "skipped_path": Journey.PROFILE.path_of(WORK_ELIGIBILITY),
+        "skipped_places": [
+            MARKET_NAMES_IN_A_SENTENCE[market]
+            for market in questions.markets
+            if market in questions.skipped
+        ],
     }
 
 

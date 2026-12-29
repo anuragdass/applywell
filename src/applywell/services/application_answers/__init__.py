@@ -5,8 +5,9 @@ from applywell.services.application_answers.given_before import (
     answer_to_keep,
     question_key,
     recall_given,
+    still_counts,
 )
-from applywell.services.application_answers.kept_with_facts import facts_key, still_counts
+from applywell.services.application_answers.kept_with_facts import facts_key
 from applywell.services.application_answers.settling import (
     fact_ids_of,
     keep_settled,
