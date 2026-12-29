@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from applywell.schemas.career import Job, Skill
 from applywell.schemas.fitted_resumes import FittingState
 from applywell.schemas.tailoring import Tailoring
+from applywell.services.application_standing import Standing, standing_of
 from applywell.services.applications import ApplicationView
 from applywell.services.resume_choice import FittedView
 from applywell.web.application_paths import resume_choice_path, resume_file_path
@@ -75,6 +76,10 @@ _FIT: Final = ResumeChoice("fit", "Fit my resume to this job")
 _TRY_AGAIN: Final = ResumeChoice("fit", "Try again")
 _USE_UPLOADED: Final = ResumeChoice("uploaded", "Use the resume I uploaded")
 _UPLOADED_GOES: Final = "The resume you uploaded goes with this application."
+_FITTED_AGAIN: Final = (
+    "A resume was fitted to this job. It is made again where your profile has changed, and you can "
+    "look at it here once that is done."
+)
 _WITHOUT_ONE: Final[Mapping[FittingState, tuple[str, ResumeChoice | None]]] = {
     "asked": (
         "Your resume is being fitted to this job. You check it here before it is used.",
@@ -112,15 +117,21 @@ def resume_part(view: ApplicationView, *, can_change: bool) -> ResumePart | None
         return None
     if view.fitted is None:
         return ResumePart(_UPLOADED_GOES, choice=_FIT) if view.can_fit_the_resume else None
+    return _fitted_part(view, view.fitted.state)
+
+
+def _fitted_part(view: ApplicationView, state: FittingState) -> ResumePart:
     to_check = resume_choice_path(view.wanted)
-    match view.fitted.state:
+    match state:
+        case "to_check" | "in_use" if standing_of(view.wanted) is Standing.PREPARING:
+            return ResumePart(_FITTED_AGAIN)
         case "to_check":
             words = "A resume fitted to this job is ready. It is used only if you choose it."
             return ResumePart(words, ReasonLink(words="Check what changed", path=to_check))
         case "in_use":
             words = "Your resume, fitted to this job, goes with this application."
             return ResumePart(words, ReasonLink(words="See or change it", path=to_check))
-        case state:
+        case _:
             words, choice = _WITHOUT_ONE[state]
             can_choose = choice is not _TRY_AGAIN or view.can_fit_the_resume
             return ResumePart(words, choice=choice if can_choose else None)

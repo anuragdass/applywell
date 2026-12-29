@@ -228,3 +228,17 @@ async def test_the_changes_fit_every_screen(
         assert not await page.evaluate(SIDEWAYS)
     assert await page.evaluate(SMALL_TARGETS) == []
     await page.close()
+
+
+async def test_an_open_page_of_changes_is_told_once_the_profile_is_another(
+    chromium: Browser, app: RunningApp, database: Database, fitting: Fitting
+) -> None:
+    await make(fitting)
+    page = await open_signed_in(chromium, app, choice_path(fitting))
+    await state(FullName(name="Robin Later"), database, fitting.job)
+
+    await expect(page.get_by_text("This page has changed since you opened it.")).to_be_visible()
+    await page.get_by_role("link", name="Show it now").click()
+    await expect(page.get_by_text("A resume was fitted to this job.")).to_be_visible()
+    await expect(page.get_by_role("link", name="Check what changed")).to_have_count(0)
+    await page.close()
