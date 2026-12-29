@@ -2,8 +2,8 @@ from datetime import date, timedelta
 
 from applywell.db.applications import ANSWERING_RULES
 from applywell.schemas.application_answers import Answered, ChoiceAnswer, TextAnswer
-from applywell.schemas.career import Certification, Job, Language, Skill
-from applywell.schemas.profile import Residence, WorkEligibility
+from applywell.schemas.career import Certification, Job, Language, Link, Skill
+from applywell.schemas.profile import Phone, Residence, WorkEligibility
 from applywell.schemas.resume_facts import PartialDate
 from applywell.services.application_answers import JobAsked, answer_by_code
 from applywell.services.application_answers.given_before import last_day_in_its_application
@@ -19,9 +19,11 @@ PERSON = applicant(
     fact(Skill(name="Excel")),
     fact(Language(name="Spanish")),
     fact(Certification(name="PMP")),
+    fact(Link(link_kind="linkedin", url="https://linkedin.com/in/robin-sample")),
+    fact(Phone(number="+12025550123")),
     fact(WorkEligibility.for_market("us", authorized=True, needs_sponsorship=False)),
 )
-RULES = "12"
+RULES = "13"
 ANSWERS = {
     "Are you authorized to work in the US?": "1",
     "Will you require sponsorship?": "0",
@@ -48,6 +50,9 @@ TEXTS = {
     "Years of experience": None,
     "How did you hear about this job?": "Your careers page",
     "How did you hear about us?": None,
+    "LinkedIn Profile, if available": "https://linkedin.com/in/robin-sample",
+    "LinkedIn or website": None,
+    "Mobile": "+12025550123",
 }
 DAYS = {
     ("City", "Austin"): 365,
