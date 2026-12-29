@@ -9,7 +9,7 @@ from uuid import UUID
 import httpx2
 import pytest
 from argon2 import PasswordHasher, profiles
-from playwright.async_api import Browser, BrowserContext, Page, async_playwright
+from playwright.async_api import Browser, BrowserContext, Page, Playwright
 from pydantic import SecretStr
 
 from applywell.config import Settings
@@ -289,11 +289,10 @@ async def quiet_app(
 
 
 @pytest.fixture(scope="session")
-async def launched_chromium() -> AsyncGenerator[Browser]:
-    async with async_playwright() as playwright:
-        launched = await playwright.chromium.launch()
-        yield launched
-        await launched.close()
+async def launched_chromium(shared_playwright: Playwright) -> AsyncGenerator[Browser]:
+    launched = await shared_playwright.chromium.launch()
+    yield launched
+    await launched.close()
 
 
 @pytest.fixture

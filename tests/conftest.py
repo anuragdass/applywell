@@ -10,7 +10,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from langchain_core.messages import AIMessage
-from playwright.async_api import Browser, async_playwright
+from playwright.async_api import Browser, Playwright, async_playwright
 from pydantic import SecretStr
 from sqlalchemy import delete, func, select, text, update
 
@@ -164,17 +164,22 @@ async def account_id(database: Database) -> UUID:
 
 
 @pytest.fixture(scope="session")
-async def offline_browser() -> AsyncGenerator[Browser]:
-    async with async_playwright() as playwright:
-        # The browser-tests containers run the same tests in Lightpanda.
-        remote = os.environ.get("PRACTICE_BROWSER")
-        browser = await (
-            playwright.chromium.connect_over_cdp(f"ws://{gethostbyname(remote)}:9223")
-            if remote
-            else playwright.chromium.launch(args=OFFLINE)
-        )
-        yield browser
-        await browser.close()
+async def shared_playwright() -> AsyncGenerator[Playwright]:
+    async with async_playwright() as started:
+        yield started
+
+
+@pytest.fixture(scope="session")
+async def offline_browser(shared_playwright: Playwright) -> AsyncGenerator[Browser]:
+    # The browser-tests containers run the same tests in Lightpanda.
+    remote = os.environ.get("PRACTICE_BROWSER")
+    browser = await (
+        shared_playwright.chromium.connect_over_cdp(f"ws://{gethostbyname(remote)}:9223")
+        if remote
+        else shared_playwright.chromium.launch(args=OFFLINE)
+    )
+    yield browser
+    await browser.close()
 
 
 @pytest.fixture
