@@ -8,7 +8,7 @@ It runs in Docker, on your own machine or on a server.
 
 <img src="docs/screenshots/home.png" alt="The first page: one question from an application with a box for the answer, the application that waits for approval after it, and a button to pause the agent">
 
-> **Status:** everything described here is built and tested against practice copies of the application forms, and against real forms with sending blocked. It has not yet sent an application to a real employer. On Workday it finds and compares jobs but does not apply: each employer there asks for an account of your own first, so you apply on the company's page.
+> **Status:** everything described here is built and tested against practice copies of the application forms, and against real forms with sending blocked. On Workday it finds and compares jobs but does not apply: each employer there asks for an account of your own first, so you apply on the company's page.
 
 ## What it does
 
