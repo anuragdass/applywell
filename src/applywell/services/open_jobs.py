@@ -2,6 +2,7 @@ from base64 import urlsafe_b64decode, urlsafe_b64encode
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
+from hashlib import sha256
 from typing import Annotated, Final
 from uuid import UUID
 
@@ -12,7 +13,7 @@ from applywell.db import job_decisions, open_jobs, profile_facts, skill_matches
 from applywell.db.accounts import require_existing_account
 from applywell.db.connection import Database
 from applywell.db.job_decisions import JobNotFoundError
-from applywell.schemas.career import Skill
+from applywell.schemas.career import Link, Skill
 from applywell.schemas.job_fit import JobFit
 from applywell.schemas.open_jobs import (
     AccountJob,
@@ -31,7 +32,7 @@ from applywell.schemas.open_jobs import (
     SkillSearchState,
     WantedRole,
 )
-from applywell.schemas.profile import ConfirmedFact, JobPreferences, Market
+from applywell.schemas.profile import ConfirmedFact, FullName, JobPreferences, Market, Phone
 from applywell.schemas.skills import AccountSkills
 from applywell.schemas.time_worked import TimeWorked
 from applywell.services.job_filter import job_filter_for, wanted_roles
@@ -82,6 +83,15 @@ class _Person:
     @property
     def can_be_matched(self) -> bool:
         return self.preferences is not None or bool(self.skill_names)
+
+    @property
+    def version(self) -> str:
+        said = sorted(
+            fact.value.model_dump_json()
+            for fact in self.confirmed
+            if not isinstance(fact.value, FullName | Phone | Link)
+        )
+        return sha256("\n".join(said).encode()).hexdigest()
 
 
 async def _read_person(session: AsyncSession, account_id: UUID, today: date) -> _Person:
@@ -152,6 +162,7 @@ async def read_open_jobs(
         by_skills=bool(person.skill_names),
         skill_search=_search_in(person, shown_view),
         moment=moment,
+        profile_version=person.version,
         companies_avoided=bool(job_filter.avoided_companies),
         unknown_cities=unknown_cities(person.preferences),
     )
@@ -166,7 +177,11 @@ async def read_list_news(
         shown_view = _view_for(person, view)
         job_filter = await _filter_of(session, person, shown_view)
         new_jobs = await open_jobs.count_new_jobs(session, account_id, job_filter, since)
-    return ListNews(new_jobs=new_jobs, skill_search=_search_in(person, shown_view))
+    return ListNews(
+        new_jobs=new_jobs,
+        skill_search=_search_in(person, shown_view),
+        profile_version=person.version,
+    )
 
 
 def _view_for(person: _Person, view: JobView) -> JobView:
