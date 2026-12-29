@@ -84,14 +84,17 @@ _STREET_ADDRESS: Final = re.compile(
 )
 _A_PART_DONE: Final = re.compile(
     r"(?<![\d.])\d{1,2}\s*(?:completed\s+)?(?:/|-|(?:out\s+)?of)\s*\d{1,2}(?!\.?\d)"
-    r"|\d\s*%.*\bcompleted\b|\bcompleted\b.*\d\s*%",
+    r"|\d\s*%.*\bcompleted\b|^\s*completed\s+[\d.]+\s*%|\bcompleted\s+[\d.]+\s*%\s*of\b",
     re.IGNORECASE,
 )
-_NUMBERS_OR_THE_COUNTRY: Final = re.compile(r"(?:\d+|usa?|\s)*")
+_THE_US: Final = r"(?:usa?|united states(?: of america)?)"
+_POSTCODE_BESIDE_A_STATE: Final = re.compile(
+    rf"(?:{_THE_US} )?\d{{5,6}}(?:[- ]\d{{4}})?(?: {_THE_US})?"
+)
 _IN_A_COURSE_OF: Final = re.compile(
     r"^in\b.*\b(?:school|college|university|education|degree|diploma)\b"
 )
-_SIGN_BETWEEN: Final = re.compile(r"[<>&+\u2190-\u21ff]")
+_SIGN_BETWEEN: Final = re.compile(r"[<>+\u2190-\u21ff]")
 _BETWEEN_PARTS: Final = re.compile(r"[,;/|]|\s[-\u2013\u2014]\s")
 
 
@@ -166,7 +169,8 @@ def _without(names: Iterable[str], words: str) -> str:
 def _is_only_a_place(said: str, named: Collection[str]) -> bool:
     """Every part of it has to be a place that is known."""
     names = _names_of_places() | {fold(name) for name in named}
-    return all(_is_one_place(part, names) for part in _BETWEEN_PARTS.split(said.replace(".", "")))
+    written = said.replace(".", "").replace("&", " and ")
+    return all(_is_one_place(part, names) for part in _BETWEEN_PARTS.split(written))
 
 
 def _is_one_place(said: str, names: frozenset[str]) -> bool:
@@ -190,11 +194,24 @@ def _is_one_place(said: str, names: frozenset[str]) -> bool:
 
 def _joins_places(said: str) -> bool:
     """ "Dallas or Oklahoma" and "India -> Canada", unlike "Portland OR 97201"."""
-    words = said.casefold().split()
+    words = said.split()
     return _SIGN_BETWEEN.search(said) is not None or any(
-        word in _listed().words_like_codes
-        and _NUMBERS_OR_THE_COUNTRY.fullmatch(" ".join(words[place:])) is None
-        for place, word in enumerate(words, start=1)
+        word.casefold() in _listed().words_like_codes and not _is_a_code(words, place)
+        for place, word in enumerate(words)
+    )
+
+
+def _is_a_code(words: Sequence[str], place: int) -> bool:
+    """ "Portland OR USA", unlike "Austin or US", "India to US" and "Dallas in 2027"."""
+    before, code = [word.casefold() for word in words[:place]], words[place]
+    after = " ".join(words[place + 1 :]).casefold()
+    if not after or _POSTCODE_BESIDE_A_STATE.fullmatch(after):
+        return True
+    return (
+        re.fullmatch(_THE_US, after) is not None
+        and code in _codes_of_us_states()
+        and not " ".join(words[: place + 1]).isupper()
+        and not _is_a_state_or_country(before)
     )
 
 
@@ -228,6 +245,13 @@ def _codes_of_places() -> frozenset[str]:
             *gazetteer().codes,
             *(plain_words(region.code.partition("-")[2]) for region in _regions()),
         )
+    )
+
+
+@cache
+def _codes_of_us_states() -> frozenset[str]:
+    return frozenset(
+        region.code.removeprefix("US-") for region in _regions() if region.code.startswith("US-")
     )
 
 
