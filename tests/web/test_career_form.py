@@ -18,6 +18,7 @@ from applywell.schemas.career import (
 )
 from applywell.schemas.resume_facts import PartialDate
 from applywell.web.career_form import (
+    CHOOSE_LEVEL,
     CHOOSE_LINK_KIND,
     CURRENT_AND_ENDED,
     ENDS_BEFORE_START,
@@ -82,6 +83,13 @@ def test_one_point_stands_on_each_line_and_blank_lines_are_left_out() -> None:
     )
 
 
+def test_the_level_of_a_degree_is_chosen_and_shown_again() -> None:
+    study = Education(degree="B.Tech", level="bachelor")
+
+    assert check_career_form(EducationForm(degree="B.Tech", level="bachelor")) == study
+    assert check_career_form(filled_career_form(study)) == study
+
+
 def test_an_empty_box_is_no_value() -> None:
     form = EducationForm(institution="  ", degree="BSc", field="", result=" ")
 
@@ -92,6 +100,7 @@ def test_an_empty_box_is_no_value() -> None:
     ("form", "errors"),
     [
         (JobForm(location="Pune"), {"title": (NO_NAME["job"][1],)}),
+        (EducationForm(degree="BSc", level="wizard"), {"level": (CHOOSE_LEVEL,)}),
         (EducationForm(result="First"), {"institution": (NO_NAME["education"][1],)}),
         (
             JobForm(title="Gardener", start_year="2020", end_year="2019"),

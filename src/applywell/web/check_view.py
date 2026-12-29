@@ -25,6 +25,7 @@ from applywell.schemas.profile import Fact
 from applywell.services.career_dates import latest_first
 from applywell.web.check_wording import (
     ADD_WORDS,
+    DEGREE_LEVELS,
     DOUBT_SENTENCES,
     FROM_PICTURES,
     LINK_KIND_WORDS,
@@ -222,6 +223,7 @@ def _shown(fact_id: UUID, value: CareerValue, confirmed: bool) -> Item:
                 card=True,
                 lines=_present(
                     institution,
+                    _level_words(value),
                     period_words(value.start, value.end, current=False),
                     value.result and f"Result: {value.result}",
                 ),
@@ -240,6 +242,12 @@ def _shown(fact_id: UUID, value: CareerValue, confirmed: bool) -> Item:
             )
         case _:
             assert_never(value)
+
+
+def _level_words(study: Education) -> str | None:
+    if not study.degree:
+        return None
+    return f"Level: {DEGREE_LEVELS[study.level] if study.level else 'not said yet'}"
 
 
 def _present(*texts: str | None) -> tuple[str, ...]:

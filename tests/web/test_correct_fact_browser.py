@@ -59,7 +59,7 @@ async def test_a_person_corrects_each_kind_of_fact_by_keyboard(
         for title, label, typed, shown in CHANGES:
             await tab_to(page, fact(page, title).get_by_role("link", name="Correct"))
             await page.keyboard.press("Enter")
-            box = page.get_by_label(label)
+            box = page.get_by_role("textbox", name=label)
             await tab_to(page, box)
             await page.keyboard.press("ControlOrMeta+a")
             await page.keyboard.insert_text(typed)

@@ -486,6 +486,14 @@ def test_a_confirmed_job_or_course_covers_only_the_same_whole_value() -> None:
     ]
 
 
+def test_a_course_whose_level_the_person_told_is_not_offered_again() -> None:
+    offered = resume_proposals(checked(education=(study(),))).facts
+    [course] = [one.value for one in offered if isinstance(one.value, Education)]
+    told = course.model_copy(update={"level": "bachelor"})
+
+    assert not_yet_confirmed(offered, [confirmed(told)]) == ()
+
+
 def job_of(
     employer: str | None,
     title: str | None,

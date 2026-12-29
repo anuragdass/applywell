@@ -33,6 +33,9 @@ def repeat_key(value: FactValue) -> Hashable:
         case Link():
             # A path can tell two addresses apart by letter case alone.
             return value.kind, comparable_link(value.url)
+        case Education():
+            # A resume does not say its level, so the same course in it is no other one.
+            return value.model_copy(update={"level": None})
         case _:
             return value
 

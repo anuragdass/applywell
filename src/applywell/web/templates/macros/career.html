@@ -1,6 +1,6 @@
 {% import "macros/forms.html" as forms %}
 
-{% macro fields(form, errors, months, link_kinds, still_there, box=none) %}
+{% macro fields(form, errors, months, link_kinds, degree_levels, still_there, box=none) %}
 {% if box %}
   {{ forms.long_text("name", box.label, value=form.name, rows=8, errors=errors.get("name", ()), hint=box.hint) }}
 {% elif form.kind == "job" %}
@@ -14,6 +14,7 @@
 {% elif form.kind == "education" %}
   {{ _line(form, errors, "institution", "School or college", conditional=true, hint="Give a school or college, a degree or a subject.") }}
   {{ _line(form, errors, "degree", "Degree", conditional=true) }}
+  {{ forms.select("level", "Level of the degree", degree_levels, "Not said yet", value=form.level, errors=errors.get("level", ()), hint="Employers ask for it with their own list of degrees.", optional=true, autocomplete="off") }}
   {{ _line(form, errors, "field", "Subject", conditional=true) }}
   {{ forms.month_and_year("start", "Started", months, form.start_month, form.start_year, errors) }}
   {{ forms.month_and_year("end", "Ended", months, form.end_month, form.end_year, errors) }}
