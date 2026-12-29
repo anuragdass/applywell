@@ -203,10 +203,10 @@ async def answer_questions(
                 await keep_given_answer(session, job.account_id, kept)
             else:
                 counts_for_all = False
+        await applications.stay_up_to_date(
+            session, stored.application_id, given_before=given_before
+        )
         if state == "ready":
-            await applications.stay_up_to_date(
-                session, stored.application_id, given_before=given_before
-            )
             await approve_for_the_person(session, job, company_limit)
     return counts_for_all
 
