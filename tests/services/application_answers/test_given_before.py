@@ -81,6 +81,7 @@ def recalled(
         "How many years of Python experience do you have?",
         "Do you have at least 5 years of experience with Python?",
         "Are you willing to travel up to 25% of the time?",
+        "Are you able to work remotely?",
         "Current location",
         "Current company",
         "Current job title",

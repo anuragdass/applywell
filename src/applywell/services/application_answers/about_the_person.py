@@ -129,6 +129,7 @@ def _about_the_person() -> re.Pattern[str]:
         rf"are you (?:fluent|proficient) in (?:{language}|{skills})",
         r"(?:which|what) languages are you (?:fluent|proficient) in",
         r"where do you(?: currently)? live",
+        r"(?:can you|are you able to) work(?: fully)? (?:remotely|from home)",
         r"(?:which|what) (?:city|state|country) do you(?: currently)? (?:live|reside) in",
         r"where are you(?: currently)? (?:based|located)",
         r"do you (?:have|hold) an?(?: (?:valid|current|full|clean))*"
