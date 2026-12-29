@@ -1,14 +1,21 @@
 from playwright.async_api import Browser, expect
 
+from applywell.config import Settings
 from applywell.db.connection import Database
+from applywell.schemas.applications import WantedJob
 from applywell.schemas.profile import WorkEligibility
 from applywell.services.profile import save_job_preferences, save_work_eligibility
+from applywell.web.application_form import field_name
 from tests.db.test_resume_facts import claim, finish, upload
+from tests.graphs.test_application import ai
 from tests.services.checked_resumes import checked, skill
 from tests.web.conftest import RunningApp
+from tests.web.test_applications import PRONOUNS, ask, job, path, save
 from tests.web.test_check_browser import SMALL_TARGETS, open_signed_in, tab_to
 from tests.web.test_fields_browser import SIDEWAYS
 from tests.web.test_jobs import PREFERENCES
+
+__all__ = ["ai", "job"]
 
 LONG = "Principal of-everything-that-has-one-very-long-hyphenated-name-and-goes-on"
 
@@ -63,6 +70,23 @@ async def test_the_profile_follows_the_reading_and_keeps_the_place_of_the_keyboa
 
     await expect(page.get_by_text("1 thing waits for you to check")).to_be_visible()
     await expect(change).to_be_focused()
+    await page.close()
+
+
+async def test_a_remembered_answer_appears_on_the_open_profile(
+    chromium: Browser, app: RunningApp, database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask(database, ai, job, PRONOUNS)
+    name = field_name(PRONOUNS)
+    page = await open_signed_in(chromium, app, "/profile")
+    remembered = page.get_by_role("heading", name="Your answers to employers")
+    await expect(page.get_by_role("heading", name="Your profile")).to_be_visible()
+    await expect(remembered).to_have_count(0)
+
+    async with app.signed_in_client() as (client, token):
+        await save(client, token, path(job), **{name: "they/them", f"{name}-everywhere": "yes"})
+
+    await expect(remembered).to_be_visible()
     await page.close()
 
 
