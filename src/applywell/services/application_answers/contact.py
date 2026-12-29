@@ -1,5 +1,6 @@
 """Answers that are copied from the account and the profile as they are."""
 
+import re
 from collections.abc import Callable, Mapping
 from typing import Final
 from uuid import UUID
@@ -24,7 +25,13 @@ from applywell.services.places import place_words
 _NAMES_OF_LINKS: Final[Mapping[LinkKind, tuple[str, ...]]] = {
     "linkedin": ("linkedin",),
     "github": ("github",),
-    "portfolio": ("portfolio", "website", "personal website", "portfolio website"),
+    "portfolio": (
+        "portfolio",
+        "website",
+        "personal website",
+        "portfolio website",
+        "website portfolio",
+    ),
 }
 _LINK_LABELS: Final[Mapping[str, LinkKind]] = {
     f"{name}{ending}": kind
@@ -32,9 +39,18 @@ _LINK_LABELS: Final[Mapping[str, LinkKind]] = {
     for name in names
     for ending in ("", " profile", " url", " link", " profile url", " profile link")
 }
+_REQUEST: Final = re.compile(
+    r"^(?:please )?(?:(?:add|enter|include|paste|provide|share) )?(?:(?:a |the )?(?:link|url) to )?"
+    r"(?:your )?"
+)
+_REMARK: Final = re.compile(
+    r" (?:optional|required|(?:please )?(?:(?:write|enter|put) n a )?"
+    r"if (?:any|applicable|available|you (?:do not |dont )?have (?:one|it)))$"
+)
+_WRITTEN_KINDS: Final = ("short_text", "long_text", "location")
 _LINKS_OF_LEVER: Final = "urls["
 _RESUME: Final = ("resume", "_systemfield_resume")
-_PHONE_LABELS: Final = ("phone", "phone number", "mobile number")
+_PHONE_LABELS: Final = ("phone", "phone number", "mobile", "mobile number", "mobile phone")
 
 
 def copy_answer(question: Question, applicant: Applicant) -> Answered | None:
@@ -45,7 +61,7 @@ def copy_answer(question: Question, applicant: Applicant) -> Answered | None:
             return _history(question, applicant, Education)
         case "employment_history":
             return _history(question, applicant, Job)
-        case "short_text" | "location":
+        case _ if question.kind in _WRITTEN_KINDS:
             return _written(question, applicant)
         case _:
             return None
@@ -72,14 +88,22 @@ def is_only_copied(question: Question) -> bool:
     return (
         question.id in _STANDARD_FIELDS
         or question.id.startswith(_LINKS_OF_LEVER)
-        or plain_words(question.label) in (*_LINK_LABELS, *_PHONE_LABELS)
+        or (
+            question.kind in _WRITTEN_KINDS
+            and _what_is_asked(question) in (*_LINK_LABELS, *_PHONE_LABELS)
+        )
     )
 
 
 def _written(question: Question, applicant: Applicant) -> Answered | None:
-    asks_for_phone = plain_words(question.label) in _PHONE_LABELS
+    asks_for_phone = _what_is_asked(question) in _PHONE_LABELS
     copy = _STANDARD_FIELDS.get(question.id, _phone if asks_for_phone else _link)
     return copy(question, applicant)
+
+
+def _what_is_asked(question: Question) -> str:
+    """Without what a label only says about it: "Link to your LinkedIn profile, if available"."""
+    return _REQUEST.sub("", _REMARK.sub("", plain_words(question.label)))
 
 
 def _email(question: Question, applicant: Applicant) -> Answered | None:
@@ -110,7 +134,7 @@ def _residence(question: Question, applicant: Applicant) -> Answered | None:
 
 
 def _link(question: Question, applicant: Applicant) -> Answered | None:
-    kind = _LINK_LABELS.get(plain_words(question.label))
+    kind = _LINK_LABELS.get(_what_is_asked(question))
     links = [
         (fact, fact.value)
         for fact in applicant.facts

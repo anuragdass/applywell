@@ -59,6 +59,7 @@ _YES_NO: Final = f"{_PART}-input-yesno-option"
 _REJECTED_VALUE: Final = "[class*='_validationError_']"
 _STILL_SAVING: Final = "please try again when they're finished"
 _CAPTCHA_FAILED: Final = "There was a problem verifying this submission with CAPTCHA"
+_CHALLENGE: Final = "iframe[src*='/recaptcha/'][src*='/bframe']"
 _NO_SUCH_JOB: Final = "Job not found"
 
 _SEARCH_FOR_PLACES: Final = "ApiAutocompleteGeoLocation"
@@ -118,7 +119,9 @@ class AshbyPage(ApplicationPage):
 
     @property
     def _objection(self) -> Locator:
-        return self._page.get_by_text(_CAPTCHA_FAILED)
+        # The page always holds the frame of the challenge, and shows it only to ask something.
+        challenge = self._page.locator(_CHALLENGE).locator("visible=true")
+        return self._page.get_by_text(_CAPTCHA_FAILED).or_(challenge)
 
     def _address(self, board: JobBoardAddress, job_id: str) -> str:
         return application_address(board.name, job_id)

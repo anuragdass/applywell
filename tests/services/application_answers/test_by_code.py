@@ -149,6 +149,74 @@ def test_which_word_of_a_name_is_which_is_not_guessed(name: str) -> None:
         assert settle(asked("Name", field=field), person) == ForThePerson(question_id=field)
 
 
+@pytest.mark.parametrize(
+    "label",
+    [
+        "LinkedIn Profile, if available",
+        "LinkedIn (optional)",
+        "LinkedIn URL *(required)*",
+        "Link to your LinkedIn profile",
+        "Please enter your LinkedIn profile URL",
+        "LinkedIn Profile (please write N/A if you do not have one)",
+        "Your LinkedIn, if you have one",
+    ],
+)
+def test_what_a_label_says_about_a_link_does_not_hide_it(label: str) -> None:
+    outcome = settle(asked(label), applicant(LINKEDIN))
+
+    assert outcome == Answered(
+        question_id="question_1",
+        value=TextAnswer(text="https://linkedin.com/in/robin-sample"),
+        origin="profile",
+        fact_ids=(LINKEDIN.id,),
+    )
+
+
+@pytest.mark.parametrize("label", ["LinkedIn", "LinkedIn Profile, if available", "Mobile"])
+def test_a_long_field_gets_the_same_copy_as_a_short_one(label: str) -> None:
+    person = applicant(LINKEDIN, PHONE)
+
+    long, short = (settle(asked(label, kind), person) for kind in ("long_text", "short_text"))
+
+    assert isinstance(long, Answered)
+    assert long == short
+
+
+@pytest.mark.parametrize("label", ["GitHub (optional)", "Mobile"])
+def test_a_choice_is_not_mistaken_for_a_link_or_a_phone(label: str) -> None:
+    assert settle(asked(label, "yes_no"), applicant()) == ForTheModel(question_id="question_1")
+
+
+@pytest.mark.parametrize("label", ["Website / Portfolio", "Portfolio (if applicable)"])
+def test_a_portfolio_is_known_by_its_names(label: str) -> None:
+    site = fact(Link(link_kind="portfolio", url="https://robin.example.com"))
+
+    assert isinstance(settle(asked(label), applicant(site)), Answered)
+
+
+@pytest.mark.parametrize("label", ["Mobile", "Phone number (optional)", "Your mobile phone"])
+def test_a_phone_is_known_by_its_names(label: str) -> None:
+    assert isinstance(settle(asked(label), applicant(PHONE)), Answered)
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "Company website",
+        "Website or GitHub",
+        "LinkedIn URL or personal website",
+        "Professional Profile (LinkedIn, Github, Website, etc)",
+        "Link to your manager's LinkedIn profile",
+        "If available, who is your LinkedIn contact?",
+        "Emergency phone number",
+    ],
+)
+def test_a_label_that_asks_for_something_else_gets_no_link(label: str) -> None:
+    person = applicant(LINKEDIN, PHONE, fact(Link(link_kind="portfolio", url="https://r.example")))
+
+    assert not isinstance(settle(asked(label), person), Answered)
+
+
 def test_one_of_several_links_is_not_picked_by_code() -> None:
     other = fact(Link(link_kind="linkedin", url="https://linkedin.com/in/another"))
 

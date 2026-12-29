@@ -397,6 +397,27 @@ async def test_a_failed_check_for_robots_is_left_to_the_person(page: Page) -> No
     assert (record.asked, practice.applications) == (0, [])
 
 
+@pytest.mark.parametrize("captcha", ["waits", "challenges"])
+async def test_a_check_that_does_not_end_is_left_to_the_person(page: Page, captcha: str) -> None:
+    practice, record = PracticeAshby(), Record()
+    practice.behaves["captcha"] = captcha
+    form, _ = await filled(page, practice)
+
+    assert await form.send(record.begin) == Stop(reason="captcha")
+    assert (record.asked, practice.applications) == (0, [])
+
+
+async def test_a_challenge_is_noticed_as_soon_as_it_is_shown(page: Page) -> None:
+    practice = PracticeAshby()
+    practice.behaves["captcha"] = "challenges"
+    form = AshbyPage(page, step_seconds=5, load_seconds=60)
+    await practice.serve(page.context)
+    await form.open(ACME, JOB_ID)
+
+    async with asyncio.timeout(20):
+        assert await form.send(Record().begin) == Stop(reason="captcha")
+
+
 async def test_a_page_that_does_nothing_is_reported_as_that(page: Page) -> None:
     practice = PracticeAshby()
     practice.behaves["captcha"] = "silent"

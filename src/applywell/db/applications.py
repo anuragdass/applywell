@@ -60,7 +60,7 @@ from applywell.schemas.jobs import APPLIED_BY_HAND
 _APPLICATION = ApplicationRecord
 _ANSWER = ApplicationAnswerRecord
 # One higher whenever the rules change, so that whatever has not been sent is answered anew.
-ANSWERING_RULES = "12"
+ANSWERING_RULES = "13"
 
 
 async def applications_to_prepare(session: AsyncSession, limit: int) -> tuple[WantedJob, ...]:

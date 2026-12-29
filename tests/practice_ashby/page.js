@@ -258,6 +258,12 @@ const drawForm = (form) =>
       return make("div", { data }, title, ...controls(entry));
     });
 
+const challenge = make("div", {});
+challenge.style.visibility = "hidden";
+challenge.append(
+  make("iframe", { src: "https://www.recaptcha.net/recaptcha/enterprise/bframe?hl=en" }),
+);
+
 const submit = async () => {
   if (PAGE.captcha === "fails") {
     toast(
@@ -266,6 +272,11 @@ const submit = async () => {
     return;
   }
   if (PAGE.captcha === "silent") return;
+  if (PAGE.captcha === "waits" || PAGE.captcha === "challenges") {
+    document.querySelector(`.${PART}-submit-button`).disabled = true;
+    challenge.style.visibility = PAGE.captcha === "challenges" ? "visible" : "hidden";
+    return;
+  }
   if (saving.size) {
     const words = "We're updating your application, please try again when they're finished.";
     toasts.add(toast(words));
@@ -281,6 +292,7 @@ const submit = async () => {
 };
 
 const draw = async () => {
+  document.body.append(challenge);
   await ask("ApiOrganizationFromHostedJobsPageName", { organizationHostedJobsPageName: "acme" });
   const answer = await ask("ApiJobPosting", { jobPostingId: PAGE.jobId });
   posting = answer.data.jobPosting;
