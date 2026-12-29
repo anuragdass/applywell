@@ -56,8 +56,9 @@ class SkillDemand(SkillDemandModel):
     jobs_read: int = Field(ge=0)
     wanted: tuple[WantedSkill, ...]
     """The most useful, without those that the person has planned something for."""
-    asked_often: frozenset[str] = Field(default=frozenset(), repr=False)
-    """Every name that several jobs ask for, whatever the person has planned."""
+    asked_often: tuple[str, ...] = Field(default=(), repr=False)
+    """Every name that several jobs ask for, whatever the person has planned. The most useful come
+    first."""
     planned: tuple[PlannedDemand, ...] = Field(default=(), repr=False)
 
 

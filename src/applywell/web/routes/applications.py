@@ -55,6 +55,8 @@ LIST_PATH: Final = f"{APPLICATIONS_PATH}/list"
 CHANGE_PATH: Final = f"{APPLICATION_PATH}/change"
 NEWS_PATH: Final = f"{APPLICATION_PATH}/news"
 
+_SAVE_FIRST: Final = "Save your answers first, because showing it now clears what you have typed."
+
 router = APIRouter()
 
 
@@ -238,7 +240,9 @@ async def show_application_news(
     if page.version == query.seen:
         return Response(status_code=204)
     if query.typing:
-        return templates.TemplateResponse(request, "partials/application_news.html", {"page": page})
+        return templates.TemplateResponse(
+            request, "partials/application_news.html", {"page": page, "advice": _SAVE_FIRST}
+        )
     return templates.TemplateResponse(
         request,
         "partials/application_body.html",

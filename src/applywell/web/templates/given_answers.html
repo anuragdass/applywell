@@ -10,6 +10,7 @@
 </div>
 {% endblock %}
 {% block content %}
+{% include "partials/page_news_area.html" %}
 <div class="stack">
   {% if said %}{{ ui.notice(said, announce=true) }}{% endif %}
   {% if answers %}

@@ -1,0 +1,4 @@
+<div class="stack page-news" hx-ext="sse" sse-connect="/events" sse-close="session-expired">
+  {% include "partials/connection_notice.html" %}
+  <div class="page-news__told" id="page-news" role="status" hx-get="{{ news_path }}" hx-vals='{{ shown|tojson }}' hx-include="#page-news" hx-trigger="{% if follows_the_application|default(false) %}sse:applications, sse:resume, {% endif %}sse:profile, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body"></div>
+</div>

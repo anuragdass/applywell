@@ -1,10 +1,11 @@
 from typing import Annotated, Final
 
-from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi import APIRouter, Form, HTTPException, Query, Request
 from starlette.responses import RedirectResponse, Response
 
 from applywell.db.connection import Database
 from applywell.schemas.applications import WantedJob
+from applywell.services.applications import read_application
 from applywell.services.fitted_resume import resume_file
 from applywell.services.resume_choice import (
     ask_for_fitted_resume,
@@ -18,6 +19,7 @@ from applywell.web.application_paths import (
     RESUME_FILE_PATH,
 )
 from applywell.web.dependencies import Context, CurrentSession
+from applywell.web.page_news import ShownPage, page_news
 from applywell.web.resume_choice_view import ResumeChoiceForm, resume_changes
 from applywell.web.routes.applications import page_of, said_at
 from applywell.web.routes.jobs import RequestedJob
@@ -41,6 +43,19 @@ async def _do_as_told(job: WantedJob, form: ResumeChoiceForm, database: Database
             return await use_uploaded_resume(job, database=database)
 
 
+@router.get(f"{RESUME_CHOICE_PATH}/news")
+async def show_changes_news(
+    request: Request,
+    context: Context,
+    user: CurrentSession,
+    job_id: RequestedJob,
+    shown: Annotated[ShownPage, Query()],
+) -> Response:
+    job = WantedJob(account_id=user.account.id, posting_id=job_id)
+    view = await read_application(job.account_id, job_id, database=context.database)
+    return page_news(request, shown, view.version)
+
+
 @router.get(RESUME_CHOICE_PATH)
 async def show_changes(
     request: Request, context: Context, user: CurrentSession, job_id: RequestedJob
@@ -56,6 +71,8 @@ async def show_changes(
         "application_resume.html",
         {
             "page": page,
+            "news_path": f"{request.url.path}/news",
+            "shown": {"seen": page.version},
             "changes": resume_changes(view, fitted.tailoring),
             "action": str(request.url.path),
             "file_path": RESUME_FILE_PATH.format(job_id=job_id),

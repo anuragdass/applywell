@@ -1,3 +1,4 @@
+import json
 from html import unescape
 from uuid import UUID, uuid4
 
@@ -615,12 +616,19 @@ async def test_a_remembered_answer_says_when_the_profile_has_changed_since(
     async with app.signed_in_client() as (client, token):
         await save(client, token, path(job), **{name: "Gardener", f"{name}-everywhere": "yes"})
         before = (await client.get("/profile/answers")).text
+        shown = {
+            "seen": json.loads(element(before, "page-news").attributes["hx-vals"] or "")["seen"]
+        }
+        same = await client.get("/profile/answers/news", params=shown)
         await state(Job(title="Head gardener", current=True), database, job)
+        news = await client.get("/profile/answers/news", params=shown)
         after = (await client.get("/profile/answers")).text
         profile = (await client.get("/profile")).text
 
     assert "Your profile has changed since" not in before
     assert "Your profile has changed since" in after
+    assert same.status_code == 204
+    assert "This page has changed since you opened it." in news.text
     assert "No answers are used again" in profile
 
 

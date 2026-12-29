@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -369,6 +370,26 @@ async def test_a_choice_changes_the_card_and_can_be_undone_with_htmx(
     for response in (undone, undone_again):
         assert response.status_code == 200
         assert element(response.text, f"job-{job_id}-apply").attributes["value"] == "apply"
+
+
+async def test_the_page_of_a_job_is_told_when_the_profile_speaks_otherwise_for_it(
+    app: RunningApp, database: Database
+) -> None:
+    await app.complete_setup()
+    [job_id] = await add_jobs(database, "Gardener")
+    async with app.signed_in_client() as (client, token):
+        page = (await client.get(f"/jobs/{job_id}")).text
+        shown = json.loads(element(page, "page-news").attributes["hx-vals"] or "")
+        await decide(client, token, job_id, "apply", HTMX)
+        chosen = await client.get(f"/jobs/{job_id}/news", params=shown)
+        account_id = await app.create_account()
+        await save_job_preferences(account_id, PREFERENCES, database=database)
+        news = await client.get(f"/jobs/{job_id}/news", params=shown)
+        told = await client.get(f"/jobs/{job_id}/news", params=shown | {"told": "true"})
+
+    assert chosen.status_code == 204
+    assert f'href="/jobs/{job_id}"' in news.text
+    assert told.status_code == 204
 
 
 async def test_a_choice_on_the_page_of_the_job_keeps_its_title(

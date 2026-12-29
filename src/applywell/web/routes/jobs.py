@@ -42,6 +42,7 @@ from applywell.web.job_paths import (
 )
 from applywell.web.job_reasons import reasons_against, reasons_for
 from applywell.web.journey import SETUP_PATH, Journey
+from applywell.web.page_news import ShownPage, page_news
 from applywell.web.reading_words import reads_postings, unread_sentence
 from applywell.web.reason import listed
 from applywell.web.setup_steps import JOB_PREFERENCES
@@ -216,14 +217,30 @@ async def show_job(
 ) -> Response:
     now = datetime.now(UTC)
     found = await read_job(user.account.id, job_id, today=now.date(), database=context.database)
+    card = job_card(found, found.state, now)
     return templates.TemplateResponse(
         request,
         "job.html",
         {
-            "card": job_card(found, found.state, now),
+            "card": card,
+            "news_path": f"{job_path(job_id)}/news",
+            "shown": {"seen": card.reasons_version},
             "unread_words": await _unread_words(context, user, (found,)),
         },
     )
+
+
+@router.get(JOBS_PATH + "/{job_id}/news")
+async def show_job_news(
+    request: Request,
+    context: Context,
+    user: CurrentSession,
+    job_id: RequestedJob,
+    shown: Annotated[ShownPage, Query()],
+) -> Response:
+    now = datetime.now(UTC)
+    found = await read_job(user.account.id, job_id, today=now.date(), database=context.database)
+    return page_news(request, shown, job_card(found, found.state, now).reasons_version)
 
 
 @router.post(JOBS_PATH + "/{job_id}/decision")

@@ -1,3 +1,4 @@
+from hashlib import sha256
 from typing import Annotated, Final, Literal, Self
 from uuid import UUID
 from zlib import crc32
@@ -60,6 +61,12 @@ class JobCard(BaseModel):
     @property
     def element_id(self) -> str:
         return f"job-{self.id}"
+
+    @property
+    def reasons_version(self) -> str:
+        """Another one when the profile speaks otherwise for or against the job."""
+        reasons = self.model_dump_json(include={"reasons_for", "reasons_against"})
+        return sha256(reasons.encode()).hexdigest()
 
     @property
     def shown_title(self) -> str:

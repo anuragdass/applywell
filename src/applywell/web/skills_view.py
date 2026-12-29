@@ -15,6 +15,7 @@ from applywell.schemas.skill_demand import (
     SkillDemand,
     WantedSkill,
 )
+from applywell.services.skill_demand import MOST_SHOWN
 from applywell.web.career_page import ADD_PATH
 from applywell.web.hidden_characters import clean_text
 from applywell.web.job_paths import job_path
@@ -74,25 +75,36 @@ class SkillsPage:
     open: tuple[SkillCard, ...]
     to_learn: tuple[SkillCard, ...]
     not_wanted: tuple[SkillCard, ...]
+    covered: int
     seen: str
     """Another one when other skills are asked for, but not when the person plans one of them."""
 
 
 def skills_page(demand: SkillDemand) -> SkillsPage:
     planned = tuple(map(_planned_card, demand.planned))
+    covered = covered_by(demand)
     return SkillsPage(
         jobs_read=demand.jobs_read,
         basis=_basis(demand.jobs_read),
         open=tuple(map(_open_card, demand.wanted)),
         to_learn=tuple(card for card in planned if card.state == "learn"),
         not_wanted=tuple(card for card in planned if card.state == "not_for_me"),
-        seen=skills_seen(demand),
+        covered=covered,
+        seen=skills_seen(demand, covered),
     )
 
 
-def skills_seen(demand: SkillDemand) -> str:
-    said = [str(bool(demand.jobs_read)), *sorted(demand.asked_often)]
+def skills_seen(demand: SkillDemand, covered: int) -> str:
+    """Of the first so many that are asked for, so that a plan for one of them changes nothing."""
+    said = [str(bool(demand.jobs_read)), *sorted(demand.asked_often[:covered])]
     return sha256("\n".join(said).encode()).hexdigest()
+
+
+def covered_by(demand: SkillDemand) -> int:
+    """Up to which place the page speaks of what is asked for. To the end while it has room."""
+    if len(demand.wanted) < MOST_SHOWN:
+        return MOST_SHOWN + len(demand.asked_often)
+    return demand.asked_often.index(demand.wanted[-1].name) + 1
 
 
 def card_after(demand: SkillDemand, skill: PlannedSkill) -> SkillCard:
