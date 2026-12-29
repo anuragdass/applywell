@@ -14,7 +14,7 @@ from applywell.schemas.connected_mailbox import GMAIL, MailboxSignIn, MailServer
 from applywell.services.passwords import PasswordHashingUnavailableError
 from tests.web.conftest import EMAIL, PASSWORD, RunningApp, csrf_token, running_app
 from tests.web.markup import element
-from tests.web.test_check_browser import SMALL_TARGETS, open_signed_in, tab_to
+from tests.web.test_check_browser import OVERLAPPING_TARGETS, SMALL_TARGETS, open_signed_in, tab_to
 from tests.web.test_fields_browser import SIDEWAYS
 from tests.web.test_resume_browser import press
 
@@ -408,4 +408,5 @@ async def test_the_page_fits_every_width_also_with_text_twice_as_large(
             await page.evaluate("size => document.documentElement.style.fontSize = size", text_size)
             assert await page.evaluate(SIDEWAYS) == 0, (text_size, width)
             assert await page.evaluate(SMALL_TARGETS) == [], (text_size, width)
+            assert await page.evaluate(OVERLAPPING_TARGETS) == [], (text_size, width)
     await page.close()

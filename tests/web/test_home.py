@@ -29,7 +29,7 @@ from tests.web.test_applications import (
     seen_profile,
     want,
 )
-from tests.web.test_check_browser import open_signed_in, tab_to
+from tests.web.test_check_browser import OVERLAPPING_TARGETS, open_signed_in, tab_to
 from tests.web.test_fields_browser import SIDEWAYS
 
 __all__ = ["ai", "job", "mailing"]
@@ -312,3 +312,18 @@ async def test_the_menu_stays_in_reach_on_a_phone_and_covers_nothing(
           return bar.left > 0 || last.left >= bar.right || last.bottom <= bar.top;
         }"""), (width, zoomed)
     await page.close()
+
+
+async def test_what_can_be_pressed_after_the_question_has_a_place_of_its_own(
+    chromium: Browser, app: RunningApp, database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask(database, ai, job, PRONOUNS)
+    for number in range(5):
+        await ask(database, ai, await want(app, database, f"Baker {number}"), PRONOUNS)
+    page = await open_signed_in(chromium, app, "/")
+    await expect(page.get_by_role("link", name="See all in Applications")).to_be_visible()
+    for width in (320, 768, 1440):
+        await page.set_viewport_size({"width": width, "height": 640})
+        for text_size in ("100%", "150%", "200%"):
+            await page.evaluate("size => document.documentElement.style.fontSize = size", text_size)
+            assert await page.evaluate(OVERLAPPING_TARGETS) == [], (text_size, width)
