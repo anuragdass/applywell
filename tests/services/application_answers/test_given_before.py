@@ -578,6 +578,20 @@ def test_a_degree_is_asked_about_again_when_the_course_ends(
         ("Do you have a PMP certification?", "I sit the exam soon"),
         ("Do you have a valid driving licence?", "Until 03/2027"),
         ("Are you at least 18 years of age?", "No"),
+        ("Notice period", "15.4"),
+        ("Notice period", "In a couple of weeks"),
+        ("Notice period", "In ten days"),
+        ("Notice period", "After my project is over"),
+        ("Notice period", "Available May"),
+        ("Notice period", "Serving my notice"),
+        ("Notice period", "By the 15th"),
+        ("Do you need a visa?", "H-1B renewal pending"),
+        ("Do you have a CPA license?", "Exam scheduled"),
+        ("Current location", "Moving to Dallas next week"),
+        ("Current location", "Austin until 1 April, then Dallas"),
+        ("Current location", "Dallas from 1 April"),
+        ("Graduation date", "Next month"),
+        ("Current employer", "None, starting at Riverside on 1 April"),
     ],
 )
 def test_an_answer_that_time_overtakes_is_not_kept(label: str, answer: str) -> None:
@@ -597,10 +611,64 @@ def test_an_answer_that_time_overtakes_is_not_kept(label: str, answer: str) -> N
         ("Current job title", "March Coordinator"),
         ("Graduation date", "May 2019"),
         ("Are you at least 18 years of age?", "Yes, I am"),
+        ("Citizenship status", "US citizen"),
+        ("Citizenship status", "Permanent resident"),
+        ("Citizenship status", "Green card holder"),
+        ("Citizenship status", "US citizen since 2015"),
+        ("Nationality", "Indian"),
+        ("Visa status", "H-1B"),
+        ("Marital status", "Single"),
+        ("Notice period", "1 month notice"),
+        ("Notice period", "2-4 weeks"),
+        ("Notice period", "From 2 to 4 weeks"),
+        ("Notice period", "2 weeks after the offer"),
+        ("Notice period", "Available immediately"),
+        ("Notice period", "Available now"),
+        ("Notice period", "N/A"),
+        ("How many years of Python experience do you have?", "5+"),
+        ("How many years of Python experience do you have?", "5+ years"),
+        ("How many years of Python experience do you have?", "3-5 years"),
+        ("How many years of Python experience do you have?", "10.5"),
+        ("How many years of Python experience do you have?", "3.2 years"),
+        ("How many years of Python experience do you have?", "seven"),
+        ("Do you have experience with Python?", "Yes."),
+        ("Do you have experience with Python?", "Yes, 5 years"),
+        ("Do you have a valid driving licence?", "Yes, class B"),
+        ("Do you have a valid driving licence?", "Yes, from another state"),
+        ("Do you need a visa?", "Yes, I may need one later"),
+        ("Last name", "Till"),
     ],
 )
 def test_an_answer_that_stays_true_is_kept(label: str, answer: str) -> None:
     assert to_keep(asked(label), TextAnswer(text=answer)) is not None
+
+
+@pytest.mark.parametrize(
+    ("label", "choice", "stays_true"),
+    [
+        ("Notice period", "Serving notice period", False),
+        ("Notice period", "30 days from now", False),
+        ("Notice period", "Available soon", False),
+        ("Notice period", "This week", False),
+        ("Do you need a visa?", "Yes, my OPT is ending soon", False),
+        ("Do you have a CPA license?", "Exam scheduled", False),
+        ("Do you have a CPA license?", "In progress", False),
+        ("Notice period", "30 days or less", True),
+        ("Notice period", "Within 2 weeks", True),
+        ("Notice period", "Between 1 and 3 months", True),
+        ("Do you need a visa?", "Yes, I may need one later", True),
+        ("Do you need a visa?", "Yes, now or in the future", True),
+        ("Do you have experience with Python?", "0-1.5 years", True),
+    ],
+)
+def test_a_choice_is_kept_unless_it_soon_passes(label: str, choice: str, stays_true: bool) -> None:
+    question = choosing(label, choice, "No")
+    chosen = ChoiceAnswer(choice_ids=(f"2-{choice}",))
+
+    last_day = last_day_in_its_application(question, chosen, AMERICAN, (), TODAY)
+
+    assert (to_keep(question, chosen) is not None) is stays_true
+    assert last_day == TODAY + timedelta(days=90 if stays_true else 14)
 
 
 @pytest.mark.parametrize(
@@ -648,6 +716,19 @@ def test_a_letter_is_not_asked_for_again_soon() -> None:
         ("Do you speak Farsi?", Language(name="Persian")),
         ("Do you speak Punjabi?", Language(name="Panjabi")),
         ("Do you speak Spanish?", Language(name="Español")),
+        ("Do you have a RN license?", Certification(name="Nursing")),
+        ("Do you have a nursing license?", Certification(name="RN")),
+        ("Do you have experience with software development?", Skill(name="Software Engineering")),
+        ("Do you have experience with software development?", Skill(name="Python")),
+        ("Do you have experience with Excel?", Skill(name="Microsoft Office")),
+        ("Do you have experience with PowerPoint?", Skill(name="MS Office")),
+        ("Do you have experience with cleaning?", Skill(name="Housekeeping")),
+        ("Do you have experience with caregiving?", Skill(name="Home Care")),
+        ("Do you have experience with shell scripting?", Skill(name="Bash")),
+        ("Do you have experience with JavaScript?", Skill(name="React")),
+        ("Do you have experience with Python?", Skill(name="Django")),
+        ("Do you have experience with React Native?", Skill(name="Java")),
+        ("Do you speak Akan?", Language(name="Twi")),
     ],
 )
 def test_another_name_for_what_was_asked_ends_the_answer(label: str, added: FactValue) -> None:
@@ -662,7 +743,8 @@ def test_another_name_for_what_was_asked_ends_the_answer(label: str, added: Fact
     [
         (date(2026, 2, 20), date(2026, 3, 31)),
         (date(2026, 3, 20), date(2026, 3, 31)),
-        (date(2026, 4, 5), date(2026, 4, 30)),
+        (date(2026, 4, 5), date(2026, 4, 12)),
+        (date(2026, 4, 28), date(2026, 4, 30)),
         (date(2026, 5, 1), date(2026, 7, 30)),
     ],
 )
