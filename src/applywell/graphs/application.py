@@ -152,6 +152,8 @@ async def _keep(state: _Finished, runtime: Runtime[PreparationContext]) -> None:
             settled_questions(outcomes, basis),
             state_now,
         )
+        if is_news is None:
+            return
         job = WantedJob(account_id=claim.account_id, posting_id=claim.posting_id)
         if needs_a_look(outcomes, basis):
             await hold_back(session, job, held=True)
