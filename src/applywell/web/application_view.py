@@ -50,8 +50,9 @@ from applywell.services.waiting_alerts import email_path
 from applywell.web.application_form import (
     QuestionField,
     can_be_entered,
-    empty_field,
+    filled_field,
     question_words,
+    suggestion_of,
 )
 from applywell.web.application_paths import application_path, interview_path
 from applywell.web.application_standing import (
@@ -85,7 +86,6 @@ _SOURCES: Final[Mapping[AnswerOrigin, str]] = {
     "profile": "From your profile",
     "account": "The email address of your account",
     "resume": UPLOADED_RESUME.source,
-    "model": "Written by the AI from your profile",
     "person": "Your answer",
     "given_before": "Your answer from an earlier application",
 }
@@ -118,8 +118,8 @@ class SettledAnswer:
     label: str
     lines: tuple[str, ...] = field(repr=False)
     source: str | None
-    facts: tuple[str, ...] = field(repr=False)
-    """What the AI rested on, for the person to check."""
+    is_suggested: bool
+    """Whether there is an answer that the person has not taken yet."""
     change_path: str | None
     change_words: str = "Change"
 
@@ -207,7 +207,7 @@ def application_page(
         interview_path=interview_path(wanted) if can_prepare_for_interview(view) else None,
         email_path=email_path(wanted.posting_id) if may_write_about(view) else None,
         settled_heading=_settled_heading(view),
-        fields=tuple(empty_field(one) for one in asked if can_be_entered(one.question)),
+        fields=tuple(filled_field(one) for one in asked if can_be_entered(one.question)),
         missing=tuple(_missing(one.question) for one in asked if not can_be_entered(one.question)),
         settled=tuple(
             _settled(one, changes, resume) for one in shown if isinstance(one.outcome, Answered)
@@ -348,16 +348,14 @@ def _settled(
 ) -> SettledAnswer:
     question, outcome = view.question, view.outcome
     answered = outcome if isinstance(outcome, Answered) else None
-    by_the_model = answered is not None and answered.origin == "model"
+    is_suggested = suggestion_of(view) is not None
     return SettledAnswer(
         label=question_words(question),
         lines=_answer_lines(view, answered, resume) if answered else (),
         source=_source(answered, resume) if answered else None,
-        facts=tuple(clean_text(fact_words(fact.value)) for fact in view.facts)
-        if by_the_model
-        else (),
+        is_suggested=is_suggested,
         change_path=change_path and _place_to_change(question, change_path),
-        change_words="Change" if answered else "Fill in",
+        change_words="Change" if answered else "See the suggestion" if is_suggested else "Fill in",
     )
 
 

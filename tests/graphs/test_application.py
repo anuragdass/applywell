@@ -3,6 +3,7 @@ from datetime import date
 from uuid import UUID, uuid4
 
 import pytest
+from pydantic import TypeAdapter
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
@@ -30,6 +31,13 @@ from applywell.db.models import (
 )
 from applywell.db.profile_facts import delete_fact, save_user_fact
 from applywell.graphs.application import PreparationContext, prepare_application
+from applywell.schemas.application_answers import (
+    ForThePerson,
+    LeftEmpty,
+    QuestionOutcome,
+    Suggestion,
+    TextAnswer,
+)
 from applywell.schemas.application_forms import Question, UnreadableQuestion
 from applywell.schemas.applications import ApplicationClaim, WantedJob
 from applywell.schemas.career import Job as CareerJob
@@ -55,10 +63,12 @@ LEASE_SECONDS = 60
 EMAIL = asked("Email", field="email")
 FIRST_NAME = asked("First Name", field="first_name")
 HOME = asked("Which city do you live in?", field="question_home")
+NEAR = asked("Which site is nearest to you?", field="question_near")
 WHY = asked("Why this job?", field="question_why")
 AUSTIN = Residence(city="Austin", country="US")
 # The lines the model sees: 1 how the job was found, 2 the home.
 LIVES = 2
+QUESTION_OUTCOME: TypeAdapter[QuestionOutcome] = TypeAdapter(QuestionOutcome)
 
 
 @pytest.fixture
@@ -151,6 +161,22 @@ async def answers(database: Database) -> dict[str, dict[str, object]]:
 
 async def outcomes(database: Database) -> dict[str, object]:
     return {name: answer["outcome"] for name, answer in (await answers(database)).items()}
+
+
+async def suggested_words(database: Database, name: str = "question_near") -> str | None:
+    async with database.unit_of_work() as session:
+        records = await session.scalars(select(ApplicationAnswerRecord))
+        [kept] = [
+            QUESTION_OUTCOME.validate_python(one.outcome)
+            for one in records
+            if one.question_id == name
+        ]
+    assert isinstance(kept, ForThePerson | LeftEmpty)
+    match kept.suggestion:
+        case Suggestion(value=TextAnswer(text=words)):
+            return words
+        case _:
+            return None
 
 
 async def end_wait(database: Database) -> None:
@@ -258,9 +284,8 @@ async def test_what_neither_can_answer_waits_for_the_person(
     optional = asked("Your hobbies?", field="question_hobbies", required=False)
     await ask_in_form(database, job.posting_id, HOME, WHY, optional)
     await state(AUSTIN, database, job)
-    use_model(drafted(text("Austin", LIVES)), reviewed(True))
 
-    await prepare(database, ai, job)
+    await prepare(database, ai, job, with_model=False)
 
     assert (await stored(database)).state == "needs_you"
     assert await outcomes(database) == {
@@ -268,6 +293,22 @@ async def test_what_neither_can_answer_waits_for_the_person(
         "question_why": "for_the_person",
         "question_hobbies": "left_empty",
     }
+
+
+@pytest.mark.parametrize("required", [True, False], ids=["needed", "optional"])
+async def test_what_the_model_writes_is_only_suggested(
+    database: Database, ai: Settings, use_model: UseModel, job: WantedJob, required: bool
+) -> None:
+    question = NEAR.model_copy(update={"required": required})
+    await ask_in_form(database, job.posting_id, question)
+    await state(AUSTIN, database, job)
+    use_model(drafted(text("Austin", LIVES)), reviewed(True))
+
+    await prepare(database, ai, job)
+
+    assert (await stored(database)).state == ("needs_you" if required else "ready")
+    assert await suggested_words(database) == "Austin"
+    assert "answered" not in (await outcomes(database)).values()
 
 
 async def test_the_employer_and_the_places_of_the_job_decide_about_work_permission(
@@ -339,7 +380,7 @@ async def test_a_new_fact_answers_what_was_open(
 async def test_a_change_of_the_profile_asks_the_model_nothing_twice(
     database: Database, ai: Settings, use_model: UseModel, job: WantedJob
 ) -> None:
-    await ask_in_form(database, job.posting_id, HOME, WHY)
+    await ask_in_form(database, job.posting_id, NEAR, WHY)
     await state(AUSTIN, database, job)
     use_model(drafted(text("Austin", LIVES)), reviewed(True))
     await prepare(database, ai, job)
@@ -356,7 +397,7 @@ async def test_a_change_of_the_profile_asks_the_model_nothing_twice(
 async def test_an_answer_whose_fact_was_corrected_is_worked_out_again(
     database: Database, ai: Settings, use_model: UseModel, job: WantedJob
 ) -> None:
-    await ask_in_form(database, job.posting_id, HOME)
+    await ask_in_form(database, job.posting_id, NEAR)
     await state(AUSTIN, database, job)
     use_model(drafted(text("Austin", LIVES)), reviewed(True))
     await prepare(database, ai, job)
@@ -365,13 +406,13 @@ async def test_an_answer_whose_fact_was_corrected_is_worked_out_again(
     use_model(drafted(text("Boston", LIVES)), reviewed(True))
     await prepare(database, ai, job)
 
-    assert (await answers(database))["question_home"]["value"] == {"kind": "text", "text": "Boston"}
+    assert await suggested_words(database) == "Boston"
 
 
 async def test_an_answer_whose_fact_was_removed_does_not_stay(
     database: Database, ai: Settings, use_model: UseModel, job: WantedJob
 ) -> None:
-    await ask_in_form(database, job.posting_id, HOME)
+    await ask_in_form(database, job.posting_id, NEAR)
     fact_id = await state(AUSTIN, database, job)
     use_model(drafted(text("Austin", LIVES)), reviewed(True))
     await prepare(database, ai, job)
@@ -381,13 +422,13 @@ async def test_an_answer_whose_fact_was_removed_does_not_stay(
     use_model(drafted())
     await prepare(database, ai, job)
 
-    assert await outcomes(database) == {"question_home": "for_the_person"}
+    assert await suggested_words(database) is None
 
 
 async def test_a_fact_corrected_during_the_model_call_makes_the_application_due_again(
     database: Database, ai: Settings, use_model: UseModel, job: WantedJob
 ) -> None:
-    await ask_in_form(database, job.posting_id, HOME)
+    await ask_in_form(database, job.posting_id, NEAR)
     await state(AUSTIN, database, job)
     boston = Residence(city="Boston", country="US")
     use_model(
@@ -401,7 +442,7 @@ async def test_a_fact_corrected_during_the_model_call_makes_the_application_due_
     use_model(drafted(text("Boston", LIVES)), reviewed(True))
     await prepare(database, ai, job)
 
-    assert (await answers(database))["question_home"]["value"] == {"kind": "text", "text": "Boston"}
+    assert await suggested_words(database) == "Boston"
     assert await due(database) == []
 
 

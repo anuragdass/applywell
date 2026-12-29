@@ -1,17 +1,28 @@
-"""What a model proposes as an answer, as far as the form offers it and the facts prove it."""
+"""What a model proposes as an answer, as far as the form offers it and it names its facts."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Final
 
-from applywell.schemas.application_answers import ChoiceAnswer, TextAnswer
+from applywell.schemas.application_answers import ChoiceAnswer, PersonAnswer, TextAnswer
 from applywell.schemas.application_forms import Choice, Question
 from applywell.schemas.form_draft import DraftedAnswer
-from applywell.services.application_answers.answer_proof import ProposedAnswer, is_unproven
 from applywell.services.application_answers.form_text import CHOOSING, lists_its_choices
 from applywell.services.application_answers.known_facts import KnownFact
 from applywell.services.application_answers.wording import plain_words
+from applywell.services.quoting.word_proof import adds_a_number_or_name
 
 _MOST_CHARACTERS: Final = {"short_text": 200, "long_text": 1500}
+_FIRST_PERSON: Final = frozenset(("i", "im", "ive", "id", "ill"))
+
+
+@dataclass(frozen=True, slots=True)
+class ProposedAnswer:
+    question: Question
+    value: PersonAnswer
+    facts: tuple[KnownFact, ...]
+    words: str
+    """The answer as a person would read it."""
 
 
 def check_draft(
@@ -21,14 +32,11 @@ def check_draft(
     if not draft.known or not numbers or not all(1 <= one <= len(known) for one in numbers):
         return None
     facts = tuple(known[number - 1] for number in numbers)
-    answer = (
+    return (
         _chosen(question, draft, facts)
         if question.kind in CHOOSING
         else _written(question, draft, facts)
     )
-    if answer is None or is_unproven(answer):
-        return None
-    return answer
 
 
 def _chosen(
@@ -44,7 +52,9 @@ def _chosen(
 def _written(
     question: Question, draft: DraftedAnswer, facts: tuple[KnownFact, ...]
 ) -> ProposedAnswer | None:
-    if not _fits(draft.text, question):
+    source = "\n".join(fact.whole_text for fact in facts)
+    adds_something = adds_a_number_or_name(draft.text, source, allowed=_FIRST_PERSON)
+    if adds_something or not _fits(draft.text, question):
         return None
     return ProposedAnswer(question, TextAnswer(text=draft.text), facts, draft.text)
 

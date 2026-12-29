@@ -7,7 +7,13 @@ from sqlalchemy import func, select, update
 from applywell.config import Settings
 from applywell.db.connection import Database
 from applywell.db.models import JobBoardRecord, JobPostingRecord
-from applywell.schemas.application_answers import Answered, ChoiceAnswer, LeftEmpty, TextAnswer
+from applywell.schemas.application_answers import (
+    Answered,
+    ChoiceAnswer,
+    ForThePerson,
+    LeftEmpty,
+    TextAnswer,
+)
 from applywell.schemas.application_forms import AnswerField, Choice, Question
 from applywell.schemas.applications import WantedJob
 from applywell.schemas.profile import FullName, Residence
@@ -15,7 +21,7 @@ from applywell.services.applications import list_answers_for_all_jobs, read_appl
 from applywell.services.job_decisions import decide_on_job
 from applywell.services.profile import save_user_fact
 from applywell.web.application_form import AGREED, LEAVE_EMPTY, field_name
-from tests.graphs.test_application import EMAIL, HOME, LIVES, ai, ask_in_form, prepare, state
+from tests.graphs.test_application import EMAIL, LIVES, NEAR, ai, ask_in_form, prepare, state
 from tests.services.application_answers.asking import asked
 from tests.services.application_answers.test_by_model import drafted, reviewed, text
 from tests.services.resume_facts.fake_model import UseModel
@@ -280,23 +286,45 @@ async def test_an_answer_counts_for_other_applications_only_while_that_is_ticked
     assert [one.label for one in kept] == ["Pronouns"]
 
 
-async def test_an_answer_of_the_ai_shows_what_it_rests_on_and_can_be_changed(
+async def test_a_suggestion_waits_with_its_reasons_until_the_person_saves_it(
     app: RunningApp, database: Database, ai: Settings, job: WantedJob, use_model: UseModel
 ) -> None:
     await state(Residence(city="Leeds", country="GB"), database, job)
     use_model(drafted(text("Leeds", LIVES)), reviewed(True))
-    await ask(database, ai, job, HOME)
+    await ask(database, ai, job, NEAR)
     async with app.signed_in_client() as (client, token):
         page = (await client.get(path(job))).text
-        form = (await client.get(change_path(job, HOME))).text
-        response = await save(client, token, change_path(job, HOME), **{field_name(HOME): "York"})
+        before = await said(database, job, NEAR)
+        response = await save(client, token, path(job), **{field_name(NEAR): "York"})
         saved = (await client.get(response.headers["location"])).text
 
-    assert "Written by the AI from your profile" in page
-    assert f'href="{change_path(job, HOME)}"' in page
-    assert 'value="Leeds"' in form
+    assert "1 question is open." in page
+    assert element(page, field_name(NEAR)).attributes["value"] == "Leeds"
+    assert "Suggested by the AI. Change it if it is not right." in page
+    assert "What it is based on" in page
+    assert isinstance(before, ForThePerson)
     assert "York" in saved
-    assert "Written by the AI" not in saved
+    assert "Suggested by the AI" not in saved
+
+
+async def test_an_optional_suggestion_is_named_and_stays_out_until_it_is_saved(
+    app: RunningApp, database: Database, ai: Settings, job: WantedJob, use_model: UseModel
+) -> None:
+    optional = NEAR.model_copy(update={"required": False})
+    await state(Residence(city="Leeds", country="GB"), database, job)
+    use_model(drafted(text("Leeds", LIVES)), reviewed(True))
+    await ask(database, ai, job, EMAIL, optional)
+    async with app.signed_in_client() as (client, token):
+        page = (await client.get(path(job))).text
+        form = (await client.get(change_path(job, optional))).text
+        before = await said(database, job, optional)
+        await save(client, token, change_path(job, optional), **{field_name(NEAR): "Leeds"})
+
+    assert "Left empty. The AI suggests an answer." in page
+    assert "See the suggestion" in page
+    assert element(form, field_name(NEAR)).attributes["value"] == "Leeds"
+    assert isinstance(before, LeftEmpty)
+    assert isinstance(await said(database, job, optional), Answered)
 
 
 async def test_a_needed_answer_can_be_changed_but_not_emptied(

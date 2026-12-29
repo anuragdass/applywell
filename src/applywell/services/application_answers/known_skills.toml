@@ -1,6 +1,4 @@
-# Skills and trades that a question can name beside those of skill_spellings.toml. Behind "do you
-# have experience with" each means one thing, also where it is an ordinary word elsewhere. No word
-# belongs here that points at one employer or job, such as "management", "tools" or "industry".
+# Each means one thing behind "do you have experience with". Never a word such as "tools".
 names = [
     "account management", "accounting", "adobe illustrator", "after effects", "agile", "anesthesia",
     "apex", "auditing", "baking", "banking", "bartending", "big data", "blender", "business analysis",

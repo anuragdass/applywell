@@ -21,6 +21,18 @@
   {% else %}
   {{ forms.checkbox(field.name, field.label, checked=field.chosen|length > 0, errors=field.errors, hint=field.hint) }}
   {% endif %}
+  {% if field.because %}
+  <div class="question__suggested">
+    <p>Suggested by the AI. Change it if it is not right.</p>
+    {% call ui.disclosure("What it is based on") %}
+    <ul>
+      {% for line in field.because %}
+      <li><bdi>{{ line }}</bdi></li>
+      {% endfor %}
+    </ul>
+    {% endcall %}
+  </div>
+  {% endif %}
   {% if field.beside_label %}
   {{ forms.text_field(field.name ~ "-beside", field.beside_label, value=field.beside, optional=true) }}
   {% endif %}
@@ -43,9 +55,9 @@
         {% endfor %}
       </ul>
       {% else %}
-      <p class="muted">Left empty</p>
+      <p class="muted">{{ "Left empty. The AI suggests an answer." if answer.is_suggested else "Left empty" }}</p>
       {% endif %}
-      {% if answer.source %}<p class="fact__line">{{ answer.source }}{% if answer.facts %}: <bdi>{{ answer.facts|join("; ") }}</bdi>{% endif %}</p>{% endif %}
+      {% if answer.source %}<p class="fact__line">{{ answer.source }}</p>{% endif %}
       {% if answer.change_path %}<p class="answers__change">{{ ui.link(answer.change_words, answer.change_path, attributes={"aria-label": answer.change_words ~ ": " ~ answer.label}) }}</p>{% endif %}
     </dd>
   </div>
