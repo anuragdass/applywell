@@ -182,9 +182,7 @@ async def finish_preparation(
         next_step_at=None,
         unfinished_claims=0,
         basis_key=basis_key,
-        held_back=or_(
-            _APPLICATION.held_back, _the_person_deals_with_it(), _is_approved_by_the_person()
-        ),
+        held_back=_waits_for_the_person(),
         approval_ended=or_(_APPLICATION.approval_ended, _is_approved_by_the_person()),
     )
     if not kept:
@@ -247,7 +245,7 @@ async def list_wanted(
                 "is_outdated"
             ),
             func.coalesce(_APPLICATION.approval_ended, false()).label("approval_ended"),
-            func.coalesce(_APPLICATION.held_back, false()).label("held_back"),
+            func.coalesce(_waits_for_the_person(), false()).label("held_back"),
             SubmissionRecord.state.label("submission"),
             SubmissionRecord.stop,
             SubmissionRecord.ended_at,
@@ -329,9 +327,8 @@ async def change_answers(
             unfinished_claims=0,
             # Whoever changes a finished one is looking through it, also while it is prepared again.
             held_back=or_(
-                _APPLICATION.held_back,
+                _waits_for_the_person(),
                 _APPLICATION.state == "ready",
-                _the_person_deals_with_it(),
                 _is_approved(),
             ),
             approval_ended=or_(_APPLICATION.approval_ended, _is_approved_by_the_person()),
@@ -368,12 +365,13 @@ async def prepare_anew(
         await publish_event(session, application.account_id, ApplicationsChanged())
 
 
-def _the_person_deals_with_it() -> ColumnElement[bool]:
-    """It could not be sent, or they are finishing it themselves."""
-    return exists().where(
-        SubmissionRecord.account_id == _APPLICATION.account_id,
-        SubmissionRecord.posting_id == _APPLICATION.posting_id,
-        or_(SubmissionRecord.state == "stopped", SubmissionRecord.attended),
+def _waits_for_the_person() -> ColumnElement[bool]:
+    """Autopilot leaves it alone from its next preparation on: they held it back or had approved
+    it, it could not be sent, or they are finishing it themselves."""
+    return or_(
+        _APPLICATION.held_back,
+        _is_submitted(or_(SubmissionRecord.state == "stopped", SubmissionRecord.attended)),
+        _is_approved_by_the_person(),
     )
 
 
@@ -382,11 +380,18 @@ def _is_approved_by_the_person() -> ColumnElement[bool]:
 
 
 def _is_approved(*by_whom: ColumnElement[bool]) -> ColumnElement[bool]:
-    return exists().where(
-        SubmissionRecord.account_id == _APPLICATION.account_id,
-        SubmissionRecord.posting_id == _APPLICATION.posting_id,
-        SubmissionRecord.state == "approved",
-        *by_whom,
+    return _is_submitted(SubmissionRecord.state == "approved", *by_whom)
+
+
+def _is_submitted(*how: ColumnElement[bool]) -> ColumnElement[bool]:
+    return (
+        exists()
+        .where(
+            SubmissionRecord.account_id == _APPLICATION.account_id,
+            SubmissionRecord.posting_id == _APPLICATION.posting_id,
+            *how,
+        )
+        .correlate(_APPLICATION)
     )
 
 

@@ -3,12 +3,12 @@ from datetime import UTC, datetime
 
 import httpx2
 import pytest
-from sqlalchemy import update
+from sqlalchemy import func, update
 
 from applywell.config import Settings
 from applywell.db.applications import prepare_anew
 from applywell.db.connection import Database
-from applywell.db.models import SubmissionRecord
+from applywell.db.models import ApplicationRecord, SubmissionRecord
 from applywell.db.submissions import approve, begin_sending, load_submission, stop_submission
 from applywell.schemas.application_answers import Answered, ResumeAnswer, TextAnswer
 from applywell.schemas.applications import SettledQuestion, WantedJob
@@ -21,6 +21,7 @@ from applywell.services.applications import ApplicationSentError
 from applywell.services.profile import save_user_fact
 from applywell.web.application_form import field_name
 from applywell.web.routes import applications
+from tests.db.test_autopilot import switch_on
 from tests.db.test_submissions import approve_as_shown, claim, end, records
 from tests.graphs.test_application import EMAIL, ai, prepare
 from tests.services.application_answers.asking import asked, form
@@ -276,6 +277,33 @@ async def test_what_is_held_back_says_so_before_it_is_prepared_again(
 
     assert "It is then not sent before you approve it." in page
     assert "Not sent before you approve it" in listed
+
+
+@pytest.mark.parametrize("by_agent", [True, False])
+async def test_what_could_not_be_sent_waits_for_the_person_from_the_moment_something_changes(
+    app: RunningApp, database: Database, ready_job: WantedJob, *, by_agent: bool
+) -> None:
+    await switch_on(database, ready_job.account_id)
+    async with database.unit_of_work() as session:
+        assert await approve(session, ready_job, by_agent=by_agent)
+    claimed = await claim(database, ready_job)
+    await begin(database, claimed)
+    await end(database, claimed, Stop(reason="captcha"))
+    await save_user_fact(ready_job.account_id, FullName(name="Robin Reed"), database=database)
+    async with app.signed_in_client() as (client, _):
+        outdated = (await client.get(path(ready_job))).text
+        listed = (await client.get("/applications/list")).text
+        async with database.unit_of_work() as session:
+            await session.execute(
+                update(ApplicationRecord).values(state="preparing", next_step_at=func.now())
+            )
+        preparing = (await client.get(path(ready_job))).text
+
+    assert "It is then not sent before you approve it." in outdated
+    assert "Autopilot then decides again" not in outdated
+    assert "Not sent before you approve it" in listed
+    assert "it is not sent before you approve it" in preparing
+    assert "unless autopilot is on" not in preparing
 
 
 async def test_what_is_being_sent_stays_so_when_the_profile_changes(
