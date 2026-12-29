@@ -180,6 +180,18 @@ def test_a_study_brings_the_names_a_list_may_have_for_it() -> None:
         ("Ph.D. in History", "Doctor of Philosophy"),
         ("Associate of Arts", "Associate's Degree"),
         ("Higher Secondary Certificate", "High School"),
+        ("Bachelor of Science in Nursing (BSN)", "Bachelor's Degree"),
+        ("Bachelor of Technology (B.Tech)", "Bachelor's Degree"),
+        ("Bachelors of Science", "Bachelor's Degree"),
+        ("Bachelor of Science, cum laude", "Bachelor's Degree"),
+        ("B.E. Computer Science and Engineering", "Bachelor's Degree"),
+        ("BA in Linguistics", "Bachelor's Degree"),
+        ("Bachelor of Medicine", "Bachelor's Degree"),
+        ("M.Tech (CSE)", "Master's Degree"),
+        ("MBA, Finance and Marketing", "Master of Business Administration"),
+        ("Master of Business Administration (MBA)", "Master of Business Administration"),
+        ("Doctor of Philosophy (PhD)", "Doctor of Philosophy"),
+        ("AAS", "Associate's Degree"),
     ],
 )
 def test_the_level_of_a_whole_degree_is_known(degree: str, level: str) -> None:
@@ -204,6 +216,8 @@ def test_the_level_of_a_whole_degree_is_known(degree: str, level: str) -> None:
         "BSc (in progress)",
         "BSc - pursuing",
         "BSc candidate",
+        "PhD (ABD)",
+        "BSc, 2 years",
         "BSc coursework",
         "BSc (exchange semester)",
         "BSc in progress",
@@ -217,22 +231,49 @@ def test_no_level_is_claimed_for_what_is_no_degree_or_was_not_finished(degree: s
 
 
 @pytest.mark.parametrize(
-    ("field", "result", "expected"),
+    "beside",
     [
-        ("Baking", "First class", True),
-        ("Baking", "7.8 CGPA", True),
-        ("Baking (did not graduate)", None, False),
-        ("Baking, short course", None, False),
-        ("Baking", "Withdrew", False),
-        ("Baking", "60 of 120 credits", False),
+        {"field": "Nursing", "result": "First class"},
+        {"field": "Computer Science & Engineering", "result": "7.8 CGPA"},
+        {"result": "GPA: 3.8/4.0"},
+        {"result": "First Class with Distinction, 82%"},
+        {"result": "2:1"},
+        {"institution": "Indian Institute of Technology (IIT), Bombay"},
+        {"institution": "Example Graduate School of Business"},
     ],
 )
-def test_the_subject_and_the_result_can_tell_that_a_degree_was_not_reached(
-    field: str, result: str | None, *, expected: bool
-) -> None:
-    names = names_of_degree(Education(degree="BSc in Baking", field=field, result=result))
+def test_a_subject_a_grade_and_a_school_leave_the_degree_as_it_is(beside: dict[str, str]) -> None:
+    study = Education.model_validate({"degree": "BSc", **beside})
 
-    assert ("Bachelor's Degree" in names) is expected
+    assert "Bachelor's Degree" in names_of_degree(study)
+
+
+@pytest.mark.parametrize(
+    "beside",
+    [
+        {"field": "Nursing (minor)"},
+        {"field": "Nursing, transferred"},
+        {"field": "Nursing studies started"},
+        {"field": "3 modules"},
+        {"field": "Thesis outstanding"},
+        {"result": "Withdrew"},
+        {"result": "Attended two terms"},
+        {"result": "Some classes"},
+        {"result": "Study abroad"},
+        {"result": "60 of 120 ECTS"},
+        {"result": "60"},
+        {"result": "3/4"},
+        {"result": "3.8 GPA, transferred"},
+        {"institution": "Example University (did not graduate)"},
+        {"institution": "Example University, no degree"},
+    ],
+)
+def test_no_level_is_claimed_when_anything_else_is_said_of_the_course(
+    beside: dict[str, str],
+) -> None:
+    study = Education.model_validate({"degree": "BSc", **beside})
+
+    assert names_of_degree(study) == ("BSc",)
 
 
 def test_an_optional_question_that_the_page_does_not_show_is_no_problem() -> None:

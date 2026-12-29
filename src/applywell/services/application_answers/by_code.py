@@ -41,7 +41,7 @@ def _settle(
         return permitted
     topic = topic_for_the_person(question, job.company)
     if topic is None and question.kind in _KINDS_FOR_THE_MODEL and not is_only_copied(question):
-        known = answer_from_profile(question, applicant.facts, job, today=today)
+        known = answer_from_profile(question, applicant.facts, company=job.company, today=today)
         return known or ForTheModel(question_id=question.id)
     # Even where a resume is optional, nobody wants to apply without one and not know it.
     if question.required or asks_for_the_resume(question):
