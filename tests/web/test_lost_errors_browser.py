@@ -152,6 +152,11 @@ async def test_a_failed_try_again_is_told_in_the_status(
     held = await signed_in(chromium, quiet_app, "/")
     page = held.page
     retry = page.get_by_role("button", name="Try again")
+
+    async def leave_as_it_is(route: Route) -> None:
+        await route.fulfill(status=204)
+
+    await page.route("**/overview/*", leave_as_it_is)
     with monkeypatch.context() as patched:
         break_the_route(patched, overview, "get_agent_state", 503)
         quiet_app.context.broker.publish_to_everyone("refresh")
