@@ -50,8 +50,8 @@ GROUPS: Final[Mapping[Standing, GroupWords]] = {
     ),
     Standing.PREPARING: GroupWords(
         "Being prepared",
-        "There is nothing for you to do now, unless you have paused the agent. You are asked when "
-        "an application is ready to be sent, or if something is missing.",
+        "There is nothing for you to do now, unless you have paused the agent. You are asked if "
+        "something is missing, and before anything is sent, unless autopilot is on.",
     ),
     Standing.SENDING: GroupWords(
         "Being sent",

@@ -128,7 +128,9 @@ def sending_part(
         case Standing.READY:
             lead = _TO_APPROVE_AGAIN if wanted.approval_ended else _TO_APPROVE
             return SendingPart(lead, choices=(_APPROVE, BY_HAND))
-        case Standing.PREPARING if wanted.is_outdated or loses_its_approval(wanted):
+        case Standing.PREPARING if (
+            wanted.is_outdated or wanted.approval_ended or wanted.submission == "approved"
+        ):
             return _outdated(wanted)
         case Standing.STOPPED if wanted.stop:
             return _stopped(wanted.stop, view.questions)
