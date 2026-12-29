@@ -7,8 +7,17 @@ from sqlalchemy import ColumnElement, Select, delete, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, aliased
 
-from applywell.db.models import JobPostingRecord, SubmissionRecord
+from applywell.db.models import ApplicationRecord, JobPostingRecord, SubmissionRecord
 from applywell.schemas.submission_states import BEGUN_STATES
+
+
+async def lock_applications(session: AsyncSession, *which: ColumnElement[bool]) -> Sequence[UUID]:
+    """Everybody takes the application before its submission. What is decided from the submission
+    belongs in a later statement, which sees what others have done to it until then."""
+    locked = await session.scalars(
+        select(ApplicationRecord.id).where(*which).order_by(ApplicationRecord.id).with_for_update()
+    )
+    return locked.all()
 
 
 def begun_for(

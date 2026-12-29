@@ -36,7 +36,7 @@ from applywell.db.models import (
     JobPostingRecord,
     SubmissionRecord,
 )
-from applywell.db.submission_guard import begun_for
+from applywell.db.submission_guard import begun_for, lock_applications
 from applywell.db.submissions import approve, hold_back, withdraw_approvals
 from applywell.schemas.applications import WantedJob
 from applywell.schemas.autopilot import (
@@ -95,12 +95,7 @@ async def turn_off(session: AsyncSession, account_id: UUID) -> None:
     """What it approved waits for the person again. A sending that has begun goes on."""
     await require_account(session, account_id, one_at_a_time=True)
     # Whoever approves holds the application first and asks for autopilot then.
-    await session.execute(
-        select(ApplicationRecord.id)
-        .where(ApplicationRecord.account_id == account_id)
-        .order_by(ApplicationRecord.id)
-        .with_for_update()
-    )
+    await lock_applications(session, ApplicationRecord.account_id == account_id)
     await session.execute(
         update(_AUTOPILOT)
         .where(_AUTOPILOT.account_id == account_id, _AUTOPILOT.turned_on)
