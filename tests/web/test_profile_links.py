@@ -1,7 +1,7 @@
 from uuid import UUID
 
 import pytest
-from playwright.async_api import Page, async_playwright, expect
+from playwright.async_api import Browser, Page, expect
 
 from applywell.db.connection import Database
 from applywell.db.events import latest_event_id
@@ -161,45 +161,39 @@ async def follow_to_an_added_skill(page: Page) -> None:
 @pytest.mark.parametrize("scripts", [True, False])
 @pytest.mark.parametrize("screen", SCREENS)
 async def test_a_new_person_reaches_an_added_skill_by_keyboard(
-    app: RunningApp, screen: str, scripts: bool
+    chromium: Browser, app: RunningApp, screen: str, scripts: bool
 ) -> None:
     await app.complete_setup()
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        page = await open_signed_in(chromium, app, screen, scripts=scripts)
+    page = await open_signed_in(chromium, app, screen, scripts=scripts)
 
-        await follow_to_an_added_skill(page)
+    await follow_to_an_added_skill(page)
 
-        await page.goto(f"{app.url}{screen}")
-        await expect(page.get_by_role("link", name=YOUR_FACTS, exact=True)).to_be_visible()
-        await chromium.close()
+    await page.goto(f"{app.url}{screen}")
+    await expect(page.get_by_role("link", name=YOUR_FACTS, exact=True)).to_be_visible()
 
 
 @pytest.mark.parametrize("screen", SCREENS)
 async def test_the_way_follows_what_is_done_elsewhere(
-    app: RunningApp, database: Database, screen: str
+    chromium: Browser, app: RunningApp, database: Database, screen: str
 ) -> None:
     await app.complete_setup()
     account_id = await account_of(app)
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        page = await open_signed_in(chromium, app, screen)
-        check = page.get_by_role("link", name=CHECK_WHAT_WAS_READ)
-        quiet = page.get_by_role("link", name=YOUR_FACTS, exact=True)
-        await expect(page.get_by_role("link", name=ADD_YOUR_FACTS)).to_be_visible()
+    page = await open_signed_in(chromium, app, screen)
+    check = page.get_by_role("link", name=CHECK_WHAT_WAS_READ)
+    quiet = page.get_by_role("link", name=YOUR_FACTS, exact=True)
+    await expect(page.get_by_role("link", name=ADD_YOUR_FACTS)).to_be_visible()
 
-        await read(database, account_id, RESUME)
-        await expect(check).to_be_visible()
-        facts = await read_career_facts(account_id, database=database)
-        first, second = facts.certain_ids
-        await confirm_fact(account_id, first, database=database)
-        await remove_fact(account_id, second, database=database)
+    await read(database, account_id, RESUME)
+    await expect(check).to_be_visible()
+    facts = await read_career_facts(account_id, database=database)
+    first, second = facts.certain_ids
+    await confirm_fact(account_id, first, database=database)
+    await remove_fact(account_id, second, database=database)
 
-        await expect(quiet).to_be_visible()
-        await expect(check).to_have_count(0)
-        await remove_fact(account_id, first, database=database)
-        await expect(page.get_by_role("link", name=ADD_YOUR_FACTS)).to_be_visible()
-        await chromium.close()
+    await expect(quiet).to_be_visible()
+    await expect(check).to_have_count(0)
+    await remove_fact(account_id, first, database=database)
+    await expect(page.get_by_role("link", name=ADD_YOUR_FACTS)).to_be_visible()
 
 
 @pytest.mark.parametrize(
@@ -211,67 +205,63 @@ async def test_the_way_follows_what_is_done_elsewhere(
     ],
 )
 async def test_settling_the_last_one_renames_the_open_page(
-    app: RunningApp, database: Database, skills: tuple[str, ...], presses: tuple[str, ...]
+    chromium: Browser,
+    app: RunningApp,
+    database: Database,
+    skills: tuple[str, ...],
+    presses: tuple[str, ...],
 ) -> None:
     await app.complete_setup()
     account_id = await account_of(app)
     # With something left to list, a removal is answered by its own part of the page.
     await add_facts(account_id, [Skill(name="Budding")], since=None, database=database)
     await read(database, account_id, checked(skills=tuple(skill(name) for name in skills)))
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        page = await open_signed_in(chromium, app, PATH)
-        await expect(page.locator("h1")).to_have_text(CHECK_WHAT_WAS_READ)
+    page = await open_signed_in(chromium, app, PATH)
+    await expect(page.locator("h1")).to_have_text(CHECK_WHAT_WAS_READ)
 
-        # What was added by hand can be removed as well, so the removal is that of the one read.
-        removal = presses[0] == "Remove"
-        within = fact(page, "Pruning") if removal else page.locator("body")
-        for press in presses:
-            control = within.locator("summary, button").filter(has_text=press)
-            await control.filter(visible=True).first.click()
+    # What was added by hand can be removed as well, so the removal is that of the one read.
+    removal = presses[0] == "Remove"
+    within = fact(page, "Pruning") if removal else page.locator("body")
+    for press in presses:
+        control = within.locator("summary, button").filter(has_text=press)
+        await control.filter(visible=True).first.click()
 
-        await expect(page.locator("h1")).to_have_text(YOUR_FACTS)
-        await expect(page).to_have_title(f"{YOUR_FACTS} · Applywell")
-        await chromium.close()
+    await expect(page.locator("h1")).to_have_text(YOUR_FACTS)
+    await expect(page).to_have_title(f"{YOUR_FACTS} · Applywell")
 
 
 async def test_the_screens_that_lead_there_fit_a_narrow_screen_with_large_text(
+    chromium: Browser,
     app: RunningApp,
 ) -> None:
     await app.complete_setup()
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        page = await open_signed_in(chromium, app, "/")
-        await page.set_viewport_size({"width": 320, "height": 700})
-        for screen in (*SCREENS, PATH):
-            await page.goto(f"{app.url}{screen}")
-            assert await page.evaluate(SMALL_TARGETS) == []
-            # Set from the script's side, which the page's security policy does not govern.
-            await page.evaluate("document.documentElement.style.fontSize = '200%'")
-            assert not await page.evaluate(SIDEWAYS)
-        await chromium.close()
+    page = await open_signed_in(chromium, app, "/")
+    await page.set_viewport_size({"width": 320, "height": 700})
+    for screen in (*SCREENS, PATH):
+        await page.goto(f"{app.url}{screen}")
+        assert await page.evaluate(SMALL_TARGETS) == []
+        # Set from the script's side, which the page's security policy does not govern.
+        await page.evaluate("document.documentElement.style.fontSize = '200%'")
+        assert not await page.evaluate(SIDEWAYS)
 
 
 @pytest.mark.parametrize("screen", SCREENS)
 async def test_the_way_follows_what_is_added_elsewhere_without_a_resume(
-    app: RunningApp, database: Database, screen: str
+    chromium: Browser, app: RunningApp, database: Database, screen: str
 ) -> None:
     await app.complete_setup()
     account_id = await account_of(app)
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        page = await open_signed_in(chromium, app, screen)
-        await expect(page.get_by_role("link", name=ADD_YOUR_FACTS)).to_be_visible()
-        hearing = page.locator(HEARING_NEWS[screen])
-        await hearing.evaluate("element => element.dataset.kept = 'yes'")
+    page = await open_signed_in(chromium, app, screen)
+    await expect(page.get_by_role("link", name=ADD_YOUR_FACTS)).to_be_visible()
+    hearing = page.locator(HEARING_NEWS[screen])
+    await hearing.evaluate("element => element.dataset.kept = 'yes'")
 
-        await add_facts(account_id, [Skill(name="Pruning")], since=None, database=database)
+    await add_facts(account_id, [Skill(name="Pruning")], since=None, database=database)
 
-        await expect(page.get_by_role("link", name=YOUR_FACTS, exact=True)).to_be_visible()
-        await expect(page.get_by_role("link", name=ADD_YOUR_FACTS)).to_have_count(0)
-        # A replaced listener misses what arrives before htmx has set up its successor.
-        await expect(hearing).to_have_attribute("data-kept", "yes")
-        await chromium.close()
+    await expect(page.get_by_role("link", name=YOUR_FACTS, exact=True)).to_be_visible()
+    await expect(page.get_by_role("link", name=ADD_YOUR_FACTS)).to_have_count(0)
+    # A replaced listener misses what arrives before htmx has set up its successor.
+    await expect(hearing).to_have_attribute("data-kept", "yes")
 
 
 async def test_while_the_resume_is_read_again_the_resume_step_stays_quiet(

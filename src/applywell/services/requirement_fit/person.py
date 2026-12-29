@@ -66,8 +66,8 @@ def texts_of(facts: Iterable[ConfirmedFact]) -> Iterator[str]:
                 yield name
             case Job(title=title, highlights=highlights):
                 yield from (title or "", *highlights)
-            case Education(degree=degree, field=field):
-                yield _study(degree, field)
+            case Education() as study:
+                yield _study(study)
 
 
 def person_of(
@@ -91,8 +91,8 @@ def person_of(
                 points += (HeldText(fact.id, words[point]) for point in highlights)
             case Achievement(name=text):
                 points.append(HeldText(fact.id, words[text]))
-            case Education(degree=degree, field=field):
-                held[Education].append(HeldText(fact.id, words[_study(degree, field)]))
+            case Education() as study:
+                held[Education].append(HeldText(fact.id, words[_study(study)]))
     return Person(
         facts=tuple(facts),
         today=today,
@@ -111,5 +111,7 @@ def person_of(
     )
 
 
-def _study(degree: str | None, field: str | None) -> str:
-    return " ".join(filter(None, (degree, field)))
+def _study(study: Education) -> str:
+    """Without the name of a degree that the person said they do not have."""
+    degree = None if study.level == "none_of_these" else study.degree
+    return " ".join(filter(None, (degree, study.field)))

@@ -37,7 +37,13 @@ services:
       POSTGRES_PASSWORD: disposable-test-database
       POSTGRES_DB: applywell
     # The data lives in memory and counts towards the limit, so the write-ahead log stays small.
-    command: ["postgres", "-c", "max_wal_size=128MB"]
+    # Nothing of it has to outlive the run, so nothing waits to be written down safely.
+    command:
+      - postgres
+      - -cmax_wal_size=128MB
+      - -cfsync=off
+      - -csynchronous_commit=off
+      - -cfull_page_writes=off
     tmpfs:
       - /var/lib/postgresql
     healthcheck:

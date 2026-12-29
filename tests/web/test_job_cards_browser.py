@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from urllib.parse import parse_qs
 
 import pytest
-from playwright.async_api import BrowserContext, Page, Route, async_playwright, expect
+from playwright.async_api import Browser, BrowserContext, Page, Route, expect
 
 from applywell.schemas.job_decisions import JobState
 from applywell.web.design_tokens import READABLE_TEXT, VISIBLE_EDGE
@@ -187,17 +187,16 @@ async def test_a_second_press_while_saving_sends_nothing(jobs: JobsPage) -> None
     await expect(page.locator(".job").first).to_contain_text("Skipped")
 
 
-async def test_without_javascript_a_choice_is_still_sent(quiet_app: RunningApp) -> None:
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        context = await chromium.new_context(java_script_enabled=False)
-        jobs = await open_jobs(await context.new_page(), quiet_app)
+async def test_without_javascript_a_choice_is_still_sent(
+    chromium: Browser, quiet_app: RunningApp
+) -> None:
+    context = await chromium.new_context(java_script_enabled=False)
+    jobs = await open_jobs(await context.new_page(), quiet_app)
 
-        await jobs.page.get_by_role("button", name=f"Skip {NAME}", exact=True).click()
+    await jobs.page.get_by_role("button", name=f"Skip {NAME}", exact=True).click()
 
-        await expect(jobs.page.locator(".job").first).to_contain_text("Skipped")
-        assert jobs.sent[0]["decision"] == ["skip"]
-        await chromium.close()
+    await expect(jobs.page.locator(".job").first).to_contain_text("Skipped")
+    assert jobs.sent[0]["decision"] == ["skip"]
 
 
 async def test_the_keyboard_follows_the_order_of_reading(jobs: JobsPage) -> None:

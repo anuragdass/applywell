@@ -8,18 +8,16 @@ as travel, work at weekends or work from home, depends on the job.
 """
 
 import re
-import tomllib
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from functools import cache
-from importlib.resources import files
 from typing import Final
 
-import pycountry
-from pydantic import BaseModel, ConfigDict
-
 from applywell.schemas.application_answers import RestsOn
-from applywell.services.application_answers.wording import plain_words
-from applywell.services.skill_search import skill_spellings
+from applywell.services.application_answers.names_asked_about import (
+    CREDENTIALS,
+    known_languages,
+    known_skills,
+)
 
 _OPENING: Final = (
     r"(?:(?:please )?(?:enter|provide|state|share|list|select|specify) (?:your )?"
@@ -48,7 +46,6 @@ _JOB: Final = "|".join(
         rf"{_OPENING}{_NOW}(?:employer|occupation|profession)",
         rf"{_OPENING}(?:current|present|most recent|latest)"
         r" (?:(?:job )?title|company|role|position)",
-        rf"{_OPENING}(?:current )?notice period(?: in (?:days|weeks|months))?",
         rf"{_OPENING}(?:(?:current|expected|desired|minimum|annual|base|gross) )*"
         r"(?:salary|ctc|compensation|pay|hourly rate|day rate|wage)"
         r"(?: (?:expectations?|requirements?|range))?(?: in (?:usd|inr|lpa|dollars|rupees))?",
@@ -56,6 +53,7 @@ _JOB: Final = "|".join(
         r"what are your (?:salary|pay|compensation) (?:expectations|requirements)",
     )
 )
+_NOTICE: Final = rf"{_OPENING}(?:current )?notice period(?: in (?:days|weeks|months))?"
 _LINK: Final = (
     rf"{_OPENING}(?:(?:linkedin|github|gitlab|portfolio|personal|twitter|x|stack ?overflow|kaggle"
     r"|behance|dribbble|medium|google scholar)(?: (?:website|site|profile|account|page))?"
@@ -111,26 +109,6 @@ _PERMISSION: Final = "|".join(
         r"(?:work |h ?1b )?(?:visa|work permit|green card)",
     )
 )
-_CREDENTIAL: Final = r"(?:pmp|cpa|cfa|cissp|cpr|cdl|rn|osha|scrum master|teaching|nursing|forklift)"
-# In plain words C, C++ and C# are one, so an answer about one would count for the others.
-_SYMBOL: Final = re.compile(r"[+#]|^.$")
-# As people call them, where the ISO name is another one.
-_MORE_LANGUAGES: Final = frozenset(
-    ("cantonese", "farsi", "greek", "khmer", "mandarin", "odia", "punjabi")
-)
-
-
-class _KnownSkills(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    names: tuple[str, ...]
-
-
-class _Language(BaseModel):
-    model_config = ConfigDict(from_attributes=True, frozen=True)
-
-    name: str
-    alpha_2: str | None = None
 
 
 def rests_on(asked: str) -> RestsOn | None:
@@ -141,13 +119,15 @@ def rests_on(asked: str) -> RestsOn | None:
 
 @cache
 def _about_the_person() -> Mapping[RestsOn, re.Pattern[str]]:
-    skill = f"(?:{_any_of(_skills())})"
+    skill = f"(?:{_any_of(known_skills())})"
     skills = rf"{skill}(?: (?:and|or) {skill})?"
-    language = f"(?:{_any_of(_languages())})"
+    credential = _any_of(CREDENTIALS)
+    language = f"(?:{_any_of(known_languages())})"
     parts: Mapping[RestsOn, str] = {
         "home": _HOME,
         "name": _NAME,
         "job": _JOB,
+        "notice": _NOTICE,
         "study": _STUDY,
         "link": _LINK,
         "permission": _PERMISSION,
@@ -168,7 +148,7 @@ def _about_the_person() -> Mapping[RestsOn, re.Pattern[str]]:
             )
         ),
         "certificate": (
-            rf"do you (?:have|hold) (?:an? )?(?:valid |current )?(?:{_CREDENTIAL}|{skill})"
+            rf"do you (?:have|hold) (?:an? )?(?:valid |current )?(?:{credential}|{skill})"
             r" (?:licen[cs]e|certificate|certification)"
         ),
         "experience": "|".join(
@@ -195,19 +175,5 @@ def _about_the_person() -> Mapping[RestsOn, re.Pattern[str]]:
     return {part: re.compile(f"(?:{questions})") for part, questions in parts.items()}
 
 
-def _any_of(names: frozenset[str]) -> str:
+def _any_of(names: Collection[str]) -> str:
     return "|".join(map(re.escape, sorted(names, key=len, reverse=True)))
-
-
-def _skills() -> frozenset[str]:
-    listed = skill_spellings()
-    spellings = (*listed.known, *(name for group in listed.group for name in group.spellings))
-    file = files(__package__).joinpath("known_skills.toml")
-    more = _KnownSkills.model_validate(tomllib.loads(file.read_text(encoding="utf-8"))).names
-    known = (*spellings, *more)
-    return frozenset(plain_words(name) for name in known if _SYMBOL.search(name) is None)
-
-
-def _languages() -> frozenset[str]:
-    every = map(_Language.model_validate, pycountry.languages)
-    return _MORE_LANGUAGES.union(plain_words(one.name) for one in every if one.alpha_2)

@@ -8,7 +8,8 @@ from uuid import UUID
 
 import httpx2
 import pytest
-from playwright.async_api import Browser, BrowserContext, Page, async_playwright
+from argon2 import PasswordHasher, profiles
+from playwright.async_api import Browser, BrowserContext, Page, Playwright
 from pydantic import SecretStr
 
 from applywell.config import Settings
@@ -24,6 +25,7 @@ from applywell.schemas.profile import (
     Phone,
     Residence,
 )
+from applywell.services import passwords
 from applywell.services.passwords import hash_password
 from applywell.services.profile import save_basics, skip_questions
 from applywell.web.context import AppContext
@@ -225,6 +227,11 @@ async def running_app(
         await app.stop()
 
 
+@pytest.fixture(autouse=True)
+def quick_password_hashes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(passwords, "_hasher", PasswordHasher.from_parameters(profiles.CHEAPEST))
+
+
 @pytest.fixture
 def app_settings(settings: Settings) -> Callable[..., Settings]:
     def with_overrides(**overrides: object) -> Settings:
@@ -281,19 +288,23 @@ async def quiet_app(
         yield app
 
 
-@pytest.fixture
-async def browser() -> AsyncGenerator[BrowserContext]:
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        context = await chromium.new_context()
-        context.set_default_timeout(10_000)
-        yield context
-        await chromium.close()
+@pytest.fixture(scope="session")
+async def launched_chromium(shared_playwright: Playwright) -> AsyncGenerator[Browser]:
+    launched = await shared_playwright.chromium.launch()
+    yield launched
+    await launched.close()
 
 
 @pytest.fixture
-async def chromium() -> AsyncGenerator[Browser]:
-    async with async_playwright() as playwright:
-        launched = await playwright.chromium.launch()
-        yield launched
-        await launched.close()
+async def chromium(launched_chromium: Browser) -> AsyncGenerator[Browser]:
+    """The same one for every test, without anything of the tests before."""
+    yield launched_chromium
+    for context in launched_chromium.contexts:
+        await context.close()
+
+
+@pytest.fixture
+async def browser(chromium: Browser) -> BrowserContext:
+    context = await chromium.new_context()
+    context.set_default_timeout(10_000)
+    return context

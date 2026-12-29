@@ -5,11 +5,12 @@ from applywell.config import Settings
 from applywell.db.connection import Database
 from applywell.schemas.application_answers import Answered
 from applywell.schemas.applications import WantedJob
+from applywell.schemas.career import Skill
 from applywell.services.applications import read_application, record_applied_by_hand
 from applywell.services.job_decisions import decide_on_job
 from applywell.web.application_form import field_name
 from tests.db.test_resume_facts import upload
-from tests.graphs.test_application import EMAIL, ai
+from tests.graphs.test_application import EMAIL, ai, state
 from tests.services.emailing import Mailing, mailing
 from tests.web.conftest import RunningApp
 from tests.web.markup import elements
@@ -25,9 +26,10 @@ from tests.web.test_applications import (
     names,
     path,
     save,
+    seen_profile,
     want,
 )
-from tests.web.test_check_browser import open_signed_in, tab_to
+from tests.web.test_check_browser import OVERLAPPING_TARGETS, open_signed_in, tab_to
 from tests.web.test_fields_browser import SIDEWAYS
 
 __all__ = ["ai", "job", "mailing"]
@@ -93,6 +95,40 @@ async def test_a_question_is_answered_on_the_first_page_and_the_next_one_follows
     assert [isinstance(one.outcome, Answered) for one in view.questions] == [True, False]
 
 
+async def test_a_mistake_in_the_one_question_leaves_the_others_as_they_were(
+    app: RunningApp, database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask(database, ai, job, PAY, PRONOUNS)
+    async with app.signed_in_client() as (client, token):
+        mistaken = await save(
+            client, token, f"{path(job)}?back=home", only=PAY.id, **{field_name(PAY): "x" * 5_001}
+        )
+
+    [everywhere] = [
+        one.attributes
+        for one in elements(mistaken.text)
+        if one.attributes.get("name") == f"{ANSWER}-everywhere"
+    ]
+    assert mistaken.status_code == 422
+    assert "checked" in everywhere
+
+
+async def test_a_question_asked_beside_another_profile_is_offered_anew(
+    app: RunningApp, database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask(database, ai, job, PRONOUNS)
+    async with app.signed_in_client() as (client, _):
+        page = await home(client)
+        seen = shown(page) | seen_profile(page)
+        await state(Skill(name="Pruning"), database, job)
+        news = await client.get("/overview/next", params=seen)
+        later = await client.get("/overview/next", params=seen | shown(news.text))
+
+    assert news.headers["HX-Retarget"] == "#home-headline"
+    assert "Your profile has changed since this was asked." in news.text
+    assert later.status_code == 204
+
+
 async def test_an_empty_answer_comes_back_to_the_first_page(
     app: RunningApp, database: Database, ai: Settings, job: WantedJob
 ) -> None:
@@ -112,7 +148,7 @@ async def test_a_question_only_the_profile_can_answer_leads_there(
     async with app.signed_in_client() as (client, _):
         page = await home(client)
 
-    assert "next-form" not in page
+    assert 'id="next-form"' not in page
     assert "This application needs your resume" in page
     assert 'href="/profile/resume"' in page
 
@@ -276,3 +312,18 @@ async def test_the_menu_stays_in_reach_on_a_phone_and_covers_nothing(
           return bar.left > 0 || last.left >= bar.right || last.bottom <= bar.top;
         }"""), (width, zoomed)
     await page.close()
+
+
+async def test_what_can_be_pressed_after_the_question_has_a_place_of_its_own(
+    chromium: Browser, app: RunningApp, database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask(database, ai, job, PRONOUNS)
+    for number in range(5):
+        await ask(database, ai, await want(app, database, f"Baker {number}"), PRONOUNS)
+    page = await open_signed_in(chromium, app, "/")
+    await expect(page.get_by_role("link", name="See all in Applications")).to_be_visible()
+    for width in (320, 768, 1440):
+        await page.set_viewport_size({"width": width, "height": 640})
+        for text_size in ("100%", "150%", "200%"):
+            await page.evaluate("size => document.documentElement.style.fontSize = size", text_size)
+            assert await page.evaluate(OVERLAPPING_TARGETS) == [], (text_size, width)

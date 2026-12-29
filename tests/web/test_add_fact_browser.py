@@ -1,5 +1,5 @@
 import pytest
-from playwright.async_api import Page, async_playwright, expect
+from playwright.async_api import Browser, Page, expect
 
 from applywell.db.connection import Database
 from applywell.services.profile import read_confirmed_facts
@@ -20,37 +20,34 @@ ADDITIONS = (
 
 @pytest.mark.parametrize("scripts", [True, False])
 async def test_a_person_without_a_resume_adds_each_kind_by_keyboard(
-    app: RunningApp, database: Database, scripts: bool
+    chromium: Browser, app: RunningApp, database: Database, scripts: bool
 ) -> None:
     await app.complete_setup()
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        page = await open_signed_in(chromium, app, PATH, scripts=scripts)
+    page = await open_signed_in(chromium, app, PATH, scripts=scripts)
 
-        for kind, fields, shown in ADDITIONS:
-            await tab_to(page, page.locator(f"#add-{kind}"))
-            await page.keyboard.press("Enter")
-            if kind == "link":
-                await tab_to(page, page.get_by_label("Kind of link"))
-                await page.keyboard.press("g")
-            for label, typed in fields:
-                await tab_to(page, page.get_by_role("textbox", name=label))
-                await page.keyboard.insert_text(typed)
-            await tab_to(page, page.get_by_role("button", name="Save"))
-            await page.keyboard.press("Enter")
+    for kind, fields, shown in ADDITIONS:
+        await tab_to(page, page.locator(f"#add-{kind}"))
+        await page.keyboard.press("Enter")
+        if kind == "link":
+            await tab_to(page, page.get_by_label("Kind of link"))
+            await page.keyboard.press("g")
+        for label, typed in fields:
+            await tab_to(page, page.get_by_role("textbox", name=label))
+            await page.keyboard.insert_text(typed)
+        await tab_to(page, page.get_by_role("button", name="Save"))
+        await page.keyboard.press("Enter")
 
-            said = page.locator("#said")
-            await expect(said).to_contain_text("Added and confirmed")
-            await expect(said).to_be_focused()
-            await expect(fact(page, shown)).to_be_visible()
+        said = page.locator("#said")
+        await expect(said).to_contain_text("Added and confirmed")
+        await expect(said).to_be_focused()
+        await expect(fact(page, shown)).to_be_visible()
 
-        await expect(page.locator("#check-summary-heading")).to_have_text(
-            "Everything here is confirmed"
-        )
-        facts = await read_confirmed_facts(await account_of(app), database=database)
-        added = [item for item in facts if item.value.kind in {kind for kind, *_ in ADDITIONS}]
-        assert [item.source for item in added] == ["user"] * 7
-        await chromium.close()
+    await expect(page.locator("#check-summary-heading")).to_have_text(
+        "Everything here is confirmed"
+    )
+    facts = await read_confirmed_facts(await account_of(app), database=database)
+    added = [item for item in facts if item.value.kind in {kind for kind, *_ in ADDITIONS}]
+    assert [item.source for item in added] == ["user"] * 7
 
 
 async def refused_skills(page: Page) -> None:
@@ -60,17 +57,14 @@ async def refused_skills(page: Page) -> None:
     await expect(page.locator("#error-summary")).to_be_focused()
 
 
-async def test_the_pages_that_add_fit_a_narrow_screen(app: RunningApp) -> None:
+async def test_the_pages_that_add_fit_a_narrow_screen(chromium: Browser, app: RunningApp) -> None:
     await app.complete_setup()
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        page = await open_signed_in(chromium, app, PATH)
-        await page.set_viewport_size({"width": 320, "height": 700})
-        assert not await page.evaluate(SIDEWAYS)
-        assert await page.evaluate(SMALL_TARGETS) == []
+    page = await open_signed_in(chromium, app, PATH)
+    await page.set_viewport_size({"width": 320, "height": 700})
+    assert not await page.evaluate(SIDEWAYS)
+    assert await page.evaluate(SMALL_TARGETS) == []
 
-        await refused_skills(page)
+    await refused_skills(page)
 
-        assert not await page.evaluate(SIDEWAYS)
-        assert await page.evaluate(SMALL_TARGETS) == []
-        await chromium.close()
+    assert not await page.evaluate(SIDEWAYS)
+    assert await page.evaluate(SMALL_TARGETS) == []

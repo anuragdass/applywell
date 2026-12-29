@@ -1,5 +1,5 @@
 import hashlib
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -34,6 +34,7 @@ from applywell.services.application_answers import (
     recall_given,
     still_counts,
 )
+from applywell.services.application_answers.given_before import last_day_in_its_application
 from tests.services.application_answers.asking import asked, fact, form
 
 AMERICAN = JobAsked("Example Orchard", "us")
@@ -449,7 +450,7 @@ MATRON = NURSE.model_copy(update={"title": "Matron"})
 def test_an_answer_counts_until_the_profile_says_something_else(
     label: str, before: FactValue, after: FactValue
 ) -> None:
-    given = to_keep(asked(label), TextAnswer(text="As I said"), AMERICAN, (fact(before),))
+    given = to_keep(asked(label), TextAnswer(text="Yes"), AMERICAN, (fact(before),))
 
     assert given is not None
     assert still_counts(given, (fact(before),), today=TODAY)
@@ -466,7 +467,7 @@ def test_what_the_profile_does_not_hold_counts_whatever_it_says() -> None:
 
 @pytest.mark.parametrize(
     ("today", "expected"),
-    [(date(2026, 3, 31), True), (date(2026, 4, 1), False), (date(2027, 1, 1), False)],
+    [(date(2026, 4, 30), True), (date(2026, 5, 1), False), (date(2027, 1, 1), False)],
 )
 def test_experience_is_asked_again_as_it_grows(today: date, *, expected: bool) -> None:
     facts = (fact(NURSE.model_copy(update={"start": PartialDate(year=2016, month=5)})),)
@@ -506,7 +507,7 @@ EARLIER = Job(
 def test_an_answer_goes_on_counting_when_something_else_is_added(
     label: str, before: FactValue, added: FactValue
 ) -> None:
-    given = to_keep(asked(label), TextAnswer(text="As I said"), AMERICAN, (fact(before),))
+    given = to_keep(asked(label), TextAnswer(text="Yes"), AMERICAN, (fact(before),))
 
     assert given is not None
     assert still_counts(given, (fact(before), fact(added)), today=TODAY)
@@ -515,7 +516,7 @@ def test_an_answer_goes_on_counting_when_something_else_is_added(
 def test_other_words_about_a_job_change_no_answer_about_it() -> None:
     reworded = NURSE.model_copy(update={"highlights": ("Ran a ward",), "location": "Austin"})
     for label in ("Current employer", "Notice period", "Years of experience"):
-        given = to_keep(asked(label), TextAnswer(text="As I said"), AMERICAN, (fact(NURSE),))
+        given = to_keep(asked(label), TextAnswer(text="Yes"), AMERICAN, (fact(NURSE),))
 
         assert given is not None
         assert still_counts(given, (fact(reworded),), today=TODAY)
@@ -543,8 +544,8 @@ def test_what_can_change_by_itself_is_asked_again_after_a_while(label: str) -> N
     ("end", "last_day"),
     [
         (PartialDate(year=2026, month=5), date(2026, 4, 30)),
-        (PartialDate(year=2026, month=3), TODAY),
-        (PartialDate(year=2026, month=None), TODAY),
+        (PartialDate(year=2026, month=3), date(2026, 3, 31)),
+        (PartialDate(year=2026, month=None), date(2026, 4, 14)),
         (PartialDate(year=2025, month=None), date(2026, 6, 13)),
         (PartialDate(year=2027, month=5), date(2026, 6, 13)),
         (None, date(2026, 6, 13)),
@@ -567,6 +568,14 @@ def test_a_degree_is_asked_about_again_when_the_course_ends(
         ("Notice period", "Free from 1 April"),
         ("Notice period", "Available next month"),
         ("Citizenship status", "F-1 OPT until 2026"),
+        ("Notice period", "in 3 weeks"),
+        ("Notice period", "from Monday"),
+        ("Notice period", "My last day is the 15th"),
+        ("Notice period", "Until the end of this month"),
+        ("Notice period", "10 days left"),
+        ("Notice period", "01.04."),
+        ("Citizenship status", "OPT, expires in 2 months"),
+        ("Do you have a PMP certification?", "I sit the exam soon"),
         ("Do you have a valid driving licence?", "Until 03/2027"),
         ("Are you at least 18 years of age?", "No"),
     ],
@@ -579,12 +588,107 @@ def test_an_answer_that_time_overtakes_is_not_kept(label: str, answer: str) -> N
     ("label", "answer"),
     [
         ("Notice period", "4 weeks"),
+        ("Notice period", "90 days"),
+        ("Notice period", "One month"),
+        ("Notice period", "Immediately"),
+        ("How many years of Python experience do you have?", "1.5 years"),
+        ("Expected salary", "2000 USD"),
+        ("Expected salary", "1900/month"),
+        ("Current job title", "March Coordinator"),
         ("Graduation date", "May 2019"),
         ("Are you at least 18 years of age?", "Yes, I am"),
     ],
 )
 def test_an_answer_that_stays_true_is_kept(label: str, answer: str) -> None:
     assert to_keep(asked(label), TextAnswer(text=answer)) is not None
+
+
+@pytest.mark.parametrize(
+    ("label", "answer", "days"),
+    [
+        ("When can you start?", "On 1 April", 14),
+        ("Notice period", "Free from 1 April 2026", 14),
+        ("Citizenship status", "OPT, expires in 2 months", 14),
+        ("Do you have a valid passport?", "Yes", 30),
+        ("Notice period", "4 weeks", 90),
+        ("City", "Austin", 365),
+    ],
+)
+def test_every_answer_in_an_application_has_a_last_day(label: str, answer: str, days: int) -> None:
+    said = TextAnswer(text=answer)
+
+    last_day = last_day_in_its_application(asked(label), said, AMERICAN, (), TODAY)
+
+    assert last_day == TODAY + timedelta(days=days)
+
+
+def test_a_letter_is_not_asked_for_again_soon() -> None:
+    letter = asked("Why this garden?", "long_text")
+
+    last_day = last_day_in_its_application(
+        letter, TextAnswer(text="Since May"), AMERICAN, (), TODAY
+    )
+
+    assert last_day == TODAY + timedelta(days=90)
+
+
+@pytest.mark.parametrize(
+    ("label", "added"),
+    [
+        ("Do you have experience with JavaScript?", Skill(name="JS")),
+        ("Do you have experience with Kubernetes?", Skill(name="k8s")),
+        ("Do you have experience with PostgreSQL?", Skill(name="Postgres")),
+        ("Do you have experience with AWS?", Skill(name="Amazon Web Services")),
+        ("Do you have experience with NodeJS?", Skill(name="Node.js")),
+        ("Do you have experience with SQL?", Skill(name="MySQL")),
+        ("Do you have a CPA license?", Certification(name="Certified Public Accountant")),
+        ("Do you have a PMP certification?", Skill(name="Project Management Professional")),
+        ("Do you have a RN license?", Certification(name="Registered Nurse")),
+        ("Do you speak Mandarin?", Language(name="Chinese")),
+        ("Do you speak Farsi?", Language(name="Persian")),
+        ("Do you speak Punjabi?", Language(name="Panjabi")),
+        ("Do you speak Spanish?", Language(name="Español")),
+    ],
+)
+def test_another_name_for_what_was_asked_ends_the_answer(label: str, added: FactValue) -> None:
+    given = to_keep(asked(label), TextAnswer(text="No"))
+
+    assert given is not None
+    assert not still_counts(given, (fact(added),), today=TODAY)
+
+
+@pytest.mark.parametrize(
+    ("answered", "last_day"),
+    [
+        (date(2026, 2, 20), date(2026, 3, 31)),
+        (date(2026, 3, 20), date(2026, 3, 31)),
+        (date(2026, 4, 5), date(2026, 4, 30)),
+        (date(2026, 5, 1), date(2026, 7, 30)),
+    ],
+)
+def test_the_month_in_which_a_year_is_completed_ends_an_answer_about_years(
+    answered: date, last_day: date
+) -> None:
+    question = asked("Do you have at least 10 years of experience?")
+    given = answer_to_keep(
+        question, TextAnswer(text="No"), AMERICAN, (fact(NURSE),), today=answered
+    )
+
+    assert given is not None
+    assert given.counts_until == last_day
+
+
+def test_only_the_present_job_ends_an_answer_about_it() -> None:
+    ended = EARLIER.model_copy(update={"end": PartialDate(year=2026, month=None)})
+    given = to_keep(
+        asked("Current employer"),
+        TextAnswer(text="Riverside"),
+        AMERICAN,
+        (fact(NURSE), fact(ended)),
+    )
+
+    assert given is not None
+    assert given.counts_until == TODAY + timedelta(days=90)
 
 
 def test_a_time_zone_means_the_same_on_every_list() -> None:

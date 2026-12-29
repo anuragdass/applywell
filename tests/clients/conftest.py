@@ -32,8 +32,10 @@ def configure(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, authority: trustm
 
 
 @pytest.fixture(scope="module")
-async def context(offline_browser: Browser) -> BrowserContext:
-    return await offline_browser.new_context()
+async def context(offline_browser: Browser) -> AsyncGenerator[BrowserContext]:
+    opened = await offline_browser.new_context()
+    yield opened
+    await opened.close()
 
 
 @pytest.fixture

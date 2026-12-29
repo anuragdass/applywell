@@ -7,13 +7,13 @@ from typing import Literal, Self
 
 import pytest
 from playwright.async_api import (
+    Browser,
     BrowserContext,
     CDPSession,
     FilePayload,
     Locator,
     Page,
     Route,
-    async_playwright,
     expect,
 )
 
@@ -768,30 +768,29 @@ async def test_a_plain_upload_stays_busy_for_as_long_as_it_takes(
     await expect(send(page)).to_have_attribute("aria-disabled", "true")
 
 
-async def test_without_javascript_a_file_is_chosen_refused_and_sent(site: UploadSite) -> None:
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        context = await chromium.new_context(
-            java_script_enabled=False, viewport={"width": 320, "height": 640}
-        )
-        page = await context.new_page()
-        site.answer = "refuse"
-        site.may_read.set()
-        site.may_answer.set()
-        await page.goto(site.url)
-        await expect(field(page)).to_have_css("opacity", "1")
-        await expect(page.locator(".file__choose, .file .button >> visible=true")).to_have_count(0)
-        await field(page).set_input_files(SMALL)
-        await send(page).click()
+async def test_without_javascript_a_file_is_chosen_refused_and_sent(
+    chromium: Browser, site: UploadSite
+) -> None:
+    context = await chromium.new_context(
+        java_script_enabled=False, viewport={"width": 320, "height": 640}
+    )
+    page = await context.new_page()
+    site.answer = "refuse"
+    site.may_read.set()
+    site.may_answer.set()
+    await page.goto(site.url)
+    await expect(field(page)).to_have_css("opacity", "1")
+    await expect(page.locator(".file__choose, .file .button >> visible=true")).to_have_count(0)
+    await field(page).set_input_files(SMALL)
+    await send(page).click()
 
-        await expect(page.locator("#resume-error")).to_contain_text(NOT_KEPT)
-        await expect(field(page)).to_be_focused()
-        site.answer = "save"
-        await field(page).set_input_files(SMALL)
-        await send(page).click()
-        await expect(page.locator("#saved")).to_be_visible()
-        assert site.received == [("Asha resume.pdf", 245_760)] * 2
-        await chromium.close()
+    await expect(page.locator("#resume-error")).to_contain_text(NOT_KEPT)
+    await expect(field(page)).to_be_focused()
+    site.answer = "save"
+    await field(page).set_input_files(SMALL)
+    await send(page).click()
+    await expect(page.locator("#saved")).to_be_visible()
+    assert site.received == [("Asha resume.pdf", 245_760)] * 2
 
 
 @pytest.mark.parametrize(
@@ -941,24 +940,23 @@ async def test_the_gallery_shows_what_a_pointer_and_the_keyboard_do_to_the_box(
     assert await sample("empty").evaluate(look) == await sample("focus").evaluate(look) != rest
 
 
-async def test_a_phone_gets_big_targets_and_no_word_about_dropping(quiet_app: RunningApp) -> None:
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        context = await chromium.new_context(
-            has_touch=True, is_mobile=True, viewport={"width": 320, "height": 640}
-        )
-        page = await context.new_page()
-        await page.goto(f"{quiet_app.url}/gallery")
-        targets = page.locator("#files :is(.file__choose, .file .button, .file__input)")
-        sizes: list[list[float]] = await targets.evaluate_all(
-            """items => items.filter((item) => item.offsetWidth)
-              .map((item) => [item.offsetWidth, item.offsetHeight])"""
-        )
+async def test_a_phone_gets_big_targets_and_no_word_about_dropping(
+    chromium: Browser, quiet_app: RunningApp
+) -> None:
+    context = await chromium.new_context(
+        has_touch=True, is_mobile=True, viewport={"width": 320, "height": 640}
+    )
+    page = await context.new_page()
+    await page.goto(f"{quiet_app.url}/gallery")
+    targets = page.locator("#files :is(.file__choose, .file .button, .file__input)")
+    sizes: list[list[float]] = await targets.evaluate_all(
+        """items => items.filter((item) => item.offsetWidth)
+          .map((item) => [item.offsetWidth, item.offsetHeight])"""
+    )
 
-        assert len(sizes) > 60
-        assert min(min(size) for size in sizes) >= 44
-        await expect(page.locator(".file__tip >> visible=true")).to_have_count(0)
-        await chromium.close()
+    assert len(sizes) > 60
+    assert min(min(size) for size in sizes) >= 44
+    await expect(page.locator(".file__tip >> visible=true")).to_have_count(0)
 
 
 async def test_the_upload_fits_a_phone_with_text_twice_as_large(

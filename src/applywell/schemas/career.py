@@ -38,9 +38,10 @@ HIGHLIGHTS_MAX_CHARACTERS = LARGEST_TEXT_READ_BYTES
 _SCHEME = re.compile(r"[a-z][a-z0-9+.-]*://", re.IGNORECASE)
 
 type DegreeLevel = Literal[
-    "high_school", "associate", "bachelor", "master", "mba", "doctorate", "none_of_these"
+    "high_school", "associate", "bachelor", "master", "mba", "phd", "doctorate", "none_of_these"
 ]
-"""How far a degree goes. The last one is also for a course that was not finished."""
+"""How far a degree goes. A doctorate is any but a Ph.D., such as one in medicine or law. The last
+one is also for a course that was not finished."""
 type CareerRule = Literal["no_name", "ends_before_start", "current_and_ended"]
 
 

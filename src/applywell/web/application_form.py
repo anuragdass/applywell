@@ -27,6 +27,8 @@ from applywell.services.applications import SettledView
 from applywell.web.hidden_characters import clean_text
 
 LEAVE_EMPTY: Final = "leave-empty"
+ONLY: Final = "only"
+"""The field that names the one question a form asks, where the application has more."""
 PROFILE_VERSION: Final = "profile_version"
 AGREED: Final = "yes"
 MOST_CHOICES_IN_VIEW: Final = 8

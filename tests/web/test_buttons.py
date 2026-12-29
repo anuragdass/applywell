@@ -29,7 +29,7 @@ def render(call: str) -> str:
     return environment.from_string(source).render()
 
 
-def rendered(call: str) -> list[Element]:
+def rendered(call: str) -> tuple[Element, ...]:
     return elements(render(call))
 
 

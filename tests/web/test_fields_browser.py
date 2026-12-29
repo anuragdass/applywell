@@ -1,5 +1,5 @@
 import pytest
-from playwright.async_api import BrowserContext, Page, async_playwright, expect
+from playwright.async_api import Browser, BrowserContext, Page, expect
 
 from applywell.web.design_tokens import READABLE_TEXT, VISIBLE_EDGE
 from tests.web.conftest import EMAIL, RunningApp
@@ -110,20 +110,19 @@ async def test_the_gallery_shows_the_field_states_a_pointer_and_the_keyboard_cau
         assert await control.evaluate(FRAME) == shown != rest
 
 
-async def test_the_links_to_mistakes_are_big_enough_to_touch(quiet_app: RunningApp) -> None:
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        context = await chromium.new_context(has_touch=True, is_mobile=True)
-        page = await context.new_page()
-        await page.goto(f"{quiet_app.url}/gallery")
+async def test_the_links_to_mistakes_are_big_enough_to_touch(
+    chromium: Browser, quiet_app: RunningApp
+) -> None:
+    context = await chromium.new_context(has_touch=True, is_mobile=True)
+    page = await context.new_page()
+    await page.goto(f"{quiet_app.url}/gallery")
 
-        heights: list[float] = await page.locator("#light-summary a").evaluate_all(
-            "links => links.map((link) => link.getBoundingClientRect().height)"
-        )
+    heights: list[float] = await page.locator("#light-summary a").evaluate_all(
+        "links => links.map((link) => link.getBoundingClientRect().height)"
+    )
 
-        assert len(heights) == 3
-        assert min(heights) >= 44
-        await chromium.close()
+    assert len(heights) == 3
+    assert min(heights) >= 44
 
 
 async def test_yes_and_no_share_a_line_only_where_both_fit(

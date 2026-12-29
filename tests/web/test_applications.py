@@ -1,3 +1,4 @@
+from html import unescape
 from uuid import UUID, uuid4
 
 import httpx2
@@ -103,6 +104,9 @@ async def move_to_workday(database: Database, job: WantedJob) -> None:
         )
 
 
+CHANGE = "change-form"
+
+
 def path(job: WantedJob) -> str:
     return f"/applications/{job.posting_id}"
 
@@ -134,9 +138,17 @@ def seen_profile(page: str) -> dict[str, str]:
 async def save(
     client: httpx2.AsyncClient, token: str, where: str, **answers: str
 ) -> httpx2.Response:
-    """With the profile as it is now, unless another one was seen."""
-    seen = seen_profile((await client.get(where.removesuffix("?back=home"))).text)
-    return await client.post(where, data={"csrf_token": token, **seen, **answers})
+    """With the profile as it is now, unless another one was seen. A form for one answer is sent to
+    where it says itself."""
+    page = (await client.get(where.removesuffix("?back=home"))).text
+    [action, *_] = [
+        *(one.attributes["action"] for one in elements(page) if one.attributes.get("id") == CHANGE),
+        where,
+    ]
+    assert action
+    return await client.post(
+        unescape(action), data={"csrf_token": token, **seen_profile(page), **answers}
+    )
 
 
 async def said(database: Database, job: WantedJob, question: Question) -> object:
@@ -299,7 +311,29 @@ async def test_a_profile_that_changed_under_the_open_page_is_said_and_nothing_is
     assert refused.status_code == 422
     assert "your profile has changed since this page was opened" in refused.text
     assert 'value="Austin"' in refused.text
+    assert "notice--warning" in refused.text
+    assert "<title>Not saved" in refused.text
     assert saved.status_code == 303
+
+
+@pytest.mark.parametrize("change", [False, True])
+async def test_a_mistake_does_not_hide_that_the_profile_has_changed(
+    app: RunningApp, database: Database, ai: Settings, job: WantedJob, *, change: bool
+) -> None:
+    years = asked("Years", "number", field="years")
+    await ask_in_form(database, job.posting_id, years)
+    await prepare(database, ai, job, with_model=False)
+    where = change_path(job, years) if change else path(job)
+    async with app.signed_in_client() as (client, token):
+        seen = seen_profile((await client.get(where)).text)
+        await state(Residence(city="Dallas", country="US"), database, job)
+        mistaken = await save(client, token, where, **seen, **{field_name(years): "a few"})
+        again = seen_profile(mistaken.text)
+        refused = await save(client, token, where, **again, **{field_name(years): "4"})
+
+    assert "Not saved" in mistaken.text
+    assert "your profile has changed since this page was opened" in refused.text
+    assert isinstance(await said(database, job, years), ForThePerson)
 
 
 async def test_studies_without_a_level_lead_to_the_profile(

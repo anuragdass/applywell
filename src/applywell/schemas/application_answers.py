@@ -18,6 +18,7 @@ type RestsOn = Literal[
     "home",
     "name",
     "job",
+    "notice",
     "experience",
     "skill",
     "study",

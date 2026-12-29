@@ -11,7 +11,7 @@ from redis import Redis
 from applywell.config import Settings
 from applywell.worker.broker import broker_url
 
-_WITH_PROCESSES_AT_ONCE: Final = 4
+_WITH_PROCESSES_AT_ONCE: Final = 6
 
 
 class RedisServer(BaseModel):

@@ -267,7 +267,8 @@ DEGREE_LEVELS: Final[Mapping[DegreeLevel, str]] = {
     "bachelor": "Bachelor's degree",
     "master": "Master's degree",
     "mba": "MBA",
-    "doctorate": "Doctorate",
+    "phd": "Doctor of Philosophy (PhD)",
+    "doctorate": "Another doctorate, such as MD or JD",
     "none_of_these": "None of these, or not finished",
 }
 LINK_KIND_CHOICES: Final[Mapping[str, str]] = {

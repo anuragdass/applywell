@@ -1708,6 +1708,10 @@ html:not(.can-upload) .file[data-view="empty"]:not([data-state]) .file__body {
   min-width: 0;
 }
 
+.disclosure + p:has(> .link--standalone) {
+  margin-top: var(--space-3);
+}
+
 .disclosure__summary {
   width: fit-content;
   max-width: 100%;
@@ -1801,6 +1805,10 @@ html:not(.can-upload) .file[data-view="empty"]:not([data-state]) .file__body {
 
 .job-rows {
   margin-top: var(--space-2);
+}
+
+.job-rows + p:has(> .link--standalone) {
+  margin-top: var(--space-6);
 }
 
 .job-row {

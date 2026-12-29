@@ -1,4 +1,6 @@
+{% import "macros/ui.html" as ui %}
 {% import "macros/forms.html" as forms %}
 <h1 id="home-heading">{{ part.headline }}</h1>
 {{ forms.hidden_field("seen", part.version) }}
 {{ forms.hidden_field("thing", part.thing_version) }}
+{% if outdated|default(false) %}<p>Your profile has changed since this was asked. {{ ui.link("Show it now", "/") }}</p>{% endif %}

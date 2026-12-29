@@ -4,10 +4,11 @@ mba = [
   "Master of Business Administration (M.B.A.)", "Master of Business Administration", "MBA",
   "Master's Degree", "Master's", "Masters", "Master",
 ]
-doctorate = [
+phd = [
   "Doctor of Philosophy (Ph.D.)", "Doctor of Philosophy", "PhD", "Ph.D.", "Doctorate", "Doctoral",
   "Doctoral Degree",
 ]
+doctorate = ["Doctorate", "Doctoral", "Doctoral Degree"]
 master = ["Master's Degree", "Master's", "Masters", "Master", "Masters Degree", "Master Degree"]
 bachelor = [
   "Bachelor's Degree", "Bachelor's", "Bachelors", "Bachelor", "Bachelors Degree", "Bachelor Degree",

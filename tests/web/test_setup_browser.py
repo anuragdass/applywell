@@ -3,15 +3,7 @@ import json
 from uuid import UUID
 
 import pytest
-from playwright.async_api import (
-    Locator,
-    Page,
-    Request,
-    Route,
-    ViewportSize,
-    async_playwright,
-    expect,
-)
+from playwright.async_api import Browser, Locator, Page, Request, Route, ViewportSize, expect
 
 from applywell.db.connection import Database
 from applywell.schemas.profile import Basics, Markets, WorkEligibility
@@ -61,40 +53,39 @@ async def skip_job_preferences(page: Page, app: RunningApp) -> None:
     await page.get_by_role("button", name="Skip for now").press("Enter")
 
 
-async def test_a_new_person_sets_up_on_a_narrow_phone_and_finds_it_saved(app: RunningApp) -> None:
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        page = await chromium.new_page(viewport=PHONE_SCREEN)
-        await page.goto(f"{app.url}/signup")
-        await fill_access_form(page)
-        await page.get_by_role("button", name="Create account").click()
+async def test_a_new_person_sets_up_on_a_narrow_phone_and_finds_it_saved(
+    chromium: Browser, app: RunningApp
+) -> None:
+    page = await chromium.new_page(viewport=PHONE_SCREEN)
+    await page.goto(f"{app.url}/signup")
+    await fill_access_form(page)
+    await page.get_by_role("button", name="Create account").click()
 
-        await expect(page).to_have_url(f"{app.url}/setup/basics")
-        await assert_no_sideways_scroll(page)
-        await fill_basics(page)
-        await page.get_by_role("button", name="Save and continue").click()
+    await expect(page).to_have_url(f"{app.url}/setup/basics")
+    await assert_no_sideways_scroll(page)
+    await fill_basics(page)
+    await page.get_by_role("button", name="Save and continue").click()
 
-        await skip_the_resume(page, app)
-        await expect(page).to_have_url(f"{app.url}/setup/work-eligibility")
-        await assert_no_sideways_scroll(page)
-        await answer_work_questions(page, "India", authorized="Yes", sponsorship="No")
-        await page.get_by_role("button", name="Save and continue").click()
-        await skip_job_preferences(page, app)
+    await skip_the_resume(page, app)
+    await expect(page).to_have_url(f"{app.url}/setup/work-eligibility")
+    await assert_no_sideways_scroll(page)
+    await answer_work_questions(page, "India", authorized="Yes", sponsorship="No")
+    await page.get_by_role("button", name="Save and continue").click()
+    await skip_job_preferences(page, app)
 
-        await expect(page).to_have_url(f"{app.url}/")
-        await expect(page.get_by_role("link", name="Add your details")).to_be_hidden()
-        await page.get_by_role("link", name="Settings").click()
-        await page.get_by_role("button", name="Sign out").click()
-        await page.get_by_label("Email address").fill(EMAIL)
-        await page.get_by_label("Password", exact=True).fill(PASSWORD)
-        await page.get_by_role("button", name="Sign in").click()
-        await expect(page).to_have_url(f"{app.url}/")
-        await page.goto(f"{app.url}/setup/basics")
-        await expect(page.get_by_label("Full name")).to_have_value("Asha Testwell")
-        await expect(page.get_by_label("Country code")).to_have_value("IN")
-        await expect(page.get_by_label("Phone number")).to_have_value("098765 43210")
-        await expect(page.get_by_label("India", exact=True)).to_be_checked()
-        await chromium.close()
+    await expect(page).to_have_url(f"{app.url}/")
+    await expect(page.get_by_role("link", name="Add your details")).to_be_hidden()
+    await page.get_by_role("link", name="Settings").click()
+    await page.get_by_role("button", name="Sign out").click()
+    await page.get_by_label("Email address").fill(EMAIL)
+    await page.get_by_label("Password", exact=True).fill(PASSWORD)
+    await page.get_by_role("button", name="Sign in").click()
+    await expect(page).to_have_url(f"{app.url}/")
+    await page.goto(f"{app.url}/setup/basics")
+    await expect(page.get_by_label("Full name")).to_have_value("Asha Testwell")
+    await expect(page.get_by_label("Country code")).to_have_value("IN")
+    await expect(page.get_by_label("Phone number")).to_have_value("098765 43210")
+    await expect(page.get_by_label("India", exact=True)).to_be_checked()
 
 
 async def type_and_move_on(page: Page, text: str) -> None:
@@ -103,61 +94,59 @@ async def type_and_move_on(page: Page, text: str) -> None:
 
 
 async def test_without_javascript_and_by_keyboard_mistakes_are_shown_and_corrected(
+    chromium: Browser,
     app: RunningApp,
 ) -> None:
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        page = await chromium.new_page(viewport=PHONE_SCREEN, java_script_enabled=False)
-        await page.goto(f"{app.url}/signup")
-        await fill_access_form(page)
-        await page.get_by_role("button", name="Create account").press("Enter")
+    page = await chromium.new_page(viewport=PHONE_SCREEN, java_script_enabled=False)
+    await page.goto(f"{app.url}/signup")
+    await fill_access_form(page)
+    await page.get_by_role("button", name="Create account").press("Enter")
 
-        await page.get_by_label("City you live in").fill("नाशिक")
-        await page.get_by_role("button", name="Save and continue").press("Enter")
+    await page.get_by_label("City you live in").fill("नाशिक")
+    await page.get_by_role("button", name="Save and continue").press("Enter")
 
-        summary = page.get_by_role("group", name="5 things to correct")
-        await expect(summary).to_be_focused()
-        await expect(summary).to_contain_text("Nothing from this page has been saved.")
-        await expect(page.get_by_label("City you live in")).to_have_value("नाशिक")
-        await assert_no_sideways_scroll(page)
+    summary = page.get_by_role("group", name="5 things to correct")
+    await expect(summary).to_be_focused()
+    await expect(summary).to_contain_text("Nothing from this page has been saved.")
+    await expect(page.get_by_label("City you live in")).to_have_value("नाशिक")
+    await assert_no_sideways_scroll(page)
 
-        await page.keyboard.press("Tab")
-        await page.keyboard.press("Enter")
-        await expect(page.get_by_label("Full name")).to_be_focused()
-        await type_and_move_on(page, "आशा शर्मा")
-        await type_and_move_on(page, "India")
-        await expect(page.get_by_label("Country code")).to_have_value("")
-        await page.keyboard.press("Tab")
-        await expect(page.get_by_label("State or region")).to_be_focused()
-        await type_and_move_on(page, "महाराष्ट्र")
-        await type_and_move_on(page, "India")
-        await type_and_move_on(page, "98765 43210")
-        await page.keyboard.press("Space")
-        await page.keyboard.press("Tab")
-        await page.keyboard.press("Tab")
-        await page.keyboard.press("Enter")
+    await page.keyboard.press("Tab")
+    await page.keyboard.press("Enter")
+    await expect(page.get_by_label("Full name")).to_be_focused()
+    await type_and_move_on(page, "आशा शर्मा")
+    await type_and_move_on(page, "India")
+    await expect(page.get_by_label("Country code")).to_have_value("")
+    await page.keyboard.press("Tab")
+    await expect(page.get_by_label("State or region")).to_be_focused()
+    await type_and_move_on(page, "महाराष्ट्र")
+    await type_and_move_on(page, "India")
+    await type_and_move_on(page, "98765 43210")
+    await page.keyboard.press("Space")
+    await page.keyboard.press("Tab")
+    await page.keyboard.press("Tab")
+    await page.keyboard.press("Enter")
 
-        await expect(page).to_have_url(f"{app.url}/setup/resume")
-        await assert_no_sideways_scroll(page)
-        await page.get_by_role("button", name="Skip for now").press("Enter")
-        await expect(page).to_have_url(f"{app.url}/setup/work-eligibility")
-        await page.get_by_role("button", name="Save and continue").press("Enter")
-        await expect(page.get_by_role("group", name="2 things to correct")).to_be_focused()
-        await assert_no_sideways_scroll(page)
-        await page.keyboard.press("Tab")
-        await page.keyboard.press("Enter")
-        first_question = page.get_by_role("radiogroup").first
-        await expect(first_question.get_by_label("Yes")).to_be_focused()
-        await page.keyboard.press("Space")
-        await page.keyboard.press("Tab")
-        await page.keyboard.press("Space")
-        await page.keyboard.press("Tab")
-        await expect(page.get_by_role("button", name="Save and continue")).to_be_focused()
-        await page.keyboard.press("Enter")
+    await expect(page).to_have_url(f"{app.url}/setup/resume")
+    await assert_no_sideways_scroll(page)
+    await page.get_by_role("button", name="Skip for now").press("Enter")
+    await expect(page).to_have_url(f"{app.url}/setup/work-eligibility")
+    await page.get_by_role("button", name="Save and continue").press("Enter")
+    await expect(page.get_by_role("group", name="2 things to correct")).to_be_focused()
+    await assert_no_sideways_scroll(page)
+    await page.keyboard.press("Tab")
+    await page.keyboard.press("Enter")
+    first_question = page.get_by_role("radiogroup").first
+    await expect(first_question.get_by_label("Yes")).to_be_focused()
+    await page.keyboard.press("Space")
+    await page.keyboard.press("Tab")
+    await page.keyboard.press("Space")
+    await page.keyboard.press("Tab")
+    await expect(page.get_by_role("button", name="Save and continue")).to_be_focused()
+    await page.keyboard.press("Enter")
 
-        await skip_job_preferences(page, app)
-        await expect(page).to_have_url(f"{app.url}/")
-        await chromium.close()
+    await skip_job_preferences(page, app)
+    await expect(page).to_have_url(f"{app.url}/")
 
 
 async def sign_up_to_basics(page: Page, app: RunningApp) -> None:
@@ -167,50 +156,48 @@ async def sign_up_to_basics(page: Page, app: RunningApp) -> None:
     await expect(page).to_have_url(f"{app.url}/setup/basics")
 
 
-async def test_a_skipped_step_does_not_come_back_after_signing_in_again(app: RunningApp) -> None:
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        page = await chromium.new_page(viewport=PHONE_SCREEN)
-        await sign_up_to_basics(page, app)
-        await fill_basics(page)
-        await page.get_by_label("United States", exact=True).check()
-        await page.get_by_role("button", name="Save and continue").click()
-        await skip_the_resume(page, app)
-        await expect(page.get_by_role("radiogroup")).to_have_count(4)
-        await assert_no_sideways_scroll(page)
+async def test_a_skipped_step_does_not_come_back_after_signing_in_again(
+    chromium: Browser, app: RunningApp
+) -> None:
+    page = await chromium.new_page(viewport=PHONE_SCREEN)
+    await sign_up_to_basics(page, app)
+    await fill_basics(page)
+    await page.get_by_label("United States", exact=True).check()
+    await page.get_by_role("button", name="Save and continue").click()
+    await skip_the_resume(page, app)
+    await expect(page.get_by_role("radiogroup")).to_have_count(4)
+    await assert_no_sideways_scroll(page)
 
-        await page.get_by_role("button", name="Skip for now").click()
-        await skip_job_preferences(page, app)
+    await page.get_by_role("button", name="Skip for now").click()
+    await skip_job_preferences(page, app)
 
-        await expect(page).to_have_url(f"{app.url}/")
-        await page.get_by_role("link", name="Settings").click()
-        await page.get_by_role("button", name="Sign out").click()
-        await page.get_by_label("Email address").fill(EMAIL)
-        await page.get_by_label("Password", exact=True).fill(PASSWORD)
-        await page.get_by_role("button", name="Sign in").click()
-        await expect(page).to_have_url(f"{app.url}/")
-        await page.get_by_role("link", name="Answer now").click()
-        await expect(page).to_have_url(f"{app.url}/profile/work-eligibility")
-        await expect(page.get_by_role("radiogroup")).to_have_count(4)
-        await chromium.close()
+    await expect(page).to_have_url(f"{app.url}/")
+    await page.get_by_role("link", name="Settings").click()
+    await page.get_by_role("button", name="Sign out").click()
+    await page.get_by_label("Email address").fill(EMAIL)
+    await page.get_by_label("Password", exact=True).fill(PASSWORD)
+    await page.get_by_role("button", name="Sign in").click()
+    await expect(page).to_have_url(f"{app.url}/")
+    await page.get_by_role("link", name="Answer now").click()
+    await expect(page).to_have_url(f"{app.url}/profile/work-eligibility")
+    await expect(page.get_by_role("radiogroup")).to_have_count(4)
 
 
-async def test_each_question_stores_the_answer_given_to_it(app: RunningApp) -> None:
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        page = await chromium.new_page(viewport=PHONE_SCREEN)
-        await sign_up_to_basics(page, app)
-        await fill_basics(page)
-        await page.get_by_label("United States", exact=True).check()
-        await page.get_by_role("button", name="Save and continue").click()
-        await skip_the_resume(page, app)
+async def test_each_question_stores_the_answer_given_to_it(
+    chromium: Browser, app: RunningApp
+) -> None:
+    page = await chromium.new_page(viewport=PHONE_SCREEN)
+    await sign_up_to_basics(page, app)
+    await fill_basics(page)
+    await page.get_by_label("United States", exact=True).check()
+    await page.get_by_role("button", name="Save and continue").click()
+    await skip_the_resume(page, app)
 
-        await answer_work_questions(page, "India", authorized="Yes", sponsorship="No")
-        await answer_work_questions(page, "United States", authorized="No", sponsorship="Yes")
-        await page.get_by_role("button", name="Save and continue").click()
-        await skip_job_preferences(page, app)
-        await expect(page).to_have_url(f"{app.url}/")
-        await chromium.close()
+    await answer_work_questions(page, "India", authorized="Yes", sponsorship="No")
+    await answer_work_questions(page, "United States", authorized="No", sponsorship="Yes")
+    await page.get_by_role("button", name="Save and continue").click()
+    await skip_job_preferences(page, app)
+    await expect(page).to_have_url(f"{app.url}/")
 
     account_id = await app.create_account()
     facts = await read_confirmed_facts(account_id, database=app.context.database)
@@ -227,41 +214,38 @@ async def test_each_question_stores_the_answer_given_to_it(app: RunningApp) -> N
 
 @pytest.mark.parametrize("scripts", [True, False])
 async def test_a_choice_made_by_accident_is_undone_without_losing_the_other_country(
-    app: RunningApp, scripts: bool
+    chromium: Browser, app: RunningApp, scripts: bool
 ) -> None:
     await app.complete_setup()
     account_id = await app.create_account()
     both = Markets(markets=frozenset({"india", "us"}))
     await save_user_fact(account_id, both, database=app.context.database)
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        page = await chromium.new_page(viewport=PHONE_SCREEN, java_script_enabled=scripts)
-        await page.goto(f"{app.url}/login")
-        await fill_access_form(page)
-        await page.get_by_role("button", name="Sign in").click()
-        await expect(page).to_have_url(f"{app.url}/setup/work-eligibility")
+    page = await chromium.new_page(viewport=PHONE_SCREEN, java_script_enabled=scripts)
+    await page.goto(f"{app.url}/login")
+    await fill_access_form(page)
+    await page.get_by_role("button", name="Sign in").click()
+    await expect(page).to_have_url(f"{app.url}/setup/work-eligibility")
 
-        await answer_work_questions(page, "United States", authorized="Yes", sponsorship="No")
-        authorized = work_question(page, "India", "authorized")
-        later = page.get_by_role("group", name="India", exact=True).get_by_role("checkbox")
-        await expect(later).to_be_checked()
-        await authorized.get_by_label("Yes", exact=True).check()
-        if scripts:
-            await expect(later).not_to_be_checked()
-        await later.check()
-        if scripts:
-            await expect(authorized.get_by_label("Yes", exact=True)).not_to_be_checked()
+    await answer_work_questions(page, "United States", authorized="Yes", sponsorship="No")
+    authorized = work_question(page, "India", "authorized")
+    later = page.get_by_role("group", name="India", exact=True).get_by_role("checkbox")
+    await expect(later).to_be_checked()
+    await authorized.get_by_label("Yes", exact=True).check()
+    if scripts:
+        await expect(later).not_to_be_checked()
+    await later.check()
+    if scripts:
+        await expect(authorized.get_by_label("Yes", exact=True)).not_to_be_checked()
+    await page.get_by_role("button", name="Save and continue").click()
+    if not scripts:
+        await expect(page.get_by_role("group", name="1 thing to correct")).to_be_focused()
+        await expect(authorized.get_by_label("Yes", exact=True)).to_be_checked()
+        await expect(later).to_have_accessible_name(
+            "Answer the India questions later and remove the answers above"
+        )
         await page.get_by_role("button", name="Save and continue").click()
-        if not scripts:
-            await expect(page.get_by_role("group", name="1 thing to correct")).to_be_focused()
-            await expect(authorized.get_by_label("Yes", exact=True)).to_be_checked()
-            await expect(later).to_have_accessible_name(
-                "Answer the India questions later and remove the answers above"
-            )
-            await page.get_by_role("button", name="Save and continue").click()
 
-        await expect(page).to_have_url(f"{app.url}/")
-        await chromium.close()
+    await expect(page).to_have_url(f"{app.url}/")
 
     questions = await read_work_eligibility_questions(account_id, database=app.context.database)
     assert questions.answers == (
@@ -271,6 +255,7 @@ async def test_a_choice_made_by_accident_is_undone_without_losing_the_other_coun
 
 
 async def test_choosing_later_or_an_answer_takes_back_the_other_and_its_errors(
+    chromium: Browser,
     app: RunningApp,
 ) -> None:
     await app.complete_basics()
@@ -278,82 +263,75 @@ async def test_choosing_later_or_an_answer_takes_back_the_other_and_its_errors(
     account_id = await app.create_account()
     both = Markets(markets=frozenset({"india", "us"}))
     await save_user_fact(account_id, both, database=app.context.database)
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        page = await chromium.new_page(viewport=PHONE_SCREEN)
-        await page.goto(f"{app.url}/login")
-        await fill_access_form(page)
-        await page.get_by_role("button", name="Sign in").click()
-        await expect(page).to_have_url(f"{app.url}/setup/work-eligibility")
-        await page.get_by_role("button", name="Save and continue").click()
-        await expect(page.locator(".field__error")).to_have_count(4)
-        later = page.get_by_label("Answer the India questions later")
-        authorized = work_question(page, "India", "authorized")
+    page = await chromium.new_page(viewport=PHONE_SCREEN)
+    await page.goto(f"{app.url}/login")
+    await fill_access_form(page)
+    await page.get_by_role("button", name="Sign in").click()
+    await expect(page).to_have_url(f"{app.url}/setup/work-eligibility")
+    await page.get_by_role("button", name="Save and continue").click()
+    await expect(page.locator(".field__error")).to_have_count(4)
+    later = page.get_by_label("Answer the India questions later")
+    authorized = work_question(page, "India", "authorized")
 
-        await later.check()
-        await expect(
-            page.locator("#india_authorized-error, #india_sponsorship-error")
-        ).to_have_count(0)
-        await expect(page.get_by_role("group", name="2 things left to correct")).to_be_visible()
-        await authorized.get_by_label("No", exact=True).check()
+    await later.check()
+    await expect(page.locator("#india_authorized-error, #india_sponsorship-error")).to_have_count(0)
+    await expect(page.get_by_role("group", name="2 things left to correct")).to_be_visible()
+    await authorized.get_by_label("No", exact=True).check()
 
-        await expect(later).not_to_be_checked()
-        await expect(authorized.get_by_label("No", exact=True)).to_be_checked()
-        await chromium.close()
+    await expect(later).not_to_be_checked()
+    await expect(authorized.get_by_label("No", exact=True)).to_be_checked()
 
 
-async def test_yes_and_no_share_a_line_until_large_text_needs_the_room(app: RunningApp) -> None:
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        page = await chromium.new_page(viewport=PHONE_SCREEN)
-        await sign_up_to_basics(page, app)
-        await fill_basics(page)
-        await page.get_by_role("button", name="Save and continue").click()
-        await skip_the_resume(page, app)
-        choices = page.get_by_role("radiogroup").first.locator(".choice")
+async def test_yes_and_no_share_a_line_until_large_text_needs_the_room(
+    chromium: Browser, app: RunningApp
+) -> None:
+    page = await chromium.new_page(viewport=PHONE_SCREEN)
+    await sign_up_to_basics(page, app)
+    await fill_basics(page)
+    await page.get_by_role("button", name="Save and continue").click()
+    await skip_the_resume(page, app)
+    choices = page.get_by_role("radiogroup").first.locator(".choice")
 
-        for text_size, lines in (("100%", 1), ("200%", 2)):
-            await page.evaluate("size => document.documentElement.style.fontSize = size", text_size)
-            boxes = [await choice.bounding_box() for choice in await choices.all()]
-            assert len({box["y"] for box in boxes if box}) == lines
-            assert all(box and box["height"] >= 44 for box in boxes)
-            await assert_no_sideways_scroll(page)
-        await chromium.close()
+    for text_size, lines in (("100%", 1), ("200%", 2)):
+        await page.evaluate("size => document.documentElement.style.fontSize = size", text_size)
+        boxes = [await choice.bounding_box() for choice in await choices.all()]
+        assert len({box["y"] for box in boxes if box}) == lines
+        assert all(box and box["height"] >= 44 for box in boxes)
+        await assert_no_sideways_scroll(page)
 
 
-async def test_the_code_follows_the_country_until_the_person_chooses_one(app: RunningApp) -> None:
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        page = await chromium.new_page(viewport=PHONE_SCREEN)
-        await sign_up_to_basics(page, app)
-        country = page.get_by_label("Country you live in")
-        code = page.get_by_label("Country code")
-        await expect(code).to_have_value("")
+async def test_the_code_follows_the_country_until_the_person_chooses_one(
+    chromium: Browser, app: RunningApp
+) -> None:
+    page = await chromium.new_page(viewport=PHONE_SCREEN)
+    await sign_up_to_basics(page, app)
+    country = page.get_by_label("Country you live in")
+    code = page.get_by_label("Country code")
+    await expect(code).to_have_value("")
 
-        await country.select_option("IN")
-        await expect(code).to_have_value("IN")
-        await country.select_option("US")
-        await expect(code).to_have_value("US")
-        await country.select_option("AQ")
-        await expect(code).to_have_value("")
-        await code.select_option("IN")
-        await country.select_option("US")
+    await country.select_option("IN")
+    await expect(code).to_have_value("IN")
+    await country.select_option("US")
+    await expect(code).to_have_value("US")
+    await country.select_option("AQ")
+    await expect(code).to_have_value("")
+    await code.select_option("IN")
+    await country.select_option("US")
 
-        await expect(code).to_have_value("IN")
-        await fill_basics(page)
-        await page.get_by_label("Phone number").fill("90123 45678")
-        await page.get_by_role("button", name="Save and continue").click()
-        await expect(page).to_have_url(f"{app.url}/setup/resume")
+    await expect(code).to_have_value("IN")
+    await fill_basics(page)
+    await page.get_by_label("Phone number").fill("90123 45678")
+    await page.get_by_role("button", name="Save and continue").click()
+    await expect(page).to_have_url(f"{app.url}/setup/resume")
 
-        await page.goto(f"{app.url}/setup/basics")
-        await country.select_option("US")
-        await expect(code).to_have_value("IN")
-        await expect(page.get_by_label("Phone number")).to_have_value("090123 45678")
-        await chromium.close()
+    await page.goto(f"{app.url}/setup/basics")
+    await country.select_option("US")
+    await expect(code).to_have_value("IN")
+    await expect(page.get_by_label("Phone number")).to_have_value("090123 45678")
 
 
 async def test_a_double_press_on_save_sends_the_form_once(
-    app: RunningApp, database: Database, monkeypatch: pytest.MonkeyPatch
+    chromium: Browser, app: RunningApp, database: Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     release = asyncio.Event()
     posted: list[str] = []
@@ -373,28 +351,25 @@ async def test_a_double_press_on_save_sends_the_form_once(
         return len(presses) == 2
 
     monkeypatch.setattr(setup, "save_basics", held)
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        page = await chromium.new_page()
-        presses = await reported_presses(page)
-        await sign_up_to_basics(page, app)
-        presses.clear()
-        await fill_basics(page)
-        page.on("request", record)
-        box = await page.get_by_role("button", name="Save and continue").bounding_box()
-        assert box
-        middle = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
-        try:
-            await page.mouse.click(*middle)
-            await eventually(sent, 5)
-            await page.mouse.click(*middle)
-            await eventually(both_reported, 5)
-            await page.wait_for_timeout(500)
-        finally:
-            release.set()
+    page = await chromium.new_page()
+    presses = await reported_presses(page)
+    await sign_up_to_basics(page, app)
+    presses.clear()
+    await fill_basics(page)
+    page.on("request", record)
+    box = await page.get_by_role("button", name="Save and continue").bounding_box()
+    assert box
+    middle = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    try:
+        await page.mouse.click(*middle)
+        await eventually(sent, 5)
+        await page.mouse.click(*middle)
+        await eventually(both_reported, 5)
+        await page.wait_for_timeout(500)
+    finally:
+        release.set()
 
-        await expect(page).to_have_url(f"{app.url}/setup/resume")
-        await chromium.close()
+    await expect(page).to_have_url(f"{app.url}/setup/resume")
 
     account_id = await app.create_account()
     assert len(posted) == 1
@@ -404,6 +379,7 @@ async def test_a_double_press_on_save_sends_the_form_once(
 
 
 async def test_a_country_chosen_before_the_script_arrives_still_fills_the_code(
+    chromium: Browser,
     app: RunningApp,
 ) -> None:
     arrive = asyncio.Event()
@@ -412,26 +388,24 @@ async def test_a_country_chosen_before_the_script_arrives_still_fills_the_code(
         await arrive.wait()
         await route.continue_()
 
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        page = await chromium.new_page()
-        await sign_up_to_basics(page, app)
-        await page.route("**/follow.js", late)
-        await page.reload(wait_until="commit")
-        country = page.get_by_label("Country you live in")
-        code = page.get_by_label("Country code")
+    page = await chromium.new_page()
+    await sign_up_to_basics(page, app)
+    await page.route("**/follow.js", late)
+    await page.reload(wait_until="commit")
+    country = page.get_by_label("Country you live in")
+    code = page.get_by_label("Country code")
 
-        await country.select_option("IN")
-        await expect(code).to_have_value("")
-        arrive.set()
+    await country.select_option("IN")
+    await expect(code).to_have_value("")
+    arrive.set()
 
-        await expect(code).to_have_value("IN")
-        await country.select_option("US")
-        await expect(code).to_have_value("US")
-        await chromium.close()
+    await expect(code).to_have_value("IN")
+    await country.select_option("US")
+    await expect(code).to_have_value("US")
 
 
 async def test_the_script_leaves_what_the_server_sent_and_follows_what_the_browser_restores(
+    chromium: Browser,
     app: RunningApp,
 ) -> None:
     restore = """([country, code]) => {
@@ -439,23 +413,20 @@ async def test_the_script_leaves_what_the_server_sent_and_follows_what_the_brows
       document.getElementById("phone_code").value = code;
       window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
     }"""
-    async with async_playwright() as playwright:
-        chromium = await playwright.chromium.launch()
-        page = await chromium.new_page()
-        await sign_up_to_basics(page, app)
-        code = page.get_by_label("Country code")
+    page = await chromium.new_page()
+    await sign_up_to_basics(page, app)
+    code = page.get_by_label("Country code")
 
-        await page.evaluate(restore, ["IN", ""])
-        await expect(code).to_have_value("IN")
-        await page.evaluate(restore, ["IN", "GB"])
-        await expect(code).to_have_value("GB")
+    await page.evaluate(restore, ["IN", ""])
+    await expect(code).to_have_value("IN")
+    await page.evaluate(restore, ["IN", "GB"])
+    await expect(code).to_have_value("GB")
 
-        await page.goto(f"{app.url}/setup/basics")
-        await page.get_by_label("Country you live in").select_option("IN")
-        await code.select_option("")
-        await page.get_by_role("button", name="Save and continue").click()
-        await expect(page.get_by_role("group", name="to correct")).to_be_visible()
+    await page.goto(f"{app.url}/setup/basics")
+    await page.get_by_label("Country you live in").select_option("IN")
+    await code.select_option("")
+    await page.get_by_role("button", name="Save and continue").click()
+    await expect(page.get_by_role("group", name="to correct")).to_be_visible()
 
-        await expect(page.get_by_label("Country you live in")).to_have_value("IN")
-        await expect(code).to_have_value("")
-        await chromium.close()
+    await expect(page.get_by_label("Country you live in")).to_have_value("IN")
+    await expect(code).to_have_value("")
