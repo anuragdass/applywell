@@ -10,7 +10,7 @@
 {% endmacro %}
 
 {% macro question(field) %}
-{% set shared = {"errors": field.errors, "hint": field.hint, "optional": not field.question.required} %}
+{% set shared = {"errors": field.errors, "hint": field.hint, "optional": field.is_optional} %}
 <div class="question">
   {% if field.way == "line" %}
   {{ forms.text_field(field.name, field.label, value=field.text, **shared) }}

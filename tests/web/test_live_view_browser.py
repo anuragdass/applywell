@@ -8,6 +8,7 @@ import pytest
 from playwright.async_api import Browser, FloatRect, Page, Route, expect
 from sqlalchemy import delete
 
+from applywell.db.agent_state import set_paused
 from applywell.db.connection import Database
 from applywell.db.models import AccountSessionRecord
 from applywell.schemas.applications import WantedJob
@@ -38,6 +39,7 @@ __all__ = ["employer", "patient", "tools"]
 
 pytestmark = pytest.mark.timeout(90)
 
+MIN_GAP = 16
 PLACES = """() => Object.fromEntries([...document.querySelectorAll("input, button")].map(
   (item) => [item.id || item.type, item.getBoundingClientRect().toJSON()]))"""
 
@@ -280,6 +282,29 @@ async def test_a_page_that_can_no_longer_be_sent_says_so_wherever_the_person_is_
         assert await page.evaluate(SIDEWAYS) == 0
         await page.get_by_role("button", name="Stop without sending").click()
         await page.wait_for_url(f"**{path(job.wanted)}*")
+    await page.close()
+
+
+async def test_a_screen_opened_on_the_explanation_stays_at_its_top(
+    chromium: Browser, job: Employment
+) -> None:
+    page = await open_signed_in(chromium, job.app, "/")
+    await page.set_viewport_size({"width": 320, "height": 568})
+    async with job.database.unit_of_work() as session:
+        await set_paused(session, job.wanted.account_id, paused=True)
+    await save_user_fact(job.wanted.account_id, FullName(name="Robin Reed"), database=job.database)
+    async with page.expect_response("**/live/state"):
+        await page.goto(f"{job.app.url}{job.screen}")
+    told = page.locator(".live__outdated")
+    await expect(told).to_be_visible()
+    await page.wait_for_function("document.querySelector('.htmx-request') === null")
+    pause = await page.get_by_text("is paused, so no page is opened").bounding_box()
+    explanation = await told.bounding_box()
+
+    assert await page.evaluate("window.scrollY") == 0
+    assert pause
+    assert explanation
+    assert explanation["y"] - (pause["y"] + pause["height"]) >= MIN_GAP
     await page.close()
 
 

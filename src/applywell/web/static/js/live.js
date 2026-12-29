@@ -25,7 +25,7 @@ let newest = 0;
 let touch = null;
 let isPressed = false;
 let resized = null;
-let wasOutdated = false;
+let wasOutdated = state.querySelector(".live__outdated") !== null;
 
 function show(isLost) {
   lost.hidden = !isLost;
@@ -226,7 +226,7 @@ typing.addEventListener("click", (event) => {
 // It takes the place of the page, which the person may have scrolled far down.
 state.addEventListener("htmx:afterSwap", () => {
   const outdated = state.querySelector(".live__outdated");
-  if (!wasOutdated) {
+  if (!wasOutdated && area.classList.contains("live--shown")) {
     outdated?.scrollIntoView();
   }
   wasOutdated = outdated !== null;
