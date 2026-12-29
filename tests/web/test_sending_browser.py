@@ -72,6 +72,26 @@ async def test_news_that_comes_while_earlier_news_is_drawn_is_not_lost(
     await page.close()
 
 
+async def test_what_the_page_offers_stands_below_what_was_wrong_with_the_answer(
+    chromium: Browser, app: RunningApp, database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask(database, ai, job, EMAIL, GENDER.model_copy(update={"required": False}))
+    assert await approve_as_shown(database, job)
+    async with database.unit_of_work() as session:
+        await stop_submission(session, await claim(database, job), DIFFERS)
+    page = await open_signed_in(chromium, app, path(job))
+    said = page.get_by_text("The page does not offer your answer. It offers:")
+    offered = page.get_by_role("listitem").get_by_text("Other", exact=True)
+    for width in (320, 768, 1440):
+        await page.set_viewport_size({"width": width, "height": 900})
+        words, offer = await said.bounding_box(), await offered.bounding_box()
+        assert words is not None
+        assert offer is not None
+        assert offer["y"] >= words["y"] + words["height"], width
+        assert words["x"] <= offer["x"] <= words["x"] + 60, width
+    await page.close()
+
+
 async def test_the_pages_about_sending_fit_every_width_also_with_text_twice_as_large(
     chromium: Browser, app: RunningApp, database: Database, ai: Settings, job: WantedJob
 ) -> None:

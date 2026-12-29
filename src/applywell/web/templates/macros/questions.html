@@ -73,14 +73,16 @@
   <div class="answers__one">
     <dt><bdi>{{ item.label }}</bdi></dt>
     <dd>
-      <p>{{ item.words }}{% if item.offered %} It offers:{% endif %}</p>
-      {% if item.offered %}
-      <ul class="fact__points">
-        {% for offer in item.offered %}
-        <li><bdi>{{ offer }}</bdi></li>
-        {% endfor %}
-      </ul>
-      {% endif %}
+      <div>
+        <p>{{ item.words }}{% if item.offered %} It offers:{% endif %}</p>
+        {% if item.offered %}
+        <ul class="fact__points">
+          {% for offer in item.offered %}
+          <li><bdi>{{ offer }}</bdi></li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+      </div>
       {% if path and item.question_id %}<p class="answers__change">{{ ui.link("Change", path ~ "/change?" ~ {"question": item.question_id}|urlencode, attributes={"aria-label": "Change: " ~ item.label}) }}</p>{% endif %}
     </dd>
   </div>
