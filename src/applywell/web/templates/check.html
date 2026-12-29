@@ -10,9 +10,9 @@
 {{ facts.heading(page_words) }}
 {% endblock %}
 {% block content %}
-<div class="stack" id="check-area" data-one-at-a-time hx-ext="sse" sse-connect="/events" sse-close="session-expired" hx-sync="this:replace">
+<div class="stack" id="check-area" data-one-at-a-time hx-ext="sse" sse-connect="/events" sse-close="session-expired">
   {% include "partials/connection_notice.html" %}
-  <div class="check-news" id="check-news" role="status" hx-get="{{ news_path }}" hx-include="#check-shown, #check-news" hx-sync="#check-area:queue last" hx-trigger="sse:resume, sse:profile, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body">{% include "partials/check_news.html" %}</div>
+  <div class="check-news" id="check-news" role="status" hx-get="{{ news_path }}" hx-include="#check-shown, #check-news" hx-sync="#check-area:queue last" hx-disinherit="hx-sync" hx-trigger="sse:resume, sse:profile, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body">{% include "partials/check_news.html" %}</div>
   {% include "partials/check_region.html" %}
 </div>
 {% endblock %}
