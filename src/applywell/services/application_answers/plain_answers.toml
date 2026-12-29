@@ -13,14 +13,14 @@ home = [
 job = ["a", "am", "an", "as", "at", "for", "i", "of", "the", "with"]
 pay = [
   "a", "about", "aed", "an", "and", "annual", "annually", "annum", "around", "as", "at", "aud",
-  "base", "between", "bi", "biweekly", "brl", "cad", "chf", "cny", "company", "crore", "crores",
-  "ctc", "daily", "day", "dkk", "dollars", "eur", "euros", "flexible", "fortnight", "fortnightly",
-  "from", "gbp", "gross", "hkd", "hour", "hourly", "hr", "industry", "inr", "jpy", "k", "lakh",
-  "lakhs", "least", "lpa", "m", "market", "max", "maximum", "million", "min", "minimum", "month",
-  "monthly", "mxn", "myr", "negotiable", "net", "nok", "norms", "nzd", "open", "or", "p", "per",
-  "php", "pln", "plus", "pounds", "qar", "range", "rate", "rates", "rs", "rupees", "sar", "sek",
-  "sgd", "standards", "starting", "the", "thousand", "to", "up", "usd", "week", "weekly", "year",
-  "yearly", "yr", "zar",
+  "base", "benefits", "between", "bi", "biweekly", "bonus", "brl", "cad", "chf", "cny", "company",
+  "crore", "crores", "ctc", "daily", "day", "depending", "depends", "dkk", "doe", "dollars", "eur",
+  "euros", "experience", "flexible", "fortnight", "fortnightly", "from", "gbp", "gross", "hkd",
+  "hour", "hourly", "hr", "industry", "inr", "jpy", "k", "lakh", "lakhs", "least", "lpa", "m",
+  "market", "max", "maximum", "million", "min", "minimum", "month", "monthly", "mxn", "myr",
+  "negotiable", "net", "nok", "norms", "nzd", "on", "open", "or", "p", "per", "php", "pln", "plus",
+  "pounds", "qar", "range", "rate", "rates", "rs", "rupees", "sar", "sek", "sgd", "standards",
+  "starting", "the", "thousand", "to", "up", "usd", "week", "weekly", "year", "yearly", "yr", "zar",
 ]
 # Beside the names of the courses in the profile.
 study = [
@@ -32,12 +32,14 @@ study = [
 ]
 # What a person can be in the middle of, unlike a field, which a degree is "in".
 courses = [
-  "associate", "associates", "ba", "bachelor", "bachelors", "bba", "bcom", "be", "bs", "bsc",
-  "btech", "degree", "diploma", "doctorate", "ged", "jd", "ma", "master", "masters", "mba", "mcom",
-  "md", "me", "ms", "msc", "mtech", "phd",
+  "associate", "associates", "ba", "bachelor", "bachelors", "bba", "bca", "bcom", "be", "beng",
+  "bpharm", "bs", "bsc", "btech", "degree", "diploma", "doctorate", "ged", "jd", "llb", "llm", "ma",
+  "master", "masters", "mba", "mbbs", "mca", "mcom", "md", "me", "meng", "mpharm", "ms", "msc",
+  "mtech", "phd",
 ]
 fields = [
-  "administration", "arts", "business", "law", "medicine", "philosophy", "science",
+  "administration", "arts", "business", "commerce", "engineering", "law", "laws", "medicine",
+  "philosophy", "science", "technology",
 ]
 # Codes of states and countries that people also write as words, as in "Dallas or Oklahoma".
 words_like_codes = [
