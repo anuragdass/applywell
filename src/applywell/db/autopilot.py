@@ -13,7 +13,6 @@ from sqlalchemy import (
     Text,
     and_,
     cast,
-    delete,
     distinct,
     exists,
     func,
@@ -25,6 +24,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from applywell.db.accounts import require_account
+from applywell.db.applications import prepare_again_if_outdated
 from applywell.db.events import publish_event
 from applywell.db.job_decisions import decision_counts, wants_to_apply
 from applywell.db.models import (
@@ -37,7 +37,7 @@ from applywell.db.models import (
     SubmissionRecord,
 )
 from applywell.db.submission_guard import begun_for
-from applywell.db.submissions import approve
+from applywell.db.submissions import approve, hold_back, withdraw_approvals
 from applywell.schemas.applications import WantedJob
 from applywell.schemas.autopilot import Autopilot, AutopilotRules, CompanyLimit, JobOffer
 from applywell.schemas.events import ApplicationsChanged
@@ -88,28 +88,29 @@ async def turn_on(session: AsyncSession, account_id: UUID, rules: AutopilotRules
 async def turn_off(session: AsyncSession, account_id: UUID) -> None:
     """What it approved waits for the person again. A sending that has begun goes on."""
     await require_account(session, account_id, one_at_a_time=True)
+    # Whoever approves holds the application first and asks for autopilot then.
+    await session.execute(
+        select(ApplicationRecord.id)
+        .where(ApplicationRecord.account_id == account_id)
+        .order_by(ApplicationRecord.id)
+        .with_for_update()
+    )
     await session.execute(
         update(_AUTOPILOT)
         .where(_AUTOPILOT.account_id == account_id, _AUTOPILOT.turned_on)
         .values(turned_on=False, updated_at=func.now())
     )
-    withdrawn = await session.scalars(
-        delete(SubmissionRecord)
-        .where(
-            SubmissionRecord.account_id == account_id,
-            SubmissionRecord.by_agent,
-            SubmissionRecord.state == "approved",
-        )
-        .returning(SubmissionRecord.id)
-    )
-    if withdrawn.all():
+    if await withdraw_approvals(
+        session, SubmissionRecord.account_id == account_id, SubmissionRecord.by_agent.is_(True)
+    ):
         await publish_event(session, account_id, ApplicationsChanged())
 
 
 async def approve_for_the_person(
     session: AsyncSession, job: WantedJob, limit: CompanyLimit
 ) -> bool:
-    """For an application that has just become ready. False when the person has to approve it."""
+    """For an application that has just become ready. Otherwise it waits for the person from then
+    on, unless it has to be prepared again first."""
     held_back = await session.scalar(
         select(ApplicationRecord.held_back)
         .where(
@@ -118,8 +119,15 @@ async def approve_for_the_person(
         )
         .with_for_update()
     )
-    if held_back is not False:
+    if held_back is not False or await prepare_again_if_outdated(session, job):
         return False
+    if await _may_approve(session, job, limit):
+        return await approve(session, job, by_agent=True)
+    await hold_back(session, job, held=True)
+    return False
+
+
+async def _may_approve(session: AsyncSession, job: WantedJob, limit: CompanyLimit) -> bool:
     # Held, so that turning it off sees this approval, and so that approvals count each other.
     allowed = await session.scalar(
         select(_AUTOPILOT.account_id)
@@ -130,9 +138,7 @@ async def approve_for_the_person(
         return False
     company = (await _companies_of(session, [job.posting_id]))[job.posting_id]
     taken = await _count_by_company(session, job.account_id, _applied(limit))
-    if taken[company] >= limit.applications:
-        return False
-    return await approve(session, job, by_agent=True)
+    return taken[company] < limit.applications
 
 
 async def accounts_on_autopilot(session: AsyncSession, limit: int) -> Sequence[UUID]:

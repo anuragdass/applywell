@@ -57,7 +57,7 @@ from applywell.schemas.jobs import APPLIED_BY_HAND
 _APPLICATION = ApplicationRecord
 _ANSWER = ApplicationAnswerRecord
 # One higher whenever the rules change, so that whatever has not been sent is answered anew.
-ANSWERING_RULES = "11"
+ANSWERING_RULES = "12"
 
 
 async def applications_to_prepare(session: AsyncSession, limit: int) -> tuple[WantedJob, ...]:
@@ -102,16 +102,6 @@ async def claim_application(
     )
     if wanted is None:
         return None
-    # An upsert cannot ask for the submission of the row that it changes.
-    await session.execute(
-        update(_APPLICATION)
-        .where(
-            _APPLICATION.account_id == job.account_id,
-            _APPLICATION.posting_id == job.posting_id,
-            is_due(wanted),
-        )
-        .values(held_back=_waits_for_the_person())
-    )
     lease_end = lease_until(lease_seconds)
     claimed = {"state": "preparing", "next_step_at": lease_end, "leased_until": lease_end}
     result = await session.execute(
@@ -346,6 +336,22 @@ async def change_answers(
     await publish_event(session, job.account_id, ApplicationsChanged())
 
 
+async def prepare_again_if_outdated(session: AsyncSession, job: WantedJob) -> bool:
+    """For one that became ready while something that it rests on was changing."""
+    again = await session.scalar(
+        update(_APPLICATION)
+        .where(
+            _APPLICATION.account_id == job.account_id,
+            _APPLICATION.posting_id == job.posting_id,
+            _APPLICATION.state == "ready",
+            is_due(basis_key(_APPLICATION.account_id)),
+        )
+        .values(state="preparing", next_step_at=func.now(), unfinished_claims=0)
+        .returning(_APPLICATION.id)
+    )
+    return again is not None
+
+
 async def prepare_anew(
     session: AsyncSession, posting_id: UUID, changed_questions: Collection[str]
 ) -> None:
@@ -357,13 +363,7 @@ async def prepare_anew(
             _APPLICATION.posting_id == posting_id,
             ~begun_for(_APPLICATION.account_id, _APPLICATION.posting_id),
         )
-        .values(
-            state="preparing",
-            next_step_at=func.now(),
-            leased_until=None,
-            unfinished_claims=0,
-            held_back=_waits_for_the_person(),
-        )
+        .values(state="preparing", next_step_at=func.now(), leased_until=None, unfinished_claims=0)
         .returning(_APPLICATION.id, _APPLICATION.account_id)
     )
     applications = again.all()
@@ -378,12 +378,10 @@ async def prepare_anew(
 
 
 def _waits_for_the_person() -> ColumnElement[bool]:
-    """Autopilot leaves it alone from its next preparation on: it was ready and nobody had approved
-    it, they held it back or had approved it, it could not be sent, or they are finishing it
-    themselves."""
+    """Autopilot leaves it alone from its next preparation on: it was left to them or they had
+    approved it, it could not be sent, or they are finishing it themselves."""
     return or_(
         _APPLICATION.held_back,
-        and_(_APPLICATION.state == "ready", ~_is_submitted()),
         _is_submitted(or_(SubmissionRecord.state == "stopped", SubmissionRecord.attended)),
         _is_approved_by_the_person(),
     )

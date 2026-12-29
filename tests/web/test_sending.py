@@ -9,7 +9,13 @@ from applywell.config import Settings
 from applywell.db.applications import prepare_anew
 from applywell.db.connection import Database
 from applywell.db.models import ApplicationRecord, SubmissionRecord
-from applywell.db.submissions import approve, begin_sending, load_submission, stop_submission
+from applywell.db.submissions import (
+    approve,
+    begin_sending,
+    hold_back,
+    load_submission,
+    stop_submission,
+)
 from applywell.schemas.application_answers import Answered, ResumeAnswer, TextAnswer
 from applywell.schemas.applications import SettledQuestion, WantedJob
 from applywell.schemas.career import Skill
@@ -235,6 +241,7 @@ async def test_autopilot_decides_again_about_what_it_had_approved(
     app: RunningApp, database: Database, ready_job: WantedJob
 ) -> None:
     async with database.unit_of_work() as session:
+        await hold_back(session, ready_job, held=False)
         assert await approve(session, ready_job, by_agent=True)
     await save_user_fact(ready_job.account_id, FullName(name="Robin Reed"), database=database)
     async with app.signed_in_client() as (client, _):
@@ -248,6 +255,7 @@ async def test_what_autopilot_approved_can_be_stopped_while_it_is_prepared_again
     app: RunningApp, database: Database, ready_job: WantedJob
 ) -> None:
     async with database.unit_of_work() as session:
+        await hold_back(session, ready_job, held=False)
         assert await approve(session, ready_job, by_agent=True)
         await prepare_anew(session, ready_job.posting_id, ())
     async with app.signed_in_client() as (client, token):
@@ -268,6 +276,7 @@ async def test_what_is_held_back_says_so_before_it_is_prepared_again(
     app: RunningApp, database: Database, ready_job: WantedJob
 ) -> None:
     async with database.unit_of_work() as session:
+        await hold_back(session, ready_job, held=False)
         assert await approve(session, ready_job, by_agent=True)
     await save_user_fact(ready_job.account_id, FullName(name="Robin Reed"), database=database)
     async with app.signed_in_client() as (client, token):
@@ -285,6 +294,7 @@ async def test_what_could_not_be_sent_waits_for_the_person_from_the_moment_somet
 ) -> None:
     await switch_on(database, ready_job.account_id)
     async with database.unit_of_work() as session:
+        await hold_back(session, ready_job, held=False)
         assert await approve(session, ready_job, by_agent=by_agent)
     claimed = await claim(database, ready_job)
     await begin(database, claimed)

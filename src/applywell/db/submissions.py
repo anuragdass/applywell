@@ -103,6 +103,19 @@ async def take_back(
     return True
 
 
+async def withdraw_approvals(session: AsyncSession, *which: ColumnElement[bool]) -> bool:
+    """What was approved waits for the person from then on. False when there was nothing."""
+    approved = and_(_SUBMISSION.state == "approved", *which)
+    its_approval = exists().where(
+        _SUBMISSION.account_id == _APPLICATION.account_id,
+        _SUBMISSION.posting_id == _APPLICATION.posting_id,
+        approved,
+    )
+    await session.execute(update(_APPLICATION).where(its_approval).values(held_back=True))
+    withdrawn = await session.scalars(delete(_SUBMISSION).where(approved).returning(_SUBMISSION.id))
+    return bool(withdrawn.all())
+
+
 async def hold_back(session: AsyncSession, job: WantedJob, *, held: bool) -> None:
     """Whether it waits for the person although autopilot is on."""
     await session.execute(
