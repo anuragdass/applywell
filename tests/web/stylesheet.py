@@ -50,6 +50,7 @@ KEYWORDS = frozenset(
         "hidden",
         "infinite",
         "inherit",
+        "initial",
         "inline-block",
         "inline-flex",
         "inline-grid",
