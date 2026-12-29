@@ -168,6 +168,20 @@ async def test_the_pages_never_scroll_sideways(
     assert await page.evaluate(SIDEWAYS_OVERFLOW) == 0
 
 
+async def test_chosen_jobs_fit_every_width_with_text_twice_as_large(
+    chromium: Browser, quiet_app: RunningApp, database: Database
+) -> None:
+    await three_jobs(quiet_app, database)
+    page = await open_jobs_page(chromium, quiet_app)
+    await page.get_by_role("button", name=f"Apply for me as {name('Gardener')}").click()
+    await page.get_by_role("button", name=f"Skip {name('Baker')}").click()
+    await expect(page.get_by_text("Skipped")).to_be_visible()
+    await page.evaluate("document.documentElement.style.fontSize = '200%'")
+    for width in (320, 768, 1024, 1440):
+        await page.set_viewport_size({"width": width, "height": 800})
+        assert await page.evaluate(SIDEWAYS_OVERFLOW) == 0, width
+
+
 async def one_job_in(database: Database, *places: tuple[str, ...]) -> list[UUID]:
     board_id = await add_board(database, "board", "Example Orchard")
     same_job = uuid4()

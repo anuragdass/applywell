@@ -1935,6 +1935,10 @@ html:not(.can-upload) .file[data-view="empty"]:not([data-state]) .file__body {
   margin-top: var(--space-3);
 }
 
+.facts + .disclosure {
+  margin-block: var(--space-4);
+}
+
 .fact {
   display: flex;
   flex-direction: column;
@@ -2605,7 +2609,7 @@ html:not(.can-copy) .command .button {
   }
 
   .job__outcome-words {
-    flex: none;
+    flex: 0 1 auto;
   }
 }
 
@@ -2627,13 +2631,7 @@ html:not(.can-copy) .command .button {
 
   .jobs-page--two-columns {
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    align-items: start;
     column-gap: var(--space-8);
-  }
-
-  .jobs-page--two-columns > :last-child {
-    position: sticky;
-    top: var(--space-7);
   }
 
   .application--two-columns {
@@ -2647,10 +2645,12 @@ html:not(.can-copy) .command .button {
   }
 
   .application--two-columns > .application__side {
-    position: sticky;
-    top: var(--space-7);
     grid-row: 1 / span 3;
     grid-column: 2;
-    align-self: start;
+  }
+
+  .application__send {
+    position: sticky;
+    top: var(--space-7);
   }
 }

@@ -66,6 +66,15 @@ SMALL_TARGETS = """() => [...document.querySelectorAll(
   .filter((item) => item.checkVisibility())
   .filter((item) => item.getBoundingClientRect().height < 44)
   .map((item) => item.textContent.trim())"""
+OVERLAPPING_TARGETS = """() => {
+  const targets = [...document.querySelectorAll("main :is(a, button, summary)")]
+    .filter((item) => item.checkVisibility())
+    .map((item) => [item.textContent.trim(), item.getBoundingClientRect()]);
+  return targets.flatMap(([name, one], at) => targets.slice(at + 1)
+    .filter(([, two]) => one.left < two.right - 1 && two.left < one.right - 1
+      && one.top < two.bottom - 1 && two.top < one.bottom - 1)
+    .map(([other]) => `${name} / ${other}`));
+}"""
 
 
 async def open_signed_in(
@@ -513,6 +522,12 @@ async def test_a_hundred_long_facts_fit_a_narrow_screen(
 
         assert await page.evaluate(SIDEWAYS) == 0
         assert await page.evaluate(SMALL_TARGETS) == []
+
+        await page.locator(CONFIRM_ALL).click()
+        await expect(
+            page.get_by_text("Show", exact=False).and_(page.locator("summary *")).first
+        ).to_be_visible()
+        assert await page.evaluate(OVERLAPPING_TARGETS) == []
         await chromium.close()
 
 
