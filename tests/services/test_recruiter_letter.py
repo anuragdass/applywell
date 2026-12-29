@@ -226,3 +226,16 @@ async def test_an_email_that_nobody_reads_first_can_do_without_a_point(
 
     assert "best" not in letter.body
     assert letter.body.split("\n\n")[2].startswith("My resume is attached")
+
+
+async def test_only_as_many_points_are_quoted_as_the_email_holds(
+    settings: Settings, use_model: UseModel
+) -> None:
+    points = tuple(f"{word} {'a' * 1750}" for word in ("First", "Second", "Third"))
+    person = basis(facts=(NAME, fact(WORK.value.model_copy(update={"highlights": points}))))
+    use_model(drafted(("I did it all.", list(range(1, 9)))))
+
+    letter = await write_letter(person, MEERA, is_read_first=False, today=TODAY, settings=settings)
+
+    quoted = letter.body.split("\n\n")[2]
+    assert quoted == f"From my work so far:\n- {points[0]}\n- {points[1]}"
