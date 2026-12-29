@@ -36,10 +36,12 @@ from tests.web.test_applications import (
     RESUME,
     YEARS,
     ask,
+    change_path,
     close,
     headings,
     job,
     move_to_workday,
+    named,
     names,
     path,
     save,
@@ -309,6 +311,48 @@ async def test_another_suggestion_leaves_what_is_typed_over_the_first(
     assert 'value="York"' in opened_anew
     assert news.headers["HX-Retarget"] == "#home-headline"
     assert "Your profile has changed since this was asked." in news.text
+
+
+@pytest.mark.parametrize("required", [True, False])
+async def test_a_suggestion_the_profile_no_longer_backs_is_not_offered(
+    app: RunningApp, ai: Settings, job: WantedJob, live_in: LiveIn, *, required: bool
+) -> None:
+    database = app.context.database
+    question = NEAR.model_copy(update={"required": required})
+    await live_in("Leeds")
+    await ask(database, ai, job, question)
+    async with app.signed_in_client() as (client, token):
+        await live_in("York")
+        pages = [
+            (await client.get(one)).text for one in (path(job), change_path(job, question), "/")
+        ]
+        name = field_name(question)
+        offered = {one.attributes.get("value") or "" for page in pages for one in named(page, name)}
+        untouched = await save(client, token, path(job), **{name: "", **seen_profile(pages[1])})
+    [kept] = (await read_application(job.account_id, job.posting_id, database=database)).questions
+
+    assert offered == {""}
+    assert not any("Leeds" in page or "The AI suggests" in page for page in pages)
+    assert "said=saved" not in untouched.headers.get("location", "")
+    assert not isinstance(kept.outcome, Answered)
+
+
+async def test_a_suggestion_on_the_open_first_page_goes_when_the_profile_changes(
+    chromium: Browser, app: RunningApp, ai: Settings, job: WantedJob, live_in: LiveIn
+) -> None:
+    database = app.context.database
+    await live_in("Leeds")
+    await ask(database, ai, job, NEAR)
+    page = await open_signed_in(chromium, app, "/")
+    answer = page.locator(f"[name='{field_name(NEAR)}']")
+    await expect(answer).to_have_value("Leeds")
+
+    york = Residence(city="York", country="GB")
+    await save_user_fact(job.account_id, york, database=database)
+
+    await expect(answer).to_have_value("")
+    await expect(page.get_by_text("Suggested by the AI.")).to_have_count(0)
+    await page.close()
 
 
 async def test_a_suggestion_the_person_replaced_is_not_told_as_a_new_one(

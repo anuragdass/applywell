@@ -44,7 +44,9 @@ def keep_settled(
         and (
             _still_stands(kept, questions[outcome.question_id], job, basis.facts, today)
             if is_of_the_person(kept.outcome)
-            else isinstance(outcome, ForTheModel) and _still_holds(kept, basis.facts)
+            else isinstance(outcome, ForTheModel)
+            and isinstance(kept.outcome, ForThePerson | LeftEmpty)
+            and is_backed_by(basis.facts, kept)
         )
         else outcome
         for outcome in outcomes
@@ -94,6 +96,16 @@ def is_of_the_person(outcome: QuestionOutcome) -> bool:
             return chosen
         case _:
             return False
+
+
+def is_backed_by(facts: Sequence[ConfirmedFact], settled: SettledQuestion) -> bool:
+    """Not once the profile says something else than what was taken from it. What the person has
+    said in their own words is not taken from it."""
+    match settled.outcome:
+        case Answered(origin="person" | "given_before") | LeftEmpty(by_the_person=True):
+            return True
+        case outcome:
+            return _facts_key(outcome, facts) == settled.facts_key
 
 
 def fact_ids_of(outcome: QuestionOutcome) -> tuple[UUID, ...]:
@@ -204,14 +216,6 @@ def _unanswered(
     if question_id in required:
         return ForThePerson(question_id=question_id, suggestion=suggestion)
     return LeftEmpty(question_id=question_id, suggestion=suggestion)
-
-
-def _still_holds(settled: SettledQuestion, facts: Sequence[ConfirmedFact]) -> bool:
-    match settled.outcome:
-        case ForThePerson() | LeftEmpty() as outcome:
-            return _facts_key(outcome, facts) == settled.facts_key
-        case _:
-            return False
 
 
 def _facts_key(outcome: QuestionOutcome, facts: Sequence[ConfirmedFact]) -> str:
