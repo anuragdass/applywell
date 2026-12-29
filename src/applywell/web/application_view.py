@@ -59,6 +59,7 @@ from applywell.web.application_paths import application_path, interview_path
 from applywell.web.application_standing import (
     BY_HAND_ONLY,
     GROUPS,
+    HELD_BACK,
     GroupWords,
     Surroundings,
 )
@@ -294,6 +295,8 @@ def _lead(view: ApplicationView, standing: Standing, open_questions: int) -> str
     if standing is Standing.NEEDS_YOU:
         count = "1 question is" if open_questions == 1 else f"{open_questions} questions are"
         return f"{count} open. {GROUPS[standing].lead}"
+    if standing is Standing.PREPARING and view.wanted.held_back:
+        return HELD_BACK
     return GROUPS[standing].lead
 
 
