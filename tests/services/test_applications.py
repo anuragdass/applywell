@@ -17,6 +17,7 @@ from applywell.schemas.applications import WantedApplication, WantedJob
 from applywell.schemas.autopilot import CompanyLimit
 from applywell.schemas.profile import Residence
 from applywell.services.applications import (
+    AnswersGiven,
     ApplicationNotFoundError,
     ApplicationView,
     answer_questions,
@@ -32,6 +33,7 @@ from tests.graphs.test_application import (
     HOME,
     LIVES,
     NEAR,
+    TODAY,
     WHY,
     ai,
     answers,
@@ -75,8 +77,7 @@ async def answer(
     }
     await answer_questions(
         job,
-        said,
-        for_all_jobs=frozenset(given) if keep else frozenset(),
+        AnswersGiven(said, TODAY, frozenset(given) if keep else frozenset()),
         company_limit=COMPANY_LIMIT,
         database=database,
     )
@@ -271,6 +272,31 @@ async def test_an_answer_for_all_jobs_settles_the_others(
     assert await due(database) == []
 
 
+async def test_an_answer_for_all_jobs_is_asked_again_once_the_profile_has_changed(
+    database: Database, ai: Settings, job: WantedJob, other_job: WantedJob
+) -> None:
+    town = asked("Town", field="question_town")
+    await state(AUSTIN, database, job)
+    for one in (job, other_job):
+        await ask_in_form(database, one.posting_id, town)
+        await prepare(database, ai, one, with_model=False)
+    await answer(database, job, keep=True, question_town="Austin")
+    await prepare(database, ai, other_job, with_model=False)
+    [used] = (await view(database, other_job)).questions
+
+    await state(Residence(city="Leeds", country="GB"), database, job)
+    await prepare(database, ai, other_job, with_model=False)
+    [asked_again] = (await view(database, other_job)).questions
+    [kept] = await list_answers_for_all_jobs(job.account_id, today=TODAY, database=database)
+    await answer(database, other_job, keep=True, question_town="Leeds")
+    [renewed] = await list_answers_for_all_jobs(job.account_id, today=TODAY, database=database)
+
+    assert isinstance(used.outcome, Answered)
+    assert used.outcome.origin == "given_before"
+    assert asked_again.outcome.outcome == "for_the_person"
+    assert (kept.still_counts, renewed.still_counts) == (False, True)
+
+
 async def test_an_answer_for_one_job_only_stays_there(
     database: Database, ai: Settings, job: WantedJob
 ) -> None:
@@ -280,7 +306,7 @@ async def test_an_answer_for_one_job_only_stays_there(
     await answer(database, job, question_pronouns="they/them")
     await answer(database, job, keep=True, question_why="The trees.")
 
-    assert await list_answers_for_all_jobs(job.account_id, database=database) == ()
+    assert await list_answers_for_all_jobs(job.account_id, today=TODAY, database=database) == ()
 
 
 async def test_a_changed_or_forgotten_answer_follows_where_it_was_used(
@@ -298,8 +324,8 @@ async def test_a_changed_or_forgotten_answer_follows_where_it_was_used(
     assert isinstance(changed.outcome, Answered)
     assert changed.outcome.value == TextAnswer(text="she/her")
 
-    [given] = await list_answers_for_all_jobs(job.account_id, database=database)
-    await forget_answer_for_all_jobs(job.account_id, given.question_key, database=database)
+    [kept] = await list_answers_for_all_jobs(job.account_id, today=TODAY, database=database)
+    await forget_answer_for_all_jobs(job.account_id, kept.given.question_key, database=database)
     await prepare(database, ai, other_job, with_model=False)
     [forgotten] = (await view(database, other_job)).questions
     assert forgotten.outcome.outcome == "for_the_person"

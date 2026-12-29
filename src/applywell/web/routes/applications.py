@@ -10,6 +10,7 @@ from starlette.responses import RedirectResponse, Response
 from applywell.schemas.application_answers import ForThePerson
 from applywell.schemas.applications import WantedJob
 from applywell.services.applications import (
+    AnswersGiven,
     ApplicationSentError,
     ApplicationView,
     SettledView,
@@ -137,8 +138,7 @@ async def keep_answers(
     try:
         await answer_questions(
             job,
-            submitted.answers,
-            for_all_jobs=submitted.for_all_jobs,
+            AnswersGiven(submitted.answers, datetime.now(UTC).date(), submitted.for_all_jobs),
             database=context.database,
             company_limit=context.settings.company_limit,
         )

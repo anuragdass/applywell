@@ -6,7 +6,7 @@ from applywell.schemas.career import Certification, Education, Job, Language, Sk
 from applywell.schemas.profile import ConfirmedFact, JobPreferences, Residence
 from applywell.schemas.resume_facts import PartialDate
 from applywell.services.application_answers.from_profile import answer_from_profile
-from tests.services.application_answers.asking import NOW, asked, fact
+from tests.services.application_answers.asking import asked, fact
 
 HOME = fact(Residence(city="Austin", region="Texas", country="US"))
 WISHES = fact(
@@ -33,7 +33,7 @@ FACTS = (HOME, WISHES, PRESENT, PAST, STUDY, EXCEL, SPANISH, PMP)
 
 
 def answer(question: Question, facts: tuple[ConfirmedFact, ...] = FACTS) -> Answered | None:
-    return answer_from_profile(question, facts, company="Example Orchard", today=NOW.date())
+    return answer_from_profile(question, facts, company="Example Orchard")
 
 
 def offering(label: str, *choices: str) -> Question:
@@ -44,13 +44,8 @@ def offering(label: str, *choices: str) -> Question:
 @pytest.mark.parametrize(
     ("label", "said", "proof"),
     [
-        ("What is your current job title?", "Nurse", (PRESENT,)),
-        ("Current employer", "Riverside", (PRESENT,)),
         ("City", "Austin", (HOME,)),
-        ("How many years of experience do you have?", "12", (PRESENT, PAST)),
-        ("Do you know Excel?", "Yes", (EXCEL,)),
-        ("Do you speak Spanish?", "Yes", (SPANISH,)),
-        ("Do you have a PMP certification?", "Yes", (PMP,)),
+        ("Current location", "Austin, Texas, United States", (HOME,)),
         ("How did you hear about this job?", "Your careers page", ()),
     ],
 )
@@ -70,8 +65,7 @@ def test_the_profile_answers_what_it_settles(
     [
         (asked("Do you live in the US?", "yes_no"), "1"),
         (offering("Country", "Canada", "USA"), "USA"),
-        (offering("Years of experience", "0-5 years", "6-10 years", "10+ years"), "10+ years"),
-        (offering("How did you hear about us?", "LinkedIn", "Your website"), "Your website"),
+        (offering("How did you hear about this job?", "LinkedIn", "Your website"), "Your website"),
     ],
 )
 def test_the_choice_that_says_the_same_is_taken(question: Question, taken: str) -> None:
@@ -84,6 +78,15 @@ def test_the_choice_that_says_the_same_is_taken(question: Question, taken: str) 
 @pytest.mark.parametrize(
     "question",
     [
+        asked("What is your current job title?"),
+        asked("Current employer"),
+        asked("Are you currently employed?", "yes_no"),
+        asked("How many years of experience do you have?"),
+        asked("Do you have at least 5 years of experience?", "yes_no"),
+        asked("Do you know Excel?", "yes_no"),
+        asked("Do you speak Spanish?", "yes_no"),
+        asked("Do you have a PMP certification?", "yes_no"),
+        asked("How did you first hear about our company?"),
         asked("How many years have you worked as a nurse?"),
         asked("How long did you work at Riverside?"),
         asked("Have you worked as a data scientist?", "yes_no"),
@@ -101,35 +104,10 @@ def test_the_choice_that_says_the_same_is_taken(question: Question, taken: str) 
         offering("Preferred work arrangement", "Remote", "Hybrid"),
         offering("Years of experience", "12 years", "More than 12 years"),
         asked("Tell us about your experience", "long_text"),
-        asked("Do you know Excel?", "yes_no").model_copy(update={"description": "Expert level"}),
+        asked("City").model_copy(update={"description": "Where you would work"}),
         offering("Are you willing to relocate?", "Yes, at my own expense", "No"),
-        offering("Years of experience", "5+ years", "10+ years"),
         offering("Country", "Canada", "Mexico"),
     ],
 )
 def test_what_is_not_certain_is_not_answered(question: Question) -> None:
-    assert answer(question) is None
-
-
-def test_a_job_that_ended_is_not_the_present_one() -> None:
-    assert answer(asked("Current employer"), (PAST,)) is None
-    assert answer(asked("Are you currently employed?"), (PAST,)) is None
-
-
-def test_of_two_present_jobs_none_is_named() -> None:
-    other = fact(Job(title="Tutor", employer="Hillside", current=True))
-
-    assert answer(asked("Current employer"), (PRESENT, other)) is None
-
-
-@pytest.mark.parametrize(("skill", "asked_for"), [("C", "C++"), ("C++", "C"), ("C#", "C#")])
-def test_names_that_differ_by_a_sign_are_not_mixed_up(skill: str, asked_for: str) -> None:
-    question = asked(f"Do you have experience with {asked_for}?")
-
-    assert answer(question, (fact(Skill(name=skill)),)) is None
-
-
-def test_more_months_than_a_range_holds_leave_the_choice_open() -> None:
-    question = offering("Years of experience", "5-12 years", "More than 12 years")
-
     assert answer(question) is None

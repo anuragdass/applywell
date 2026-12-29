@@ -16,12 +16,13 @@ from applywell.schemas.application_answers import (
 )
 from applywell.schemas.application_forms import AnswerField, Choice, Question
 from applywell.schemas.applications import WantedJob
+from applywell.schemas.career import Job
 from applywell.schemas.profile import FullName, Residence
 from applywell.services.applications import list_answers_for_all_jobs, read_application
 from applywell.services.job_decisions import decide_on_job
 from applywell.services.profile import save_user_fact
 from applywell.web.application_form import AGREED, LEAVE_EMPTY, field_name
-from tests.graphs.test_application import EMAIL, LIVES, NEAR, ai, ask_in_form, prepare, state
+from tests.graphs.test_application import EMAIL, LIVES, NEAR, TODAY, ai, ask_in_form, prepare, state
 from tests.services.application_answers.asking import asked
 from tests.services.application_answers.test_by_model import drafted, reviewed, text
 from tests.services.resume_facts.fake_model import UseModel
@@ -288,8 +289,8 @@ async def test_an_answer_counts_for_other_applications_only_while_that_is_ticked
 
     assert "checked" in element(page, everywhere).attributes
     assert f"{field_name(AGREE)}-everywhere" not in names(page)
-    kept = await list_answers_for_all_jobs(job.account_id, database=database)
-    assert [one.label for one in kept] == ["Pronouns"]
+    kept = await list_answers_for_all_jobs(job.account_id, today=TODAY, database=database)
+    assert [one.given.label for one in kept] == ["Pronouns"]
 
 
 async def test_a_suggestion_waits_with_its_reasons_until_the_person_saves_it(
@@ -524,6 +525,25 @@ async def test_remembered_answers_are_seen_and_removed_in_the_profile(
     assert repeated.status_code == 303
 
 
+async def test_a_remembered_answer_says_when_the_profile_has_changed_since(
+    app: RunningApp, database: Database, ai: Settings, job: WantedJob
+) -> None:
+    title = asked("Current job title", field="question_title")
+    await ask_in_form(database, job.posting_id, title)
+    await prepare(database, ai, job, with_model=False)
+    name = field_name(title)
+    async with app.signed_in_client() as (client, token):
+        await save(client, token, path(job), **{name: "Gardener", f"{name}-everywhere": "yes"})
+        before = (await client.get("/profile/answers")).text
+        await state(Job(title="Head gardener", current=True), database, job)
+        after = (await client.get("/profile/answers")).text
+        profile = (await client.get("/profile")).text
+
+    assert "Your profile has changed since" not in before
+    assert "Your profile has changed since" in after
+    assert "No answers are used again" in profile
+
+
 async def test_remembered_answers_of_another_account_stay(
     app: RunningApp, database: Database, ai: Settings, job: WantedJob
 ) -> None:
@@ -531,14 +551,16 @@ async def test_remembered_answers_of_another_account_stay(
     name = field_name(PRONOUNS)
     async with app.signed_in_client() as (client, token):
         await save(client, token, path(job), **{name: "they/them", f"{name}-everywhere": "yes"})
-    [kept] = await list_answers_for_all_jobs(job.account_id, database=database)
+    [kept] = await list_answers_for_all_jobs(job.account_id, today=TODAY, database=database)
     await app.complete_setup(OTHER_PERSON)
     async with app.signed_in_client(OTHER_PERSON) as (client, token):
         page = (await client.get("/profile/answers")).text
-        await save(client, token, f"/profile/answers/{kept.question_key}/remove")
+        await save(client, token, f"/profile/answers/{kept.given.question_key}/remove")
 
     assert "they/them" not in page
-    assert await list_answers_for_all_jobs(job.account_id, database=database) == (kept,)
+    assert await list_answers_for_all_jobs(job.account_id, today=TODAY, database=database) == (
+        kept,
+    )
 
 
 async def test_an_application_of_an_unknown_job_is_not_found(app: RunningApp) -> None:

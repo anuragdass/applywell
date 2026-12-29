@@ -44,7 +44,7 @@ flowchart LR
     G --> H[Confirm it<br>was received]
 ```
 
-What stands in your profile as it is asked for, such as your name, your current employer or a skill you listed, is filled in by code. For everything else the AI can only suggest an answer, shown with the facts it rests on, and nothing it writes is sent before you have taken it. An attempt is recorded before the form is sent. If the result is unclear, the application is marked unconfirmed and is not sent again automatically.
+What stands in your profile exactly as it is asked for, such as your name, your phone number or the city you live in, is filled in by code. For everything else the AI can only suggest an answer, shown with the facts it rests on, and nothing it writes is sent before you have taken it. An attempt is recorded before the form is sent. If the result is unclear, the application is marked unconfirmed and is not sent again automatically.
 
 ## Getting started
 

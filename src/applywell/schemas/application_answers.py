@@ -13,6 +13,20 @@ type NotForTheModel = Literal[
     "work_permission", "pay", "identity", "record", "agreement", "relationship", "document", "plans"
 ]
 
+type RestsOn = Literal[
+    "home",
+    "name",
+    "job",
+    "experience",
+    "study",
+    "language",
+    "certificate",
+    "link",
+    "permission",
+    "nothing",
+]
+"""The part of the profile that an answer of the person goes with, if any."""
+
 
 class TextAnswer(FormModel):
     """To a question that takes a file, it is what goes into the text field offered instead."""
@@ -116,6 +130,9 @@ class GivenAnswer(FormModel):
     question_key: str
     label: str
     value: GivenValue
+    rests_on: RestsOn | None
+    facts_key: str | None
+    """What that part said when the answer was given."""
 
 
 class PersonOnlyTopics(FormModel):

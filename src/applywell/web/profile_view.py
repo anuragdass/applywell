@@ -7,7 +7,6 @@ from typing import Final
 import phonenumbers
 
 from applywell import PRODUCT_NAME
-from applywell.schemas.application_answers import GivenAnswer
 from applywell.schemas.career import CareerKind
 from applywell.schemas.career_facts import CareerCounts
 from applywell.schemas.profile import (
@@ -19,6 +18,7 @@ from applywell.schemas.profile import (
     WorkEligibilityQuestions,
 )
 from applywell.schemas.stored_resumes import ResumeSummary
+from applywell.services.applications import AnswerForAllJobs
 from applywell.services.places import place_words
 from applywell.services.profile import chosen_markets, saved_job_preferences
 from applywell.web.basics_form import MARKET_NAMES
@@ -82,10 +82,11 @@ def profile_parts(
     )
 
 
-def given_answers_parts(given: Sequence[GivenAnswer]) -> tuple[ProfilePart, ...]:
+def given_answers_parts(given: Sequence[AnswerForAllJobs]) -> tuple[ProfilePart, ...]:
     if not given:
         return ()
-    kept = "1 answer is" if len(given) == 1 else f"{len(given)} answers are"
+    count = sum(one.still_counts for one in given)
+    kept = "1 answer is" if count == 1 else f"{count or 'No'} answers are"
     note = f"{kept} used again when another application asks the same."
     return (
         ProfilePart("given-answers", "Your answers to employers", "See", GIVEN_PATH, note=note),

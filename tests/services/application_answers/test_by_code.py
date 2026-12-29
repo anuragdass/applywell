@@ -16,7 +16,7 @@ from applywell.schemas.application_forms import AnswerKind, Choice, Question
 from applywell.schemas.career import Education, Job, Link
 from applywell.schemas.profile import ConfirmedFact, FullName, Phone, Residence, WorkEligibility
 from applywell.services.application_answers import Applicant, JobAsked, answer_by_code
-from tests.services.application_answers.asking import NOW, applicant, asked, fact, form
+from tests.services.application_answers.asking import applicant, asked, fact, form
 
 US_JOB = JobAsked("Example Orchard", "us")
 NAME = fact(FullName(name="Robin Sample"))
@@ -29,7 +29,7 @@ PRESENT = fact(Job(employer="Example Mill", title="Miller", current=True))
 
 
 def settle(question: Question, person: Applicant) -> QuestionOutcome:
-    [outcome] = answer_by_code(form(question), person, US_JOB, today=NOW.date())
+    [outcome] = answer_by_code(form(question), person, US_JOB)
     return outcome
 
 
@@ -107,7 +107,6 @@ def test_the_email_and_the_resume_come_from_the_account() -> None:
         ),
         applicant(),
         US_JOB,
-        today=NOW.date(),
     )
 
     assert outcomes == (
@@ -203,7 +202,6 @@ def test_a_plain_yes_or_no_about_work_permission_is_answered() -> None:
         ),
         applicant(stated),
         US_JOB,
-        today=NOW.date(),
     )
 
     assert [outcome.value for outcome in outcomes if isinstance(outcome, Answered)] == [
@@ -237,26 +235,10 @@ def test_a_missing_resume_is_asked_for_even_where_it_is_optional() -> None:
     assert settle(question, applicant(resume=None)) == ForThePerson(question_id="resume")
 
 
-@pytest.mark.parametrize("others", [(), (WORK,)])
-def test_the_present_company_is_the_one_where_the_person_works_now(
-    others: tuple[ConfirmedFact, ...],
-) -> None:
+def test_the_present_company_is_for_the_person_to_confirm() -> None:
     question = asked("Current company", field="org")
 
-    assert settle(question, applicant(PRESENT, *others)) == Answered(
-        question_id="org",
-        value=TextAnswer(text="Example Mill"),
-        origin="profile",
-        fact_ids=(PRESENT.id,),
-    )
-    assert settle(question, applicant(*others)) == ForThePerson(question_id="org")
-
-
-def test_with_two_present_jobs_the_person_says_which_company_counts() -> None:
-    second = fact(Job(employer="Example Bakery", title="Baker", current=True))
-    question = asked("Current company", field="org")
-
-    assert settle(question, applicant(PRESENT, second)) == ForThePerson(question_id="org")
+    assert settle(question, applicant(PRESENT)) == ForTheModel(question_id="org")
 
 
 @pytest.mark.parametrize("field", ["urls[Twitter]", "urls[Other]", "comments"])

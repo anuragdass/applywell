@@ -240,6 +240,9 @@ def test_no_level_is_claimed_for_what_is_no_degree_or_was_not_finished(degree: s
         {"result": "2:1"},
         {"institution": "Indian Institute of Technology (IIT), Bombay"},
         {"institution": "Example Graduate School of Business"},
+        {"institution": "University of Wisconsin-Madison"},
+        {"institution": "St. John's College, Agra"},
+        {"institution": "Universidad de Sevilla"},
     ],
 )
 def test_a_subject_a_grade_and_a_school_leave_the_degree_as_it_is(beside: dict[str, str]) -> None:
@@ -266,6 +269,15 @@ def test_a_subject_a_grade_and_a_school_leave_the_degree_as_it_is(beside: dict[s
         {"result": "3.8 GPA, transferred"},
         {"institution": "Example University (did not graduate)"},
         {"institution": "Example University, no degree"},
+        {"institution": "Example University (ABD)"},
+        {"institution": "Example University (non-degree)"},
+        {"institution": "Example University - 2 years"},
+        {"institution": "Example University \u2013 dropped out"},
+        {"institution": "Example University first year only"},
+        {"institution": "Example University (3 of 8 terms)"},
+        {"institution": "Example University Summer School"},
+        {"institution": "Example University MOOC"},
+        {"institution": "Example University, gave up"},
     ],
 )
 def test_no_level_is_claimed_when_anything_else_is_said_of_the_course(

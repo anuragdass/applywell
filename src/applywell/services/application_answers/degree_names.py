@@ -13,6 +13,14 @@ from applywell.schemas.career import Education
 from applywell.services.application_answers.wording import plain_words
 
 _PLURAL: Final = re.compile(r"\b(bachelor|master|associate)s\b")
+_JOINERS: Final = frozenset(
+    (
+        *("&", "and", "at", "da", "de", "del", "der", "des", "di", "do", "du", "e", "et"),
+        *("for", "in", "la", "of", "the", "und", "y"),
+    )
+)
+_ABBREVIATION: Final = re.compile(r"\s*\(([A-Z]{2,})\)")
+_BESIDE_A_NAME: Final = re.compile(r"[\d()\[\]{}:;/|*\u2013\u2014]|\s-|-\s")
 _BETWEEN_RESULTS: Final = re.compile(r"[;()]|,\s")
 _GRADE: Final = r"(?:(?:final|overall) )?(?:grade|gpa|cgpa|percentage|percentile|marks)"
 # Of its groups one has to be there: "60" or "3/4" can as well count courses.
@@ -59,12 +67,32 @@ def _is_whole(words: str, names: Iterable[str]) -> bool:
 
 
 def _says_nothing_against_it(study: Education) -> bool:
-    subject, school = plain_words(study.field or ""), plain_words(study.institution or "")
+    subject = plain_words(study.field or "")
     return (
         (not subject or re.fullmatch(_subject(), subject) is not None)
-        and _listed().not_a_school.isdisjoint(school.split())
+        and _is_only_a_school(study.institution or "")
         and all(map(_is_a_result, _BETWEEN_RESULTS.split(study.result or "")))
     )
+
+
+def _is_only_a_school(written: str) -> bool:
+    """As names are written. Anything beside one can say that the course was not finished."""
+    name = _without_its_abbreviation(written)
+    words = name.replace(",", " ").split()
+    return (
+        _BESIDE_A_NAME.search(name) is None
+        and all(word in _JOINERS or not word[0].islower() for word in words)
+        and _listed().not_a_school.isdisjoint(plain_words(name).split())
+    )
+
+
+def _without_its_abbreviation(written: str) -> str:
+    """Such as "(IIT)" behind Indian Institute of Technology."""
+    found = _ABBREVIATION.search(written)
+    if found is None:
+        return written
+    initials = "".join(word[0] for word in written[: found.start()].split() if word[0].isupper())
+    return written[: found.start()] + written[found.end() :] if initials == found[1] else written
 
 
 def _is_a_result(said: str) -> bool:
