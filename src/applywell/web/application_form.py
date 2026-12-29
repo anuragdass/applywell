@@ -77,6 +77,10 @@ class QuestionField:
         return question_words(self.question)
 
     @property
+    def is_optional(self) -> bool:
+        return not (self.question.required or self.is_looked_at_again)
+
+    @property
     def hint(self) -> str | None:
         told = LOOKED_AT_AGAIN if self.is_looked_at_again else ""
         return " ".join(filter(None, (told, clean_text(self.question.description)))) or None
@@ -284,7 +288,7 @@ def _problems(
         return (f"You wrote something beside {named}. Choose it too, or clear what you wrote.",)
     match answer:
         case None if entered.is_looked_at_again and LEAVE_EMPTY not in entered.chosen:
-            return (LOOKED_AT_AGAIN,)
+            return (NOT_ANSWERED,)
         case None:
             needed = entered.question.required and not may_stay_open
             return (NOT_ANSWERED,) if needed else ()

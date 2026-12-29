@@ -454,7 +454,11 @@ async def test_an_answer_from_the_profile_is_not_kept_as_said_once_the_profile_h
     assert element(after, name).attributes.get("value", "") == ""
     assert "Your profile has changed, so this answer is looked at again." in after
     assert "looked at again" not in before
+    assert "(optional)" not in after
     assert untouched.status_code == 422
+    assert untouched.text.count("looked at again") == 1
+    assert element(untouched.text, name).attributes["aria-invalid"] == "true"
+    assert "This question needs an answer." in untouched.text
     assert isinstance(kept, Answered)
     assert kept.origin == "profile"
 
