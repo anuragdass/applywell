@@ -31,7 +31,7 @@ from tests.worker.test_worker_processes import (
     run_health_probe,
 )
 
-SLOW_NODE = "slow@probe"
+BOARD_NODE = "boards@probe"
 SHORT_LIMITS = {
     "FEED_TIMEOUT_SECONDS": "3",
     "WORKDAY_DETAILS_SECONDS": "0",
@@ -127,10 +127,10 @@ async def test_two_deliveries_of_one_refresh_read_the_board_once(
     board_id = await add_named(database, "orchard")
     for _ in range(2):
         celery_app.send_task(REFRESH_BOARD_TASK, args=[str(board_id)])
-    assert (broker.llen("slow"), broker.llen("celery")) == (2, 0)
-    log = tmp_path / "slow.log"
+    assert (broker.llen("boards"), broker.llen("celery")) == (2, 0)
+    log = tmp_path / "boards.log"
 
-    async with worker(celery_app, log, SLOW_NODE, "slow"):
+    async with worker(celery_app, log, BOARD_NODE, "boards"):
         await logged(log, "succeeded in", 2)
 
     assert reads(broker, "orchard") == 1
@@ -148,15 +148,15 @@ async def test_queued_refreshes_that_are_lost_are_sent_again(
             celery_app.send_task(SWEEP_BOARDS_TASK)
 
             async def queued() -> bool:
-                return broker.llen("slow") == 1
+                return broker.llen("boards") == 1
 
             await eventually(queued)
-            message = QueuedMessage.model_validate_json(str(broker.lindex("slow", 0)))
+            message = QueuedMessage.model_validate_json(str(broker.lindex("boards", 0)))
             remaining = message.headers.expires - datetime.now(message.headers.expires.tzinfo)
             assert timedelta() < remaining <= timedelta(seconds=60)
             broker.flushdb()
         celery_app.send_task(SWEEP_BOARDS_TASK)
-        async with worker(celery_app, tmp_path / "slow.log", SLOW_NODE, "slow"):
+        async with worker(celery_app, tmp_path / "boards.log", BOARD_NODE, "boards"):
 
             async def saved() -> bool:
                 return await open_ids(database) == {"1"}
@@ -171,7 +171,7 @@ async def test_slow_reads_do_not_hold_up_quick_tasks(
 
     async with (
         worker(celery_app, tmp_path / "quick.log", NODE, "celery"),
-        worker(celery_app, tmp_path / "slow.log", SLOW_NODE, "slow", **PATIENT_LIMITS),
+        worker(celery_app, tmp_path / "boards.log", BOARD_NODE, "boards", **PATIENT_LIMITS),
     ):
         celery_app.send_task(REFRESH_BOARD_TASK, args=[str(board_id)])
 
@@ -185,17 +185,17 @@ async def test_slow_reads_do_not_hold_up_quick_tasks(
             return bool((tmp_path / "quick.log").read_text().count("succeeded in"))
 
         await eventually(beaten, 8)
-        assert "succeeded in" not in (tmp_path / "slow.log").read_text()
-        await logged(tmp_path / "slow.log", "succeeded in")
+        assert "succeeded in" not in (tmp_path / "boards.log").read_text()
+        await logged(tmp_path / "boards.log", "succeeded in")
 
 
 async def test_an_expected_failure_is_one_warning_without_the_answer(
     database: Database, broker: Redis, celery_app: Celery, tmp_path: Path
 ) -> None:
     board_id = await add_named(database, "gone")
-    log = tmp_path / "slow.log"
+    log = tmp_path / "boards.log"
 
-    async with worker(celery_app, log, SLOW_NODE, "slow"):
+    async with worker(celery_app, log, BOARD_NODE, "boards"):
         celery_app.send_task(REFRESH_BOARD_TASK, args=[str(board_id)])
         await logged(log, "succeeded in")
 
@@ -224,7 +224,7 @@ async def test_a_sweep_that_cannot_reach_the_database_logs_one_warning(
     assert output.count(f"{warning} (OperationalError)") == 1
     assert "Starter companies" not in output
     assert "Traceback" not in output
-    assert not broker.llen("slow")
+    assert not broker.llen("boards")
 
 
 async def test_due_boards_are_queued_when_a_starter_company_cannot_be_named(
@@ -250,8 +250,8 @@ async def test_due_boards_are_queued_when_a_starter_company_cannot_be_named(
             )
             celery_app.send_task(SWEEP_BOARDS_TASK)
             await logged(log, "raised expected: OperationalError")
-        assert broker.llen("slow") == 2
-        broker.delete("slow")
+        assert broker.llen("boards") == 2
+        broker.delete("boards")
 
     output = log.read_text()
     warning = "Starter companies not stored, the database did not complete the work"
@@ -264,9 +264,9 @@ async def test_a_read_past_its_deadline_is_recorded_and_stays_loud(
     database: Database, broker: Redis, celery_app: Celery, tmp_path: Path
 ) -> None:
     board_id = await add_named(database, "orchard")
-    log = tmp_path / "slow.log"
+    log = tmp_path / "boards.log"
 
-    async with worker(celery_app, log, SLOW_NODE, "slow"), database.unit_of_work() as session:
+    async with worker(celery_app, log, BOARD_NODE, "boards"), database.unit_of_work() as session:
         await session.execute(text("LOCK TABLE job_postings IN ACCESS EXCLUSIVE MODE"))
         celery_app.send_task(REFRESH_BOARD_TASK, args=[str(board_id)])
         await logged(log, "raised unexpected: TimeoutError")
@@ -278,9 +278,9 @@ async def test_a_read_that_blocks_past_the_soft_limit_is_recorded(
     database: Database, broker: Redis, celery_app: Celery, tmp_path: Path
 ) -> None:
     board_id = await add_named(database, "blocking")
-    log = tmp_path / "slow.log"
+    log = tmp_path / "boards.log"
 
-    async with worker(celery_app, log, SLOW_NODE, "slow"):
+    async with worker(celery_app, log, BOARD_NODE, "boards"):
         celery_app.send_task(REFRESH_BOARD_TASK, args=[str(board_id)])
         await logged(log, "raised unexpected: SoftTimeLimitExceeded")
 
@@ -293,7 +293,7 @@ async def test_a_read_that_was_killed_is_made_again_after_the_lease(
     board_id = await add_named(database, "stalls-once")
     async with (
         worker(celery_app, tmp_path / "quick.log", NODE, "celery"),
-        worker(celery_app, tmp_path / "slow.log", SLOW_NODE, "slow", **KILLED_READ_LIMITS),
+        worker(celery_app, tmp_path / "boards.log", BOARD_NODE, "boards", **KILLED_READ_LIMITS),
     ):
         celery_app.send_task(REFRESH_BOARD_TASK, args=[str(board_id)])
 
@@ -303,7 +303,7 @@ async def test_a_read_that_was_killed_is_made_again_after_the_lease(
         await eventually(reading)
         leased_until = (await stored_board(database, board_id)).next_refresh_at
         os.kill(int(str(broker.get("feed:stalls-once:pid"))), signal.SIGKILL)
-        await logged(tmp_path / "slow.log", "succeeded in")
+        await logged(tmp_path / "boards.log", "succeeded in")
         assert reads(broker, "stalls-once") == 1
 
         async def read_again() -> bool:
@@ -323,10 +323,10 @@ async def test_a_read_that_was_killed_is_made_again_after_the_lease(
 async def test_each_worker_is_healthy_only_while_it_answers_itself(
     broker: Redis, celery_app: Celery, tmp_path: Path
 ) -> None:
-    async with worker(celery_app, tmp_path / "slow.log", "slow@%h", "slow"):
+    async with worker(celery_app, tmp_path / "boards.log", "boards@%h", "boards"):
 
         async def answering() -> bool:
-            return await run_health_probe("slow") == (0, "[]")
+            return await run_health_probe("boards") == (0, "[]")
 
         await eventually(answering)
         assert await run_health_probe("celery") == (1, "[]")
@@ -336,11 +336,11 @@ async def test_a_read_that_is_killed_every_time_is_recorded_and_left_alone(
     database: Database, broker: Redis, celery_app: Celery, tmp_path: Path
 ) -> None:
     board_id = await add_named(database, "stalls-always")
-    log = tmp_path / "slow.log"
+    log = tmp_path / "boards.log"
 
     async with (
         worker(celery_app, tmp_path / "quick.log", NODE, "celery"),
-        worker(celery_app, log, SLOW_NODE, "slow", **KILLED_READ_LIMITS),
+        worker(celery_app, log, BOARD_NODE, "boards", **KILLED_READ_LIMITS),
     ):
 
         async def swept_until(condition: Callable[[], bool]) -> None:
@@ -380,10 +380,10 @@ async def test_a_full_slow_queue_is_not_added_to_until_the_worker_returns(
         for _ in range(6):
             celery_app.send_task(SWEEP_BOARDS_TASK)
         await logged(log, "sweep_boards", 12)
-        assert broker.llen("slow") == 2
+        assert broker.llen("boards") == 2
         assert occurrences(log, held_back) == 5
 
-        async with worker(celery_app, tmp_path / "slow.log", SLOW_NODE, "slow"):
+        async with worker(celery_app, tmp_path / "boards.log", BOARD_NODE, "boards"):
 
             async def all_read() -> bool:
                 celery_app.send_task(SWEEP_BOARDS_TASK)
@@ -408,9 +408,9 @@ async def test_a_refresh_that_cannot_claim_for_want_of_a_database_logs_one_warni
     database: Database, broker: Redis, celery_app: Celery, tmp_path: Path
 ) -> None:
     board_id = await add_named(database, "orchard")
-    log = tmp_path / "slow.log"
+    log = tmp_path / "boards.log"
 
-    async with worker(celery_app, log, SLOW_NODE, "slow", POSTGRES_PORT="1"):
+    async with worker(celery_app, log, BOARD_NODE, "boards", POSTGRES_PORT="1"):
         celery_app.send_task(REFRESH_BOARD_TASK, args=[str(board_id)])
         await logged(log, "raised expected: OperationalError")
 
@@ -426,14 +426,14 @@ async def test_a_database_lost_during_a_read_logs_one_warning(
     tmp_path: Path,
 ) -> None:
     board_id = await add_named(database, "slow")
-    log = tmp_path / "slow.log"
+    log = tmp_path / "boards.log"
 
     async with TcpLink(settings.postgres_host, settings.postgres_port) as link:
         through_the_link = PATIENT_LIMITS | {
             "POSTGRES_HOST": "127.0.0.1",
             "POSTGRES_PORT": str(link.port),
         }
-        async with worker(celery_app, log, SLOW_NODE, "slow", **through_the_link):
+        async with worker(celery_app, log, BOARD_NODE, "boards", **through_the_link):
             celery_app.send_task(REFRESH_BOARD_TASK, args=[str(board_id)])
 
             async def reading() -> bool:
@@ -457,12 +457,12 @@ async def test_a_sweep_that_cannot_read_the_queue_length_sends_nothing(
     async with worker(celery_app, log, NODE, "celery", probe="tests.worker.failing_queue_length"):
         celery_app.send_task(SWEEP_BOARDS_TASK)
         await logged(log, "ConnectionError: the queue length cannot be read")
-        assert broker.llen("slow") == 0
+        assert broker.llen("boards") == 0
 
         celery_app.send_task(SWEEP_BOARDS_TASK)
         await logged(log, "succeeded in")
-        assert broker.llen("slow") == 1
-        broker.delete("slow")
+        assert broker.llen("boards") == 1
+        broker.delete("boards")
 
 
 async def test_the_sweep_holds_no_transaction_while_it_sends(
@@ -476,7 +476,7 @@ async def test_the_sweep_holds_no_transaction_while_it_sends(
         celery_app.send_task(SWEEP_BOARDS_TASK)
         await logged(log, "succeeded in")
         assert broker.lrange("sends:open-transactions", 0, -1) == ["0", "0"]
-        broker.delete("slow")
+        broker.delete("boards")
 
 
 async def stored_and_read(database: Database) -> tuple[int, int]:
@@ -517,7 +517,7 @@ async def test_sweeps_of_an_empty_database_have_every_starter_company_read(
             STARTER_COMPANIES="true",
             BOARD_SWEEP_LIMIT=str(listed),
         ),
-        worker(celery_app, tmp_path / "slow.log", SLOW_NODE, "slow"),
+        worker(celery_app, tmp_path / "boards.log", BOARD_NODE, "boards"),
     ):
         celery_app.send_task(SWEEP_BOARDS_TASK)
         await logged(log, "succeeded in")
@@ -538,7 +538,7 @@ async def test_sweeps_of_an_empty_database_have_every_starter_company_read(
 async def test_starter_companies_are_stored_while_the_slow_queue_is_full(
     database: Database, broker: Redis, celery_app: Celery, tmp_path: Path
 ) -> None:
-    broker.rpush("slow", "waiting")
+    broker.rpush("boards", "waiting")
     log = tmp_path / "quick.log"
 
     async with worker(
@@ -547,7 +547,7 @@ async def test_starter_companies_are_stored_while_the_slow_queue_is_full(
         celery_app.send_task(SWEEP_BOARDS_TASK)
         await logged(log, "succeeded in")
         assert occurrences(log, "Due job boards not queued") == 1
-        assert broker.llen("slow") == 1
-        broker.delete("slow")
+        assert broker.llen("boards") == 1
+        broker.delete("boards")
 
     assert await stored_and_read(database) == (len(starter_companies()), 0)

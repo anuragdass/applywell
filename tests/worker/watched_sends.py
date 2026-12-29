@@ -3,7 +3,7 @@ import pytest
 from kombu.transport.redis import Channel
 
 from applywell.config import Settings
-from applywell.worker.queues import SLOW_QUEUE
+from applywell.worker.queues import BOARD_QUEUE
 from applywell.worker.runtime import WORKER_APPLICATION_NAME
 from tests.worker.redis_client import redis_client
 
@@ -29,7 +29,7 @@ def _open_transactions() -> int:
 
 
 def _watch(channel: Channel, queue: str, message: object, **options: object) -> None:
-    if queue == SLOW_QUEUE:
+    if queue == BOARD_QUEUE:
         redis_client().rpush("sends:open-transactions", _open_transactions())
     _put(channel, queue, message, **options)
 

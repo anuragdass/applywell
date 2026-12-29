@@ -23,6 +23,9 @@ services:
   slow-worker:
     <<: *production
 
+  board-worker:
+    <<: *production
+
   browser-worker:
     <<: *production
 

@@ -348,7 +348,7 @@ services:
       - applywell.worker.app
       - worker
       - --queues
-      - slow,resumes,postings,applications
+      - resumes,postings,applications
       - --hostname
       - slow@%h
       - --concurrency
@@ -363,6 +363,31 @@ services:
     healthcheck:
       <<: *healthcheck
       test: ["CMD", "python", "-m", "applywell.worker.health", "slow"]
+
+  # Apart from the work above, which people wait for: a large job board takes minutes to read.
+  board-worker:
+    <<: *app
+    pull_policy: never
+    restart: unless-stopped
+    command:
+      - celery
+      - --app
+      - applywell.worker.app
+      - worker
+      - --queues
+      - boards
+      - --hostname
+      - boards@%h
+      - --concurrency
+      - "1"
+      - --max-memory-per-child
+      - "204800"
+    mem_limit: 512m
+    stop_grace_period: 30s
+    depends_on: *background-dependencies
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "python", "-m", "applywell.worker.health", "boards"]
 
   # Holds a browser for minutes per job, so it has a queue and an image of its own.
   browser-worker:

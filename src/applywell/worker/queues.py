@@ -1,10 +1,10 @@
 from celery import Celery
 from pydantic import NonNegativeInt, TypeAdapter
 
-SLOW_QUEUE = "slow"
-# Its own, so that a resume someone waits for does not stand behind every job board that is due.
+# Served by a worker of its own: a large job board takes minutes, and nobody waits for it.
+BOARD_QUEUE = "boards"
+# Each kind of work that people wait for has its own, since a worker takes turns between them.
 RESUME_QUEUE = "resumes"
-# Its own for the same reason: a worker takes turns between its queues.
 POSTING_QUEUE = "postings"
 APPLICATION_QUEUE = "applications"
 # Served by a worker of its own, the only one that can open the browser.
