@@ -21,6 +21,7 @@ from applywell.web.resume_wording import (
     too_many_sentence,
 )
 from tests.web.conftest import RunningApp, running_app
+from tests.web.markup import element
 from tests.web.resume_uploads import HTMX, PATH, WORD, remove_shown, send_file, stored
 from tests.web.test_account_isolation import OTHER_EMAIL
 from tests.web.test_resume_live import claim, fail, fetch
@@ -65,6 +66,8 @@ async def test_the_button_is_there_only_when_reading_again_is_allowed(
         page = (await client.get(PATH)).text
 
     assert (FORM in page) is offered
+    sending = element(page, "resume-shown").attributes["data-variant"]
+    assert (sending == "primary") is (failure is ResumeProblem.DAMAGED)
     assert (READ_AGAIN in page) is offered
 
 

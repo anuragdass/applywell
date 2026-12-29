@@ -5,7 +5,6 @@ import pytest
 from playwright.async_api import (
     BrowserContext,
     FilePayload,
-    FloatRect,
     Page,
     Route,
     ViewportSize,
@@ -578,7 +577,7 @@ async def test_a_live_refresh_leaves_the_focus_on_the_button(
     await expect(page.locator("#stored-resume [data-announce]")).to_have_text(WAITING)
 
 
-async def test_continue_stays_where_it_is_when_a_reading_finishes(
+async def test_checking_comes_before_going_on_when_a_reading_finishes(
     app: RunningApp, browser: BrowserContext, use_model: UseModel
 ) -> None:
     await app.complete_basics()
@@ -586,18 +585,17 @@ async def test_continue_stays_where_it_is_when_a_reading_finishes(
     page = await open_resume_page(browser, app.url)
     await open_streams(app, 1)
     status = page.locator("#stored-resume [data-announce]")
-    onward = page.get_by_role("link", name="Continue")
-    seen: list[FloatRect | None] = []
+    onward = page.locator("#stored-resume-actions a")
 
     async def while_reading() -> None:
         await expect(status).to_have_text(BEING_READ)
-        seen.append(await onward.bounding_box())
+        await expect(onward.first).to_have_text("Continue")
 
     await read(app, use_model, while_reading)
     await expect(status).to_have_text(READ)
     await expect(page.get_by_role("button", name=READ_AGAIN)).to_be_visible()
 
-    assert seen[0] == await onward.bounding_box()
+    await expect(onward).to_have_text(["Check what was read", "Continue"])
 
 
 async def test_the_focus_stays_on_the_button_when_the_page_reconnects(

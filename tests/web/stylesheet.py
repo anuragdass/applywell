@@ -112,6 +112,7 @@ LITERALS: Mapping[str, frozenset[str]] = {
     "order": frozenset({"0", "1"}),
     "outline-offset": frozenset({"0"}),
     "padding": frozenset({"0"}),
+    "padding-inline": frozenset({"0"}),
     "scroll-padding-bottom": frozenset({"0"}),
     "top": frozenset({"0"}),
     "transform": frozenset({"0.5turn", "1turn"}),

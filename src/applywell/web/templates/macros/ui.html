@@ -134,6 +134,10 @@
 </li>
 {% endmacro %}
 
+{% macro steps(reached, count) %}
+<div class="steps" aria-hidden="true">{% for step in range(1, count + 1) %}<span class="steps__one{% if step <= reached %} steps__one--reached{% endif %}"></span>{% endfor %}</div>
+{% endmacro %}
+
 {% macro disclosure(summary, outside=none, about=none, open=false) %}
 {% if not summary or not summary|trim %}{{ reject("Hidden details need words that say what they are") }}{% endif %}
 <details class="disclosure"{{ {"open": "" if open else none}|xmlattr }}>

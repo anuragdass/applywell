@@ -88,7 +88,7 @@ async def test_an_update_replaces_only_what_it_says_of_a_resume_already_shown(
     assert "could not read it" in update.text
     assert update.text.count("<form") == 1
     assert 'id="resume-read-again-form"' in update.text
-    for untouched in ("<section", "<details", "resume-shown", "Reload this page"):
+    for untouched in ("<section", "<details", "Reload this page"):
         assert untouched not in update.text
 
 
@@ -150,4 +150,4 @@ async def test_only_an_unfinished_reading_tells_a_person_without_scripts_to_relo
 
     reload = '<noscript><p class="muted">Reload this page later'
     assert (reload in page) is not finished
-    assert ('<p class="muted live-only" data-done>' in page) is finished
+    assert ("This page updates by itself." in page) is not finished

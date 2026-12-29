@@ -1416,6 +1416,13 @@ html:not(.can-upload) .file[data-view="empty"]:not([data-state]) .file__body {
   border-color: var(--edge-choice);
 }
 
+.choice--plain,
+.choice--plain:is(:hover, :has(:checked)) {
+  padding-inline: 0;
+  background: transparent;
+  border-color: transparent;
+}
+
 .choice:has(:focus-visible) {
   outline: var(--focus-width) solid var(--color-focus);
   outline-offset: var(--focus-offset);
@@ -1925,6 +1932,35 @@ html:not(.can-upload) .file[data-view="empty"]:not([data-state]) .file__body {
   gap: var(--space-1);
 }
 
+.fact-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-block: var(--space-1);
+  border-top: var(--border);
+  overflow-wrap: anywhere;
+  scroll-margin-top: var(--space-4);
+}
+
+.fact-row__name {
+  min-width: 0;
+}
+
+.fact-row .button {
+  flex: none;
+}
+
+.skill-choices {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.skill-choices > :first-child {
+  grid-column: 1 / span 2;
+}
+
 .fact__state--confirmed {
   color: var(--color-success);
 }
@@ -2269,10 +2305,6 @@ html:not(.can-follow) .live-only {
   display: none;
 }
 
-.live-only[data-done] {
-  visibility: hidden;
-}
-
 html:not(.can-copy) .command .button {
   display: none;
 }
@@ -2470,6 +2502,12 @@ html:not(.can-copy) .command .button {
 
   .empty .button-row:not(.button-row--stacked) {
     justify-content: center;
+  }
+
+  .skill-choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
   }
 
   .answers dd:has(> .answers__change) {

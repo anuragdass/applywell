@@ -37,7 +37,7 @@
   {{ forms.text_field(field.name ~ "-beside", field.beside_label, value=field.beside, errors=field.beside_errors, conditional=true) }}
   {% endif %}
   {% if field.counts_elsewhere %}
-  {{ forms.checkbox(field.name ~ "-everywhere", "Use this answer for other applications too", checked=field.for_all_jobs) }}
+  {{ forms.checkbox(field.name ~ "-everywhere", "Use this answer for other applications too", checked=field.for_all_jobs, plain=true) }}
   {% endif %}
 </div>
 {% endmacro %}
