@@ -57,7 +57,7 @@ from applywell.schemas.jobs import APPLIED_BY_HAND
 _APPLICATION = ApplicationRecord
 _ANSWER = ApplicationAnswerRecord
 # One higher whenever the rules change, so that whatever has not been sent is answered anew.
-ANSWERING_RULES = "7"
+ANSWERING_RULES = "8"
 
 
 async def applications_to_prepare(session: AsyncSession, limit: int) -> tuple[WantedJob, ...]:
@@ -247,6 +247,7 @@ async def list_wanted(
                 "is_outdated"
             ),
             func.coalesce(_APPLICATION.approval_ended, false()).label("approval_ended"),
+            func.coalesce(_APPLICATION.held_back, false()).label("held_back"),
             SubmissionRecord.state.label("submission"),
             SubmissionRecord.stop,
             SubmissionRecord.ended_at,

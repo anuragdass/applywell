@@ -165,8 +165,11 @@ def _filled_in(view: SettledView, suggestion: Suggestion | None) -> QuestionFiel
         view.counts_elsewhere,
         because=tuple(map(clean_text, suggestion.because)) if suggestion else (),
     )
-    answer = view.outcome.value if isinstance(view.outcome, Answered) else None
+    answered = isinstance(view.outcome, Answered)
+    answer = view.outcome.value if isinstance(view.outcome, Answered) and view.is_backed else None
     match suggestion.value if suggestion else answer:
+        case None if answered:
+            return entered
         case None:
             return replace(entered, chosen=() if view.question.required else (LEAVE_EMPTY,))
         case TextAnswer(text=text):
@@ -180,6 +183,9 @@ def _filled_in(view: SettledView, suggestion: Suggestion | None) -> QuestionFiel
 
 
 def suggestion_of(view: SettledView) -> Suggestion | None:
+    """None too while a suggestion rests on what the profile no longer says."""
+    if not view.is_backed:
+        return None
     match view.outcome:
         case ForThePerson(suggestion=suggestion) | LeftEmpty(suggestion=suggestion):
             return suggestion

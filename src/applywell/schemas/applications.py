@@ -86,6 +86,8 @@ class WantedApplication(FormModel):
     """Whether what a ready application rests on, such as the profile, has changed since."""
     approval_ended: bool = False
     """Whether the person had approved it, before its answers were looked at again."""
+    held_back: bool = False
+    """Whether it waits for the person, also while autopilot is on."""
     submission: SubmissionState | None = None
     """None until the person approves the application."""
     stop: Stop | None = None

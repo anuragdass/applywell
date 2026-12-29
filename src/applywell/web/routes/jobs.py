@@ -42,6 +42,7 @@ from applywell.web.job_paths import (
 )
 from applywell.web.job_reasons import reasons_against, reasons_for
 from applywell.web.journey import SETUP_PATH, Journey
+from applywell.web.leading import lead_to
 from applywell.web.page_news import ShownPage, page_news
 from applywell.web.reading_words import reads_postings, unread_sentence
 from applywell.web.reason import listed
@@ -93,9 +94,7 @@ async def handle_missing_job(request: Request, _: Exception) -> Response:
 
 
 async def handle_no_markets(request: Request, _: Exception) -> Response:
-    if "hx-request" in request.headers:
-        return Response(status_code=204, headers={"HX-Redirect": SETUP_PATH})
-    return RedirectResponse(SETUP_PATH, status_code=303)
+    return lead_to(request, SETUP_PATH)
 
 
 def list_path(view: JobView, cursor: str | None = None) -> str:

@@ -10,6 +10,7 @@ from applywell.services.application_answers.given_before import (
 from applywell.services.application_answers.kept_with_facts import facts_key
 from applywell.services.application_answers.settling import (
     fact_ids_of,
+    is_backed_by,
     keep_settled,
     leave_the_rest,
     needs_a_look,
@@ -28,6 +29,7 @@ __all__ = [
     "asks_for_the_resume",
     "fact_ids_of",
     "facts_key",
+    "is_backed_by",
     "keep_settled",
     "leave_the_rest",
     "needs_a_look",

@@ -72,6 +72,21 @@ async def test_an_htmx_request_without_a_valid_session_leaves_the_page(app: Runn
     assert "set-cookie" not in response.headers
 
 
+async def test_what_a_script_asks_for_leaves_the_end_of_the_session_to_be_told(
+    app: RunningApp,
+) -> None:
+    async with app.client() as client:
+        client.cookies.set("applywell_session", "ended")
+        by_script = await client.post(
+            "/agent/pause", headers={"Origin": app.url, "Sec-Fetch-Mode": "cors"}
+        )
+        by_person = await client.get("/", headers={"Sec-Fetch-Mode": "navigate"})
+
+    assert by_script.status_code == 401
+    assert "set-cookie" not in by_script.headers
+    assert by_person.headers["location"] == "/login?expired=1"
+
+
 async def test_a_stale_session_is_explained(app: RunningApp) -> None:
     await app.create_account()
     async with app.client() as client:

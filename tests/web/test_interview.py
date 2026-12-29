@@ -86,12 +86,14 @@ async def test_before_applying_there_is_no_interview_to_prepare(
     async with app.signed_in_client() as (client, token):
         application = (await client.get(path(job))).text
         page = await client.get(interview_path(job))
+        part = await client.get(f"{interview_path(job)}/questions", headers={"HX-Request": "true"})
         asked = await save(client, token, interview_path(job))
         unknown = await client.get(f"/applications/{uuid4()}/interview")
         forged = await client.post(interview_path(job))
 
     assert "Prepare for an interview" not in application
     assert (page.status_code, page.headers["location"]) == (303, path(job))
+    assert (part.status_code, part.headers["HX-Redirect"]) == (204, path(job))
     assert asked.status_code == 303
     assert unknown.status_code == 404
     assert forged.status_code == 403

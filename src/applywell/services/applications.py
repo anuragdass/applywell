@@ -47,6 +47,7 @@ from applywell.services.application_answers import (
     answer_to_keep,
     fact_ids_of,
     facts_key,
+    is_backed_by,
     question_key,
     settle_for_the_person,
     state_of,
@@ -92,6 +93,8 @@ class SettledView:
     facts: tuple[ConfirmedFact, ...] = field(repr=False)
     counts_elsewhere: bool
     """Whether an answer of the person can be used where another form asks the same."""
+    is_backed: bool = True
+    """Not once the profile says something else than what this was taken from."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -321,16 +324,17 @@ def _views(
     asked: JobAsked | None = None,
 ) -> tuple[SettledView, ...]:
     """Without the job that asked, no answer is for another one: it can no longer be changed."""
-    outcomes = {one.outcome.question_id: one.outcome for one in settled}
+    by_question = {one.outcome.question_id: one for one in settled}
     return tuple(
         SettledView(
             question=question,
-            outcome=outcome,
-            facts=_used(outcome, facts),
+            outcome=one.outcome,
+            facts=_used(one.outcome, facts),
             counts_elsewhere=asked is not None and question_key(question, asked) is not None,
+            is_backed=is_backed_by(facts, one),
         )
         for question in form.questions
-        if question.kind != "hidden" and (outcome := outcomes.get(question.id))
+        if question.kind != "hidden" and (one := by_question.get(question.id))
     )
 
 

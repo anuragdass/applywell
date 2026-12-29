@@ -70,9 +70,10 @@ async def signed_in(chromium: Browser, app: RunningApp, path: str) -> Held:
     await page.add_init_script(RECORD_PRESSES_SENT)
     await page.add_init_script(RECORD_A_SWAP)
     await page.reload()
-    # An open dashboard draws its status again as soon as its stream opens.
+    # An open dashboard asks for all its parts again as soon as its stream opens.
     if path == "/":
         await settled(page)
+        await page.wait_for_function("() => !document.querySelector('.htmx-request')")
     return Held(page)
 
 

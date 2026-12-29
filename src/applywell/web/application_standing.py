@@ -27,6 +27,10 @@ BY_HAND_ONLY: Final = (
     "This employer wants you to have an account with it before it shows the form, so only you can "
     "apply. Open the job, apply there, and come back to say so."
 )
+HELD_BACK: Final = (
+    "There is nothing for you to do now, unless you have paused the agent. You are asked if "
+    "something is missing, and it is not sent before you approve it."
+)
 GROUPS: Final[Mapping[Standing, GroupWords]] = {
     Standing.NEEDS_YOU: GroupWords(
         "Needs your answers",

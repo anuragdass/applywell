@@ -257,7 +257,8 @@ async def test_what_autopilot_approved_can_be_stopped_while_it_is_prepared_again
     assert "Autopilot then decides again whether it is sent." in page
     assert offered(page) == ["withdraw"]
     assert await records(database) == []
-    assert "before anything is sent, unless autopilot is on" in stopped
+    assert "it is not sent before you approve it" in stopped
+    assert "unless autopilot is on" not in stopped
 
 
 async def test_what_is_being_sent_stays_so_when_the_profile_changes(

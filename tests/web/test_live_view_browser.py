@@ -6,11 +6,15 @@ from dataclasses import dataclass, replace
 
 import pytest
 from playwright.async_api import Browser, FloatRect, Page, Route, expect
+from sqlalchemy import delete
 
 from applywell.db.connection import Database
+from applywell.db.models import AccountSessionRecord
 from applywell.schemas.applications import WantedJob
+from applywell.schemas.profile import FullName
 from applywell.services.application_sending import SendingTools
 from applywell.services.attended_sending import attend_application
+from applywell.services.profile import save_user_fact
 from tests.conftest import eventually
 from tests.db.test_submissions import approve_as_shown, claim, only, shown
 from tests.practice_form import Answer
@@ -250,6 +254,49 @@ async def test_coming_back_to_the_screen_shows_the_page_again(
         await expect(page.get_by_text("not sent until you approve it again")).to_be_visible()
 
     assert await job.state() is None
+    await page.close()
+
+
+@pytest.mark.parametrize("width", [320, 1440])
+async def test_a_page_that_can_no_longer_be_sent_says_so_wherever_the_person_is_on_it(
+    chromium: Browser, job: Employment, width: int
+) -> None:
+    page = await open_signed_in(chromium, job.app, job.screen)
+    await page.set_viewport_size({"width": width, "height": 800})
+    async with job.working():
+        await sees_the_page(page)
+        await page.locator("#live-typing").scroll_into_view_if_needed()
+        await save_user_fact(
+            job.wanted.account_id, FullName(name="Robin Reed"), database=job.database
+        )
+
+        told = page.get_by_text("This page can no longer be sent")
+        await expect(told).to_be_in_viewport(ratio=1)
+        await expect(page.locator("#live-help")).to_be_hidden()
+        await expect(page.get_by_text("Your answers are looked at again first")).to_be_hidden()
+        assert await page.evaluate(SIDEWAYS) == 0
+        await page.get_by_role("button", name="Stop without sending").click()
+        await page.wait_for_url(f"**{path(job.wanted)}*")
+    await page.close()
+
+
+async def test_a_session_that_ended_leads_from_the_page_to_the_sign_in(
+    chromium: Browser, job: Employment
+) -> None:
+    page = await open_signed_in(chromium, job.app, job.screen)
+    async with job.working():
+        await sees_the_page(page)
+        async with job.database.unit_of_work() as session:
+            await session.execute(delete(AccountSessionRecord))
+        async with page.expect_response("**/hand") as acted:
+            await page.locator("#live-page").hover()
+        refused = await acted.value
+        job.app.context.broker.close_account(job.wanted.account_id)
+
+        await expect(page).to_have_url(f"{job.app.url}/login?expired=1")
+        await expect(page.get_by_text("Your session ended. Sign in again.")).to_be_visible()
+
+    assert refused.status == 401
     await page.close()
 
 

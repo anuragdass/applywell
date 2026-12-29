@@ -271,13 +271,16 @@ async def test_an_application_that_was_taken_back_has_no_email(
     assert await forget_applied_by_hand(mailing.job, database=mailing.database)
     async with app.signed_in_client() as (client, token):
         page = await client.get(email(mailing.job))
-        news = await client.get(f"{email(mailing.job)}/news", params={"seen": ""})
+        news = await client.get(
+            f"{email(mailing.job)}/news", params={"seen": ""}, headers={"HX-Request": "true"}
+        )
         sent = await save(client, token, email(mailing.job), subject="Hello", body="Hello")
         application = (await client.get(path(mailing.job))).text
         listed = (await client.get(LIST)).text
 
-    for one in (page, news, sent):
+    for one in (page, sent):
         assert (one.status_code, one.headers["location"]) == (303, path(mailing.job))
+    assert (news.status_code, news.headers["HX-Redirect"]) == (204, path(mailing.job))
     assert "Email the recruiter" not in application
     assert "No emails yet" in listed
 

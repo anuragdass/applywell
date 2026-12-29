@@ -30,7 +30,7 @@ from tests.services.application_answers.test_by_model import drafted, reviewed, 
 from tests.services.resume_facts.fake_model import UseModel
 from tests.services.test_open_jobs import add_board, add_job, decide
 from tests.web.conftest import RunningApp
-from tests.web.markup import element, elements
+from tests.web.markup import Element, element, elements
 
 __all__ = ["ai"]
 
@@ -52,6 +52,7 @@ GENDER = asked("Gender", field="question_gender").model_copy(
         ),
     }
 )
+FULL_NAME = asked("Full name", field="name")
 RESUME = asked("Resume/CV", "file", field="resume")
 COVER_LETTER = asked("Cover letter", "file", field="cover_letter").model_copy(
     update={"alternatives": (AnswerField(id="cover_letter_text", kind="long_text"),)}
@@ -119,6 +120,10 @@ def change_path(job: WantedJob, question: Question) -> str:
 
 def headings(page: str) -> list[str]:
     return [part.split("</h2>")[0].split(">")[-1].strip() for part in page.split("<h2")[1:]]
+
+
+def named(page: str, name: str) -> list[Element]:
+    return [one for one in elements(page) if one.attributes.get("name") == name]
 
 
 def names(page: str) -> set[str]:
@@ -430,6 +435,20 @@ async def test_an_optional_suggestion_is_named_and_stays_out_until_it_is_saved(
     assert element(form, field_name(NEAR)).attributes["value"] == "Leeds"
     assert isinstance(before, LeftEmpty)
     assert isinstance(await said(database, job, optional), Answered)
+
+
+async def test_an_answer_from_the_profile_is_not_kept_as_said_once_the_profile_has_changed(
+    app: RunningApp, database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await state(FullName(name="Robin Reed"), database, job)
+    await ask(database, ai, job, FULL_NAME)
+    async with app.signed_in_client() as (client, _):
+        before = (await client.get(change_path(job, FULL_NAME))).text
+        await state(FullName(name="Robin Rowe"), database, job)
+        after = (await client.get(change_path(job, FULL_NAME))).text
+
+    assert element(before, field_name(FULL_NAME)).attributes["value"] == "Robin Reed"
+    assert element(after, field_name(FULL_NAME)).attributes.get("value", "") == ""
 
 
 async def test_a_needed_answer_can_be_changed_but_not_emptied(

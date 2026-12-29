@@ -39,6 +39,7 @@ from applywell.web.dependencies import (
 )
 from applywell.web.file_rules import RESUME_FILE, shown_size
 from applywell.web.journey import SETUP_PATH, Journey, journey_of
+from applywell.web.leading import lead_to
 from applywell.web.middleware.access import find_session, sign_in_required
 from applywell.web.middleware.body_limit import UploadRefusedError
 from applywell.web.resume_wording import (
@@ -284,10 +285,7 @@ async def submit_resume(
     except ResumeTextError as error:
         refused = Refused(failure_sentence(error.problem), name)
         return await resume_page(request, context, account_id, refused)
-    saved_path = journey_of(request).path_after_saving(RESUME)
-    if "hx-request" in request.headers:
-        return Response(status_code=204, headers={"HX-Redirect": saved_path})
-    return RedirectResponse(saved_path, status_code=303)
+    return lead_to(request, journey_of(request).path_after_saving(RESUME))
 
 
 @router.post(f"{SETUP_PATH}{RESUME_ROUTE}/skip")

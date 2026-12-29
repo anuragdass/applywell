@@ -50,27 +50,39 @@ _PLAIN_NOTICE: Final = re.compile(
     )
     + r")\b"
 )
-_UNIT_AFTER_A_NUMBER: Final = re.compile(r"(?<=\d)(?=(?:k|lpa|yrs?|years?|months?)\b)")
+_UNIT_AFTER_A_NUMBER: Final = re.compile(r"(?<=\d)(?=(?:k|m|lpa|yrs?|years?|months?)\b)")
 _NOW_AND_LATER: Final = re.compile(
-    r"\bnow (?:or|and|nor) (?:(?:at|any|some|time|in|the) )*(?:future|later)\b|(?<=^yes )now$"
+    r"\bnow (?:or|and|nor) (?:(?:at|any|some|time|in|the) )*(?:future|later)\b"
 )
+_YES_NOW: Final = re.compile(r"^(yes(?: (?!not?\b)\w+)*) now$")
 _NOT_AT_PRESENT: Final = re.compile(
     r"\b(?:not?|none)\b.*\bcurrent(?:ly)?\b|\bcurrent(?:ly)?\b.*\b(?:not?|none)\b"
 )
-# "Over" by itself is no pay.
+# "Over" by itself is no pay, and neither is "after".
 _COMPARED_WITH_A_NUMBER: Final = re.compile(
-    r"\b(?:over|above|under|below|(?:more|less) than) (?=(?:[a-z]{1,3} )?\d)"
+    r"\b(?:over|above|under|below|(?:not? )?(?:more|less) than) (?=(?:[a-z]{1,3} )?\d)"
     r"|\bor (?:more|less|over|above|under|below)\b"
+    r"|\b(?:before|after|pre) tax(?:es)?\b"
 )
-_POSTCODE: Final = re.compile(r"\b(?:[a-z]{1,2}\d[a-z\d]? ?\d[a-z]{2}|[a-z]\d[a-z] ?\d[a-z]\d)\b")
-_ROOM: Final = r"(?:apt|apartment|unit|suite|flat) \w+"
+_POSTCODE: Final = re.compile(
+    r"\b(?:[a-z]{1,2}\d[a-z\d]? ?\d[a-z]{2}|[a-z]\d[a-z] ?\d[a-z]\d"
+    r"|[a-z]\d[\dw] ?(?=[a-z]*\d)[a-z\d]{4})\b"
+)
+_ROOM: Final = r"(?:apt|apartment|unit|suite|flat) (?:\d+ ?[a-z]?|[a-z] ?\d*)"
 _STREET_ADDRESS: Final = re.compile(
-    r"(?!.*\b(?:the|my|an?|at|on|in|more|(?:day|week|month|year)s?)\b)"
-    r"\d+[a-z]? (?:\w+ )+(?:street|st|avenue|ave|road|rd|drive|dr|lane|ln|boulevard|blvd|court|ct"
-    r"|terrace|square|circle|parkway|pkwy|highway|hwy)"
-    rf"(?: (?:[nsew]|[ns][ew]|north|south|east|west))?(?: {_ROOM})?|{_ROOM}"
+    r"(?!.*\b(?:the|my|an?|at|on|in|more|from|near|by|for|to|with|friends?|hotel|hostel|airbnb"
+    r"|temporar(?:y|ily)|(?:day|week|month|year|night|hour|hr|minute|min|mile|km)s?)\b)"
+    r"\d+[a-z]? (?:\w+ )*?(?:broadway|\w+ (?:street|st|avenue|ave|road|rd|drive|dr|lane|ln"
+    r"|boulevard|blvd|court|ct|terrace|square|circle|parkway|pkwy|highway|hwy|way|close|place|pl"
+    r"|crescent|gardens|grove))"
+    rf"(?: (?:[nsew]|[ns][ew]|north|south|east|west))?(?: (?:{_ROOM}|\d+ ?[a-z]?))?|{_ROOM}"
+    r"|p ?o box \d+"
 )
-_BETWEEN_PLACES: Final = re.compile(r"[,;/|]|\s[-\u2013\u2014]\s")
+_PART_OF_A_NUMBER: Final = re.compile(r"(?<![\d.])\d{1,2}\s*(?:/|(?:out\s+)?of)\s*\d{1,2}(?!\.?\d)")
+_IN_A_COURSE_OF: Final = re.compile(
+    r"^in\b.*\b(?:school|college|university|education|degree|diploma)\b"
+)
+_BETWEEN_PARTS: Final = re.compile(r"[,;/|]|\s[-\u2013\u2014]\s")
 
 
 class _PlainWords(BaseModel):
@@ -82,6 +94,7 @@ class _PlainWords(BaseModel):
     study: frozenset[str]
     courses: frozenset[str]
     fields: frozenset[str]
+    words_like_codes: frozenset[str]
     permission: frozenset[str]
     nationalities: frozenset[str]
     certificate: frozenset[str]
@@ -112,9 +125,9 @@ def is_plain(said: str, basis: Basis, facts: Sequence[ConfirmedFact]) -> bool:
         case "study":
             rest = _without(named, words)
             known = listed.study | listed.courses | listed.fields
-            return _still_studying().search(rest) is None and _has_only(known, rest)
+            return not _is_studying(said, words, rest) and _has_only(known, rest)
         case "permission":
-            words = _NOW_AND_LATER.sub("", words)
+            words = _YES_NOW.sub(r"\1", _NOW_AND_LATER.sub("", words))
             known = listed.permission | _nationalities()
         case "certificate":
             known = listed.certificate | _single_words(CREDENTIALS) | _words_of_regions()
@@ -143,22 +156,33 @@ def _without(names: Iterable[str], words: str) -> str:
 def _is_only_a_place(said: str, named: Collection[str]) -> bool:
     """Every part of it has to be a place that is known."""
     names = _names_of_places() | {fold(name) for name in named}
-    parts = (fold(plain_words(one)) for one in _BETWEEN_PLACES.split(said.replace(".", "")))
-    return all(_STREET_ADDRESS.fullmatch(part) or _is_one_place(part, names) for part in parts)
+    return all(_is_one_place(part, names) for part in _BETWEEN_PARTS.split(said.replace(".", "")))
 
 
-def _is_one_place(part: str, names: Collection[str]) -> bool:
+def _is_one_place(said: str, names: frozenset[str]) -> bool:
+    part = fold(plain_words(said))
     words = [word for word in _POSTCODE.sub("", part).split() if not word.isdecimal()]
-    place = " ".join(words)
+    named, place = " ".join(words), " ".join(words).removeprefix("the ")
     return (
-        place in names
-        or place.removeprefix("the ") in names
+        _STREET_ADDRESS.fullmatch(part) is not None
+        or not names.isdisjoint((named, place))
         or place in _codes_of_places()
         or _has_only(_listed().home, place)
-        or any(
-            " ".join(words[:end]) in names and _are_states_or_countries(words[end:])
-            for end in range(1, len(words))
+        or (
+            not _holds_a_word_like_a_code(said)
+            and any(
+                " ".join(words[:end]) in names and _are_states_or_countries(words[end:])
+                for end in range(1, len(words))
+            )
         )
+    )
+
+
+def _holds_a_word_like_a_code(said: str) -> bool:
+    """ "Dallas or Oklahoma", unlike "Portland OR"."""
+    return any(
+        word.casefold() in _listed().words_like_codes and (said.isupper() or not word.isupper())
+        for word in said.split()
     )
 
 
@@ -200,13 +224,28 @@ def _regions() -> tuple[_Region, ...]:
     return tuple(_Region.model_validate(one) for one in pycountry.subdivisions)
 
 
+def _is_studying(said: str, words: str, rest: str) -> bool:
+    """The rest is without the names that the profile holds."""
+    return (
+        _is_a_part_done(said, words)
+        or any(_IN_A_COURSE_OF.search(plain_words(part)) for part in _BETWEEN_PARTS.split(said))
+        or _still_studying().search(rest) is not None
+    )
+
+
+def _is_a_part_done(said: str, words: str) -> bool:
+    """ "BSc 3/4", unlike a grade by itself."""
+    named = {word for word in words.split() if not word.isdecimal()} - {"of", "out"}
+    return bool(named) and "gpa" not in named and _PART_OF_A_NUMBER.search(said) is not None
+
+
 @cache
 def _still_studying() -> re.Pattern[str]:
-    """ "In high school", "BA, in an MBA", "3 of 4", and a year that the profile does not hold."""
+    """ "In high school", "BA, in an MBA", and a year that the profile does not hold."""
     listed = _listed()
     courses = "|".join(sorted(listed.courses))
     return re.compile(
-        r"^in (?=\w)|\b(?:19|20)\d\d\b|(?<!gpa )\b\d of \d\b"
+        r"^in (?=\w)|\b(?:19|20)\d\d\b|\bin +\d"
         r"|\bin +(?:(?!from\b)\w+ +)*(?:school|college|university)\b"
         rf"|\bin +(?:(?:an?|my|the) +)?(?:{courses})\b"
         r"|\b(?:under|post)graduate\b(?! (?:degree|diploma)\b)"
