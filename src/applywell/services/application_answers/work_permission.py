@@ -55,10 +55,11 @@ class JobAsked:
     company: str | None
     market: Market | None
     """Only when the job is certain to be in that one country."""
+    locations: tuple[str, ...] = ()
 
     @classmethod
     def at(cls, company: str | None, locations: tuple[str, ...]) -> Self:
-        return cls(company, read_only_market(locations))
+        return cls(company, read_only_market(locations), locations)
 
 
 @dataclass(frozen=True, slots=True)
