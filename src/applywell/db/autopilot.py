@@ -39,7 +39,13 @@ from applywell.db.models import (
 from applywell.db.submission_guard import begun_for
 from applywell.db.submissions import approve, hold_back, withdraw_approvals
 from applywell.schemas.applications import WantedJob
-from applywell.schemas.autopilot import Autopilot, AutopilotRules, CompanyLimit, JobOffer
+from applywell.schemas.autopilot import (
+    Autopilot,
+    AutopilotRules,
+    CompanyLimit,
+    JobOffer,
+    ReadyOutcome,
+)
 from applywell.schemas.events import ApplicationsChanged
 from applywell.schemas.submission_states import BEGUN_STATES
 
@@ -108,7 +114,7 @@ async def turn_off(session: AsyncSession, account_id: UUID) -> None:
 
 async def approve_for_the_person(
     session: AsyncSession, job: WantedJob, limit: CompanyLimit
-) -> bool:
+) -> ReadyOutcome:
     """For an application that has just become ready. Otherwise it waits for the person from then
     on, unless it has to be prepared again first."""
     held_back = await session.scalar(
@@ -119,12 +125,14 @@ async def approve_for_the_person(
         )
         .with_for_update()
     )
-    if held_back is not False or await prepare_again_if_outdated(session, job):
-        return False
-    if await _may_approve(session, job, limit):
-        return await approve(session, job, by_agent=True)
+    if held_back is not False:
+        return "still_waits"
+    if await prepare_again_if_outdated(session, job):
+        return "prepared_again"
+    if await _may_approve(session, job, limit) and await approve(session, job, by_agent=True):
+        return "approved"
     await hold_back(session, job, held=True)
-    return False
+    return "left_to_the_person"
 
 
 async def _may_approve(session: AsyncSession, job: WantedJob, limit: CompanyLimit) -> bool:
