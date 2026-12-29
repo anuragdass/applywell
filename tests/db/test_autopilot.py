@@ -62,6 +62,7 @@ from tests.graphs.test_application import (
     state,
     suggested_words,
 )
+from tests.services.application_answers.asking import asked
 from tests.services.application_answers.test_by_model import drafted, reviewed, text
 from tests.services.resume_facts.fake_model import UseModel
 from tests.services.test_applications import COMPANY_LIMIT, answer
@@ -197,6 +198,23 @@ async def test_new_rules_do_not_hold_back_what_it_would_approve(
     await prepare(database, ai, wanted)
 
     assert await approvals(database) == [True]
+
+
+@pytest.mark.usefixtures("on_autopilot")
+@pytest.mark.parametrize(("label", "waits"), [("What drives you?", True), ("Pronouns", False)])
+async def test_an_answer_waits_for_a_look_when_the_profile_may_have_overtaken_it(
+    database: Database, ai: Settings, job: WantedJob, *, label: str, waits: bool
+) -> None:
+    await ask_in_form(database, job.posting_id, asked(label, field="question_asked"))
+    await prepare(database, ai, job, with_model=False)
+    await answer(database, job, question_asked="Growing things")
+    assert await approvals(database) == [True]
+
+    await state(FullName(name="Someone Else"), database, job)
+    await prepare(database, ai, job, with_model=False)
+
+    assert await is_held_back(database) is waits
+    assert await approvals(database) == ([] if waits else [True])
 
 
 async def test_an_application_the_person_takes_back_is_never_approved_for_them(

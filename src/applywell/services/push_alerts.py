@@ -38,6 +38,7 @@ from applywell.schemas.push import (
     new_vapid_private_key,
     vapid_keys,
 )
+from applywell.services.account_paths import ALERTS_PATH
 from applywell.services.accounts import SessionEndedError
 
 SUBSCRIPTIONS_PER_ACCOUNT = 10
@@ -51,7 +52,7 @@ TEST_ALERT = PushMessage(
     title="This is a test alert",
     body="Alerts work in this browser. Press to open Applywell.",
     topic="test",
-    path="/settings",
+    path=ALERTS_PATH,
 )
 
 logger = logging.getLogger(__name__)

@@ -4,26 +4,20 @@
 {{ super() }}
 <script src="/static/js/fields.js" defer></script>
 {% endblock %}
+{% block back %}{{ ui.back_link("Settings", "/settings") }}{% endblock %}
 {% block heading %}<h1>Autopilot</h1>{% endblock %}
 {% block content %}
 {% if done %}{{ ui.notice(done, announce=true) }}{% endif %}
 {% set button = "Save changes" if state.is_on else "Turn on autopilot" %}
 {% if fields.errors %}{{ forms.error_summary(fields.errors, button, "Nothing has been saved.") }}{% endif %}
 <section class="panel stack" aria-labelledby="summary-heading">
-  <h2 id="summary-heading">{% if state.is_on %}On{% elif state.can_be_set_up %}Off{% else %}Not available yet{% endif %}</h2>
+  <h2 id="summary-heading">{{ summary.state }}</h2>
   <p>{{ summary.sentence }}</p>
   {% if state.is_on %}
   {% call forms.form("autopilot-off", off_action, session_csrf_token) %}
     {{ ui.button("Turn off autopilot", variant="secondary", busy_label="Turning off") }}
   {% endcall %}
   {% endif %}
-</section>
-<section class="panel stack" aria-labelledby="how-heading">
-  <h2 id="how-heading">What autopilot does</h2>
-  <p>It looks through the jobs that match you and chooses those where nothing speaks against you: the place, the level and the years of experience have to fit. It leaves out every job where it is not certain.</p>
-  <p>It then fills in the application from your profile and sends it, also for jobs that you choose yourself. When a question is open, it still asks you, and it never makes up an answer.</p>
-  <p>One company gets at most {{ company_limit.applications }} {{ "application" if company_limit.applications == 1 else "applications" }} in {{ company_limit.days }} {{ "day" if company_limit.days == 1 else "days" }}. Any more wait for your approval.</p>
-  <p>You can pause {{ product_name }} on the first page, Home, or turn autopilot off here at any time. What was sent cannot be taken back.</p>
 </section>
 {% if state.can_be_set_up %}
 <section aria-labelledby="choices-heading">
@@ -32,15 +26,20 @@
     {{ forms.select("per_day", "Most applications in a day", fields.amounts, "Choose a number", value=fields.per_day, errors=fields.errors.get("per_day", ()), autocomplete="off") }}
     {{ forms.radios("may_miss", "How well does a job have to fit?", strictness, value=fields.may_miss, errors=fields.errors.get("may_miss", ()), hint="Something missing may be a skill you have and never added. What a job only calls nice to have does not count.") }}
     {% if not state.is_on %}
+    <p>It sends applications without asking you. What was sent cannot be taken back.</p>
     {{ forms.checkbox("understood", "Applications may be sent without me reading them first", checked=fields.understood, errors=fields.errors.get("understood", ())) }}
     {% endif %}
     {% call ui.button_row() %}
     {{ ui.button(button, busy_label="Saving") }}
-    {{ ui.button("Back to Settings", variant="secondary", href="/settings", id="form-cancel") }}
     {% endcall %}
   {% endcall %}
 </section>
-{% else %}
-<div>{{ ui.button("Back to Settings", variant="secondary", href="/settings") }}</div>
 {% endif %}
+<section class="panel stack" aria-labelledby="how-heading">
+  <h2 id="how-heading">What autopilot does</h2>
+  <p>It looks through the jobs that match you and chooses those where everything fits: the place, the level and the years of experience have to fit. It leaves out every job where it is not certain.</p>
+  <p>It then fills in the application from your profile and sends it, also for jobs that you choose yourself. When a question is open, it still asks you, and it never makes up an answer.</p>
+  <p>One company gets at most {{ company_limit.applications }} {{ "application" if company_limit.applications == 1 else "applications" }} in {{ company_limit.days }} {{ "day" if company_limit.days == 1 else "days" }}. Any more wait for your approval.</p>
+  <p>You can pause {{ product_name }} on the first page, Home, or turn autopilot off here at any time.{% if state.is_on %} What was sent cannot be taken back.{% endif %}</p>
+</section>
 {% endblock %}

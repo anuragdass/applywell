@@ -18,15 +18,14 @@ _WORK_IS: Final[dict[Workplace, str]] = {
 
 
 def reasons_for(fit: JobFit) -> tuple[Reason, ...]:
-    reasons: list[Reason] = []
+    """The one that says most comes first."""
+    reasons = [*requirements_met(fit.requirements)] if fit.requirements else []
     if fit.role is not None:
         reasons.append(Reason(words=f"The title fits a role you prefer: {fit.role}"))
     if fit.skills:
         reasons.append(Reason(words=_skills_in_words(fit.skills)))
     if fit.years is not None and fit.years.comparison == "met":
         reasons.append(Reason(words=_years_met(fit.years), quote=fit.years.evidence))
-    if fit.requirements is not None:
-        reasons.extend(requirements_met(fit.requirements))
     return tuple(reasons)
 
 

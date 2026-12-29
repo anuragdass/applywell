@@ -8,7 +8,7 @@ from applywell.schemas.account_emails import LinkPurpose
 from applywell.services.account_paths import FORGOTTEN_PATH
 from applywell.web.access_forms import Notice
 from applywell.web.middleware.access import NEW_CONFIRMATION_PATH
-from applywell.web.settings_page import EMAIL_PATH
+from applywell.web.settings_answers import EMAIL_PATH
 from applywell.web.templating import templates
 
 OLD_PAGE = Notice("That page was too old to use. Try again.")

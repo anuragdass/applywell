@@ -46,14 +46,14 @@
   {% endcall %}
   {% endif %}
   {% if not page.waiting %}
-  {% call ui.button_row() %}{{ ui.button("Continue to Jobs", href="/jobs", id="check-continue") }}{% endcall %}
+  {% call ui.button_row() %}{{ ui.button("Continue to Jobs", variant="primary" if said else "secondary", href="/jobs", id="check-continue") }}{% endcall %}
   {% endif %}
   {% if page.unkept %}<p class="muted">{{ page.unkept }}</p>{% endif %}
   {% if page.unused %}<p class="muted">{{ page.unused_words }} {{ ui.link("See if something is missing", "#unused", attributes={"id": "check-to-unused"}) }}</p>{% endif %}
 </section>
 {% endmacro %}
 
-{% macro fact(item, csrf_token, check_path, said=none, problem=none, landing=false, show_kind=false, already_words="") %}
+{% macro fact(item, csrf_token, check_path, said=none, problem=none, landing=false, show_kind=false, already_words="", settled=false) %}
 {% if said and said.at == item.id %}<li>{{ message(said, already_words) }}</li>{% endif %}
 <li class="fact{% if item.card %} fact--card{% endif %}" id="{{ item.element_id }}">
   {% if show_kind and item.kind %}<p class="fact__kind">{{ item.kind }}</p>{% endif %}
@@ -65,9 +65,11 @@
     {% else %}
     <p class="fact__title"><bdi>{{ item.title }}</bdi></p>
     {% endif %}
+    {% if not settled %}
     <p class="fact__state{% if item.confirmed %} fact__state--confirmed{% endif %}" id="{{ item.element_id }}-state" tabindex="-1"{% if landing and not problem %} data-focus{% endif %}>
       {% if item.confirmed %}{{ ui.icon("check", size="sm") }}Confirmed{% else %}Waiting for you{% endif %}
     </p>
+    {% endif %}
   </div>
   {% for line in item.lines %}
   <p class="fact__line"><bdi>{{ line }}</bdi></p>
@@ -95,21 +97,44 @@
       {{ ui.button("This is right", variant="secondary", busy_label="Confirming", about="for " ~ item.spoken_name) }}
     {% endcall %}
     {% endif %}
-    {{ ui.button("Correct", variant="secondary" if item.incomplete else "quiet", href=check_path ~ "/" ~ item.id ~ "/correct", about=item.spoken_name) }}
-    {% if item.evidence %}
-    {% call ui.disclosure("From your resume", about="for " ~ item.spoken_name, open=item.doubts|length > 0) %}
-      <blockquote class="fact__quote"><bdi>{{ item.evidence }}</bdi></blockquote>
-    {% endcall %}
-    {% endif %}
-    {% call ui.disclosure("Remove", about=item.spoken_name) %}
-      {% set path = check_path ~ "/" ~ item.id ~ "/remove" %}
-      {% call forms.form(item.element_id ~ "-remove", path, csrf_token, class="fact__remove", attributes=dict(attributes, **{"hx-post": path})) %}
-        <p>This takes <bdi>{{ item.spoken_name }}</bdi> out of your profile. A later reading of your resume can offer it again.</p>
-        {{ ui.button("Yes, remove it", variant="destructive", busy_label="Removing", about="for " ~ item.spoken_name) }}
-      {% endcall %}
-    {% endcall %}
+    {{ ui.button("Change" if settled else "Correct", variant="secondary" if item.incomplete else "quiet", href=check_path ~ "/" ~ item.id ~ "/correct", about=item.spoken_name) }}
+    {{ source(item) }}
+    {{ removal(item, csrf_token, check_path, attributes=dict(attributes, **{"hx-post": check_path ~ "/" ~ item.id ~ "/remove"})) }}
   </div>
 </li>
+{% endmacro %}
+
+{% macro source(item) %}
+{% if item.evidence %}
+{% call ui.disclosure("From your resume", about="for " ~ item.spoken_name, open=item.doubts|length > 0) %}
+  <blockquote class="fact__quote"><bdi>{{ item.evidence }}</bdi></blockquote>
+{% endcall %}
+{% endif %}
+{% endmacro %}
+
+{% macro removal(item, csrf_token, check_path, attributes={}) %}
+{% call ui.disclosure("Remove", about=item.spoken_name) %}
+  {% call forms.form(item.element_id ~ "-remove", check_path ~ "/" ~ item.id ~ "/remove", csrf_token, class="fact__remove", attributes=attributes) %}
+    <p>This takes <bdi>{{ item.spoken_name }}</bdi> out of your profile. A later reading of your resume can offer it again.</p>
+    {{ ui.button("Yes, remove it", variant="destructive", busy_label="Removing", about="for " ~ item.spoken_name) }}
+  {% endcall %}
+{% endcall %}
+{% endmacro %}
+
+{# With nothing left to check, a short entry is one line. What else can be done with it is on its own page. #}
+{% macro entry(item, csrf_token, page, check_path, said=none, already_words="") %}
+{% if page.waiting or item.card %}
+{{ fact(item, csrf_token, check_path, said=said, already_words=already_words, settled=not page.waiting) }}
+{% else %}
+{% if said and said.at == item.id %}<li>{{ message(said, already_words) }}</li>{% endif %}
+<li class="fact-row" id="{{ item.element_id }}">
+  <div class="fact-row__name">
+    {% if item.address %}<p>{{ ui.external_link(item.address, item.address, "opens in a new tab") }}</p>{% else %}<p><bdi>{{ item.title }}</bdi></p>{% endif %}
+    {% for line in item.lines %}<p class="fact__line"><bdi>{{ line }}</bdi></p>{% endfor %}
+  </div>
+  {{ ui.button("Change", variant="quiet", href=check_path ~ "/" ~ item.id ~ "/correct", about=item.spoken_name) }}
+</li>
+{% endif %}
 {% endmacro %}
 
 {% macro unused(parts) %}

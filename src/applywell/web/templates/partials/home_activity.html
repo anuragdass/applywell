@@ -4,7 +4,7 @@
   <section aria-labelledby="under-way-heading">
     <h2 class="home__label" id="under-way-heading">Working on it now</h2>
     <p class="home__name">{{ ui.link(activity.under_way.about, activity.under_way.path) }}</p>
-    <div class="steps" aria-hidden="true">{% for step in range(1, steps + 1) %}<span class="steps__one{% if step <= activity.under_way.step %} steps__one--reached{% endif %}"></span>{% endfor %}</div>
+    {{ ui.steps(activity.under_way.step, steps) }}
     <p class="fact__line">Step {{ activity.under_way.step }} of {{ steps }}: {{ activity.under_way.words }}</p>
     {% if activity.under_way.others %}<p class="fact__line">{{ activity.under_way.others }} more after this one</p>{% endif %}
   </section>

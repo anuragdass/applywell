@@ -43,10 +43,11 @@ from applywell.services.application_answers import (
     JobAsked,
     answer_to_keep,
     fact_ids_of,
+    facts_key,
     question_key,
+    settle_for_the_person,
     state_of,
     still_counts,
-    with_facts_keys,
 )
 
 
@@ -58,11 +59,17 @@ class ApplicationSentError(Exception):
     pass
 
 
+class ProfileChangedError(Exception):
+    """The person answered beside a profile that says something else by now."""
+
+
 @dataclass(frozen=True, slots=True)
 class AnswersGiven:
     values: Mapping[str, PersonAnswer | None] = field(repr=False)
     """By question. None leaves it empty."""
     today: date
+    profile_version: str
+    """Of the profile as it was when they were asked."""
     for_all_jobs: AbstractSet[str] = frozenset()
     """The questions whose answers count wherever the same is asked."""
 
@@ -71,7 +78,7 @@ class AnswersGiven:
 class AnswerForAllJobs:
     given: GivenAnswer = field(repr=False)
     still_counts: bool
-    """Not once the profile says something else than when it was given."""
+    """Not once the profile says something else than when it was given, or too long ago."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +104,8 @@ class ApplicationView:
     can_fit_the_resume: bool = False
     written_resume: ResumeDocument | None = field(default=None, repr=False)
     """The one that was sent, when it was written for this application."""
+    profile_version: str = ""
+    """None once it is sent, since no answer can be given then."""
 
     @property
     def version(self) -> str:
@@ -137,37 +146,39 @@ async def answer_questions(
             raise ApplicationNotFoundError
         if await has_begun(session, job.account_id, job.posting_id):
             raise ApplicationSentError
+        facts = await list_confirmed_facts(session, job.account_id)
+        if facts_key(None, facts) != answers.profile_version:
+            raise ProfileChangedError
+        asked = JobAsked.at(stored.company, stored.locations)
         given = {
-            question.id: _said(question, answers.values[question.id])
+            question.id: settle_for_the_person(
+                question,
+                _said(question, answers.values[question.id]),
+                asked,
+                facts,
+                today=answers.today,
+            )
             for question in stored.form.questions
             if question.id in answers.values
         }
-        before = {one.outcome.question_id: one.outcome for one in stored.settled}
-        outcomes = tuple((before | given).values())
+        before = {one.outcome.question_id: one for one in stored.settled}
+        outcomes = tuple(one.outcome for one in (before | given).values())
         state = "preparing" if stored.state == "preparing" else state_of(stored.form, outcomes)
         await applications.change_answers(
             session,
             job,
             stored.application_id,
-            with_facts_keys(tuple(given.values()), ()),
+            tuple(given.values()),
             state,
         )
-        await _keep_for_all_jobs(session, job.account_id, stored, answers)
+        for question in stored.form.questions:
+            answer = answers.values.get(question.id)
+            if answer is None or question.id not in answers.for_all_jobs:
+                continue
+            if kept := answer_to_keep(question, answer, asked, facts, today=answers.today):
+                await keep_given_answer(session, job.account_id, kept)
         if state == "ready":
             await approve_for_the_person(session, job, company_limit)
-
-
-async def _keep_for_all_jobs(
-    session: AsyncSession, account_id: UUID, stored: StoredApplication, answers: AnswersGiven
-) -> None:
-    asked = JobAsked.at(stored.company, stored.locations)
-    facts = await list_confirmed_facts(session, account_id)
-    for question in stored.form.questions:
-        answer = answers.values.get(question.id)
-        if answer is None or question.id not in answers.for_all_jobs:
-            continue
-        if kept := answer_to_keep(question, answer, asked, facts, today=answers.today):
-            await keep_given_answer(session, account_id, kept)
 
 
 async def approve_application(
@@ -249,6 +260,7 @@ async def view_application(
         fitted=stored.fitted,
         post_was_read=post_was_read,
         can_fit_the_resume=post_was_read and _sends_the_resume(stored),
+        profile_version=facts_key(None, facts),
     )
 
 

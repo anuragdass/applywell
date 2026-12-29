@@ -701,4 +701,5 @@ async def test_the_count_of_what_waits_is_that_of_the_view(
         view.links,
     )
     assert counted.listed == sum(map(len, listed))
+    assert counted.confirmed == {"skill": 1}
     assert not counted.has_basics

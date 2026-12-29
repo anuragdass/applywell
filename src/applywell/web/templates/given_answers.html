@@ -2,6 +2,7 @@
 {% import "macros/ui.html" as ui %}
 {% import "macros/forms.html" as forms %}
 {% block title %}Your answers to employers{% endblock %}
+{% block back %}{{ ui.back_link("Profile", "/profile") }}{% endblock %}
 {% block heading %}
 <div class="page-heading">
   <h1>Your answers to employers</h1>
@@ -15,12 +16,12 @@
   <ul class="facts">
     {% for answer in answers %}
     <li class="fact" id="{{ answer.element_id }}">
-      <h2 class="fact__title"><bdi>{{ answer.label }}</bdi></h2>
+      <div class="fact__head"><h2 class="fact__title"><bdi>{{ answer.label }}</bdi></h2></div>
       {% for line in answer.lines %}
       <p><bdi>{{ line }}</bdi></p>
       {% endfor %}
       {% if not answer.still_counts %}
-      <p>Your profile has changed since, or some time has passed. You are asked again the next time.</p>
+      <p>Your profile has changed since, or this was some time ago. You are asked again the next time.</p>
       {% endif %}
       <div class="fact__tools">
         {% call ui.disclosure("Remove", about=answer.label) %}
@@ -40,6 +41,5 @@
     {% endcall %}
   </div>
   {% endif %}
-  <div>{{ ui.button("Back to your profile", variant="secondary", href="/profile") }}</div>
 </div>
 {% endblock %}

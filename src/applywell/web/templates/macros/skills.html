@@ -29,11 +29,11 @@
     {{ forms.hidden_field("name", card.name) }}
     {{ forms.hidden_field("kind", card.kind) }}
     {% if card.state == "open" %}
-    {% call ui.button_row() %}
+    <div class="skill-choices">
       {{ ui.button("I already have this", variant="secondary", href=card.add_path, about=card.shown_name) }}
       {{ _choice(card, "learn", "I want to learn this", "Saving", card.shown_name) }}
       {{ _choice(card, "not_for_me", "Not for me", "Saving", card.shown_name) }}
-    {% endcall %}
+    </div>
     {% elif card.state == "learn" %}
     {{ _outcome(card, "check", "On your list to learn") }}
     {% call ui.button_row() %}

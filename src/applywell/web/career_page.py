@@ -12,7 +12,8 @@ from starlette.responses import Response
 
 from applywell.schemas.career import CareerForm
 from applywell.web.career_form import STILL_THERE, NameBox
-from applywell.web.check_wording import LINK_KIND_CHOICES, MONTH_NAMES
+from applywell.web.check_view import Item
+from applywell.web.check_wording import DEGREE_LEVELS, LINK_KIND_CHOICES, MONTH_NAMES
 from applywell.web.templating import templates
 
 CHECK_PATH: Final = "/profile/check"
@@ -37,6 +38,8 @@ class CareerPage:
     back_path: str
     box: NameBox | None = None
     since: UUID | None = None
+    entry: Item | None = None
+    """What is changed, with where it comes from."""
 
 
 @dataclass(frozen=True)
@@ -66,7 +69,9 @@ def career_page(
             "gone_words": gone_words,
             "months": MONTH_NAMES,
             "link_kinds": LINK_KIND_CHOICES,
+            "degree_levels": DEGREE_LEVELS,
             "still_there": STILL_THERE,
+            "check_path": CHECK_PATH,
         },
         status_code=409 if gone_words else 422 if errors else 200,
     )

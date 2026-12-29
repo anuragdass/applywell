@@ -66,6 +66,15 @@ SMALL_TARGETS = """() => [...document.querySelectorAll(
   .filter((item) => item.checkVisibility())
   .filter((item) => item.getBoundingClientRect().height < 44)
   .map((item) => item.textContent.trim())"""
+OVERLAPPING_TARGETS = """() => {
+  const targets = [...document.querySelectorAll("main :is(a, button, summary)")]
+    .filter((item) => item.checkVisibility())
+    .map((item) => [item.textContent.trim(), item.getBoundingClientRect()]);
+  return targets.flatMap(([name, one], at) => targets.slice(at + 1)
+    .filter(([, two]) => one.left < two.right - 1 && two.left < one.right - 1
+      && one.top < two.bottom - 1 && two.top < one.bottom - 1)
+    .map(([other]) => `${name} / ${other}`));
+}"""
 
 
 async def open_signed_in(
@@ -81,7 +90,7 @@ async def open_signed_in(
 
 
 def fact(page: Page, title: str) -> Locator:
-    return page.locator("li.fact").filter(has=page.get_by_text(title, exact=True))
+    return page.locator("li:is(.fact, .fact-row)").filter(has=page.get_by_text(title, exact=True))
 
 
 def title(page: Page, name: str) -> Locator:
@@ -89,7 +98,10 @@ def title(page: Page, name: str) -> Locator:
 
 
 async def shown_as_confirmed(page: Page) -> list[str]:
-    titles = page.locator("li.fact:has(.fact__state--confirmed) .fact__title")
+    titles = page.locator(
+        "li.fact:has(.fact__state--confirmed) .fact__title, "
+        "#check:not(:has(.fact__state)) :is(.fact__title, .fact-row__name > p:first-child)"
+    )
     return sorted([text.strip() for text in await titles.all_inner_texts()])
 
 
@@ -510,6 +522,12 @@ async def test_a_hundred_long_facts_fit_a_narrow_screen(
 
         assert await page.evaluate(SIDEWAYS) == 0
         assert await page.evaluate(SMALL_TARGETS) == []
+
+        await page.locator(CONFIRM_ALL).click()
+        await expect(
+            page.get_by_text("Show", exact=False).and_(page.locator("summary *")).first
+        ).to_be_visible()
+        assert await page.evaluate(OVERLAPPING_TARGETS) == []
         await chromium.close()
 
 

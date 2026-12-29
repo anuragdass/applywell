@@ -1,11 +1,12 @@
 {% extends "app.html" %}
 {% from "macros/counts.html" import counted_section %}
 {% block title %}How it is going{% endblock %}
+{% block back %}{{ ui.back_link("Applications", applications_path) }}{% endblock %}
 {% block heading %}
 <div class="page-heading">
   <h1>How it is going</h1>
   {% if page.applied %}
-  <p class="page-heading__reason">You have applied to {{ page.applied }} job{{ "" if page.applied == 1 else "s" }} so far.{% if page.too_few %} With a few more you see here how they split up.{% endif %}</p>
+  <p class="page-heading__reason">You have applied to {{ page.applied }} job{{ "" if page.applied == 1 else "s" }} so far.{% if page.too_few %} Apply to a few more to see a breakdown here.{% endif %}</p>
   {% endif %}
 </div>
 {% endblock %}
@@ -32,6 +33,7 @@
     <li class="counts__row"><span class="counts__label">{{ reason }}</span><strong class="counts__number">{{ count }}</strong></li>
     {% endfor %}
   </ul>
+  <p>{{ ui.link("See these applications", applications_path, icon_name="arrow-right") }}</p>
 </section>
 {% endif %}
 {% if page.skills %}
@@ -39,8 +41,5 @@
 <p class="page-heading__link">{{ ui.link("All skills worth having", skills_path) }}</p>
 {% endcall %}
 {% endif %}
-{% call ui.button_row() %}
-{{ ui.button("All applications", variant="secondary", href=applications_path) }}
-{% endcall %}
 {% endif %}
 {% endblock %}

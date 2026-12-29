@@ -1,8 +1,4 @@
 {% import "macros/ui.html" as ui %}
-<div class="notice notice--info">
-  {{ ui.icon("info") }}
-  <div class="notice__body">
-    <p class="notice__title">What happens when you choose a job</p>
-    <p>{{ product_name }} prepares the application and asks you what it does not know. It is sent once you approve it, or without asking while autopilot is on. {{ ui.link("See your applications", "/applications") }}</p>
-  </div>
-</div>
+{% call ui.disclosure("What happens when you choose a job") %}
+<p>{{ product_name }} prepares the application and asks you what it does not know. It is sent once you approve it, or without asking while autopilot is on. {{ ui.link("See your applications", "/applications") }}</p>
+{% endcall %}

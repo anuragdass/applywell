@@ -41,8 +41,15 @@
     <h2 class="section-title" id="{{ group.key }}-heading">{{ group.heading }}</h2>
     {% if group.items %}
     <ul class="facts" role="list">
-      {% for item in group.items %}{{ facts.fact(item, session_csrf_token, check_path, said=said, already_words=already_words) }}{% endfor %}
+      {% for item in group.in_view %}{{ facts.entry(item, session_csrf_token, page, check_path, said=said, already_words=already_words) }}{% endfor %}
     </ul>
+    {% if group.folded %}
+    {% call ui.disclosure("Show " ~ group.folded|length ~ " more", about="in " ~ group.heading, open=said and said.at in group.folded|map(attribute="id")) %}
+    <ul class="facts" role="list">
+      {% for item in group.folded %}{{ facts.entry(item, session_csrf_token, page, check_path, said=said, already_words=already_words) }}{% endfor %}
+    </ul>
+    {% endcall %}
+    {% endif %}
     {% endif %}
     {% call ui.button_row() %}{{ ui.button(group.add_words, variant="secondary", href=check_path ~ "/add/" ~ group.kind, id="add-" ~ group.kind) }}{% endcall %}
   </section>

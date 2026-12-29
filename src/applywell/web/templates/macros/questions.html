@@ -34,10 +34,10 @@
   </div>
   {% endif %}
   {% if field.beside_label %}
-  {{ forms.text_field(field.name ~ "-beside", field.beside_label, value=field.beside, optional=true) }}
+  {{ forms.text_field(field.name ~ "-beside", field.beside_label, value=field.beside, errors=field.beside_errors, conditional=true) }}
   {% endif %}
   {% if field.counts_elsewhere %}
-  {{ forms.checkbox(field.name ~ "-everywhere", "Use this answer for other applications too", checked=field.for_all_jobs) }}
+  {{ forms.checkbox(field.name ~ "-everywhere", "Use this answer for other applications too", checked=field.for_all_jobs, plain=true) }}
   {% endif %}
 </div>
 {% endmacro %}
@@ -48,16 +48,18 @@
   <div class="answers__one">
     <dt><bdi>{{ answer.label }}</bdi></dt>
     <dd>
-      {% if answer.lines %}
-      <ul>
-        {% for line in answer.lines %}
-        <li><bdi>{{ line }}</bdi></li>
-        {% endfor %}
-      </ul>
-      {% else %}
-      <p class="muted">{{ "Left empty. The AI suggests an answer." if answer.is_suggested else "Left empty" }}</p>
-      {% endif %}
-      {% if answer.source %}<p class="fact__line">{{ answer.source }}</p>{% endif %}
+      <div>
+        {% if answer.lines %}
+        <ul>
+          {% for line in answer.lines %}
+          <li><bdi>{{ line }}</bdi></li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <p class="muted">{{ "Left empty. The AI suggests an answer." if answer.is_suggested else "Left empty" }}</p>
+        {% endif %}
+        {% if answer.source %}<p class="fact__line">{{ answer.source }}</p>{% endif %}
+      </div>
       {% if answer.change_path %}<p class="answers__change">{{ ui.link(answer.change_words, answer.change_path, attributes={"aria-label": answer.change_words ~ ": " ~ answer.label}) }}</p>{% endif %}
     </dd>
   </div>
@@ -71,14 +73,16 @@
   <div class="answers__one">
     <dt><bdi>{{ item.label }}</bdi></dt>
     <dd>
-      <p>{{ item.words }}{% if item.offered %} It offers:{% endif %}</p>
-      {% if item.offered %}
-      <ul>
-        {% for offer in item.offered %}
-        <li><bdi>{{ offer }}</bdi></li>
-        {% endfor %}
-      </ul>
-      {% endif %}
+      <div>
+        <p>{{ item.words }}{% if item.offered %} It offers:{% endif %}</p>
+        {% if item.offered %}
+        <ul class="fact__points">
+          {% for offer in item.offered %}
+          <li><bdi>{{ offer }}</bdi></li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+      </div>
       {% if path and item.question_id %}<p class="answers__change">{{ ui.link("Change", path ~ "/change?" ~ {"question": item.question_id}|urlencode, attributes={"aria-label": "Change: " ~ item.label}) }}</p>{% endif %}
     </dd>
   </div>

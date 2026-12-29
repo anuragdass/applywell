@@ -76,7 +76,7 @@
 {{ _choices("checkbox", name, legend, options, selected, **kwargs) }}
 {% endmacro %}
 
-{% macro checkbox(name, label, value="yes", checked=false, errors=(), hint=none, attributes={}) %}
+{% macro checkbox(name, label, value="yes", checked=false, errors=(), hint=none, attributes={}, plain=false) %}
 {% if not label or not label|trim %}{{ reject("A checkbox needs a label") }}{% endif %}
 <div class="field">
   {{ _notes(name, errors, hint, none) }}
@@ -87,7 +87,7 @@
       "checked": "" if checked else none,
       "aria-invalid": "true" if errors else none,
       "aria-describedby": _described_by(name, errors, hint, none)|trim or none,
-    }, **attributes)) }}
+    }, **attributes), plain=plain) }}
 </div>
 {% endmacro %}
 
@@ -187,11 +187,12 @@
 </div>
 {% endmacro %}
 
-{% macro _line(name, label, kind, value="", errors=(), hint=none, optional=false, autocomplete=none, autofocus=false, readonly=false, disabled_reason=none, id=none, state=none, password=false, checked_with=none) %}
+{% macro _line(name, label, kind, value="", errors=(), hint=none, optional=false, autocomplete=none, autofocus=false, readonly=false, disabled_reason=none, id=none, state=none, password=false, checked_with=none, conditional=false) %}
+{# A conditional field is needed only with some answers, so it is marked neither optional nor required. #}
 {% set id = id or name %}
 {% call _field(id, label, errors, hint, optional, disabled_reason, readonly) %}
 <div class="control"{{ {"data-state": state}|xmlattr }}>
-  <input class="control__input"{{ kind|xmlattr }}{{ _shared(id, name, errors, hint, optional, autofocus, readonly, disabled_reason) }}{{ {"autocomplete": autocomplete, "value": value or none, "data-checked-with": checked_with}|xmlattr }}>
+  <input class="control__input"{{ kind|xmlattr }}{{ _shared(id, name, errors, hint, optional or conditional, autofocus, readonly, disabled_reason) }}{{ {"autocomplete": autocomplete, "value": value or none, "data-checked-with": checked_with}|xmlattr }}>
   {% if password and not disabled_reason %}
   {% set verb = "Show" if kind.type == "password" else "Hide" %}
   {{ ui.button(verb, variant="quiet", type="button", attributes={"aria-label": verb ~ " " ~ label|lower, "aria-controls": id, "data-reveal": label|lower}) }}
@@ -242,8 +243,8 @@
 </fieldset>
 {% endmacro %}
 
-{% macro _choice(type, text, attributes, state=none) %}
-<label class="choice"{{ {"data-state": state}|xmlattr }}>
+{% macro _choice(type, text, attributes, state=none, plain=false) %}
+<label class="choice{% if plain %} choice--plain{% endif %}"{{ {"data-state": state}|xmlattr }}>
   <span class="choice__box"><input class="choice__input" type="{{ type }}"{{ attributes|xmlattr }}>{% if type == "checkbox" %}{{ ui.icon("check", size="sm") }}{% endif %}</span>
   <span class="choice__text">{{ text }}</span>
 </label>

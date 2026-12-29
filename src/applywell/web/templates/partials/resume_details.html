@@ -1,7 +1,11 @@
+{% import "macros/ui.html" as ui %}
 <p data-resume-id="{{ stored.id }}"><bdi>{{ stored.file_name }}</bdi><br><span class="muted">{{ size }}</span></p>
+{% if stored.failure %}
+<div data-announce="">{{ ui.notice(status, tone="warning") }}</div>
+{% else %}
 <p data-announce="">{{ status }}</p>
-{# Its room is kept once the reading is over, so that what is below does not jump. #}
-<p class="muted live-only"{% if not stored.is_unfinished %} data-done{% endif %}>This page updates by itself.</p>
+{% endif %}
 {% if stored.is_unfinished %}
+<p class="muted live-only">This page updates by itself.</p>
 <noscript><p class="muted">Reload this page later to see how far it is.</p></noscript>
 {% endif %}

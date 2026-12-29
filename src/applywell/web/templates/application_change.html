@@ -7,16 +7,19 @@
 {{ super() }}
 <script src="/static/js/fields.js" defer></script>
 {% endblock %}
+{% block back %}{{ ui.back_link("The application", page.path) }}{% endblock %}
 {% block heading %}
 <div class="page-heading">
   <h1>Change an answer</h1>
   <p class="page-heading__place"><bdi>{{ [page.title, page.company]|select|join(", ") }}</bdi></p>
-  <p class="page-heading__reason">This changes the application only, not your profile.</p>
+  <p class="page-heading__reason">Your profile stays as it is.</p>
 </div>
 {% endblock %}
 {% block content %}
+{% if said %}{{ ui.notice(said, tone="warning", announce=true) }}{% endif %}
 {% if errors %}{{ forms.error_summary(errors, "Save", "Nothing has been saved.") }}{% endif %}
 {% call forms.form("change-form", action, session_csrf_token, class="panel form", attributes={"novalidate": ""}) %}
+  {{ forms.hidden_field("profile_version", page.profile_version) }}
   {{ questions.question(field) }}
   {% call ui.button_row() %}
   {{ ui.button("Save", busy_label="Saving") }}

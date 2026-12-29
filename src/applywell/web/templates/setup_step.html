@@ -4,10 +4,14 @@
 {{ super() }}
 <script src="/static/js/fields.js" defer></script>
 {% endblock %}
+{% block back %}{% if cancel_path %}{{ ui.back_link("Profile", cancel_path) }}{% endif %}{% endblock %}
 {% block heading %}
 <div class="page-heading">
-  {% if place %}
-  <p class="page-heading__place">{{ place }}</p>
+  {% if step_number %}
+  <div class="page-heading__place">
+    <p>Your setup, step {{ step_number }} of {{ step_count }}</p>
+    {{ ui.steps(step_number, step_count) }}
+  </div>
   {% endif %}
   <h1>{{ step.title }}</h1>
   <p class="page-heading__reason">{% block reason %}{% endblock %}</p>

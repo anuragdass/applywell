@@ -4,7 +4,7 @@ import hashlib
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import assert_never
+from typing import Final, assert_never
 from uuid import UUID
 
 from applywell.schemas.career import (
@@ -25,6 +25,7 @@ from applywell.schemas.profile import Fact
 from applywell.services.career_dates import latest_first
 from applywell.web.check_wording import (
     ADD_WORDS,
+    DEGREE_LEVELS,
     DOUBT_SENTENCES,
     FROM_PICTURES,
     LINK_KIND_WORDS,
@@ -61,6 +62,9 @@ class Item:
         return self.name or self.title
 
 
+CONFIRMED_IN_VIEW: Final = 10
+
+
 @dataclass(frozen=True)
 class Group:
     """One kind of fact. It is listed also when empty, for it can be added to."""
@@ -69,6 +73,16 @@ class Group:
     heading: str
     kind: CareerKind
     items: tuple[Item, ...]
+
+    @property
+    def in_view(self) -> tuple[Item, ...]:
+        folded = {item.id for item in self.folded}
+        return tuple(item for item in self.items if item.id not in folded)
+
+    @property
+    def folded(self) -> tuple[Item, ...]:
+        """The confirmed ones after the first few. One that waits is never folded away."""
+        return tuple(item for item in self.items if item.confirmed)[CONFIRMED_IN_VIEW:]
 
     @property
     def add_words(self) -> str:
@@ -209,6 +223,7 @@ def _shown(fact_id: UUID, value: CareerValue, confirmed: bool) -> Item:
                 card=True,
                 lines=_present(
                     institution,
+                    _level_words(value),
                     period_words(value.start, value.end, current=False),
                     value.result and f"Result: {value.result}",
                 ),
@@ -227,6 +242,12 @@ def _shown(fact_id: UUID, value: CareerValue, confirmed: bool) -> Item:
             )
         case _:
             assert_never(value)
+
+
+def _level_words(study: Education) -> str | None:
+    if not study.degree:
+        return None
+    return f"Level: {DEGREE_LEVELS[study.level] if study.level else 'not said yet'}"
 
 
 def _present(*texts: str | None) -> tuple[str, ...]:

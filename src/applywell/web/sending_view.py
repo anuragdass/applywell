@@ -13,7 +13,7 @@ from applywell.schemas.form_entries import EntryObstacle, EntryProblem
 from applywell.schemas.submission_states import Stop, StopReason
 from applywell.services.application_standing import Standing
 from applywell.services.applications import ApplicationView, SettledView
-from applywell.web.application_form import can_be_entered, question_words
+from applywell.web.application_form import WITHOUT_WORDS, can_be_entered, question_words
 from applywell.web.application_paths import live_path
 from applywell.web.application_standing import Surroundings
 from applywell.web.days import ShownDay
@@ -54,6 +54,8 @@ class SendingPart:
     problems: tuple[ShownProblem, ...] = field(default=(), repr=False)
     link: ReasonLink | None = None
     choices: tuple[SendingChoice, ...] = ()
+    is_for_the_person: bool = False
+    """Whether only the person can apply, on the page of the job."""
 
 
 _OPEN_YOURSELF: Final = "You can apply on the job's own page."
@@ -99,8 +101,7 @@ _FINISH: Final = SendingChoice("finish", "Finish it yourself", main=True)
 _WITHDRAW: Final = SendingChoice("withdraw", "Do not send it yet")
 _ARRIVED: Final = SendingChoice("arrived", "It has arrived")
 _NOT_ARRIVED: Final = SendingChoice("not_arrived", "It has not arrived")
-_BY_HAND: Final = SendingChoice("by_hand", "I have applied myself")
-BY_HAND_FIRST: Final = SendingChoice("by_hand", "I have applied myself", main=True)
+BY_HAND: Final = SendingChoice("by_hand", "I have applied myself")
 _NOT_BY_HAND: Final = SendingChoice("not_by_hand", "I have not applied")
 
 
@@ -112,9 +113,10 @@ def sending_part(
     match standing:
         case Standing.READY:
             lead = (
-                "Every question has an answer. Check them below. Nothing is sent before you say so."
+                "Every question has an answer. Read them, then send. Nothing is sent before you "
+                "say so."
             )
-            return SendingPart(lead, choices=(_APPROVE, _BY_HAND))
+            return SendingPart(lead, choices=(_APPROVE, BY_HAND))
         case Standing.STOPPED if wanted.stop:
             return _stopped(wanted.stop, view.questions)
         case Standing.SENDING:
@@ -146,15 +148,16 @@ def _stopped(stop: Stop, questions: Sequence[SettledView]) -> SendingPart:
         if stop.reason == "file_refused"
         else None,
         choices=choices,
+        is_for_the_person=advice == _OPEN_YOURSELF,
     )
 
 
 def _ways_on(reason: StopReason) -> tuple[str | None, tuple[SendingChoice, ...]]:
     if reason in _WORTH_ANOTHER_TRY:
-        return None, (_SEND_AGAIN, _BY_HAND)
+        return None, (_SEND_AGAIN, BY_HAND)
     if reason in _FOR_THE_PERSON:
-        return _FINISH_HERE, (_FINISH, _TRY_AGAIN, _BY_HAND)
-    return _OPEN_YOURSELF, (BY_HAND_FIRST, _TRY_AGAIN)
+        return _FINISH_HERE, (_FINISH, _TRY_AGAIN, BY_HAND)
+    return _OPEN_YOURSELF, (BY_HAND, _TRY_AGAIN)
 
 
 def _shown(problem: EntryProblem, questions: Sequence[SettledView]) -> ShownProblem:
@@ -163,7 +166,7 @@ def _shown(problem: EntryProblem, questions: Sequence[SettledView]) -> ShownProb
     )
     label = question_words(asked) if asked else clean_text(problem.asked)
     return ShownProblem(
-        label=label or "A question without words",
+        label=label or WITHOUT_WORDS,
         words=_UNCERTAIN_PLACE
         if _is_uncertain_place(problem, asked)
         else _OBSTACLES[problem.obstacle],

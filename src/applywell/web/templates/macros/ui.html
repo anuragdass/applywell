@@ -57,6 +57,11 @@
 <a class="link{% if icon_name %} link--standalone{% endif %}" href="{{ href }}"{{ attributes|xmlattr }}>{{ label }}{% if icon_name %}{{ icon(icon_name) }}{% endif %}</a>
 {%- endmacro %}
 
+{% macro back_link(label, href) %}
+{% if not label or not label|trim %}{{ reject("A link needs words that say where it goes") }}{% endif %}
+<a class="link link--standalone back-link" href="{{ href }}">{{ icon("arrow-left", size="sm") }}<span><span class="visually-hidden">Back to </span>{{ label }}</span></a>
+{% endmacro %}
+
 {% macro external_link(label, href, notice) %}
 {%- if not label or not label|trim %}{{ reject("A link needs words that say where it goes") }}{% endif -%}
 {%- if not notice or not notice|trim %}{{ reject("A link that leaves the app says so") }}{% endif -%}
@@ -106,25 +111,40 @@
 </div>
 {% endmacro %}
 
-{% macro badge(label) %}
+{% macro badge(label, tone="neutral") %}
 {% if not label or not label|trim %}{{ reject("A badge needs words") }}{% endif %}
-<span class="badge">{{ label }}</span>
+{% if tone not in ("neutral", "warning", "success") %}{{ reject("Unknown badge tone: " ~ tone) }}{% endif %}
+<span class="badge{% if tone != "neutral" %} badge--{{ tone }}{% endif %}">{{ label }}</span>
 {% endmacro %}
 
-{% macro company_mark(company) %}
+{% macro company_mark(company, icon_name="building-2") %}
 {% set initial = company|company_initial if company else none %}
-<span class="company-mark{% if initial %} company-mark--{{ company|company_colour }}{% endif %}" aria-hidden="true">{% if initial %}{{ initial }}{% else %}{{ icon("building-2") }}{% endif %}</span>
+<span class="company-mark{% if initial %} company-mark--{{ company|company_colour }}{% endif %}" aria-hidden="true">{% if initial %}{{ initial }}{% else %}{{ icon(icon_name) }}{% endif %}</span>
 {% endmacro %}
 
-{% macro job_row(title, path, company, lines=(), note=none) %}
+{% macro job_row(title, path, company, lines=(), note=none, tone="neutral", icon_name="building-2") %}
 <li class="job-row">
-  {{ company_mark(company) }}
+  {{ company_mark(company, icon_name) }}
   <div class="job-row__body">
     <h3 class="job-row__title">{{ link(title, path) }}</h3>
     {% if company %}<p class="fact__line"><bdi>{{ company }}</bdi></p>{% endif %}
     {% for line in lines if line %}<p class="fact__line"><bdi>{{ line }}</bdi></p>{% endfor %}
   </div>
-  {% if note %}{{ badge(note) }}{% endif %}
+  {% if note %}{{ badge(note, tone) }}{% endif %}
+</li>
+{% endmacro %}
+
+{% macro steps(reached, count) %}
+<div class="steps" aria-hidden="true">{% for step in range(1, count + 1) %}<span class="steps__one{% if step <= reached %} steps__one--reached{% endif %}"></span>{% endfor %}</div>
+{% endmacro %}
+
+{% macro setting_row(name, path, now, if_blocked=none) %}
+<li>
+  <a class="setting" href="{{ path }}">
+    <span class="setting__name">{{ name }}</span>
+    <span class="setting__now"{{ {"data-if-blocked": if_blocked}|xmlattr }}><bdi>{{ now }}</bdi></span>
+    {{ icon("arrow-right", size="sm") }}
+  </a>
 </li>
 {% endmacro %}
 

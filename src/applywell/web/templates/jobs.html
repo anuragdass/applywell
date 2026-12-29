@@ -1,75 +1,100 @@
 {% extends "app.html" %}
 {% import "macros/jobs.html" as jobs %}
 {% import "macros/ui.html" as ui %}
+{% set leads_back = page.view != "matching" and (page.preferences_saved or page.by_skills) %}
 {% block title %}Jobs{% endblock %}
-{% block heading %}<h1>Jobs</h1>{% endblock %}
+{% block back %}{% if leads_back %}{{ ui.back_link("Jobs that fit you", matching_path) }}{% endif %}{% endblock %}
+{% block heading %}
+<div class="page-heading{% if not leads_back %} page-heading--band{% endif %}">
+  <h1>Jobs</h1>
+  <p class="page-heading__reason">
+    {%- if page.view == "unfit" %}These clearly do not fit your profile or what you want. Each one says why.
+    {%- elif page.view == "all" %}All open jobs in your countries, newest first.
+    {%- elif page.by_skills %}The best fits come first.
+    {%- else %}The newest come first.
+    {%- endif %}
+  </p>
+</div>
+{% endblock %}
 {% block content %}
+{% set change_label = "Change which jobs you want" if page.preferences_saved else "Tell " ~ product_name ~ " which jobs you want" %}
 <div class="stack jobs-news" hx-ext="sse" sse-connect="/events" sse-close="session-expired">
   {% include "partials/connection_notice.html" %}
   <div id="jobs-news" role="status" hx-get="{{ news_path }}" hx-include="#jobs-news" hx-trigger="sse:jobs, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body"></div>
 </div>
-{% include "partials/applying_notice.html" %}
-{% set change_label = "Change which jobs you want" if page.preferences_saved else "Tell " ~ product_name ~ " which jobs you want" %}
-<div class="jobs-preferences">
-  <p class="muted">
-    {%- if page.view == "unfit" %}These jobs match your roles or your skills, but clearly do not fit your profile or what you want. Each job says why. Add what is missing from your profile, or change which jobs you want, and the job moves back.
-    {%- elif page.view == "all" %}Showing all open jobs in your countries{{ ", whatever the role" if page.preferences_saved }}.
-    {%- elif not page.by_skills %}Showing jobs whose title fits one of your preferred roles, newest first.
-    {%- elif page.preferences_saved %}Showing jobs whose title fits one of your preferred roles, or that name two or more of your less common skills. The best fits come first.
-    {%- else %}Showing jobs that name two or more of your less common skills. The best fits come first.
-    {%- endif %}
-    {%- if page.view == "matching" and page.left_out == 1 %} 1 job is left out because it clearly does not fit your profile or what you want.
-    {%- elif page.view == "matching" and page.left_out %} {{ page.left_out }} jobs are left out because they clearly do not fit your profile or what you want.
-    {%- endif %}
-    {%- if list.total and page.skill_search == "looking_up" %} Jobs that fit your skills are still being looked up.
-    {%- elif list.total and page.skill_search == "failed" %} The last search by your skills did not finish, so some jobs may be missing. It is tried again when your skills or the open jobs change.
-    {%- endif %}
-    {%- if page.companies_avoided %} Companies you asked to avoid are left out.{% endif %}
-  </p>
-  {% if page.view != "all" and unknown_cities_words %}<p class="muted">Your cities are not used, because {{ product_name }} does not know {{ unknown_cities_words }}. Check the spelling, or name the nearest large city.</p>{% endif %}
-  {% if unread_words %}<p class="muted">{{ unread_words }}</p>{% endif %}
-  {% if page.view != "matching" or list.total or page.left_out %}
-  {% call ui.button_row() %}
+<div class="jobs-page{% if list.total %} jobs-page--two-columns{% endif %}">
+  <div class="stack">
+    {% if list.total and page.skill_search == "looking_up" %}
+    <p class="muted">Jobs that fit your skills are still being looked up.</p>
+    {% elif list.total and page.skill_search == "failed" %}
+    <p class="muted">The last search by your skills did not finish, so some jobs may be missing. It is tried again when your skills or the open jobs change.</p>
+    {% endif %}
+    {% if page.view != "all" and unknown_cities_words %}
+    <p class="muted">Your cities are not used, because {{ product_name }} does not know {{ unknown_cities_words }}. Check the spelling, or name the nearest large city.</p>
+    {% endif %}
+    {% if list.total %}<div>{% include "partials/applying_notice.html" %}</div>{% endif %}
     {% if page.view == "matching" %}
-    {% if page.left_out %}{{ ui.button("Show jobs left out", variant="secondary", href=unfit_path) }}{% endif %}
-    {% elif page.preferences_saved or page.by_skills %}
-    {{ ui.button("Show only jobs that fit me", variant="secondary", href=matching_path) }}
+    {% if page.skill_search == "looking_up" %}
+      {% set empty_title, empty_text = "Jobs that fit your skills are still being looked up", "This page tells you when that is done. Meanwhile, look at all open jobs in your countries." %}
+    {% elif page.skill_search == "failed" %}
+      {% set empty_title, empty_text = "The search by your skills did not finish", "It is tried again when your skills or the open jobs change. Meanwhile, look at all open jobs in your countries." %}
+    {% else %}
+      {% set empty_title, empty_text = "No jobs that fit you are waiting", "Look at all open jobs in your countries, or change which jobs you want." %}
     {% endif %}
-    {% if page.view != "matching" or list.total %}{{ ui.button(change_label, variant="quiet" if page.preferences_saved else "secondary", href=preferences_path) }}{% endif %}
-  {% endcall %}
-  {% endif %}
-</div>
-{% if page.view == "matching" %}
-{% if page.skill_search == "looking_up" %}
-  {% set empty_title, empty_text = "Jobs that fit your skills are still being looked up", "This page tells you when that is done. Meanwhile, look at all open jobs in your countries." %}
-{% elif page.skill_search == "failed" %}
-  {% set empty_title, empty_text = "The search by your skills did not finish", "It is tried again when your skills or the open jobs change. Meanwhile, look at all open jobs in your countries." %}
-{% else %}
-  {% set empty_title, empty_text = "No jobs that fit you are waiting", "Look at all open jobs in your countries, or change which jobs you want." %}
-{% endif %}
-{% call jobs.job_list(list, session_csrf_token) %}
-  {% call ui.empty_state("inbox", empty_title, empty_text) %}
-    {% call ui.button_row() %}
-      {{ ui.button("Show all open jobs", href=all_jobs_path) }}
-      {{ ui.button(change_label, variant="secondary", href=preferences_path) }}
+    {% call jobs.job_list(list, session_csrf_token) %}
+      {% call ui.empty_state("inbox", empty_title, empty_text) %}
+        {% call ui.button_row() %}
+          {{ ui.button("Show all open jobs", href=all_jobs_path) }}
+          {{ ui.button(change_label, variant="secondary", href=preferences_path) }}
+        {% endcall %}
+      {% endcall %}
     {% endcall %}
-  {% endcall %}
-{% endcall %}
-{% elif page.view == "unfit" %}
-{% call jobs.job_list(list, session_csrf_token) %}
-  {{ ui.empty_state("inbox", "No jobs are left out", "Every job that matches your roles or your skills is on the list of jobs for you.") }}
-{% endcall %}
-{% else %}
-{{ jobs.job_list(list, session_csrf_token) }}
-{% endif %}
-<section aria-labelledby="more-heading">
-  <h2 class="section-title" id="more-heading">Find more jobs</h2>
-  <ul>
-    <li>{{ ui.link("See or add companies", companies_path, icon_name="arrow-right") }}</li>
-    {% if page.view == "matching" and list.total %}
-    <li>{{ ui.link("Show all open jobs in my countries", all_jobs_path, icon_name="arrow-right") }}</li>
-    <li>{{ ui.link("See which skills these jobs ask for", skills_path, icon_name="arrow-right") }}</li>
+    {% elif page.view == "unfit" %}
+    {% call jobs.job_list(list, session_csrf_token) %}
+      {{ ui.empty_state("inbox", "No jobs are left out", "Every job that matches your roles or your skills is on the list of jobs for you.") }}
+    {% endcall %}
+    {% else %}
+    {{ jobs.job_list(list, session_csrf_token) }}
     {% endif %}
-  </ul>
-</section>
+  </div>
+  <div class="stack">
+    <section class="panel stack" aria-labelledby="chosen-heading">
+      <h2 id="chosen-heading">How these jobs are chosen</h2>
+      <p>
+        {%- if page.view == "unfit" %}They match your roles or your skills, but not your profile or what you want. Add what is missing from your profile, or change which jobs you want, and a job moves back.
+        {%- elif page.view == "all" %}These are all open jobs in your countries{{ ", whatever the role" if page.preferences_saved }}.
+        {%- elif not page.by_skills %}Their title fits one of your preferred roles.
+        {%- elif page.preferences_saved %}Their title fits one of your preferred roles, or they name two or more of your less common skills.
+        {%- else %}They name two or more of your less common skills.
+        {%- endif %}
+        {%- if page.companies_avoided %} Companies you asked to avoid are left out.{% endif %}
+      </p>
+      {% if unread_words %}<p class="muted">{{ unread_words }}</p>{% endif %}
+      {% if page.view != "matching" or list.total %}
+      {% call ui.button_row() %}
+      {{ ui.button(change_label, variant="secondary", href=preferences_path) }}
+      {% endcall %}
+      {% endif %}
+    </section>
+    {% if page.view == "matching" and page.left_out %}
+    <section class="panel stack" aria-labelledby="left-out-heading">
+      <h2 id="left-out-heading">{{ page.left_out }} {{ "job" if page.left_out == 1 else "jobs" }} left out</h2>
+      <p>{{ "It clearly does" if page.left_out == 1 else "They clearly do" }} not fit your profile or what you want.</p>
+      {% call ui.button_row() %}
+      {{ ui.button("Show jobs left out", variant="secondary", href=unfit_path) }}
+      {% endcall %}
+    </section>
+    {% endif %}
+    <section class="panel stack" aria-labelledby="more-heading">
+      <h2 id="more-heading">Find more jobs</h2>
+      <ul>
+        <li>{{ ui.link("See or add companies", companies_path, icon_name="arrow-right") }}</li>
+        {% if page.view == "matching" and list.total %}
+        <li>{{ ui.link("Show all open jobs in my countries", all_jobs_path, icon_name="arrow-right") }}</li>
+        <li>{{ ui.link("See which skills these jobs ask for", skills_path, icon_name="arrow-right") }}</li>
+        {% endif %}
+      </ul>
+    </section>
+  </div>
+</div>
 {% endblock %}

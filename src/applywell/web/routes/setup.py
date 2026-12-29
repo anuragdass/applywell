@@ -76,13 +76,13 @@ def step_context(
     *,
     can_skip: bool = False,
 ) -> dict[str, object]:
-    place = f"Your setup, step {SETUP_STEPS.index(step) + 1} of {len(SETUP_STEPS)}"
     changing = journey is Journey.PROFILE
     return {
         **fields,
         "step": step,
         "step_path": journey.path_of(step),
-        "place": None if changing else place,
+        "step_number": None if changing else SETUP_STEPS.index(step) + 1,
+        "step_count": len(SETUP_STEPS),
         "save": "Save" if changing else "Save and continue",
         "cancel_path": PROFILE_PATH if changing else None,
         "errors": errors,

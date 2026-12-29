@@ -91,6 +91,7 @@ async def page(
 
     page.on("console", note)
     await page.get_by_role("link", name="Settings").click()
+    await page.get_by_role("link", name="Alerts").click()
     yield page
     assert problems == []
 
@@ -144,7 +145,7 @@ async def test_alerts_are_turned_on_tested_shown_opened_and_turned_off(
             "body": TEST_ALERT.body,
             "tag": "test",
             "renotify": True,
-            "data": {"path": "/settings"},
+            "data": {"path": "/settings/alerts"},
         }
     ]
     await page.goto(f"{app.url}/")
@@ -159,7 +160,7 @@ async def test_alerts_are_turned_on_tested_shown_opened_and_turned_off(
 
     await eventually(opened)
 
-    await page.goto(f"{app.url}/settings")
+    await page.goto(f"{app.url}/settings/alerts")
     await page.get_by_role("button", name="Turn off in this browser").click()
     await expect(page.get_by_text("Alerts are now off in this browser.")).to_be_visible()
     await expect(turn_on_button(page)).to_be_visible()
@@ -411,7 +412,7 @@ async def test_a_browser_that_cannot_have_alerts_is_told_why(
     await browser.add_init_script(script)
     page = await open_dashboard(browser, app)
 
-    await page.goto(f"{app.url}/settings")
+    await page.goto(f"{app.url}/settings/alerts")
 
     await expect(page.get_by_text(words)).to_be_visible()
     await expect(turn_on_button(page)).to_be_hidden()
@@ -427,7 +428,7 @@ async def test_without_javascript_the_page_says_what_alerts_need(
     )
     page = await plain.new_page()
 
-    await page.goto(f"{app.url}/settings")
+    await page.goto(f"{app.url}/settings/alerts")
 
     # Playwright's text search passes over <noscript>, so the notice is found by where it is.
     notice = page.locator("noscript .notice")
@@ -446,3 +447,16 @@ async def test_signing_out_ends_the_alerts_of_this_browser(page: Page, app: Runn
     await page.wait_for_url(f"{app.url}/login")
 
     assert await endpoints(app.context.database) == []
+
+
+async def test_the_list_of_settings_says_when_this_browser_blocks_alerts(
+    page: Page, app: RunningApp
+) -> None:
+    await page.goto(f"{app.url}/settings")
+    row = page.get_by_role("link", name="Alerts")
+    await expect(row).to_contain_text("Off")
+
+    await page.evaluate("localStorage.setItem('permission', 'denied')")
+    await page.reload()
+
+    await expect(row).to_contain_text("Blocked in this browser")

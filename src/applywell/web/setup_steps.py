@@ -39,7 +39,7 @@ async def _has_dealt_with_job_preferences(account_id: UUID, database: Database) 
 
 
 BASICS = SetupStep(
-    key="basics", title="Basics", template="setup_basics.html", is_complete=_has_basics
+    key="basics", title="About you", template="setup_basics.html", is_complete=_has_basics
 )
 RESUME = SetupStep(
     key="resume",
@@ -61,7 +61,7 @@ WORK_ELIGIBILITY = SetupStep(
 )
 JOB_PREFERENCES = SetupStep(
     key="job-preferences",
-    title="Job preferences",
+    title="Jobs you want",
     template="setup_job_preferences.html",
     is_complete=_has_dealt_with_job_preferences,
     skip_note=(

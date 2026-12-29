@@ -7,6 +7,7 @@
 {{ super() }}
 <script src="/static/js/fields.js" defer></script>
 {% endblock %}
+{% block back %}{{ ui.back_link("Jobs", jobs_path) }}{% endblock %}
 {% block heading %}
 <div class="page-heading">
   <h1>Companies</h1>
@@ -58,6 +59,5 @@
     {% endcall %}
   </section>
   {% endif %}
-  <div>{{ ui.button("Back to jobs", variant="secondary", href=jobs_path) }}</div>
 </div>
 {% endblock %}

@@ -1,0 +1,21 @@
+{% extends "app.html" %}
+{% block title %}Scanned resumes{% endblock %}
+{% block back %}{{ ui.back_link("Settings", "/settings") }}{% endblock %}
+{% block heading %}<h1>Scanned resumes</h1>{% endblock %}
+{% block content %}
+{% if notice %}{{ ui.notice(notice.message, tone=notice.tone, announce=true) }}{% endif %}
+<div class="panel stack">
+  {% if scan.allowed %}
+  <p>If your resume is a scan or a photo, pictures of its pages go to {{ scan.recipient }} to be read. You allowed this.</p>
+  {% call forms.form("scans-off", scans_off_path, session_csrf_token) %}
+    {{ ui.button("Stop sending pictures", variant="secondary", busy_label="Saving") }}
+  {% endcall %}
+  {% else %}
+  <p>A resume that is a scan or a photo can only be read from pictures of its pages. They would go to {{ scan.recipient }}, the AI service set up for this, and show everything on the page, also a photo, your address or your date of birth. Nothing is sent unless you allow it.</p>
+  {% call forms.form("scans-on", scans_path, session_csrf_token) %}
+    {{ forms.hidden_field("recipient", scan.recipient) }}
+    {{ ui.button("Allow pictures", variant="secondary", busy_label="Saving") }}
+  {% endcall %}
+  {% endif %}
+</div>
+{% endblock %}

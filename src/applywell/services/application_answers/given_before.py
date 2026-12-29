@@ -1,5 +1,6 @@
 """Answers of the person that count again where another form asks the very same."""
 
+import calendar
 import hashlib
 import re
 import unicodedata
@@ -23,9 +24,13 @@ from applywell.schemas.application_answers import (
     TextAnswer,
 )
 from applywell.schemas.application_forms import ApplicationForm, Question, SectionKind
-from applywell.schemas.profile import ConfirmedFact
+from applywell.schemas.profile import ConfirmedFact, work_eligibility_kind
 from applywell.services.application_answers.about_the_person import rests_on
-from applywell.services.application_answers.kept_with_facts import facts_key
+from applywell.services.application_answers.kept_with_facts import (
+    Basis,
+    counts_until,
+    facts_key,
+)
 from applywell.services.application_answers.topics import (
     is_for_one_employer,
     topic_for_the_person,
@@ -48,7 +53,18 @@ _CHOOSING_KINDS: Final = ("single_choice", "multiple_choice", "yes_no")
 _EXPLAINED_BY_LAW: Final[frozenset[SectionKind]] = frozenset(("compliance", "demographic"))
 _DIFFERS_BY_COUNTRY: Final[frozenset[NotForTheModel]] = frozenset(("work_permission", "pay"))
 # In plain words C, C++ and C# are one, and so are Security+ and security. "5+ years" is not meant.
+_MONTHS: Final = (*calendar.month_name, *calendar.month_abbr)
 _SIGN_IN_A_NAME: Final = re.compile(r"(?<!\d)[+#\u266f]")
+
+
+_TIME_ZONE: Final = re.compile(r"\btime ?zone\b")
+_PASSES_WITH_ITS_DAY: Final[frozenset[RestsOn]] = frozenset(
+    ("job", "skill", "certificate", "permission", "situation")
+)
+_NAMES_A_DAY: Final = re.compile(
+    rf"\b(?:19|20)\d\d\b|\d/\d|\b(?:next|tomorrow|{'|'.join(filter(None, _MONTHS))})\b",
+    re.IGNORECASE,
+)
 
 
 def question_key(question: Question, job: JobAsked) -> str | None:
@@ -56,14 +72,15 @@ def question_key(question: Question, job: JobAsked) -> str | None:
     if question.kind not in (*_WRITTEN_KINDS, *_CHOOSING_KINDS):
         return None
     asked = plain_words(f"{question.label} {question.description}")
-    part = _part_of_the_profile(question)
-    if part is None or is_for_one_employer(question) or names_company(asked, job.company):
+    basis = basis_of(question, job)
+    if basis is None or is_for_one_employer(question) or names_company(asked, job.company):
         return None
     # Cities on a list share their names with others, which the next list may mean.
-    if part == "home" and question.kind in _CHOOSING_KINDS:
+    is_a_place = basis.part == "home" and _TIME_ZONE.search(asked) is None
+    if is_a_place and question.kind in _CHOOSING_KINDS:
         return None
     topic = topic_for_the_person(question, job.company)
-    by_country = part == "permission" or topic in _DIFFERS_BY_COUNTRY
+    by_country = basis.part == "permission" or topic in _DIFFERS_BY_COUNTRY
     if by_country and job.market is None:
         return None
     market = job.market if by_country else None
@@ -79,16 +96,20 @@ def answer_to_keep(
     *,
     today: date,
 ) -> GivenAnswer | None:
-    key, part = question_key(question, job), _part_of_the_profile(question)
+    key, basis = question_key(question, job), basis_of(question, job)
     value = _value_to_keep(question, answer)
-    if key is None or part is None or value is None or _names_the_employer(value, job.company):
+    if key is None or basis is None or value is None or _names_the_employer(value, job.company):
+        return None
+    if not _stays_true(value, basis):
         return None
     return GivenAnswer(
         question_key=key,
         label=question.label,
         value=value,
-        rests_on=part,
-        facts_key=facts_key(part, facts, today=today),
+        rests_on=basis.part,
+        about=basis.about,
+        facts_key=facts_key(basis, facts),
+        counts_until=counts_until(basis, facts, today=today),
     )
 
 
@@ -110,14 +131,32 @@ def recall_given(
     )
 
 
-def _part_of_the_profile(question: Question) -> RestsOn | None:
+def basis_of(question: Question, job: JobAsked) -> Basis | None:
+    """None when it is not known what in the profile the answer goes with, if anything."""
     if _SIGN_IN_A_NAME.search(unicodedata.normalize("NFKC", question.label)):
         return None
     explained = question.section in _EXPLAINED_BY_LAW
     itself = plain_words(
         question.label if explained else f"{question.label} {question.description}"
     )
-    return "permission" if asks_about_permission(itself) else rests_on(itself)
+    part = "permission" if asks_about_permission(itself) else rests_on(itself)
+    match part:
+        case None:
+            return None
+        case "permission":
+            return Basis(part, work_eligibility_kind(job.market) if job.market else None)
+        case "skill" | "language" | "certificate" | "link":
+            return Basis(part, itself)
+        case _:
+            return Basis(part)
+
+
+def _stays_true(value: GivenValue, basis: Basis) -> bool:
+    """Everybody comes of age, and a day that was named passes."""
+    said = [value.text] if isinstance(value, GivenText) else list(value.labels)
+    if basis.part == "age":
+        return all(plain_words(one).startswith("yes") for one in said)
+    return basis.part not in _PASSES_WITH_ITS_DAY or not any(map(_NAMES_A_DAY.search, said))
 
 
 def _recalled(

@@ -24,6 +24,7 @@ STEPS: Final = 4
 _PREPARING_STEP: Final = 2
 _SENDING_STEP: Final = 3
 SENT_IN_VIEW: Final = 3
+LATER_IN_VIEW: Final = 3
 NOTHING_WAITS: Final = "Nothing needs you now"
 
 
@@ -39,12 +40,26 @@ class NextThing:
     """A question that can be answered right there."""
     seen: str = ""
     """What an application was when its question was asked."""
+    profile_version: str = ""
+    icon: str = "user-round"
+
+
+@dataclass(frozen=True)
+class LaterThing:
+    title: str
+    path: str
+    company: str | None = None
+    note: str | None = None
+    icon: str = "building-2"
 
 
 @dataclass(frozen=True)
 class NextPart:
     headline: str
     thing: NextThing | None
+    after: tuple[LaterThing, ...]
+    """The first of those that come after it."""
+    more_applications: bool
     thing_version: str
     version: str
 
@@ -76,14 +91,18 @@ class Activity:
 class _Asking:
     headline: str
     button: str
+    note: str
+    """What is said of it while something else comes first."""
 
 
 _ASKING: Final[Mapping[Standing, _Asking]] = {
-    Standing.NEEDS_YOU: _Asking("One question for you", "Answer now"),
-    Standing.STOPPED: _Asking("One application to look at", "See what happened"),
-    Standing.UNCONFIRMED: _Asking("One application to check", "Check now"),
-    Standing.READY: _Asking("One application to approve", "Read and approve"),
-    Standing.STUCK: _Asking("One job to apply for yourself", "See what to do"),
+    Standing.NEEDS_YOU: _Asking("One question for you", "Answer now", "Needs your answers"),
+    Standing.STOPPED: _Asking("One application to look at", "See what happened", "Not sent"),
+    Standing.UNCONFIRMED: _Asking(
+        "One application to check", "Check now", "Check whether it arrived"
+    ),
+    Standing.READY: _Asking("One application to approve", "Read and approve", "To approve"),
+    Standing.STUCK: _Asking("One job to apply for yourself", "See what to do", "Apply yourself"),
 }
 _FIRST_JOB: Final = NextThing(
     headline="Choose your first job",
@@ -112,6 +131,7 @@ def resume_missing(path: str) -> NextThing:
         lead="It answers employers from what your resume says.",
         button="Add your resume",
         path=path,
+        icon="file-text",
     )
 
 
@@ -119,14 +139,16 @@ def preferences_missing(path: str) -> NextThing:
     return NextThing(
         headline="Say which jobs you want",
         title=f"{PRODUCT_NAME} does not know which jobs to look for yet",
-        button="Add your job preferences",
+        button="Say which jobs you want",
         path=path,
+        icon="briefcase",
     )
 
 
-def first_waiting(applications: Sequence[WantedApplication]) -> WantedApplication | None:
-    by_standing = {standing_of(one): one for one in reversed(applications)}
-    return next((by_standing[one] for one in _ASKING if one in by_standing), None)
+def waiting_in_order(applications: Sequence[WantedApplication]) -> list[WantedApplication]:
+    order = list(_ASKING)
+    waiting = (one for one in applications if standing_of(one) in _ASKING)
+    return sorted(waiting, key=lambda one: order.index(standing_of(one)))
 
 
 def next_part(
@@ -136,8 +158,8 @@ def next_part(
     asked: ApplicationPage | None,
 ) -> NextPart:
     """One thing at a time. The page of the first waiting application carries its question."""
+    waiting = waiting_in_order(applications)
     waiting_emails = [one for one in emails if one.state in WAITING_STATES]
-    waiting = sum(standing_of(one) in _ASKING for one in applications)
     things = [
         *([_about_application(asked)] if asked else []),
         *([_about_email(waiting_emails[0])] if waiting_emails else []),
@@ -146,10 +168,43 @@ def next_part(
     if not things and not applications:
         things = [_FIRST_JOB]
     thing = things[0] if things else None
-    others = max(len(setup) + waiting + len(waiting_emails) - 1, 0)
-    headline = _with_others(thing.headline, others) if thing else NOTHING_WAITS
+    to_applications = [*map(_later_application, waiting), *map(_later_email, waiting_emails)]
+    in_profile = [LaterThing(one.headline, one.path, icon=one.icon) for one in setup]
+    if to_applications:
+        to_applications = to_applications[1:]
+    else:
+        in_profile = in_profile[1:]
+    later = len(to_applications) + len(in_profile)
+    headline = _with_others(thing.headline, later) if thing else NOTHING_WAITS
     thing_version = _digest(thing.path, thing.title, thing.seen) if thing else ""
-    return NextPart(headline, thing, thing_version, _digest(headline, thing_version))
+    after = (*to_applications[:LATER_IN_VIEW], *in_profile)
+    shown = (f"{one.path} {one.note}" for one in after)
+    return NextPart(
+        headline=headline,
+        thing=thing,
+        after=after,
+        more_applications=len(to_applications) > LATER_IN_VIEW,
+        thing_version=thing_version,
+        version=_digest(headline, thing_version, *shown),
+    )
+
+
+def _later_application(application: WantedApplication) -> LaterThing:
+    return LaterThing(
+        title=clean_text(application.title),
+        path=application_path(application),
+        company=application.company and clean_text(application.company),
+        note=_ASKING[standing_of(application)].note,
+    )
+
+
+def _later_email(email: ListedEmail) -> LaterThing:
+    return LaterThing(
+        title=clean_text(email.title),
+        path=email_path(email.posting_id),
+        company=email.company and clean_text(email.company),
+        note="Email to read" if email.state == "to_check" else "Email to look at",
+    )
 
 
 def activity(applications: Sequence[WantedApplication], surroundings: Surroundings) -> Activity:
@@ -191,14 +246,15 @@ def _about_application(page: ApplicationPage) -> NextThing:
     question = page.fields[0] if page.fields else None
     missing = page.missing[0] if page.missing and not question else None
     return NextThing(
-        headline=asking.headline,
-        title=missing.label if missing else GROUPS[page.standing].heading,
+        headline="One thing for you" if missing else asking.headline,
+        title=missing.title if missing else GROUPS[page.standing].heading,
         about=_about(page.title, page.company),
         lead=None if missing or question else page.lead,
         button=missing.words if missing else asking.button,
         path=missing.path if missing else page.path,
         field=question,
         seen=page.version,
+        profile_version=page.profile_version,
     )
 
 

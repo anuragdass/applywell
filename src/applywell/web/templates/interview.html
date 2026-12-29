@@ -1,5 +1,6 @@
 {% extends "app.html" %}
 {% block title %}Interview: {{ page.title }}{% endblock %}
+{% block back %}{{ ui.back_link("The application", page.application_path) }}{% endblock %}
 {% block heading %}
 <div class="page-heading">
   <h1>Prepare for an interview</h1>

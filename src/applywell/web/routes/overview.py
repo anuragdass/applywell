@@ -28,15 +28,15 @@ from applywell.web.home_view import (
     NextThing,
     activity,
     details_first,
-    first_waiting,
     next_part,
     preferences_missing,
     resume_missing,
+    waiting_in_order,
 )
 from applywell.web.journey import Journey
 from applywell.web.routes.applications import SAID, page_of, surroundings_of
 from applywell.web.routes.check import profile_link
-from applywell.web.settings_page import AUTOPILOT_PATH
+from applywell.web.settings_answers import AUTOPILOT_PATH
 from applywell.web.setup_steps import (
     BASICS,
     JOB_PREFERENCES,
@@ -82,10 +82,12 @@ async def read_next_part(account_id: UUID, context: AppContext) -> NextPart:
     setup = await missing_setup(account_id, database)
     applications = await list_applications(account_id, database=database)
     emails = await list_emails(account_id, database=database)
-    first = first_waiting(applications)
+    waiting = waiting_in_order(applications)
     asked = (
-        page_of(await read_application(account_id, first.posting_id, database=database), context)
-        if first
+        page_of(
+            await read_application(account_id, waiting[0].posting_id, database=database), context
+        )
+        if waiting
         else None
     )
     return next_part(setup, applications, emails.emails, asked)
@@ -131,14 +133,13 @@ async def show_next_part(
     part = await read_next_part(user.account.id, context)
     if part.version == shown.seen:
         return Response(status_code=204)
-    if part.thing_version == shown.thing:
-        return templates.TemplateResponse(
-            request,
-            "partials/home_headline.html",
-            {"part": part},
-            headers={"HX-Retarget": "#home-headline"},
-        )
-    return templates.TemplateResponse(request, "partials/home_next.html", {"part": part})
+    same_thing = part.thing_version == shown.thing
+    return templates.TemplateResponse(
+        request,
+        "partials/home_news.html",
+        {"part": part, "same_thing": same_thing},
+        headers={"HX-Retarget": "#home-headline"} if same_thing else None,
+    )
 
 
 async def profile_fields(account_id: UUID, database: Database) -> dict[str, object]:

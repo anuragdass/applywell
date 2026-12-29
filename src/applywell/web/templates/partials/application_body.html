@@ -1,39 +1,95 @@
 {% import "macros/ui.html" as ui %}
 {% import "macros/forms.html" as forms %}
 {% import "macros/questions.html" as questions %}
-<div class="stack" id="application-body">
-  <div id="application-shown" hidden>
-    {{ forms.hidden_field("seen", page.version) }}
-    {% if fields %}{{ forms.hidden_field("typing", "true") }}{% endif %}
-  </div>
-  {% if said %}{{ ui.notice(said, announce=true) }}{% endif %}
-  {% if errors %}{{ forms.error_summary(errors, "Save answers", "Nothing has been saved.") }}{% endif %}
-  <section class="stack" aria-labelledby="standing-heading">
+{% macro choices() %}
+{% call forms.form("sending-form", sending_path, session_csrf_token) %}
+  {{ forms.hidden_field("seen", page.version) }}
+  {% call ui.button_row() %}
+  {% if page.is_for_the_person %}{{ ui.button("Open the job", icon_name="external-link", href=page.url, about="(opens in a new tab)", attributes={"target": "_blank", "rel": "noopener noreferrer"}) }}{% endif %}
+  {% for choice in page.choices %}
+  {{ ui.button(choice.label, variant="primary" if choice.main else "secondary", busy_label="Saving", attributes={"name": "action", "value": choice.action}) }}
+  {% endfor %}
+  {% endcall %}
+{% endcall %}
+{% endmacro %}
+{% set to_approve = page.standing == "ready" %}
+{% set was_sent = page.standing == "sent" %}
+{% set side %}
+{% if page.resume %}
+<section class="panel stack" aria-labelledby="resume-heading">
+  <h2 id="resume-heading">Resume for this job</h2>
+  <p>{{ page.resume.words }}</p>
+  {% if page.resume.link %}
+  <p>{{ ui.link(page.resume.link.words, page.resume.link.path, icon_name="arrow-right") }}</p>
+  {% endif %}
+  {% if page.resume.choice %}
+  {% call forms.form("resume-form", resume_path, session_csrf_token) %}
+    {% call ui.button_row() %}
+    {{ ui.button(page.resume.choice.label, variant="secondary", busy_label="Saving", attributes={"name": "action", "value": page.resume.choice.action}) }}
+    {% endcall %}
+  {% endcall %}
+  {% endif %}
+</section>
+{% endif %}
+{% if to_approve %}
+<section class="panel stack application__send" aria-labelledby="send-heading">
+  <h2 id="send-heading">Send it</h2>
+  <p>The employer gets the answers and the resume shown on this page. What was sent cannot be taken back.</p>
+  {{ choices() }}
+</section>
+{% endif %}
+{% if page.interview_path %}
+<section class="panel stack" aria-labelledby="interview-heading">
+  <h2 id="interview-heading">If they invite you</h2>
+  <p>See which questions you can expect, and what your profile has to answer them.</p>
+  <p>{{ ui.link("Prepare for an interview", page.interview_path, icon_name="arrow-right") }}</p>
+</section>
+{% endif %}
+{% if page.email_path %}
+<section class="panel stack" aria-labelledby="email-heading">
+  <h2 id="email-heading">Email to the recruiter</h2>
+  <p>Introduce yourself to the people who hire for this job, with a short email from your own mailbox.</p>
+  <p>{{ ui.link("Email the recruiter", page.email_path, icon_name="arrow-right") }}</p>
+</section>
+{% endif %}
+{% endset %}
+{% set side = side|trim %}
+{% macro beside() %}
+{% if side %}<div class="application__side stack">{{ side|safe }}</div>{% endif %}
+{% endmacro %}
+<div class="application{% if side %} application--two-columns{% endif %}" id="application-body">
+  <div class="application__standing stack">
+    <div id="application-shown" hidden>
+      {{ forms.hidden_field("seen", page.version) }}
+      {% if fields %}{{ forms.hidden_field("typing", "true") }}{% endif %}
+    </div>
+    {% if said %}{{ ui.notice(said, announce=true) }}{% endif %}
+    {% if errors %}{{ forms.error_summary(errors, "Save answers", "Nothing has been saved.") }}{% endif %}
     <div>
-      <h2 class="job-list__heading" id="standing-heading">{{ page.heading }}</h2>
+      <h2 class="job-list__heading{% if was_sent %} application__sent{% endif %}">{% if was_sent %}{{ ui.icon("check") }}{% endif %}{{ page.heading }}</h2>
       <p class="job-list__lead">{{ page.lead }}{% if page.chosen_by_agent %} Autopilot chose this job for you.{% endif %}</p>
     </div>
     {% for part in page.missing %}
-    <p>{{ part.label }}: {{ ui.link(part.words, part.path, icon_name="arrow-right") }}</p>
+    <section class="panel stack" aria-labelledby="missing-{{ loop.index }}">
+      <h2 id="missing-{{ loop.index }}"><bdi>{{ part.title }}</bdi></h2>
+      {% call ui.button_row() %}
+      {{ ui.button(part.words, variant="secondary" if fields or not loop.first else "primary", href=part.path) }}
+      {% endcall %}
+    </section>
     {% endfor %}
     {% if page.sending and page.sending.problems %}
-    {{ questions.problems(page.sending.problems, page.path if page.can_change) }}
+    <section class="panel stack" aria-labelledby="problems-heading">
+      <h2 id="problems-heading">What the page did not accept</h2>
+      {{ questions.problems(page.sending.problems, page.path if page.can_change) }}
+    </section>
     {% endif %}
     {% if page.sending and page.sending.link %}
     <p>{{ ui.link(page.sending.link.words, page.sending.link.path, icon_name="arrow-right") }}</p>
     {% endif %}
-    {% if page.choices %}
-    {% call forms.form("sending-form", sending_path, session_csrf_token) %}
-      {{ forms.hidden_field("seen", page.version) }}
-      {% call ui.button_row() %}
-      {% for choice in page.choices %}
-      {{ ui.button(choice.label, variant="primary" if choice.main else "secondary", busy_label="Saving", attributes={"name": "action", "value": choice.action}) }}
-      {% endfor %}
-      {% endcall %}
-    {% endcall %}
-    {% endif %}
+    {% if page.choices and not to_approve %}{{ choices() }}{% endif %}
     {% if fields %}
     {% call forms.form("answers-form", page.path, session_csrf_token, class="panel form", attributes={"novalidate": ""}) %}
+      {{ forms.hidden_field("profile_version", page.profile_version) }}
       {% for field in fields %}
       {{ questions.question(field) }}
       {% endfor %}
@@ -43,53 +99,30 @@
       <p class="muted">You can save now and answer the rest later.</p>
     {% endcall %}
     {% endif %}
-  </section>
-  {% if page.interview_path %}
-  <section class="panel stack" aria-labelledby="interview-heading">
-    <h2 id="interview-heading">If they invite you</h2>
-    <p>See which questions you can expect, and what your profile has to answer them.</p>
-    <p>{{ ui.link("Prepare for an interview", page.interview_path, icon_name="arrow-right") }}</p>
-  </section>
-  {% endif %}
-  {% if page.email_path %}
-  <section class="panel stack" aria-labelledby="email-heading">
-    <h2 id="email-heading">Email to the recruiter</h2>
-    <p>Introduce yourself to the people who hire for this job, with a short email from your own mailbox.</p>
-    <p>{{ ui.link("Email the recruiter", page.email_path, icon_name="arrow-right") }}</p>
-  </section>
-  {% endif %}
-  {% if page.resume %}
-  <section class="panel stack" aria-labelledby="resume-heading">
-    <h2 id="resume-heading">Resume for this job</h2>
-    <p>{{ page.resume.words }}</p>
-    {% if page.resume.link %}
-    <p>{{ ui.link(page.resume.link.words, page.resume.link.path, icon_name="arrow-right") }}</p>
+  </div>
+  {% if was_sent %}{{ beside() }}{% endif %}
+  {% if page.settled or page.left_empty %}
+  <div class="application__answers stack">
+    {% if page.settled %}
+    <section class="panel stack" aria-labelledby="settled-heading">
+      <h2 id="settled-heading">{{ page.settled_heading }}</h2>
+      {{ questions.settled(page.settled) }}
+    </section>
     {% endif %}
-    {% if page.resume.choice %}
-    {% call forms.form("resume-form", resume_path, session_csrf_token) %}
-      {{ ui.button(page.resume.choice.label, variant="secondary", busy_label="Saving", attributes={"name": "action", "value": page.resume.choice.action}) }}
+    {% if page.left_empty %}
+    <section class="panel stack" aria-labelledby="empty-heading">
+      <h2 id="empty-heading">Not needed, and left empty</h2>
+      {{ questions.settled(page.left_empty) }}
+    </section>
+    {% endif %}
+  </div>
+  {% endif %}
+  {% if not was_sent %}{{ beside() }}{% endif %}
+  {% if page.skip_path %}
+  {% call forms.form("skip-form", page.skip_path, session_csrf_token, class="application__skip") %}
+    {% call ui.button_row() %}
+    {{ ui.button("Do not apply for this job", variant="quiet", busy_label="Saving", attributes={"name": "decision", "value": "skip"}) }}
     {% endcall %}
-    {% endif %}
-  </section>
-  {% endif %}
-  {% if page.settled %}
-  <section class="panel stack" aria-labelledby="settled-heading">
-    <h2 id="settled-heading">{{ page.settled_heading }}</h2>
-    {{ questions.settled(page.settled) }}
-  </section>
-  {% endif %}
-  {% if page.left_empty %}
-  <section class="panel stack" aria-labelledby="empty-heading">
-    <h2 id="empty-heading">Not needed, and left empty</h2>
-    {{ questions.settled(page.left_empty) }}
-  </section>
-  {% endif %}
-  {% call ui.button_row() %}
-    {{ ui.button("All applications", variant="secondary", href="/applications") }}
-    {% if page.skip_path %}
-    {% call forms.form("skip-form", page.skip_path, session_csrf_token) %}
-      {{ ui.button("Do not apply for this job", variant="quiet", busy_label="Saving", attributes={"name": "decision", "value": "skip"}) }}
-    {% endcall %}
-    {% endif %}
   {% endcall %}
+  {% endif %}
 </div>

@@ -14,6 +14,7 @@ from applywell.services.application_answers.contact import (
     asks_for_the_resume,
     copy_answer,
     is_only_copied,
+    lacks_the_level_of_a_degree,
 )
 from applywell.services.application_answers.from_profile import answer_from_profile
 from applywell.services.application_answers.topics import topic_for_the_person
@@ -39,8 +40,12 @@ def _settle(question: Question, applicant: Applicant, job: JobAsked) -> Question
     if topic is None and question.kind in _KINDS_FOR_THE_MODEL and not is_only_copied(question):
         known = answer_from_profile(question, applicant.facts, company=job.company)
         return known or ForTheModel(question_id=question.id)
-    # Even where a resume is optional, nobody wants to apply without one and not know it.
-    if question.required or asks_for_the_resume(question):
+    # Even where these are optional, nobody wants to apply without them and not know it.
+    if (
+        question.required
+        or asks_for_the_resume(question)
+        or lacks_the_level_of_a_degree(question, applicant)
+    ):
         return ForThePerson(question_id=question.id, topic=topic)
     return LeftEmpty(question_id=question.id)
 

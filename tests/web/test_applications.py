@@ -16,7 +16,7 @@ from applywell.schemas.application_answers import (
 )
 from applywell.schemas.application_forms import AnswerField, Choice, Question
 from applywell.schemas.applications import WantedJob
-from applywell.schemas.career import Job
+from applywell.schemas.career import Education, Job
 from applywell.schemas.profile import FullName, Residence
 from applywell.services.applications import list_answers_for_all_jobs, read_application
 from applywell.services.job_decisions import decide_on_job
@@ -112,7 +112,7 @@ def change_path(job: WantedJob, question: Question) -> str:
 
 
 def headings(page: str) -> list[str]:
-    return [part.split("</h2>")[0].split(">")[-1] for part in page.split("<h2")[1:]]
+    return [part.split("</h2>")[0].split(">")[-1].strip() for part in page.split("<h2")[1:]]
 
 
 def names(page: str) -> set[str]:
@@ -123,10 +123,20 @@ def names(page: str) -> set[str]:
     }
 
 
+def seen_profile(page: str) -> dict[str, str]:
+    return {
+        name: item.attributes["value"] or ""
+        for item in elements(page)
+        if (name := item.attributes.get("name")) == "profile_version"
+    }
+
+
 async def save(
     client: httpx2.AsyncClient, token: str, where: str, **answers: str
 ) -> httpx2.Response:
-    return await client.post(where, data={"csrf_token": token, **answers})
+    """With the profile as it is now, unless another one was seen."""
+    seen = seen_profile((await client.get(where.removesuffix("?back=home"))).text)
+    return await client.post(where, data={"csrf_token": token, **seen, **answers})
 
 
 async def said(database: Database, job: WantedJob, question: Question) -> object:
@@ -241,13 +251,19 @@ async def test_what_is_not_filled_in_yet_stays_open(
 @pytest.mark.parametrize(
     ("answers", "complaint"),
     [
-        ({field_name(GENDER): "3"}, "Write what you mean by “Other”."),
+        (
+            {field_name(GENDER): "3"},
+            f'#{field_name(GENDER)}-beside">Write what you mean by “Other”.',
+        ),
         ({field_name(GENDER): "9"}, "Choose one of the answers in the list."),
         (
             {field_name(GENDER): "1", f"{field_name(GENDER)}-beside": "Agender"},
             "You wrote something beside “Other”.",
         ),
-        ({field_name(PRONOUNS): "x" * 1001}, "This is 1 characters too long."),
+        (
+            {field_name(PRONOUNS): "x" * 1001},
+            "This is 1 character too long. Shorten it to 1,000 characters.",
+        ),
     ],
 )
 async def test_a_mistake_saves_nothing_and_keeps_what_was_entered(
@@ -263,6 +279,41 @@ async def test_a_mistake_saves_nothing_and_keeps_what_was_entered(
     assert complaint in response.text
     assert "Ask me" in response.text
     assert "3 questions are open." in still_open
+
+
+@pytest.mark.parametrize("change", [False, True])
+async def test_a_profile_that_changed_under_the_open_page_is_said_and_nothing_is_lost(
+    app: RunningApp, database: Database, ai: Settings, job: WantedJob, *, change: bool
+) -> None:
+    town = asked("Town", field="town")
+    await ask_in_form(database, job.posting_id, town, PRONOUNS)
+    await prepare(database, ai, job, with_model=False)
+    where = change_path(job, town) if change else path(job)
+    async with app.signed_in_client() as (client, token):
+        seen = seen_profile((await client.get(where)).text)
+        await state(Residence(city="Dallas", country="US"), database, job)
+        refused = await save(client, token, where, **seen, **{field_name(town): "Austin"})
+        again = seen_profile(refused.text)
+        saved = await save(client, token, where, **again, **{field_name(town): "Dallas"})
+
+    assert refused.status_code == 422
+    assert "your profile has changed since this page was opened" in refused.text
+    assert 'value="Austin"' in refused.text
+    assert saved.status_code == 303
+
+
+async def test_studies_without_a_level_lead_to_the_profile(
+    app: RunningApp, database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await state(Education(institution="Hillside College", degree="B.Tech"), database, job)
+    await ask(database, ai, job, asked("Education", "education_history", required=False))
+    async with app.signed_in_client() as (client, _):
+        page = (await client.get(path(job))).text
+        profile = (await client.get("/profile/check")).text
+
+    assert "This application asks for your studies and the level of each degree" in page
+    assert 'href="/profile/check"' in page
+    assert "Level: not said yet" in profile
 
 
 async def test_an_answer_counts_for_other_applications_only_while_that_is_ticked(
@@ -488,7 +539,7 @@ async def test_the_longest_answer_is_taken_and_a_longer_one_is_explained(
         longest = await save(client, token, path(job), **{field_name(PAY): "नौ" * 2500})
 
     assert longer.status_code == 422
-    assert "Shorten it to 5000." in longer.text
+    assert "Shorten it to 5,000 characters." in longer.text
     assert longest.status_code == 303
 
 

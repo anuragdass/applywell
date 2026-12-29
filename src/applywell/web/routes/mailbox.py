@@ -34,7 +34,7 @@ from applywell.web.dependencies import Context, CurrentSession
 from applywell.web.entering import UNREADABLE_PASSWORD
 from applywell.web.middleware.access import sign_in_required
 from applywell.web.own_password import counting_own_password
-from applywell.web.settings_page import MAILBOX_PATH, Done, path_after
+from applywell.web.settings_answers import MAILBOX_PATH, Done, path_after
 from applywell.web.templating import templates
 
 DISCONNECT_PATH: Final = f"{MAILBOX_PATH}/disconnect"
@@ -129,6 +129,7 @@ async def mailbox_page(
             "mailbox": connected,
             "usable": connected is not None and await mailboxes.is_usable(account_id),
             "form": form or _filled_in(connected, user.account.email),
+            "was_refused": form is not None,
             "errors": refusal.errors,
             "notice": refusal.notice,
             "app_passwords_url": APP_PASSWORDS_URL,

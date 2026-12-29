@@ -1,5 +1,6 @@
 {% extends "app.html" %}
 {% block title %}Emails to recruiters{% endblock %}
+{% block back %}{{ ui.back_link("Applications", applications_path) }}{% endblock %}
 {% block heading %}
 <div class="page-heading">
   <h1>Emails to recruiters</h1>
@@ -13,6 +14,5 @@
   <div class="stack" id="email-groups" hx-get="{{ list_path }}" hx-trigger="sse:applications, sse:refresh, sse:session-expired, htmx:sseOpen from:body, htmx:sseError from:body" hx-sync="this:replace" hx-disinherit="hx-sync">
     {% include "partials/recruiter_email_groups.html" %}
   </div>
-  <div>{{ ui.button("All applications", variant="secondary", href=applications_path) }}</div>
 </div>
 {% endblock %}

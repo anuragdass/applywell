@@ -1,9 +1,7 @@
 {% import "macros/ui.html" as ui %}
 {% import "macros/forms.html" as forms %}
 {% if page.state == "asked" %}
-<div class="panel">
-  {% call ui.empty_state("inbox", "Your questions are being written", "This takes about a minute, or longer when the AI has no quota left. They appear here by themselves.") %}{% endcall %}
-</div>
+<div class="panel">{{ ui.empty_state("file-text", "Your questions are being written", "This usually takes about a minute. It can take longer when the AI is busy. They appear here by themselves.") }}</div>
 {% elif page.state == "ready" %}
 <ul class="facts" role="list">
   {% for question in page.questions %}
@@ -26,11 +24,8 @@
 {% elif page.state == "not_made" %}
 {{ ui.notice("No questions could be written for this job.", tone="warning") }}
 {% endif %}
-{% call ui.button_row() %}
 {% if page.can_ask and page.state != "asked" %}
 {% call forms.form("interview-form", action, session_csrf_token) %}
   {{ ui.button({"ready": "Write new questions", "not_made": "Try again"}.get(page.state, "Write my questions"), variant="secondary" if page.state == "ready" else "primary", busy_label="Asking") }}
 {% endcall %}
 {% endif %}
-{{ ui.button("Back to the application", variant="quiet", href=page.application_path) }}
-{% endcall %}

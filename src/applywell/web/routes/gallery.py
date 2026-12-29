@@ -27,6 +27,7 @@ GALLERY_SECTIONS = {
     "fields": "Form fields",
     "files": "Choosing and sending a file",
     "job-cards": "Job cards",
+    "rows": "Rows and badges",
     "focus": "Focus",
     "motion": "Motion",
 }

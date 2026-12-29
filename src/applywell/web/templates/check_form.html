@@ -2,11 +2,13 @@
 {% import "macros/ui.html" as ui %}
 {% import "macros/forms.html" as forms %}
 {% import "macros/career.html" as career %}
+{% import "macros/facts.html" as facts %}
 {% block title %}{% if errors or gone_words %}Not saved{% else %}{{ page.heading }}{% endif %}{% endblock %}
 {% block head %}
 {{ super() }}
 <script src="/static/js/fields.js" defer></script>
 {% endblock %}
+{% block back %}{{ ui.back_link("Experience, education and skills", page.back_path) }}{% endblock %}
 {% block heading %}
 <div class="page-heading">
   <h1>{{ page.heading }}</h1>
@@ -26,7 +28,7 @@
 {% call forms.form("career-form", page.action, session_csrf_token, class="panel form", attributes={"novalidate": ""}) %}
   {{ forms.hidden_field("kind", form.kind) }}
   {% if page.since %}{{ forms.hidden_field("since", page.since) }}{% endif %}
-  {{ career.fields(form, errors, months, link_kinds, still_there, box=page.box) }}
+  {{ career.fields(form, errors, months, link_kinds, degree_levels, still_there, box=page.box) }}
   {% call ui.button_row() %}
   {% if gone_words %}
   {{ ui.button("Back to the list", href=page.back_path, id="form-back") }}
@@ -36,4 +38,8 @@
   {% endif %}
   {% endcall %}
 {% endcall %}
+{% if page.entry %}
+{{ facts.source(page.entry) }}
+{{ facts.removal(page.entry, session_csrf_token, check_path) }}
+{% endif %}
 {% endblock %}

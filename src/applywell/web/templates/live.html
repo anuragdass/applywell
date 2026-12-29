@@ -6,6 +6,7 @@
 {{ super() }}
 <script src="/static/js/live.js" type="module"></script>
 {% endblock %}
+{% block back %}{{ ui.back_link("The application", page.path) }}{% endblock %}
 {% block heading %}
 <div class="page-heading">
   <h1>Finish your application</h1>
@@ -20,14 +21,16 @@
     {% include "partials/live_state.html" %}
   </div>
   <div role="alert" id="live-lost" hidden>{{ ui.notice("Reload this screen to try again.", tone="warning", title="The page cannot be shown") }}</div>
-  <div class="stack" id="live-help">
-    <p>Check what was filled in for you, do what the page still asks for, and press the employer's own button to send it. Nothing is sent before you do.</p>
+  <p>Nothing is sent before you press the employer's own button.</p>
+  <div class="live__shown stack" id="live-help">
+    <p>Check what was filled in for you, do what the page still asks for, and then send it with that button.</p>
+    <p class="live__touch">Spread two fingers on the page to make it larger.</p>
     <p class="muted">If the page asks for a code, look for a new email. You can leave this screen for up to {{ stays_unseen }}. The page stays open for up to {{ stays_open }}.</p>
   </div>
   <div class="live__shown stack">
     <canvas class="live__page" id="live-page" tabindex="0" role="application" aria-label="The employer's page. Press Escape to leave it." aria-describedby="live-help"></canvas>
     {% call forms.form("live-typing", live_path ~ "/hand", session_csrf_token, class="panel form", attributes={"autocomplete": "off"}) %}
-      {{ forms.text_field("typed", "Type into the page", hint="Press a field in the page above first. What you write here goes into it.", optional=true, autocomplete="off") }}
+      {{ forms.text_field("typed", "Type into the page", hint="Press a field in the page above first. What you write here goes into it.", autocomplete="off") }}
       {% call ui.button_row() %}
       {{ ui.button("Type it", variant="secondary", busy_label="Typing") }}
       {{ ui.button("Erase a letter", variant="quiet", type="button", attributes={"data-key": "Backspace"}) }}

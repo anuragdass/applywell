@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, assert_never
 
 from applywell import PRODUCT_NAME
@@ -53,6 +53,7 @@ class SendWords:
 FIRST_FILE = SendWords("Resume", "Send and continue", "primary")
 ADDED_FILE = SendWords("Resume", "Send", "primary")
 NEW_FILE = SendWords("New resume", "Send new resume", "secondary")
+ONLY_WAY_ON = replace(NEW_FILE, variant="primary")
 
 STATE_SENTENCES: dict[ResumeState, str] = {
     ResumeState.WAITING: (

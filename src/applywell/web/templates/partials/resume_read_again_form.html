@@ -1,0 +1,8 @@
+{% import "macros/ui.html" as ui %}
+{% import "macros/forms.html" as forms %}
+{% call forms.form("resume-read-again-form", read_again_path, session_csrf_token, class="stack") %}
+  {{ forms.hidden_field("resume_id", stored.id) }}
+  {{ forms.hidden_field("uploaded_at", stored.uploaded_at.isoformat()) }}
+  <p class="muted" id="resume-read-again-says">{{ read_again_says }}</p>
+  {{ ui.button(read_again, variant="primary" if stored.failure else "secondary", busy_label="Asking", id="resume-read-again", attributes={"aria-describedby": "resume-read-again-says"}) }}
+{% endcall %}

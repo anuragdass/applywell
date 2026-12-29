@@ -21,7 +21,7 @@ from applywell.web.autopilot_form import (
 from applywell.web.autopilot_words import summary_of
 from applywell.web.context import AppContext
 from applywell.web.dependencies import Context, CurrentSession
-from applywell.web.settings_page import AUTOPILOT_PATH
+from applywell.web.settings_answers import AUTOPILOT_PATH
 from applywell.web.templating import templates
 
 AUTOPILOT_OFF_PATH: Final = f"{AUTOPILOT_PATH}/off"

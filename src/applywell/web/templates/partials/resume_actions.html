@@ -1,10 +1,13 @@
 {% import "macros/ui.html" as ui %}
 <div class="button-row" id="stored-resume-actions"{% if out_of_band|default(false) %} hx-swap-oob="true"{% endif %}>
   {% set checking = profile_link and profile_link.to_check %}
-  {{ ui.button(continue_words, variant="secondary" if checking else "primary", href=continue_path, id="resume-continue") }}
   {% if checking %}
   {{ ui.button(profile_link.words, href=profile_link.path, id="resume-check") }}
-  {% elif profile_link %}
+  {% endif %}
+  {% if continue_path %}
+  {{ ui.button("Continue", variant="secondary" if checking or stored.failure else "primary", href=continue_path, id="resume-continue") }}
+  {% endif %}
+  {% if profile_link and not checking %}
   {{ ui.button(profile_link.words, variant="quiet", href=profile_link.path, id="resume-profile") }}
   {% endif %}
 </div>

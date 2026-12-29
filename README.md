@@ -6,6 +6,8 @@ Applywell applies for jobs on company career pages for you. You give it your res
 
 It runs in Docker, on your own machine or on a server.
 
+<img src="docs/screenshots/home.png" alt="The first page: one question from an application with a box for the answer, the application that waits for approval after it, and a button to pause the agent">
+
 > **Status:** everything described here is built and tested against practice copies of the application forms, and against real forms with sending blocked. It has not yet sent an application to a real employer. On Workday it finds and compares jobs but does not apply: each employer there asks for an account of your own first, so you apply on the company's page.
 
 ## What it does
@@ -14,13 +16,11 @@ It runs in Docker, on your own machine or on a server.
 - **Fills in and sends applications**, once you have read and approved them. After ten that were sent with your approval, you can turn on autopilot, with a daily limit.
 - **Prepares the rest.** It can put your resume in the best order for one job, get you ready for an interview, write a short email to the recruiter from your own mailbox, and show which skills your best jobs ask for.
 
-<p>
-  <img src="docs/screenshots/home.png" width="32%" alt="The first page on a phone: one question from an application, with a box for the answer and a button to save it">
-  <img src="docs/screenshots/jobs.png" width="32%" alt="The list of jobs: each one says why it fits, with buttons to apply or skip">
-  <img src="docs/screenshots/approve.png" width="32%" alt="An application waiting for approval, with every answer and where it came from">
-</p>
+| Jobs that fit, and why | Every answer, and where it came from |
+|---|---|
+| <img src="docs/screenshots/jobs.png" alt="The list of jobs: each one says why it fits and why it may not, with buttons to apply or skip"> | <img src="docs/screenshots/approve.png" alt="An application waiting for approval: each answer with its source, and a button to send it"> |
 
-The person and the companies in these pictures are invented.
+It works on a phone too. The person and the companies in the pictures are invented.
 
 ## What it doesn't do
 

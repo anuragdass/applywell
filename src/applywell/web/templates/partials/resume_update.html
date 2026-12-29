@@ -3,7 +3,8 @@
 {% include "partials/resume_skip.html" %}
 {% elif stored %}
 {% include "partials/resume_details.html" %}
-{% with out_of_band = true %}{% include "partials/resume_read_scan.html" %}{% endwith %}
+{% with out_of_band = true %}{% include "partials/resume_shown.html" %}{% endwith %}
+{% with out_of_band = true %}{% include "partials/resume_way_on.html" %}{% endwith %}
 {% with out_of_band = true %}{% include "partials/resume_actions.html" %}{% endwith %}
 {% with out_of_band = true %}{% include "partials/resume_read_again.html" %}{% endwith %}
 {% endif %}

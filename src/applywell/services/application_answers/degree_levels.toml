@@ -1,156 +1,17 @@
-# A degree counts as reached only when everything written about it is known here, in plain words.
+# What lists of employers call each level, the most exact name first.
 
-# May stand behind the name of a degree.
-honours = [
-  "hons", "honours", "honors", "with honours", "with honors", "with distinction", "cum laude",
-  "magna cum laude", "summa cum laude",
+mba = [
+  "Master of Business Administration (M.B.A.)", "Master of Business Administration", "MBA",
+  "Master's Degree", "Master's", "Masters", "Master",
 ]
-
-subjects = [
-  "accounting", "actuarial science", "aerospace engineering", "agricultural science", "agriculture",
-  "anatomy", "ancient history", "animal science", "animation", "anthropology", "applied chemistry",
-  "applied mathematics", "applied physics", "applied sciences", "archaeology", "architecture",
-  "art", "art history", "artificial intelligence", "arts", "astronomy", "astrophysics",
-  "automobile engineering", "automotive engineering", "banking", "biochemistry", "bioengineering",
-  "bioinformatics", "biological sciences", "biology", "biomedical engineering",
-  "biomedical science", "biomedical sciences", "biophysics", "biotechnology", "botany", "business",
-  "business administration", "business analytics", "business economics",
-  "business information systems", "business management", "business studies", "chemical engineering",
-  "chemistry", "child development", "cinema", "civil engineering", "classics",
-  "clinical psychology", "cognitive science", "commerce", "communication",
-  "communication engineering", "communication studies", "communications", "community health",
-  "computer applications", "computer engineering", "computer science",
-  "computer science engineering", "computing", "construction management", "counseling",
-  "counselling", "creative writing", "criminal justice", "criminology", "cse", "culinary arts",
-  "cyber security", "cybersecurity", "dance", "data analytics", "data engineering", "data science",
-  "dental surgery", "dentistry", "design", "development studies", "digital marketing", "drama",
-  "early childhood education", "earth science", "ece", "ecology", "economics", "education", "eee",
-  "electrical engineering", "electronics", "electronics engineering", "elementary education",
-  "energy engineering", "engineering", "engineering management", "engineering physics", "english",
-  "english language", "english literature", "entrepreneurship", "environmental engineering",
-  "environmental science", "environmental sciences", "environmental studies", "epidemiology",
-  "exercise science", "fashion design", "film", "film studies", "finance", "financial management",
-  "fine arts", "fisheries", "food science", "food technology", "forensic science", "forestry",
-  "french", "gender studies", "genetics", "geography", "geology", "geophysics", "german",
-  "global health", "graphic design", "health administration", "health science", "health sciences",
-  "healthcare administration", "healthcare management", "hindi", "history", "home science",
-  "horticulture", "hospitality", "hospitality management", "hotel management",
-  "human computer interaction", "human resource management", "human resources", "humanities",
-  "immunology", "industrial design", "industrial engineering", "information science",
-  "information systems", "information technology", "instrumentation", "instrumentation engineering",
-  "interior design", "international business", "international relations", "international studies",
-  "journalism", "kinesiology", "law", "laws", "liberal arts", "library science", "life sciences",
-  "linguistics", "literature", "logistics", "machine learning", "management", "management studies",
-  "marine biology", "marine engineering", "marketing", "mass communication", "materials science",
-  "mathematics", "maths", "mechanical engineering", "mechatronics", "media studies", "medicine",
-  "metallurgical engineering", "metallurgy", "microbiology", "midwifery", "mining engineering",
-  "molecular biology", "music", "nanotechnology", "neuroscience", "nuclear engineering", "nursing",
-  "nutrition", "occupational therapy", "operations management", "operations research", "optometry",
-  "paediatrics", "petroleum engineering", "pharmaceutical sciences", "pharmacology", "pharmacy",
-  "philosophy", "photography", "physical education", "physical therapy", "physics", "physiology",
-  "physiotherapy", "political science", "politics", "production engineering", "project management",
-  "psychology", "public administration", "public health", "public policy", "public relations",
-  "publishing", "radiography", "radiology", "real estate", "religious studies", "robotics",
-  "sanskrit", "science", "sciences", "secondary education", "social science", "social sciences",
-  "social work", "sociology", "software engineering", "spanish", "special education",
-  "speech therapy", "sports management", "sports science", "statistics", "structural engineering",
-  "supply chain management", "surgery", "sustainability", "systems engineering", "taxation",
-  "telecommunication engineering", "telecommunications", "textile engineering", "textiles",
-  "theater", "theatre", "theology", "tourism", "toxicology", "travel and tourism", "urban planning",
-  "urban studies", "veterinary medicine", "veterinary science", "visual arts", "web development",
-  "wildlife biology", "zoology",
-]
-
-# Beside numbers such as "3.8 GPA", which have a rule of their own.
-results = [
-  "pass", "passed", "merit", "with merit", "pass with merit", "distinction", "with distinction",
-  "pass with distinction", "high distinction", "first", "first class",
-  "first class with distinction", "first class honours", "first class honors", "first division",
-  "first division with distinction", "1st class", "1st class honours", "1st division",
-  "second class", "second class honours", "second class honors", "second division", "2nd class",
-  "2nd division", "upper second class", "upper second class honours", "lower second class",
-  "lower second class honours", "second class upper division", "second class lower division",
-  "upper second", "lower second", "2 1", "2 2", "2 1 honours", "2 2 honours", "third class",
-  "third class honours", "honours", "honors", "with honours", "with honors", "cum laude",
-  "magna cum laude", "summa cum laude", "very good", "good", "excellent", "outstanding",
-]
-
-# In the name of a school, these say something else about the course.
-not_a_school = [
-  "abandoned", "abd", "attended", "audit", "audited", "classes", "completed", "coursework", "course", "courses",
-  "credits", "deferred", "did", "discontinued", "dropout", "dropped", "enrolled",
-  "exchange", "expected", "expelled", "failed",
-  "incomplete", "interrupted", "left", "mooc", "never", "no", "non", "not", "ongoing", "progress",
-  "pursuing", "quit", "semester", "semesters", "stopped", "summer", "suspended", "term", "terms",
-  "transferred", "unfinished", "withdrawn", "withdrew", "without", "year", "years",
-]
-
-# Every level with its names and what lists of employers call it, the most exact first.
-[[level]]
-names = ["mba", "m b a", "master of business administration"]
-called = [
-  "Master of Business Administration (M.B.A.)",
-  "Master of Business Administration",
-  "MBA",
-  "Master's Degree",
-  "Master's",
-  "Masters",
-  "Master",
-]
-
-[[level]]
-names = ["phd", "ph d", "dphil", "d phil", "doctor of philosophy", "doctorate", "doctoral degree"]
-called = [
-  "Doctor of Philosophy (Ph.D.)",
-  "Doctor of Philosophy",
-  "PhD",
-  "Ph.D.",
-  "Doctorate",
-  "Doctoral",
+doctorate = [
+  "Doctor of Philosophy (Ph.D.)", "Doctor of Philosophy", "PhD", "Ph.D.", "Doctorate", "Doctoral",
   "Doctoral Degree",
 ]
-
-[[level]]
-names = [
-  "master", "master degree", "mtech", "m tech", "msc", "m sc", "ms", "m s", "ma", "m a", "mca",
-  "m c a", "mcom", "m com", "meng", "m eng", "me", "m e", "med", "m ed", "mfa", "m f a", "mph",
-  "m p h", "msw", "m s w", "march", "m arch", "mpharm", "m pharm", "llm", "ll m",
-  "master of applied science", "master of architecture", "master of arts", "master of commerce",
-  "master of computer applications", "master of design", "master of education",
-  "master of engineering", "master of fine arts", "master of laws", "master of pharmacy",
-  "master of public administration", "master of public health", "master of science",
-  "master of social work", "master of technology",
-]
-called = ["Master's Degree", "Master's", "Masters", "Master", "Masters Degree", "Master Degree"]
-
-[[level]]
-names = [
-  "bachelor", "bachelor degree", "btech", "b tech", "bsc", "b sc", "bs", "b s", "ba", "b a", "bca",
-  "b c a", "bcom", "b com", "bba", "b b a", "beng", "b eng", "be", "b e", "bed", "b ed", "bfa",
-  "b f a", "bsn", "b s n", "bsw", "b s w", "barch", "b arch", "bpharm", "b pharm", "mbbs",
-  "m b b s", "bachelor of medicine and bachelor of surgery",
-  "bachelor of medicine bachelor of surgery", "bdes", "b des", "llb", "ll b", "basc", "b a sc",
-  "bachelor of applied science", "bachelor of architecture", "bachelor of arts",
-  "bachelor of business administration", "bachelor of commerce",
-  "bachelor of computer applications", "bachelor of design", "bachelor of education",
-  "bachelor of engineering", "bachelor of fine arts", "bachelor of laws", "bachelor of medicine",
-  "bachelor of music", "bachelor of pharmacy", "bachelor of science", "bachelor of social work",
-  "bachelor of technology",
-]
-called = [
+master = ["Master's Degree", "Master's", "Masters", "Master", "Masters Degree", "Master Degree"]
+bachelor = [
   "Bachelor's Degree", "Bachelor's", "Bachelors", "Bachelor", "Bachelors Degree", "Bachelor Degree",
 ]
-
-[[level]]
-names = [
-  "associate degree", "associate of arts", "associate of science", "associate of applied science",
-  "aas", "a a s",
-]
-called = ["Associate's Degree", "Associate's", "Associates", "Associate", "Associate Degree"]
-
-[[level]]
-names = [
-  "high school", "high school diploma", "high school graduate", "higher secondary",
-  "higher secondary certificate", "senior secondary", "senior secondary certificate", "ged",
-]
-called = ["High School", "High School Diploma", "High School Diploma or GED"]
+associate = ["Associate's Degree", "Associate's", "Associates", "Associate", "Associate Degree"]
+high_school = ["High School", "High School Diploma", "High School Diploma or GED"]
+none_of_these = []

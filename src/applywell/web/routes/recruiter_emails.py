@@ -32,7 +32,7 @@ from applywell.web.email_list_view import grouped_emails
 from applywell.web.email_view import EmailPage, email_page
 from applywell.web.routes.applications import NewsQuery, surroundings_of
 from applywell.web.routes.jobs import RequestedJob
-from applywell.web.settings_page import MAILBOX_PATH
+from applywell.web.settings_answers import MAILBOX_PATH
 from applywell.web.templating import templates
 
 STEP_PATH: Final = f"{EMAIL_PATH}/step"

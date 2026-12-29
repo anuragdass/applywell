@@ -1,0 +1,13 @@
+{% extends "app.html" %}
+{% block title %}Other devices{% endblock %}
+{% block back %}{{ ui.back_link("Settings", "/settings") }}{% endblock %}
+{% block heading %}<h1>Other devices</h1>{% endblock %}
+{% block content %}
+{% if notice %}{{ ui.notice(notice.message, tone=notice.tone, announce=true) }}{% endif %}
+<div class="panel stack">
+  <p>Signed in on a computer you no longer use, or on someone else's? This signs you out everywhere except here and turns off alerts in your other browsers.</p>
+  {% call forms.form("sign-out-elsewhere", "/settings/sign-out-elsewhere", session_csrf_token) %}
+    {{ ui.button("Sign out everywhere else", variant="secondary", busy_label="Signing out elsewhere") }}
+  {% endcall %}
+</div>
+{% endblock %}

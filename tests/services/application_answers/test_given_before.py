@@ -288,7 +288,9 @@ def test_what_was_kept_for_a_cover_letter_before_is_not_filled_in() -> None:
         label="Cover letter",
         value=GivenText(text="Dear Meadow team"),
         rests_on="nothing",
+        about=None,
         facts_key="",
+        counts_until=TODAY,
     )
 
     assert recalled(letter, given, INDIAN) == ForThePerson(question_id="question_1")
@@ -452,14 +454,14 @@ def test_an_answer_counts_until_the_profile_says_something_else(
     assert given is not None
     assert still_counts(given, (fact(before),), today=TODAY)
     assert not still_counts(given, (fact(after),), today=TODAY)
-    assert not still_counts(given, (), today=TODAY)
 
 
 def test_what_the_profile_does_not_hold_counts_whatever_it_says() -> None:
     given = to_keep(asked("Pronouns"), TextAnswer(text="they/them"), AMERICAN, (fact(AUSTIN),))
 
     assert given is not None
-    assert still_counts(given, (fact(DALLAS), fact(NURSE)), today=date(2030, 1, 1))
+    assert still_counts(given, (fact(DALLAS), fact(NURSE)), today=date(2027, 3, 15))
+    assert not still_counts(given, (fact(AUSTIN),), today=date(2027, 3, 16))
 
 
 @pytest.mark.parametrize(
@@ -475,9 +477,115 @@ def test_experience_is_asked_again_as_it_grows(today: date, *, expected: bool) -
     assert still_counts(given, facts, today=today) is expected
 
 
-def test_an_old_answer_of_which_nothing_is_known_does_not_count() -> None:
-    given = kept(asked("Pronouns"), TextAnswer(text="they/them"))
+PORTFOLIO = Link(link_kind="github", url="https://github.com/robin-sample")
+EARLIER = Job(
+    title="Carer",
+    employer="Hillside",
+    start=PartialDate(year=2012, month=1),
+    end=PartialDate(year=2014, month=1),
+)
 
-    assert not still_counts(
-        given.model_copy(update={"rests_on": None, "facts_key": None}), (), today=TODAY
-    )
+
+@pytest.mark.parametrize(
+    ("label", "before", "added"),
+    [
+        ("Current job title", NURSE, EARLIER),
+        ("Expected salary", NURSE, EARLIER),
+        ("Do you have experience with Python?", NURSE, Skill(name="Excel")),
+        ("How many years of experience do you have?", NURSE, Skill(name="Excel")),
+        ("Do you speak German?", Language(name="German"), Language(name="French")),
+        ("Do you have a PMP certification?", Certification(name="PMP"), Certification(name="CPR")),
+        ("Twitter", NURSE, PORTFOLIO),
+        (
+            "Citizenship status",
+            NURSE,
+            WorkEligibility.for_market("india", authorized=True, needs_sponsorship=False),
+        ),
+    ],
+)
+def test_an_answer_goes_on_counting_when_something_else_is_added(
+    label: str, before: FactValue, added: FactValue
+) -> None:
+    given = to_keep(asked(label), TextAnswer(text="As I said"), AMERICAN, (fact(before),))
+
+    assert given is not None
+    assert still_counts(given, (fact(before), fact(added)), today=TODAY)
+
+
+def test_other_words_about_a_job_change_no_answer_about_it() -> None:
+    reworded = NURSE.model_copy(update={"highlights": ("Ran a ward",), "location": "Austin"})
+    for label in ("Current employer", "Notice period", "Years of experience"):
+        given = to_keep(asked(label), TextAnswer(text="As I said"), AMERICAN, (fact(NURSE),))
+
+        assert given is not None
+        assert still_counts(given, (fact(reworded),), today=TODAY)
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "Do you have a valid CPR certification?",
+        "Do you have a valid driving licence?",
+        "Do you need a visa?",
+        "Expected salary",
+        "Do you speak German?",
+        "Are you at least 18 years of age?",
+    ],
+)
+def test_what_can_change_by_itself_is_asked_again_after_a_while(label: str) -> None:
+    given = kept(asked(label), TextAnswer(text="Yes"))
+
+    assert still_counts(given, (), today=date(2026, 6, 13))
+    assert not still_counts(given, (), today=date(2026, 6, 14))
+
+
+@pytest.mark.parametrize(
+    ("end", "last_day"),
+    [
+        (PartialDate(year=2026, month=5), date(2026, 4, 30)),
+        (PartialDate(year=2026, month=3), TODAY),
+        (PartialDate(year=2026, month=None), TODAY),
+        (PartialDate(year=2025, month=None), date(2026, 6, 13)),
+        (PartialDate(year=2027, month=5), date(2026, 6, 13)),
+        (None, date(2026, 6, 13)),
+    ],
+)
+def test_a_degree_is_asked_about_again_when_the_course_ends(
+    end: PartialDate | None, last_day: date
+) -> None:
+    course = fact(Education(degree="BSc", end=end))
+    question = asked("Do you have a bachelor's degree?")
+    given = to_keep(question, TextAnswer(text="No"), AMERICAN, (course,))
+
+    assert given is not None
+    assert given.counts_until == last_day
+
+
+@pytest.mark.parametrize(
+    ("label", "answer"),
+    [
+        ("Notice period", "Free from 1 April"),
+        ("Notice period", "Available next month"),
+        ("Citizenship status", "F-1 OPT until 2026"),
+        ("Do you have a valid driving licence?", "Until 03/2027"),
+        ("Are you at least 18 years of age?", "No"),
+    ],
+)
+def test_an_answer_that_time_overtakes_is_not_kept(label: str, answer: str) -> None:
+    assert to_keep(asked(label), TextAnswer(text=answer)) is None
+
+
+@pytest.mark.parametrize(
+    ("label", "answer"),
+    [
+        ("Notice period", "4 weeks"),
+        ("Graduation date", "May 2019"),
+        ("Are you at least 18 years of age?", "Yes, I am"),
+    ],
+)
+def test_an_answer_that_stays_true_is_kept(label: str, answer: str) -> None:
+    assert to_keep(asked(label), TextAnswer(text=answer)) is not None
+
+
+def test_a_time_zone_means_the_same_on_every_list() -> None:
+    assert question_key(choosing("Time zone", "Central", "Eastern"), AMERICAN) is not None

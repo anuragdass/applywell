@@ -1,0 +1,14 @@
+{% import "macros/ui.html" as ui %}
+<div id="home-after"{% if out_of_band|default(false) %} hx-swap-oob="true"{% endif %}>
+  {% if part.after %}
+  <section aria-labelledby="after-heading">
+    <h2 id="after-heading">After this</h2>
+    <ul class="job-rows">
+      {% for one in part.after %}
+      {{ ui.job_row(one.title, one.path, one.company, note=one.note, tone="warning", icon_name=one.icon) }}
+      {% endfor %}
+    </ul>
+    {% if part.more_applications %}<p>{{ ui.link("See all in Applications", "/applications", icon_name="arrow-right") }}</p>{% endif %}
+  </section>
+  {% endif %}
+</div>

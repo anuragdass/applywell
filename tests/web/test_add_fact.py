@@ -138,7 +138,7 @@ async def test_each_kind_is_added_and_counts_as_confirmed(
     assert fact.confirmed_at is not None
     assert message_of(page).startswith("Added and confirmed ")
     assert element(page, "add-again").attributes["href"] == add_path(kind)
-    assert element(page, f"fact-{fact.id}-state")
+    assert element(page, f"fact-{fact.id}")
     assert element(page, "check-continue")
 
 

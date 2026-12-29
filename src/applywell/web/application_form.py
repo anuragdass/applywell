@@ -27,6 +27,7 @@ from applywell.services.applications import SettledView
 from applywell.web.hidden_characters import clean_text
 
 LEAVE_EMPTY: Final = "leave-empty"
+PROFILE_VERSION: Final = "profile_version"
 AGREED: Final = "yes"
 MOST_CHOICES_IN_VIEW: Final = 8
 NOT_ANSWERED: Final = "This question needs an answer."
@@ -34,6 +35,7 @@ NOT_A_NUMBER: Final = "Enter a number in digits, such as 3 or 2.5."
 NOT_A_DATE: Final = "Enter a date that exists, as year-month-day, such as 2027-03-31."
 NOT_OFFERED: Final = "Choose one of the answers in the list."
 SHORT_TEXT_MAX_LENGTH: Final = 1000
+WITHOUT_WORDS: Final = "A question with no text on the employer's page"
 _CHOOSING: Final = ("single_choice", "multiple_choice", "yes_no")
 _WRITING: Final = ("short_text", "long_text", "number", "date", "location")
 _LINE_END: Final = re.compile(r"\r\n|\r|\n")
@@ -48,6 +50,7 @@ class QuestionField:
     beside: str = field(default="", repr=False)
     for_all_jobs: bool = True
     errors: tuple[str, ...] = ()
+    beside_errors: tuple[str, ...] = ()
     because: tuple[str, ...] = field(default=(), repr=False)
     """The lines of the profile that a suggested answer rests on."""
 
@@ -90,20 +93,32 @@ class QuestionField:
         named = [f"“{clean_text(one.label)}”" for one in _with_words(self.question)]
         return f"If you chose {' or '.join(named)}, write it here" if named else None
 
+    @property
+    def named_errors(self) -> dict[str, tuple[str, ...]]:
+        """What is wrong, by the name of the field where it is put right."""
+        errors = {self.name: self.errors, f"{self.name}-beside": self.beside_errors}
+        return {name: found for name, found in errors.items() if found}
+
 
 @dataclass(frozen=True)
 class Submitted:
     fields: tuple[QuestionField, ...] = field(repr=False)
     answers: Mapping[str, PersonAnswer | None] = field(repr=False)
     for_all_jobs: frozenset[str]
+    profile_version: str
+    """Of the profile as it was when the page with the questions was opened."""
 
     @property
     def errors(self) -> dict[str, tuple[str, ...]]:
-        return {one.name: one.errors for one in self.fields if one.errors}
+        return errors_of(self.fields)
+
+
+def errors_of(fields: Sequence[QuestionField]) -> dict[str, tuple[str, ...]]:
+    return {name: found for one in fields for name, found in one.named_errors.items()}
 
 
 def question_words(question: Question) -> str:
-    return clean_text(question.label) or "A question without words"
+    return clean_text(question.label) or WITHOUT_WORDS
 
 
 def can_be_entered(question: Question) -> bool:
@@ -157,13 +172,17 @@ def read_submitted(views: Sequence[SettledView], form: FormData, *, all_at_once:
     for view in views:
         entered = _entered(view, form)
         answer = _answer(entered)
-        errors = _problems(entered, answer, may_stay_open=all_at_once)
-        fields.append(replace(entered, errors=errors))
+        checked = replace(
+            entered,
+            errors=_problems(entered, answer, may_stay_open=all_at_once),
+            beside_errors=_problems_beside(entered),
+        )
+        fields.append(checked)
         stays_open = all_at_once and answer is None and LEAVE_EMPTY not in entered.chosen
-        if not errors and not stays_open:
+        if not checked.named_errors and not stays_open:
             answers[view.question.id] = answer
     kept = frozenset(one.question.id for one in fields if one.for_all_jobs)
-    return Submitted(tuple(fields), answers, kept)
+    return Submitted(tuple(fields), answers, kept, _typed(form, PROFILE_VERSION))
 
 
 def _entered(view: SettledView, form: FormData) -> QuestionField:
@@ -249,9 +268,15 @@ def _problems_of_choices(entered: QuestionField, chosen: Sequence[str]) -> tuple
     offered = {one.id for one in entered.question.choices}
     if not offered.issuperset(chosen) or (len(chosen) > 1 and entered.way != "several"):
         return (NOT_OFFERED,)
-    missing = [one for one in _with_words(entered.question) if one.id in chosen]
-    if missing and not entered.beside:
-        return (f"Write what you mean by “{clean_text(missing[0].label)}”.",)
+    return ()
+
+
+def _problems_beside(entered: QuestionField) -> tuple[str, ...]:
+    chosen = [one for one in _with_words(entered.question) if one.id in entered.chosen]
+    if not chosen:
+        return ()
+    if not entered.beside:
+        return (f"Write what you mean by “{clean_text(chosen[0].label)}”.",)
     return _too_long(entered.beside, SHORT_TEXT_MAX_LENGTH)
 
 
@@ -266,4 +291,6 @@ def _with_words(question: Question) -> list[Choice]:
 def _too_long(text: str, limit: int) -> tuple[str, ...]:
     if len(text) <= limit:
         return ()
-    return (f"This is {len(text) - limit} characters too long. Shorten it to {limit}.",)
+    over = len(text) - limit
+    count = "1 character" if over == 1 else f"{over:,} characters"
+    return (f"This is {count} too long. Shorten it to {limit:,} characters.",)

@@ -106,6 +106,7 @@ NO_NAME: Final[dict[str, tuple[str, str]]] = {
 ENDS_BEFORE_START = "The end is before the start. Check both dates."
 CURRENT_AND_ENDED = "Untick “I still work here”, or clear the end month and year."
 CHOOSE_LINK_KIND = "Choose what kind of link this is."
+CHOOSE_LEVEL = "Choose the level from the list."
 NOT_A_WEB_ADDRESS = "Enter a web address, such as example.com/your-name."
 NO_ADDRESS = "Enter the web address."
 NO_NAME_GIVEN = "Enter the name."
@@ -200,6 +201,7 @@ def filled_career_form(value: CareerValue) -> CareerForm:
             return EducationForm(
                 institution=value.institution or "",
                 degree=value.degree or "",
+                level=value.level or "",
                 field=value.field or "",
                 start_month=start_month,
                 start_year=start_year,
@@ -281,6 +283,7 @@ def _value(form: CareerForm, errors: Errors) -> CareerValue:
                 {
                     "institution": _optional(form.institution),
                     "degree": _optional(form.degree),
+                    "level": _optional(form.level),
                     "field": _optional(form.field),
                     "start": _date(form.start_month, form.start_year, "start", errors),
                     "end": _date(form.end_month, form.end_year, "end", errors),
@@ -401,6 +404,8 @@ def _field_message(form: CareerForm, field: str, error: ErrorDetails) -> str:
             message = UNSAVEABLE_CHARACTER
         case "link_kind":
             message = CHOOSE_LINK_KIND
+        case "level":
+            message = CHOOSE_LEVEL
         case "name":
             message = _name_message(form, too_long_typed)
         case _ if too_long_typed:

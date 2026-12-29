@@ -1,12 +1,20 @@
 import asyncio
+from datetime import timedelta
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 
 from applywell.config import Settings
 from applywell.db.connection import Database
-from applywell.db.models import ApplicationRecord, EventRecord, JobPostingRecord
+from applywell.db.models import (
+    ApplicationAnswerRecord,
+    ApplicationRecord,
+    EventRecord,
+    GivenAnswerRecord,
+    JobPostingRecord,
+)
+from applywell.db.submissions import approve
 from applywell.schemas.application_answers import (
     Answered,
     PersonAnswer,
@@ -15,11 +23,12 @@ from applywell.schemas.application_answers import (
 from applywell.schemas.application_forms import AnswerField, Question
 from applywell.schemas.applications import WantedApplication, WantedJob
 from applywell.schemas.autopilot import CompanyLimit
-from applywell.schemas.profile import Residence
+from applywell.schemas.profile import FullName, Residence
 from applywell.services.applications import (
     AnswersGiven,
     ApplicationNotFoundError,
     ApplicationView,
+    ProfileChangedError,
     answer_questions,
     forget_answer_for_all_jobs,
     list_answers_for_all_jobs,
@@ -70,6 +79,7 @@ async def answer(
     job: WantedJob,
     *,
     keep: bool = False,
+    seen: str | None = None,
     **given: str | None,
 ) -> None:
     said: dict[str, PersonAnswer | None] = {
@@ -77,7 +87,12 @@ async def answer(
     }
     await answer_questions(
         job,
-        AnswersGiven(said, TODAY, frozenset(given) if keep else frozenset()),
+        AnswersGiven(
+            said,
+            TODAY,
+            seen or (await view(database, job)).profile_version,
+            frozenset(given) if keep else frozenset(),
+        ),
         company_limit=COMPANY_LIMIT,
         database=database,
     )
@@ -201,10 +216,10 @@ async def test_the_last_answer_makes_the_application_ready(
     assert await due(database) == []
     async with database.unit_of_work() as session:
         kinds = (await session.scalars(select(EventRecord.kind))).all()
-    assert kinds.count("applications_changed") == 3
+    assert kinds.count("applications_changed") == len(("decided", "prepared", "one", "the other"))
 
 
-async def test_what_the_person_said_outlives_every_change_of_the_profile(
+async def test_what_the_person_said_outlives_a_change_of_something_else(
     database: Database, ai: Settings, job: WantedJob
 ) -> None:
     hobbies = asked("Hobbies", field="question_hobbies", required=False)
@@ -215,12 +230,100 @@ async def test_what_the_person_said_outlives_every_change_of_the_profile(
     )
     said = await answers(database)
 
-    await state(Residence(city="Boston", country="US"), database, job)
+    await state(FullName(name="Robin Example"), database, job)
     await prepare(database, ai, job)
 
     assert await answers(database) == said
     assert said["email"]["value"] == {"kind": "text", "text": "work@example.com"}
     assert said["question_hobbies"]["by_the_person"] is True
+
+
+async def test_an_answer_is_asked_for_again_when_its_part_of_the_profile_has_changed(
+    database: Database, ai: Settings, job: WantedJob
+) -> None:
+    town = asked("Town", field="question_town")
+    await state(AUSTIN, database, job)
+    await ask_in_form(database, job.posting_id, town, PRONOUNS)
+    await prepare(database, ai, job, with_model=False)
+    await answer(database, job, question_town="Austin", question_pronouns="they/them")
+
+    await state(Residence(city="Dallas", country="US"), database, job)
+    await prepare(database, ai, job, with_model=False)
+
+    assert await outcomes(database) == {
+        "question_town": "for_the_person",
+        "question_pronouns": "answered",
+    }
+
+
+async def test_nothing_is_saved_that_was_answered_beside_another_profile(
+    database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await state(AUSTIN, database, job)
+    await ask_in_form(database, job.posting_id, asked("Town", field="question_town"))
+    await prepare(database, ai, job, with_model=False)
+    seen = (await view(database, job)).profile_version
+    await state(Residence(city="Dallas", country="US"), database, job)
+
+    with pytest.raises(ProfileChangedError):
+        await answer(database, job, keep=True, seen=seen, question_town="Austin")
+
+    assert await outcomes(database) == {"question_town": "for_the_person"}
+    assert await list_answers_for_all_jobs(job.account_id, today=TODAY, database=database) == ()
+
+
+@pytest.mark.parametrize("keep", [True, False])
+async def test_a_ready_application_is_prepared_again_when_an_answer_in_it_has_run_out(
+    database: Database, ai: Settings, job: WantedJob, *, keep: bool
+) -> None:
+    await ask_in_form(database, job.posting_id, asked("Notice period", field="question_notice"))
+    await prepare(database, ai, job, with_model=False)
+    await answer(database, job, keep=keep, question_notice="4 weeks")
+    if keep:
+        async with database.unit_of_work() as session:
+            await session.execute(delete(ApplicationAnswerRecord))
+            await session.execute(update(ApplicationRecord).values(basis_key="another"))
+        await prepare(database, ai, job, with_model=False)
+    assert await due(database) == []
+    async with database.unit_of_work() as session:
+        assert await approve(session, job)
+
+    async with database.unit_of_work() as session:
+        yesterday = TODAY - timedelta(days=1)
+        await session.execute(update(ApplicationAnswerRecord).values(counts_until=yesterday))
+        await session.execute(update(GivenAnswerRecord).values(counts_until=yesterday))
+
+    async with database.unit_of_work() as session:
+        assert not await approve(session, job)
+    assert await due(database) == [job]
+    await prepare(database, ai, job, with_model=False)
+    assert await outcomes(database) == {"question_notice": "for_the_person"}
+    assert await due(database) == []
+
+
+async def test_a_question_left_empty_on_purpose_does_not_run_out(
+    database: Database, ai: Settings, job: WantedJob
+) -> None:
+    notice = asked("Notice period", field="question_notice", required=False)
+    await ask_in_form(database, job.posting_id, notice)
+    await prepare(database, ai, job, with_model=False)
+    await answer(database, job, question_notice=None)
+
+    async with database.unit_of_work() as session:
+        [until] = await session.scalars(select(ApplicationAnswerRecord.counts_until))
+    assert until is None
+
+
+async def test_a_first_day_that_has_passed_is_asked_for_again(
+    database: Database, ai: Settings, job: WantedJob
+) -> None:
+    start = asked("Earliest start", "date", field="question_start")
+    await ask_in_form(database, job.posting_id, start)
+    await prepare(database, ai, job, with_model=False)
+    await answer(database, job, question_start=TODAY.isoformat())
+
+    async with database.unit_of_work() as session:
+        assert await session.scalar(select(ApplicationAnswerRecord.counts_until)) == TODAY
 
 
 async def test_an_answer_given_during_the_preparation_is_not_lost(

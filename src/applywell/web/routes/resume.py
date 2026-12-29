@@ -15,8 +15,8 @@ from starlette.exceptions import HTTPException
 from starlette.responses import RedirectResponse, Response
 
 from applywell.db.resumes import remove_resume
-from applywell.schemas.scans import ScanToRead
-from applywell.schemas.stored_resumes import ReadAgainOutcome, safe_file_name
+from applywell.schemas.scans import ScanReading, ScanToRead
+from applywell.schemas.stored_resumes import ReadAgainOutcome, ResumeSummary, safe_file_name
 from applywell.services.rate_limit import AttemptLimitsUnavailableError, TooManyAttemptsError
 from applywell.services.resume_text.errors import ResumeTextError
 from applywell.services.resumes import (
@@ -51,11 +51,13 @@ from applywell.web.resume_wording import (
     NOT_READ_REMOVED,
     NOT_READ_REPLACED,
     ONE_FILE,
+    ONLY_WAY_ON,
     READ_AGAIN,
     READ_AGAIN_NOT_COUNTED,
     READ_AGAIN_SAYS,
     REPLACED_MEANWHILE,
     UNRECEIVED,
+    SendWords,
     failure_sentence,
     refusal_sentence,
     scan_sentence,
@@ -111,6 +113,15 @@ class Notice:
     of_stored: bool | None = None
 
 
+def send_words(
+    stored: ResumeSummary | None, scan: ScanReading | None, *, first_file: SendWords
+) -> SendWords:
+    if stored is None:
+        return first_file
+    needs_another_file = stored.failure and not scan and not stored.can_be_read_again
+    return ONLY_WAY_ON if needs_another_file else NEW_FILE
+
+
 async def panel_fields(
     context: AppContext, journey: Journey, account_id: UUID
 ) -> dict[str, object]:
@@ -122,7 +133,6 @@ async def panel_fields(
     )
     path = journey.path_of(RESUME)
     in_setup = journey is Journey.SETUP
-    first_file = FIRST_FILE if in_setup else ADDED_FILE
     return {
         "stored": stored,
         "profile_link": await resume_profile_link(account_id, stored, context.database),
@@ -132,13 +142,12 @@ async def panel_fields(
         "size": shown_size(stored.size_bytes) if stored else None,
         "status": state_sentence(stored) if stored else None,
         "remove_path": f"{path}/remove",
-        "continue_path": journey,
-        "continue_words": "Continue" if in_setup else "Back to your profile",
+        "continue_path": journey if in_setup else None,
         "stored_path": f"{path}/stored",
         "read_again_path": f"{path}/read-again",
         "read_again": READ_AGAIN,
         "read_again_says": READ_AGAIN_SAYS,
-        "send": NEW_FILE if stored else first_file,
+        "send": send_words(stored, scan, first_file=FIRST_FILE if in_setup else ADDED_FILE),
     }
 
 

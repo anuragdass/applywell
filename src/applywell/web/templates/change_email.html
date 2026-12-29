@@ -4,6 +4,7 @@
 {{ super() }}
 <script src="/static/js/fields.js" defer></script>
 {% endblock %}
+{% block back %}{{ ui.back_link("Settings", "/settings") }}{% endblock %}
 {% block heading %}<h1>Change your email address</h1>{% endblock %}
 {% block content %}
 {% if notice %}{{ ui.notice(notice.message, tone=notice.tone, title=notice.title, announce=true) }}{% endif %}
@@ -20,7 +21,7 @@
   {{ forms.password_field("current_password", "Current password", "current-password", errors=password_errors, autofocus=password_errors and not several) }}
   {% call ui.button_row() %}
     {{ ui.button("Change email address", busy_label="Saving") }}
-    {{ ui.button("Back to Settings", variant="secondary", href="/settings") }}
+    {{ ui.button("Cancel", variant="secondary", href="/settings", id="form-cancel") }}
   {% endcall %}
 {% endcall %}
 {% endblock %}

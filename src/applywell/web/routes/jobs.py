@@ -233,4 +233,6 @@ async def decide(
     now = datetime.now(UTC)
     found = await read_job(user.account.id, job_id, today=now.date(), database=context.database)
     card = job_card(found, found.state, now)
-    return templates.TemplateResponse(request, "partials/job_card.html", {"card": card})
+    return templates.TemplateResponse(
+        request, "partials/job_card.html", {"card": card, "level": 1 if form.alone else 3}
+    )

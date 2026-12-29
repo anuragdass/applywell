@@ -6,7 +6,7 @@
 </ul>
 <h3>Where the layout changes</h3>
 <ul class="spaces">
-  {% for name, use in (("md", "The menu moves to the side"), ("lg", "Room for a second column")) %}
+  {% for name, use in (("md", "The menu moves to the side"), ("lg", "Room for a second column"), ("xl", "Room for a wide second column")) %}
   <li class="space"><span class="gallery__token">breakpoint-{{ name }}</span><span class="gallery__value">{{ tokens["breakpoint-" ~ name] }}</span><span>{{ use }}</span></li>
   {% endfor %}
 </ul>

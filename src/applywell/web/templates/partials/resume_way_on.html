@@ -1,6 +1,7 @@
 {% import "macros/ui.html" as ui %}
 {% import "macros/forms.html" as forms %}
-<div id="stored-resume-read-scan"{% if not scan %} hidden{% endif %}{% if out_of_band|default(false) %} hx-swap-oob="true"{% endif %}>
+{% set try_again = stored.failure and stored.can_be_read_again %}
+<div id="stored-resume-way-on"{% if not scan and not try_again %} hidden{% endif %}{% if out_of_band|default(false) %} hx-swap-oob="true"{% endif %}>
   {% if scan %}
   {% call forms.form("resume-read-scan-form", read_scan_path, session_csrf_token, class="stack") %}
     {{ forms.hidden_field("resume_id", stored.id, attributes={"id": "read-scan-resume"}) }}
@@ -14,7 +15,9 @@
       <p class="muted">Your yes also counts for a scan you send later. You can take it back in Settings.</p>
       {% endif %}
     </div>
-    {{ ui.button("Read it from pictures" if scan.allowed else "Allow this and read it", variant="secondary", busy_label="Asking", id="resume-read-scan", attributes={"aria-describedby": "resume-read-scan-says"}) }}
+    {{ ui.button("Read it from pictures" if scan.allowed else "Allow this and read it", busy_label="Asking", id="resume-read-scan", attributes={"aria-describedby": "resume-read-scan-says"}) }}
   {% endcall %}
+  {% elif try_again %}
+  {% include "partials/resume_read_again_form.html" %}
   {% endif %}
 </div>

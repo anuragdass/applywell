@@ -6,7 +6,9 @@ from applywell.db.connection import Database
 from applywell.schemas.application_answers import Answered
 from applywell.schemas.applications import WantedJob
 from applywell.services.applications import read_application, record_applied_by_hand
+from applywell.services.job_decisions import decide_on_job
 from applywell.web.application_form import field_name
+from tests.db.test_resume_facts import upload
 from tests.graphs.test_application import EMAIL, ai
 from tests.services.emailing import Mailing, mailing
 from tests.web.conftest import RunningApp
@@ -63,8 +65,10 @@ async def test_what_is_missing_comes_one_after_the_other(app: RunningApp) -> Non
         page = await home(client)
 
     assert headline(page) == "Add your resume, then 1 more thing"
-    assert 'href="/profile/resume"' in page
-    assert "Say which jobs you want" not in page
+    first, after = page.split('id="home-after"')
+    assert 'href="/profile/resume"' in first
+    assert "Say which jobs you want" not in first
+    assert "Say which jobs you want" in after
 
 
 async def test_a_question_is_answered_on_the_first_page_and_the_next_one_follows(
@@ -109,7 +113,7 @@ async def test_a_question_only_the_profile_can_answer_leads_there(
         page = await home(client)
 
     assert "next-form" not in page
-    assert "Resume/CV" in page
+    assert "This application needs your resume" in page
     assert 'href="/profile/resume"' in page
 
 
@@ -128,6 +132,58 @@ async def test_an_application_to_approve_and_then_an_email_are_led_to(
     assert f'href="{path(ready)}"' in approving
     assert headline(reading) == "One email to read, then 1 more thing"
     assert f'href="{path(mailing.job)}/email"' in reading
+
+
+async def test_what_comes_next_is_named_with_what_it_needs_and_the_rest_is_counted(
+    app: RunningApp, database: Database, ai: Settings
+) -> None:
+    await app.complete_setup()
+    for title in ("Baker", "Cook"):
+        await ask(database, ai, await want(app, database, title), EMAIL)
+    await ask(database, ai, await want(app, database, "Florist"), PRONOUNS)
+    async with app.signed_in_client() as (client, _):
+        page = await home(client)
+
+    first, after = page.split('id="home-after"')
+    assert headline(page) == "One question for you, then 4 more things"
+    assert "Florist" in first
+    assert "Florist" not in after
+    assert after.count("To approve") == 2
+    assert "Add your resume" in after
+    assert "Say which jobs you want" in after
+    assert "See all in Applications" not in after
+
+
+async def test_only_applications_are_counted_without_their_names(
+    app: RunningApp, database: Database, ai: Settings
+) -> None:
+    await app.complete_setup()
+    for title in ("Baker", "Cook", "Florist", "Gardener", "Tailor"):
+        await ask(database, ai, await want(app, database, title), EMAIL)
+    async with app.signed_in_client() as (client, _):
+        page = await home(client)
+
+    after = page.split('id="home-after"')[1]
+    assert headline(page) == "One application to approve, then 6 more things"
+    assert after.count("To approve") == 3
+    assert "See all in Applications" in after
+    assert "Add your resume" in after
+    assert "Say which jobs you want" in after
+
+
+async def test_what_was_done_in_another_tab_is_no_longer_asked_for(
+    chromium: Browser, app: RunningApp, database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask(database, ai, job, PRONOUNS)
+    page = await open_signed_in(chromium, app, "/")
+    title = page.get_by_role("heading", level=1)
+    await expect(title).to_have_text("One question for you, then 2 more things")
+
+    await decide_on_job(job.account_id, job.posting_id, "skip", database=database)
+    await expect(title).to_have_text("Add your resume, then 1 more thing")
+    await upload(database, job.account_id)
+    await expect(title).to_have_text("Say which jobs you want")
+    await page.close()
 
 
 async def test_a_job_only_the_person_can_apply_for_is_led_to(

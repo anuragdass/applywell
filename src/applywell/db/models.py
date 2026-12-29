@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID
 from zlib import crc32
 
@@ -680,6 +680,8 @@ class ApplicationAnswerRecord(Base):
     outcome: Mapped[dict[str, object]] = mapped_column(JSONB)
     facts_key: Mapped[str] = mapped_column(String(64))
     """Another one than that of the same facts today means that they were corrected since."""
+    counts_until: Mapped[date | None]
+    """Of an answer of the person that can change by itself."""
 
 
 class SubmissionRecord(Base):
@@ -734,11 +736,8 @@ class SubmissionRecord(Base):
 class GivenAnswerRecord(Base):
     """What the person answered once and wants to be used wherever the same is asked again."""
 
-    __tablename__ = "given_answers"
-    __table_args__ = (
-        CheckConstraint("jsonb_typeof(value) = 'object'", name="value_object"),
-        CheckConstraint("(rests_on IS NULL) = (facts_key IS NULL)", name="both_or_neither"),
-    )
+    __tablename__ = "kept_answers"
+    __table_args__ = (CheckConstraint("jsonb_typeof(value) = 'object'", name="value_object"),)
 
     account_id: Mapped[UUID] = mapped_column(
         ForeignKey(AccountRecord.id, ondelete="CASCADE"), primary_key=True
@@ -746,9 +745,11 @@ class GivenAnswerRecord(Base):
     question_key: Mapped[str] = mapped_column(String(64), primary_key=True)
     label: Mapped[str] = mapped_column(Text)
     value: Mapped[dict[str, object]] = mapped_column(JSONB)
-    rests_on: Mapped[str | None] = mapped_column(Text)
-    """The part of the profile that the answer goes with. Not known of the oldest answers."""
-    facts_key: Mapped[str | None] = mapped_column(String(64))
+    rests_on: Mapped[str] = mapped_column(Text)
+    """The part of the profile that the answer goes with."""
+    about: Mapped[str | None] = mapped_column(Text)
+    facts_key: Mapped[str] = mapped_column(String(64))
+    counts_until: Mapped[date]
     given_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

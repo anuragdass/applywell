@@ -20,7 +20,7 @@ from tests.conftest import eventually, expire_sessions
 from tests.hashing import watch_hashing
 from tests.push_service import Browser
 from tests.web.conftest import EMAIL, PASSWORD, RunningApp, csrf_token, running_app, submit
-from tests.web.markup import element
+from tests.web.markup import element, elements
 from tests.web.test_alerts import endpoints, turn_on
 
 NEW_PASSWORD = "seven lanterns over the harbour"
@@ -345,7 +345,7 @@ async def test_a_session_that_ends_meanwhile_leads_to_sign_in(
 
 
 @pytest.mark.parametrize("path", ["/settings/password", "/settings/sign-out-elsewhere"])
-async def test_the_address_of_a_failed_press_opens_the_settings_and_changes_nothing(
+async def test_opening_a_page_changes_nothing_and_a_press_needs_its_token(
     app: RunningApp, signed_in: Signed, path: str
 ) -> None:
     other = (await app.new_session()).token
@@ -353,9 +353,42 @@ async def test_the_address_of_a_failed_press_opens_the_settings_and_changes_noth
     opened = await signed_in[0].get(path)
     unproven = await signed_in[0].post(path)
 
-    assert opened.headers["location"] == "/settings"
-    assert unproven.status_code in (303, 403)
+    assert opened.status_code == 200
+    assert unproven.status_code == 403
     assert await can_open(app, other)
+
+
+async def test_the_list_says_how_everything_stands_and_leads_there(signed_in: Signed) -> None:
+    client, _ = signed_in
+    page = (await client.get("/settings")).text
+
+    links = {
+        item.attributes["href"]
+        for item in elements(page)
+        if item.tag == "a" and item.attributes.get("class") == "setting"
+    }
+    assert links == {
+        "/settings/autopilot",
+        "/settings/mailbox",
+        "/settings/alerts",
+        "/settings/email",
+        "/settings/password",
+        "/settings/sign-out-elsewhere",
+    }
+    for said in ("Not available yet: 0 of 10 sent", "Your mailbox is not connected", EMAIL):
+        assert said in page
+    for path in links:
+        assert (await client.get(path or "")).status_code == 200
+
+
+async def test_the_list_follows_what_is_turned_on(app: RunningApp, signed_in: Signed) -> None:
+    client, token = signed_in
+    before = (await client.get("/settings")).text
+    await turn_on(app, client, token, Browser())
+    after = (await client.get("/settings")).text
+
+    assert "On in this browser" not in before
+    assert "On in this browser" in after
 
 
 async def test_an_unknown_outcome_in_the_address_says_nothing(signed_in: Signed) -> None:

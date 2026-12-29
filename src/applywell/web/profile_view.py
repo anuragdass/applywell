@@ -1,12 +1,13 @@
 """What the profile page shows: every answer given at setup, and what is still missing."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Final
 
 import phonenumbers
 
 from applywell import PRODUCT_NAME
+from applywell.schemas.career import CareerKind
 from applywell.schemas.career_facts import CareerCounts
 from applywell.schemas.profile import (
     ConfirmedFact,
@@ -37,6 +38,15 @@ GIVEN_PATH: Final = "/profile/answers"
 NOT_GIVEN = "Not given yet"
 NOT_ANSWERED = "Not answered yet"
 CHOOSE_COUNTRIES_FIRST = "Choose the countries to look for jobs in first, under “About you”."
+_COUNTED: Final[Mapping[CareerKind, tuple[str, str]]] = {
+    "job": ("job", "jobs"),
+    "education": ("place of study", "places of study"),
+    "skill": ("skill", "skills"),
+    "certification": ("certificate", "certificates"),
+    "language": ("language", "languages"),
+    "achievement": ("award", "awards"),
+    "link": ("link", "links"),
+}
 
 
 @dataclass(frozen=True)
@@ -182,12 +192,17 @@ def _career(counts: CareerCounts, path: str) -> ProfilePart:
     if not counts.listed:
         note = f"{ADD_YOUR_FACTS}, or add your resume."
         return ProfilePart("career", title, "Add", path, note=note)
-    confirmed = counts.listed - counts.waiting
-    notes = [f"{confirmed} confirmed."] if confirmed else []
+    counted = [counted_words(kind, count) for kind, count in counts.confirmed.items()]
+    notes = [f"{', '.join(counted)}."] if counted else []
     if counts.waiting:
         notes.append(f"{waiting_sentence(counts.waiting)} to check, read from your resume.")
     action = CHECK_WHAT_WAS_READ if counts.waiting else "Change"
     return ProfilePart("career", title, action, path, note=" ".join(notes))
+
+
+def counted_words(kind: CareerKind, count: int) -> str:
+    one, many = _COUNTED[kind]
+    return f"{count} {one if count == 1 else many}"
 
 
 def _given(label: str, value: str | None) -> Answer:

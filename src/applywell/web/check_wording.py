@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final, assert_never
 
-from applywell.schemas.career import CareerKind
+from applywell.schemas.career import CareerKind, DegreeLevel
 from applywell.schemas.check_page import Said
 from applywell.schemas.page_copy import UNREADABLE_WORD
 from applywell.schemas.resume_facts import Doubt, FactPart, LinkKind, PartialDate
@@ -25,7 +25,7 @@ CORRECT_REASON = (
 )
 ADD_REASON = "What you add here is confirmed, and used to find jobs and apply for them."
 CHECK_WHAT_WAS_READ = "Check what was read"
-YOUR_FACTS = "Your jobs, education and skills"
+YOUR_FACTS = "Experience, education and skills"
 ADD_YOUR_FACTS = "Add your jobs, education and skills by hand"
 ALREADY_HAS = "Your profile already has this."
 GONE_WHILE_CORRECTING = (
@@ -260,6 +260,15 @@ LINK_KIND_WORDS: Final[Mapping[LinkKind, str | None]] = {
     "github": "GitHub",
     "portfolio": "Portfolio",
     "other": None,
+}
+DEGREE_LEVELS: Final[Mapping[DegreeLevel, str]] = {
+    "high_school": "High school",
+    "associate": "Associate's degree",
+    "bachelor": "Bachelor's degree",
+    "master": "Master's degree",
+    "mba": "MBA",
+    "doctorate": "Doctorate",
+    "none_of_these": "None of these, or not finished",
 }
 LINK_KIND_CHOICES: Final[Mapping[str, str]] = {
     kind: words or "Other" for kind, words in LINK_KIND_WORDS.items()

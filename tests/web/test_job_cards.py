@@ -45,13 +45,12 @@ def words(page: str) -> str:
     return " ".join(TAG.sub(" ", page).split())
 
 
-def test_the_card_shows_the_age_and_a_date_a_machine_can_read() -> None:
-    assert "Published 3 days ago, 22 December" in words(card(BOTH))
-    assert '<time datetime="2026-12-22">22 December</time>' in card(BOTH)
+def test_the_card_shows_the_age_of_the_job() -> None:
+    assert "Posted 3 days ago" in words(card(BOTH))
 
     ahead = ShownDay.seen_from(NOW, NOW + timedelta(days=30))
-    assert "Published on 24 January 2027" in words(card(changed(published=ahead)))
-    assert "Published" not in card(changed(published=None))
+    assert "Posted on 24 January 2027" in words(card(changed(published=ahead)))
+    assert "Posted" not in card(changed(published=None))
 
 
 def test_text_from_outside_loses_what_turns_or_hides_it() -> None:
@@ -135,13 +134,13 @@ def test_a_job_only_the_person_can_apply_for_promises_nothing_else() -> None:
 
 
 def test_the_place_is_told_in_as_few_words_as_possible() -> None:
-    assert "Remote Berlin Published" in words(card(BOTH))
-    assert "Berlin or Pune Published" in words(card(changed(places=("Berlin", "Pune"))))
-    assert "Some days in the office Place not given" in words(
+    assert "Berlin Remote Posted" in words(card(BOTH))
+    assert "Berlin or Pune Remote Posted" in words(card(changed(places=("Berlin", "Pune"))))
+    assert "place not given Some days in the office" in words(
         card(changed(places=(), workplace="hybrid"))
     )
-    assert "Place not given" in words(card(changed(places=(), workplace=None)))
-    assert "Place not given" not in card(changed(places=(), workplace="remote"))
+    assert "place not given" in words(card(changed(places=(), workplace=None)))
+    assert "place not given" not in card(changed(places=(), workplace="remote"))
 
 
 def test_every_place_of_many_can_be_reached() -> None:

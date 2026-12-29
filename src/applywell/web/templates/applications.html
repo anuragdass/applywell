@@ -1,14 +1,14 @@
 {% extends "app.html" %}
 {% block title %}Applications{% endblock %}
 {% block heading %}
-<div class="page-heading">
+<div class="page-heading page-heading--band">
   <h1>Applications</h1>
   <p class="page-heading__reason">The jobs you chose, and how far each one has come.</p>
-  <ul class="page-heading__links">
-    <li class="page-heading__link">{{ ui.link("How it is going", insights_path) }}</li>
-    <li class="page-heading__link">{{ ui.link("Emails to recruiters", emails_path) }}</li>
-  </ul>
 </div>
+<ul class="page-heading__links">
+  <li class="page-heading__link">{{ ui.link("How it is going", insights_path) }}</li>
+  <li class="page-heading__link">{{ ui.link("Emails to recruiters", emails_path) }}</li>
+</ul>
 {% endblock %}
 {% block content %}
 <div class="stack" hx-ext="sse" sse-connect="/events" sse-close="session-expired">

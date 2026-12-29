@@ -37,6 +37,10 @@ HIGHLIGHTS_MAX_COUNT = 200
 HIGHLIGHTS_MAX_CHARACTERS = LARGEST_TEXT_READ_BYTES
 _SCHEME = re.compile(r"[a-z][a-z0-9+.-]*://", re.IGNORECASE)
 
+type DegreeLevel = Literal[
+    "high_school", "associate", "bachelor", "master", "mba", "doctorate", "none_of_these"
+]
+"""How far a degree goes. The last one is also for a course that was not finished."""
 type CareerRule = Literal["no_name", "ends_before_start", "current_and_ended"]
 
 
@@ -180,6 +184,8 @@ class Education(ProfileModel):
     kind: Literal["education"] = "education"
     institution: CareerName | None = Field(default=None, repr=False)
     degree: CareerName | None = Field(default=None, repr=False)
+    level: DegreeLevel | None = Field(default=None, repr=False)
+    """Only ever from the person. None until they have said it."""
     field: CareerName | None = Field(default=None, repr=False)
     start: PartialDate | None = Field(default=None, repr=False)
     end: PartialDate | None = Field(default=None, repr=False)
@@ -270,6 +276,7 @@ class EducationForm(_TypedForm):
     kind: Literal["education"] = "education"
     institution: str = Field(default="", repr=False)
     degree: str = Field(default="", repr=False)
+    level: str = Field(default="", repr=False)
     field: str = Field(default="", repr=False)
     start_month: str = Field(default="", repr=False)
     start_year: str = Field(default="", repr=False)

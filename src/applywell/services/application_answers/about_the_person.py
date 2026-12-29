@@ -80,18 +80,25 @@ _NOTHING_IN_IT: Final = "|".join(
     (
         rf"{_OPENING}(?:tee ?)?shirt size",
         rf"{_OPENING}dietary (?:requirements|restrictions|needs)",
-        r"do you (?:have|hold) an?(?: (?:valid|current|full|clean))*"
-        r" (?:driving|drivers?|driver s) licen[cs]e",
         rf"{_OPENING}(?:(?:preferred|personal|gender) )*pronouns?",
         rf"{_OPENING}(?:gender(?: identity)?|sex|sexual orientation|race|ethnicity"
         r"|race (?:and|or) ethnicity|race ethnicity|ethnic (?:background|origin)|birthday"
-        r"|date of birth|marital status|(?:protected )?veteran status|disability(?: status)?)",
+        r"|date of birth|(?:protected )?veteran status)",
         r"(?:are you )?hispanic(?:(?: or)? latino)?|are you transgender",
         r"are you a (?:protected |military |u ?s )*veteran",
-        rf"(?:do you have|do you live with|are you) {_DISABILITY}",
-        r"are you (?:(?:at least|over) )?(?:16|18|21)(?: years)?(?: of age| old)?"
-        r"(?: or (?:older|over))?",
         r"do you identify as (?:transgender|lgbtq?i?a?)",
+    )
+)
+_AGE: Final = (
+    r"are you (?:(?:at least|over) )?(?:16|18|21)(?: years)?(?: of age| old)?"
+    r"(?: or (?:older|over))?"
+)
+_SITUATION: Final = "|".join(
+    (
+        r"do you (?:have|hold) an?(?: (?:valid|current|full|clean))*"
+        r" (?:driving|drivers?|driver s) licen[cs]e",
+        rf"{_OPENING}(?:marital status|disability(?: status)?)",
+        rf"(?:do you have|do you live with|are you) {_DISABILITY}",
         r"have you ever been convicted of a(?:ny)?"
         r" (?:crime|felony|misdemeanou?r|criminal offen[cs]e|felony or misdemeanou?r)",
     )
@@ -144,12 +151,18 @@ def _about_the_person() -> Mapping[RestsOn, re.Pattern[str]]:
         "study": _STUDY,
         "link": _LINK,
         "permission": _PERMISSION,
+        "age": _AGE,
+        "situation": _SITUATION,
         "nothing": _NOTHING_IN_IT,
-        "language": "|".join(
+        "languages": "|".join(
             (
                 rf"{_OPENING}(?:(?:native|first|spoken) languages?|languages(?: spoken)?)",
                 r"(?:which|what) languages do you speak(?: fluently)?",
                 r"(?:which|what) languages are you (?:fluent|proficient) in",
+            )
+        ),
+        "language": "|".join(
+            (
                 rf"(?:do|can) you speak(?: fluent)? {language}(?: fluently)?",
                 rf"are you (?:fluent|proficient) in {language}",
             )
@@ -160,16 +173,22 @@ def _about_the_person() -> Mapping[RestsOn, re.Pattern[str]]:
         ),
         "experience": "|".join(
             (
-                rf"are you (?:fluent|proficient) in {skills}",
                 r"(?:how many )?(?:total )?years of(?: (?:work|professional))? experience"
                 r"(?: do you have)?",
+                r"do you have(?: (?:at least|over|more than))? \d+(?: or more)? years of"
+                r"(?: (?:work|professional))? experience",
+            )
+        ),
+        "skill": "|".join(
+            (
+                rf"are you (?:fluent|proficient) in {skills}",
                 r"(?:how many )?years of(?: (?:work|professional))? experience"
                 rf"(?: do you have)? (?:with|in|using) {skills}(?: do you have)?",
                 rf"how many years of {skills} experience do you have",
                 rf"do you have(?: (?:professional|hands on|work))? experience (?:with|in|using)"
                 rf" {skills}",
                 r"do you have(?: (?:at least|over|more than))? \d+(?: or more)? years of"
-                rf"(?: (?:work|professional))? experience(?: (?:with|in|using) {skills})?",
+                rf"(?: (?:work|professional))? experience (?:with|in|using) {skills}",
             )
         ),
     }
