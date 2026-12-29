@@ -187,14 +187,23 @@ async def _withdraw_unsent_copies(session: AsyncSession, account_id: UUID, job_i
 
 
 async def _take_turn(session: AsyncSession, account_id: UUID, posting_id: UUID) -> UUID:
-    """The job of the posting, held for this account until the transaction ends."""
-    # Lock order: account, this pair's turn, decision rows; the posting only gets a key share.
     await require_account(session, account_id)
+    job_id = await hold_decision(session, account_id, posting_id)
+    if job_id is None:
+        raise JobNotFoundError
+    return job_id
+
+
+async def hold_decision(session: AsyncSession, account_id: UUID, posting_id: UUID) -> UUID | None:
+    """The job of the posting, on which nobody else decides for this account until the transaction
+    ends. What rests on the decision belongs in a later statement. None when there is no such job.
+    """
+    # Lock order: account, this pair's turn, decision rows; the posting only gets a key share.
     job_id = await session.scalar(
         select(JobPostingRecord.same_job_id).where(JobPostingRecord.id == posting_id)
     )
     if job_id is None:
-        raise JobNotFoundError
+        return None
     pair = func.hashtext(f"{account_id}:{job_id}")
     await session.execute(select(func.pg_advisory_xact_lock(JOB_DECISION_LOCKS, pair)))
     return job_id

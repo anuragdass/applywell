@@ -22,11 +22,12 @@ from sqlalchemy.dialects.postgresql import aggregate_order_by, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, aliased
 
+from applywell.db.accounts import lock_account
 from applywell.db.clock import from_now, lease_until
 from applywell.db.events import publish_event
 from applywell.db.fitted_resumes import find_fitted_resume
 from applywell.db.given_answers import list_given_answers
-from applywell.db.job_decisions import decision_counts, wants_to_apply
+from applywell.db.job_decisions import decision_counts, hold_decision, wants_to_apply
 from applywell.db.models import (
     AccountRecord,
     ApplicationAnswerRecord,
@@ -90,6 +91,8 @@ async def applications_to_prepare(session: AsyncSession, limit: int) -> tuple[Wa
 async def claim_application(
     session: AsyncSession, job: WantedJob, lease_seconds: float
 ) -> ApplicationClaim | None:
+    await lock_account(session, job.account_id)
+    await hold_decision(session, job.account_id, job.posting_id)
     wanted = await session.scalar(
         select(basis_key(JobDecisionRecord.account_id))
         .select_from(JobDecisionRecord)

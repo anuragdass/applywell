@@ -20,6 +20,7 @@ from applywell.db.models import (
     JobPostingRecord,
     SubmissionRecord,
 )
+from applywell.db.submission_guard import lock_applications
 from applywell.db.submissions import (
     begin_sending,
     claim_submission,
@@ -51,7 +52,12 @@ from applywell.services.applications import (
     withdraw_approval,
 )
 from applywell.services.job_decisions import decide_on_job
-from tests.conftest import add_account
+from tests.conftest import (
+    add_account,
+    count_blocked_on_a_lock,
+    eventually,
+    is_blocked_on_a_lock,
+)
 from tests.graphs.test_application import (
     EMAIL,
     LEASE_SECONDS,
@@ -644,6 +650,10 @@ async def test_the_next_approval_says_anew_whether_the_person_attends(
     assert not (await claim(database, wanted)).attended
 
 
+async def are_blocked_on_a_lock(database: Database, count: int) -> bool:
+    return await count_blocked_on_a_lock(database) == count
+
+
 async def reopen(database: Database, claimed: SubmissionClaim) -> bool:
     async with database.unit_of_work() as session:
         return await reopen_sending(session, claimed)
@@ -782,6 +792,26 @@ async def test_a_job_applied_for_by_hand_is_not_applied_for_again(
     assert not await forget_applied_by_hand(wanted, database=database)
     assert await approve_as_shown(database, wanted)
     assert not await record_applied_by_hand(wanted, database=database)
+
+
+@pytest.mark.parametrize("action", ["skip", "undo"])
+async def test_a_preparation_that_begins_waits_for_a_decision_being_made(
+    database: Database, ready: Ready, action: DecisionAction
+) -> None:
+    wanted = await ready("Gardener")
+    await state(FullName(name="Someone Else"), database, wanted)
+    assert await due(database) == [wanted]
+    async with database.unit_of_work() as session:
+        await lock_applications(session, ApplicationRecord.account_id == wanted.account_id)
+        deciding = asyncio.create_task(
+            decide_on_job(wanted.account_id, wanted.posting_id, action, database=database)
+        )
+        await eventually(lambda: is_blocked_on_a_lock(database))
+        claiming = asyncio.create_task(try_claim(database, wanted))
+        await eventually(lambda: are_blocked_on_a_lock(database, 2))
+
+    await deciding
+    assert await claiming is None
 
 
 async def test_an_application_by_hand_takes_nothing_from_the_daily_limit(
