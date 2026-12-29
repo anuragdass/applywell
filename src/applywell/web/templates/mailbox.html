@@ -81,7 +81,7 @@
 {% if errors|length > 1 %}{{ forms.error_summary(errors, "Connect mailbox", "Your mailbox has not been connected.") }}{% endif %}
 {% if mailbox and usable %}
 <div class="panel">
-  {% call ui.disclosure("Use another mailbox", open=errors and "understood" not in errors) %}
+  {% call ui.disclosure("Use another mailbox", open=was_refused) %}
   {{ connect_form(in_panel=true) }}
   {% endcall %}
 </div>

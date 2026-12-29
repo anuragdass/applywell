@@ -129,6 +129,7 @@ async def mailbox_page(
             "mailbox": connected,
             "usable": connected is not None and await mailboxes.is_usable(account_id),
             "form": form or _filled_in(connected, user.account.email),
+            "was_refused": form is not None,
             "errors": refusal.errors,
             "notice": refusal.notice,
             "app_passwords_url": APP_PASSWORDS_URL,

@@ -67,6 +67,11 @@ async def connect(client: httpx2.AsyncClient, **changed: str) -> httpx2.Response
     return await client.post(PATH, data=fields | changed | token)
 
 
+def another_is_open(page: str) -> bool:
+    before = page.split("Use another mailbox", maxsplit=1)[0]
+    return " open" in before.rsplit("<details", maxsplit=1)[-1].split(">", maxsplit=1)[0]
+
+
 async def sealed_password(app: RunningApp, email: str = EMAIL) -> bytes | None:
     account_id = await app.create_account(email)
     async with app.context.database.unit_of_work() as session:
@@ -274,9 +279,17 @@ async def test_a_password_that_cannot_be_checked_connects_nothing(
         with monkeypatch.context() as patched:
             patched.setattr(keyed_app.context.accounts, "check_own_password", busy)
             refused = await connect(client)
+        await connect(client)
+        untouched = await client.get(PATH)
+        with monkeypatch.context() as patched:
+            patched.setattr(keyed_app.context.accounts, "check_own_password", busy)
+            other_refused = await connect(client, address="second@example.com")
 
-    assert refused.status_code == 503
+    assert refused.status_code == other_refused.status_code == 503
     assert "Your mailbox was not connected. Try again in a moment." in refused.text
+    assert not another_is_open(untouched.text)
+    assert another_is_open(other_refused.text)
+    assert "second@example.com" in other_refused.text
 
 
 async def test_signing_out_while_the_mail_server_answers_connects_nothing(
