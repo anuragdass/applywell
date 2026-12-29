@@ -814,13 +814,13 @@ async def test_a_person_signs_up_signs_out_and_signs_in_again_without_errors(
 
     await fill_access_form(page)
     await page.get_by_role("button", name="Create account").press("Enter")
-    await expect(page.get_by_role("heading", name="Basics")).to_be_visible()
+    await expect(page.get_by_role("heading", name="About you")).to_be_visible()
     await fill_basics(page)
     await page.get_by_role("button", name="Save and continue").press("Enter")
     await page.get_by_role("button", name="Skip for now").press("Enter")
     await expect(page.get_by_role("heading", name="Work permission")).to_be_visible()
     await page.get_by_role("button", name="Skip for now").press("Enter")
-    await expect(page.get_by_role("heading", name="Job preferences")).to_be_visible()
+    await expect(page.get_by_role("heading", name="Jobs you want")).to_be_visible()
     await page.get_by_role("button", name="Skip for now").press("Enter")
     await expect(page).to_have_url(f"{quiet_app.url}/")
     for _ in range(3):
@@ -905,7 +905,7 @@ async def test_without_javascript_there_is_no_show_password_control_and_sign_up_
         await fill_access_form(page)
         await page.get_by_role("button", name="Create account").click()
 
-        await expect(page.get_by_role("heading", name="Basics")).to_be_visible()
+        await expect(page.get_by_role("heading", name="About you")).to_be_visible()
         await chromium.close()
 
 
@@ -995,7 +995,7 @@ async def test_submitting_sign_up_twice_still_signs_the_person_in(
 
     busy = ["visible", "Creating account", "true", "Creating account"]
     assert [json.loads(press) for press in presses] == [[False, *busy], [True, *busy]]
-    await expect(page.get_by_role("heading", name="Basics")).to_be_visible()
+    await expect(page.get_by_role("heading", name="About you")).to_be_visible()
     async with database.unit_of_work() as session:
         assert await session.scalar(select(func.count(AccountRecord.id))) == 1
         assert await session.scalar(select(func.count(AccountSessionRecord.id))) == 1
@@ -1455,7 +1455,7 @@ async def test_every_button_and_link_is_readable_and_big_enough_to_touch(
 
     measured: list[tuple[str, float]] = await page.evaluate(TEXT_CONTRAST)
     sizes: list[tuple[float, float]] = await page.locator(
-        "#buttons :is(.button, .link--standalone)"
+        "#buttons :is(.button, .link--standalone):visible"
     ).evaluate_all("items => items.map((item) => [item.offsetWidth, item.offsetHeight])")
 
     assert len(measured) > 200

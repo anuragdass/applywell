@@ -43,6 +43,11 @@
   {% endfor %}
 </div>
 {% endfor %}
+<h3>The way back</h3>
+<p class="gallery__intro">It stands above the title of every page below another one, and names where it leads.</p>
+<div class="panel stack">
+  {{ ui.back_link("Applications", "#buttons") }}
+</div>
 <h3>A main and a second action</h3>
 <p class="gallery__intro">On a phone they are stacked at full width, the main one first. On a wide screen they stand side by side, in the same order.</p>
 <div class="panel stack">
@@ -62,6 +67,10 @@
     {{ ui.button("Delete every answer that was saved for this company", variant="destructive", type="button", icon_name="trash-2") }}
     {{ ui.link("See every job that was found for you this week", "#a-job", icon_name="arrow-right") }}
   {% endcall %}
+</div>
+<h3>A command to copy</h3>
+<div class="panel gallery__narrow">
+  {{ ui.command("docker compose up --detach --wait", "sample-command") }}
 </div>
 <h3>After copying</h3>
 <p class="gallery__intro">The label says “Copied” for a few seconds, then returns. The button keeps its width.</p>

@@ -1,0 +1,14 @@
+<div class="gallery__intro stack">
+  <p>One job on a line: an application or an email. Its badge says in words how far it is. The colour repeats what the words say, and is never the only sign.</p>
+</div>
+{% for theme, theme_name in (("light", "Light"), ("dark", "Dark")) %}
+<div class="theme theme--{{ theme }}">
+  <h3>{{ theme_name }}</h3>
+  <ul class="job-rows">
+    {{ ui.job_row("Nurse in intensive care", "#rows", "Lakeside Hospital", lines=("Boston",), note="3 questions", tone="warning") }}
+    {{ ui.job_row("Teacher of mathematics and physics for the upper classes", "#rows", "Northfield School", lines=("Pune",), note="Received", tone="success") }}
+    {{ ui.job_row("Electrician", "#rows", none, note="By you, 28 December") }}
+    {{ ui.job_row("Accountant", "#rows", "Hartwell and Daughters") }}
+  </ul>
+</div>
+{% endfor %}

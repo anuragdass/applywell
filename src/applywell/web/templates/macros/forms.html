@@ -187,11 +187,12 @@
 </div>
 {% endmacro %}
 
-{% macro _line(name, label, kind, value="", errors=(), hint=none, optional=false, autocomplete=none, autofocus=false, readonly=false, disabled_reason=none, id=none, state=none, password=false, checked_with=none) %}
+{% macro _line(name, label, kind, value="", errors=(), hint=none, optional=false, autocomplete=none, autofocus=false, readonly=false, disabled_reason=none, id=none, state=none, password=false, checked_with=none, conditional=false) %}
+{# A conditional field is needed only with some answers, so it is marked neither optional nor required. #}
 {% set id = id or name %}
 {% call _field(id, label, errors, hint, optional, disabled_reason, readonly) %}
 <div class="control"{{ {"data-state": state}|xmlattr }}>
-  <input class="control__input"{{ kind|xmlattr }}{{ _shared(id, name, errors, hint, optional, autofocus, readonly, disabled_reason) }}{{ {"autocomplete": autocomplete, "value": value or none, "data-checked-with": checked_with}|xmlattr }}>
+  <input class="control__input"{{ kind|xmlattr }}{{ _shared(id, name, errors, hint, optional or conditional, autofocus, readonly, disabled_reason) }}{{ {"autocomplete": autocomplete, "value": value or none, "data-checked-with": checked_with}|xmlattr }}>
   {% if password and not disabled_reason %}
   {% set verb = "Show" if kind.type == "password" else "Hide" %}
   {{ ui.button(verb, variant="quiet", type="button", attributes={"aria-label": verb ~ " " ~ label|lower, "aria-controls": id, "data-reveal": label|lower}) }}

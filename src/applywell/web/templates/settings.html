@@ -16,7 +16,7 @@
 </section>
 <section class="panel stack" aria-labelledby="alerts-heading">
   <h2 id="alerts-heading">Alerts</h2>
-  <p>Turn alerts on to hear from {{ product_name }} when an application needs you, also while none of its pages is open. Your browser has to be running, and an alert never shows your answers. Alerts stay on until you turn them off or sign out.</p>
+  <p>Turn alerts on to hear from {{ product_name }} when an application needs you, even when {{ product_name }} is closed. Your browser has to be running, and an alert never shows your answers. Alerts stay on until you turn them off or sign out.</p>
   {% if local_mode %}
   <p class="muted">{{ product_name }} runs on your computer, so alerts reach browsers on this computer only.</p>
   {% endif %}
@@ -127,7 +127,7 @@
   <p>Changing your password signs you out everywhere else and turns off alerts in your other browsers.</p>
   {% set several = password_errors.current and password_errors.new %}
   {% if several %}{{ forms.error_summary({"current_password": password_errors.current, "new_password": password_errors.new}, "Change password", "Your password has not been changed yet.") }}{% endif %}
-  {% call forms.form("password-form", "/settings/password", session_csrf_token, class="stack") %}
+  {% call forms.form("password-form", "/settings/password", session_csrf_token, class="stack", attributes={"novalidate": ""}) %}
     {# Tells a password manager which saved sign-in this is. #}
     {{ forms.hidden_field("username", email, attributes={"type": "text", "autocomplete": "username", "hidden": ""}) }}
     {{ forms.password_field("current_password", "Current password", "current-password", errors=password_errors.current, autofocus=password_errors.current and not several) }}
