@@ -95,6 +95,7 @@ _SOURCES: Final[Mapping[AnswerOrigin, str]] = {
 }
 _BY_AUTOPILOT: Final = "By autopilot"
 _TO_APPROVE_AGAIN: Final = "To approve again"
+_HELD_BACK: Final = "Not sent before you approve it"
 _WHOLE_PARTS: Final[Mapping[type[WorkEligibility | JobPreferences | Markets], str]] = {
     WorkEligibility: "Your work permission",
     JobPreferences: "The jobs you want",
@@ -331,10 +332,10 @@ def _note(application: WantedApplication, surroundings: Surroundings) -> str | N
             return ", ".join(filter(None, (_sender(application), day))) or None
         case Standing.SENDING if application.approved_by_agent:
             return _BY_AUTOPILOT
-        case Standing.READY if application.approval_ended:
+        case Standing.READY | Standing.PREPARING if loses_its_approval(application):
             return _TO_APPROVE_AGAIN
-        case Standing.PREPARING if loses_its_approval(application):
-            return _TO_APPROVE_AGAIN
+        case Standing.PREPARING if application.held_back:
+            return _HELD_BACK
         case _:
             return None
 

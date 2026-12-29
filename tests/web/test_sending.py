@@ -253,12 +253,29 @@ async def test_what_autopilot_approved_can_be_stopped_while_it_is_prepared_again
         page = (await client.get(path(ready_job))).text
         await act(client, token, ready_job, "withdraw")
         stopped = (await client.get(path(ready_job))).text
+        listed = (await client.get("/applications/list")).text
 
     assert "Autopilot then decides again whether it is sent." in page
     assert offered(page) == ["withdraw"]
     assert await records(database) == []
     assert "it is not sent before you approve it" in stopped
     assert "unless autopilot is on" not in stopped
+    assert "Not sent before you approve it" in listed
+
+
+async def test_what_is_held_back_says_so_before_it_is_prepared_again(
+    app: RunningApp, database: Database, ready_job: WantedJob
+) -> None:
+    async with database.unit_of_work() as session:
+        assert await approve(session, ready_job, by_agent=True)
+    await save_user_fact(ready_job.account_id, FullName(name="Robin Reed"), database=database)
+    async with app.signed_in_client() as (client, token):
+        await act(client, token, ready_job, "withdraw")
+        page = (await client.get(path(ready_job))).text
+        listed = (await client.get("/applications/list")).text
+
+    assert "It is then not sent before you approve it." in page
+    assert "Not sent before you approve it" in listed
 
 
 async def test_what_is_being_sent_stays_so_when_the_profile_changes(
