@@ -97,6 +97,7 @@ async def save_user_fact(
         await require_account(session, account_id, one_at_a_time=True)
         saved = await profile_facts.save_user_fact(session, account_id, value)
         await _refuse_repeat(session, account_id, saved)
+        await publish_event(session, account_id, ProfileChanged())
     return saved
 
 
@@ -171,6 +172,7 @@ async def save_basics(account_id: UUID, basics: Basics, *, database: Database) -
     values = (basics.full_name, basics.residence, basics.phone, basics.markets)
     async with database.unit_of_work() as session:
         await profile_facts.save_user_facts(session, account_id, values)
+        await publish_event(session, account_id, ProfileChanged())
 
 
 async def save_work_eligibility(
@@ -187,6 +189,7 @@ async def save_work_eligibility(
         await skipped_questions.add_skipped_questions(
             session, account_id, {work_eligibility_kind(market) for market in skipped}
         )
+        await publish_event(session, account_id, ProfileChanged())
 
 
 async def save_job_preferences(
@@ -194,6 +197,7 @@ async def save_job_preferences(
 ) -> None:
     async with database.unit_of_work() as session:
         await profile_facts.save_user_fact(session, account_id, preferences)
+        await publish_event(session, account_id, ProfileChanged())
 
 
 async def read_job_preferences(account_id: UUID, *, database: Database) -> JobPreferences | None:
@@ -244,6 +248,7 @@ async def skip_questions(
 ) -> None:
     async with database.unit_of_work() as session:
         await skipped_questions.add_skipped_questions(session, account_id, kinds)
+        await publish_event(session, account_id, ProfileChanged())
 
 
 async def find_missing_work_eligibility(

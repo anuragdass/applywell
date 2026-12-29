@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Final
 from urllib.parse import urlencode
+from uuid import UUID
 
 from applywell import PRODUCT_NAME
 from applywell.schemas.application_answers import (
@@ -137,6 +138,7 @@ class MissingPart:
 
 @dataclass(frozen=True)
 class ApplicationPage:
+    job_id: UUID
     title: str
     company: str | None
     places: str
@@ -193,6 +195,7 @@ def application_page(
     shown = () if wanted.submission == "by_hand" else view.questions
     resume = resume_that_goes(view)
     return ApplicationPage(
+        job_id=wanted.posting_id,
         title=clean_text(wanted.title),
         company=wanted.company and clean_text(wanted.company),
         places=_places(wanted),

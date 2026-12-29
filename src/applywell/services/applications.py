@@ -1,7 +1,7 @@
 """The applications of a person: where each stands, and what the person answers themselves."""
 
 import hashlib
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from datetime import date
@@ -126,6 +126,22 @@ async def list_applications(
         return await applications.list_wanted(session, account_id)
 
 
+async def list_with_one_read(
+    account_id: UUID,
+    choose: Callable[[Sequence[WantedApplication]], WantedApplication | None],
+    *,
+    database: Database,
+) -> tuple[tuple[WantedApplication, ...], ApplicationView | None]:
+    """Both as of one moment, so that the one read stands where the list says it does."""
+    async with database.consistent_reads() as session:
+        listed = await applications.list_wanted(session, account_id)
+        chosen = choose(listed)
+        if chosen is None:
+            return listed, None
+        job = WantedJob(account_id=account_id, posting_id=chosen.posting_id)
+        return listed, await view_application(session, job)
+
+
 async def read_application(
     account_id: UUID, posting_id: UUID, *, database: Database
 ) -> ApplicationView:
@@ -140,7 +156,9 @@ async def answer_questions(
     *,
     database: Database,
     company_limit: CompanyLimit,
-) -> None:
+) -> bool:
+    """Whether every answer that was to count for all jobs is one that can."""
+    counts_for_all = True
     async with database.unit_of_work() as session:
         stored = await applications.find_application(session, job, to_change=True)
         if stored is None:
@@ -178,8 +196,11 @@ async def answer_questions(
                 continue
             if kept := answer_to_keep(question, answer, asked, facts, today=answers.today):
                 await keep_given_answer(session, job.account_id, kept)
+            else:
+                counts_for_all = False
         if state == "ready":
             await approve_for_the_person(session, job, company_limit)
+    return counts_for_all
 
 
 async def approve_application(

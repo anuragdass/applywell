@@ -9,7 +9,12 @@ from applywell.db.agent_state import get_agent_state, set_paused
 from applywell.db.connection import Database
 from applywell.schemas.accounts import LiveSession
 from applywell.schemas.agent import AgentState
-from applywell.services.applications import list_applications, read_application
+from applywell.schemas.applications import WantedApplication
+from applywell.services.applications import (
+    ApplicationView,
+    list_applications,
+    list_with_one_read,
+)
 from applywell.services.autopilot import read_autopilot_state
 from applywell.services.career_facts import count_facts
 from applywell.services.profile import (
@@ -28,6 +33,7 @@ from applywell.web.home_view import (
     NextThing,
     activity,
     details_first,
+    is_being_prepared,
     next_part,
     preferences_missing,
     resume_missing,
@@ -64,6 +70,7 @@ def agent_status_fragment(request: Request, context: AppContext, agent: AgentSta
 class NextQuery(BaseModel):
     seen: str
     thing: str
+    asked_for: UUID | None = None
     profile_version: str = ""
 
 
@@ -78,19 +85,21 @@ async def missing_setup(account_id: UUID, database: Database) -> list[NextThing]
     ]
 
 
-async def read_next_part(account_id: UUID, context: AppContext) -> NextPart:
-    database = context.database
-    setup = await missing_setup(account_id, database)
-    applications = await list_applications(account_id, database=database)
-    emails = await list_emails(account_id, database=database)
-    waiting = waiting_in_order(applications)
-    asked = (
-        page_of(
-            await read_application(account_id, waiting[0].posting_id, database=database), context
-        )
-        if waiting
-        else None
+type ApplicationsRead = tuple[tuple[WantedApplication, ...], ApplicationView | None]
+
+
+async def read_waiting(account_id: UUID, database: Database) -> ApplicationsRead:
+    """All, and the one that comes next."""
+    return await list_with_one_read(
+        account_id, lambda listed: next(iter(waiting_in_order(listed)), None), database=database
     )
+
+
+async def read_next_part(account_id: UUID, read: ApplicationsRead, context: AppContext) -> NextPart:
+    applications, first = read
+    setup = await missing_setup(account_id, context.database)
+    emails = await list_emails(account_id, database=context.database)
+    asked = page_of(first, context) if first else None
     return next_part(setup, applications, emails.emails, asked)
 
 
@@ -109,7 +118,9 @@ async def show_overview(
         {
             "agent": agent,
             "worker": context.presence.status,
-            "part": await read_next_part(account_id, context),
+            "part": await read_next_part(
+                account_id, await read_waiting(account_id, database), context
+            ),
             "next_path": NEXT_PATH,
             "said": SAID.get(said) if said else None,
             **await profile_fields(account_id, database),
@@ -130,8 +141,12 @@ async def show_overview(
 async def show_next_part(
     request: Request, context: Context, user: CurrentSession, shown: Annotated[NextQuery, Query()]
 ) -> Response:
-    """Leaves a question alone that the person may be answering, unless it is not asked any more."""
-    part = await read_next_part(user.account.id, context)
+    """Leaves a question alone that the person may be answering, unless it is not asked any more.
+    While its application is prepared again, that is not known yet."""
+    read = await read_waiting(user.account.id, context.database)
+    if is_being_prepared(shown.asked_for, read[0]):
+        return Response(status_code=204)
+    part = await read_next_part(user.account.id, read, context)
     if part.version == shown.seen:
         return Response(status_code=204)
     same_thing = part.thing_version == shown.thing
@@ -143,6 +158,7 @@ async def show_next_part(
             "same_thing": same_thing,
             "outdated": same_thing
             and part.thing is not None
+            and part.thing.field is not None
             and part.thing.profile_version != shown.profile_version,
         },
         headers={"HX-Retarget": "#home-headline"} if same_thing else None,

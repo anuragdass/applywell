@@ -3,6 +3,8 @@ from playwright.async_api import Browser, expect
 from applywell.config import Settings
 from applywell.db.connection import Database
 from applywell.schemas.applications import WantedJob
+from applywell.schemas.career import Skill
+from applywell.services.profile import save_user_fact
 from applywell.web.application_form import field_name
 from tests.graphs.test_application import EMAIL, ai
 from tests.services.application_answers.asking import asked
@@ -86,6 +88,20 @@ async def test_the_questions_appear_on_an_open_page_and_later_news_leaves_them_a
     await page.get_by_role("link", name="Show it now").click()
     await expect(page.get_by_text("1 question is open.")).to_be_visible()
     await other.close()
+    await page.close()
+
+
+async def test_an_open_question_is_told_of_a_changed_profile(
+    chromium: Browser, app: RunningApp, database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask(database, ai, job, PRONOUNS)
+    page = await open_signed_in(chromium, app, path(job))
+    await page.get_by_role("textbox", name="Pronouns").fill("they/them")
+
+    await save_user_fact(job.account_id, Skill(name="Pruning"), database=database)
+
+    await expect(page.get_by_text("has changed since you opened it")).to_be_visible()
+    await expect(page.get_by_role("textbox", name="Pronouns")).to_have_value("they/them")
     await page.close()
 
 

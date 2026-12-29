@@ -6,6 +6,8 @@ from uuid import UUID
 from applywell.config import Settings
 from applywell.db import resumes, skipped_questions
 from applywell.db.connection import Database
+from applywell.db.events import publish_event
+from applywell.schemas.events import ProfileChanged
 from applywell.schemas.profile import RESUME_QUESTION
 from applywell.schemas.resumes import ResumeLimits, ResumeProblem
 from applywell.schemas.stored_resumes import (
@@ -52,6 +54,7 @@ async def skip_resume_unless_stored(account_id: UUID, *, database: Database) -> 
     async with database.unit_of_work() as session:
         if await resumes.find_resume_summary(session, account_id) is None:
             await skipped_questions.add_skipped_questions(session, account_id, {RESUME_QUESTION})
+            await publish_event(session, account_id, ProfileChanged())
 
 
 async def find_resume(account_id: UUID, *, database: Database) -> ResumeSummary | None:

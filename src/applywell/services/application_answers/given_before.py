@@ -1,6 +1,5 @@
 """Answers of the person that count again where another form asks the very same."""
 
-import calendar
 import hashlib
 import re
 import unicodedata
@@ -32,6 +31,10 @@ from applywell.services.application_answers.kept_with_facts import (
     counts_until,
     facts_key,
 )
+from applywell.services.application_answers.passing_days import (
+    names_a_day,
+    names_a_passing_state,
+)
 from applywell.services.application_answers.topics import (
     is_for_one_employer,
     topic_for_the_person,
@@ -60,23 +63,10 @@ _FOR_WHAT_WAS_WRITTEN: Final = timedelta(days=90)
 _WITHOUT_A_DAY: Final = timedelta(days=30)
 _WITH_A_DAY: Final = timedelta(days=14)
 _TIME_ZONE: Final = re.compile(r"\btime ?zone\b")
+# A name may be Till or Coming.
+_NEVER_PASSES: Final[frozenset[RestsOn]] = frozenset(("name", "link"))
 _PASSES_WITH_ITS_DAY: Final[frozenset[RestsOn]] = frozenset(
     ("notice", "skill", "certificate", "permission", "situation")
-)
-# People name a day in more ways than can be listed, so of a text only these are known not to.
-_NAMES_NO_DAY: Final = re.compile(
-    r"yes|no|none|immediate(?:ly)?"
-    r"|(?:0|[1-9]\d{0,2}|[1-9]\.5|one|two|three|four|five|six)(?: (?:day|week|month|year)s?)?",
-    re.IGNORECASE,
-)
-_DAYS_AND_MONTHS: Final = "|".join(
-    filter(None, (*calendar.month_name, *calendar.month_abbr, *calendar.day_name))
-)
-_NAMES_A_DAY: Final = re.compile(
-    r"\b(?:19|20)\d\d\b|\d[/.]\d|\b\d+(?:st|nd|rd|th)\b|\bin \w+ (?:day|week|month)s?\b"
-    r"|\b(?:next|tomorrow|until|till|left|end of"
-    rf"|{_DAYS_AND_MONTHS})\b",
-    re.IGNORECASE,
 )
 
 
@@ -157,8 +147,8 @@ def last_day_in_its_application(
         return today + _FOR_WHAT_WAS_WRITTEN
     if basis is not None and (value is None or _stays_true(value, basis)):
         return counts_until(basis, facts, today=today)
-    names_a_day = value is not None and any(map(_NAMES_A_DAY.search, _words_of(value)))
-    return today + (_WITH_A_DAY if names_a_day or basis else _WITHOUT_A_DAY)
+    passes = value is not None and any(map(_names_a_time, _words_of(value)))
+    return today + (_WITH_A_DAY if passes or basis else _WITHOUT_A_DAY)
 
 
 def basis_of(question: Question, job: JobAsked) -> Basis | None:
@@ -182,15 +172,18 @@ def basis_of(question: Question, job: JobAsked) -> Basis | None:
 
 
 def _stays_true(value: GivenValue, basis: Basis) -> bool:
-    """Everybody comes of age, and a day that was named passes."""
+    """Everybody comes of age, and a day or a state that was named passes."""
     said = _words_of(value)
     if basis.part == "age":
         return all(plain_words(one).startswith("yes") for one in said)
-    if basis.part not in _PASSES_WITH_ITS_DAY:
+    if basis.part in _NEVER_PASSES:
         return True
-    if isinstance(value, GivenText):
-        return _NAMES_NO_DAY.fullmatch(value.text.strip()) is not None
-    return not any(map(_NAMES_A_DAY.search, said))
+    passes = _names_a_time if basis.part in _PASSES_WITH_ITS_DAY else names_a_passing_state
+    return not any(map(passes, said))
+
+
+def _names_a_time(said: str) -> bool:
+    return names_a_day(said) or names_a_passing_state(said)
 
 
 def _words_of(value: GivenValue) -> tuple[str, ...]:

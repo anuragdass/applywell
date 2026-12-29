@@ -53,8 +53,12 @@ NEWS_PATH: Final = f"{APPLICATION_PATH}/news"
 PROFILE_CHANGED: Final = "profile_changed"
 SAID: Final[Mapping[str, str]] = {
     "saved": "Your answers are saved.",
+    "saved_only_here": "Your answers are saved. You are asked again for the next application "
+    "where an answer names this employer, a day, or something that soon changes.",
     "nothing": "Nothing was filled in, so nothing was saved.",
     "settled": "Nothing was saved, because these answers can no longer be changed.",
+    "answered_before": "Nothing was saved, because this question has been answered in the "
+    "meantime. To change the answer, open the application under Applications.",
     PROFILE_CHANGED: "Nothing has been saved yet, because your profile has changed since this "
     "page was opened. Check your answers, then save them again.",
     "approve": "You have approved this application.",
@@ -152,7 +156,7 @@ async def keep_answers(
 ) -> Response | None:
     """None when the profile has changed since the person was asked, and nothing is saved."""
     try:
-        await answer_questions(
+        counts_for_all = await answer_questions(
             job,
             AnswersGiven(
                 submitted.answers,
@@ -167,7 +171,7 @@ async def keep_answers(
         return None
     except ApplicationSentError:
         return said_at(job.posting_id, "settled", back)
-    return said_at(job.posting_id, "saved", back)
+    return said_at(job.posting_id, "saved" if counts_for_all else "saved_only_here", back)
 
 
 async def list_fields(user: CurrentSession, context: AppContext) -> dict[str, object]:
@@ -233,9 +237,11 @@ async def show_application_news(
 
 
 def _beside_the_others(page: ApplicationPage, submitted: Submitted) -> tuple[QuestionField, ...]:
-    """What was entered, and as before what the form did not ask for."""
+    """What was entered, and as before what the form did not ask for. While the application is
+    prepared again it asks for nothing, and what was entered is still not lost."""
     entered = {one.question.id: one for one in submitted.fields}
-    return tuple(entered.get(one.question.id, one) for one in page.fields)
+    beside = tuple(entered.get(one.question.id, one) for one in page.fields)
+    return beside or submitted.fields
 
 
 def _as_it_was_seen(page: ApplicationPage, submitted: Submitted) -> ApplicationPage:
@@ -253,6 +259,8 @@ async def save_answers(
 ) -> Response:
     view = await read_application(user.account.id, job_id, database=context.database)
     page = page_of(view, context)
+    if not page.can_change:
+        return said_at(job_id, "settled", back)
     form = await request.form()
     asked = [
         one
@@ -261,8 +269,8 @@ async def save_answers(
         and can_be_entered(one.question)
         and form.get(ONLY, one.question.id) == one.question.id
     ]
-    if not page.fields or not asked:
-        return said_at(job_id, "settled", back)
+    if not asked:
+        return said_at(job_id, "answered_before", back)
     submitted = read_submitted(asked, form, all_at_once=True)
     fields = _beside_the_others(page, submitted)
     if submitted.errors:

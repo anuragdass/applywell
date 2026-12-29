@@ -175,7 +175,7 @@ def test_a_study_brings_the_names_a_list_may_have_for_it() -> None:
         ("master", "Master's Degree"),
         ("mba", "Master of Business Administration"),
         ("phd", "Doctor of Philosophy"),
-        ("doctorate", "Doctorate"),
+        ("other_doctorate", "Doctorate"),
     ],
 )
 def test_a_degree_has_the_names_of_the_level_the_person_gave_it(
@@ -196,7 +196,7 @@ def test_a_degree_that_was_not_finished_is_not_chosen_from_a_list() -> None:
 
 
 def test_a_doctorate_in_medicine_or_law_is_not_taken_for_another_one() -> None:
-    names = names_of_degree(Education(degree="Juris Doctor", level="doctorate"))
+    names = names_of_degree(Education(degree="Juris Doctor", level="other_doctorate"))
 
     assert not [name for name in names if "Ph" in name]
 
@@ -211,3 +211,9 @@ def test_an_optional_question_that_the_page_does_not_show_is_no_problem() -> Non
     found = problems_that_matter(questions, (hidden, refused, lost, new))
 
     assert found == (refused, lost, new)
+
+
+def test_a_doctorate_chosen_before_there_were_two_kinds_is_asked_about_again() -> None:
+    stored = {"kind": "education", "degree": "Ph.D.", "level": "doctorate"}
+
+    assert Education.model_validate(stored).level is None

@@ -24,6 +24,7 @@ _LASTING: Final[frozenset[RestsOn]] = frozenset(("home", "name", "link", "nothin
 _FOR_WHAT_LASTS: Final = timedelta(days=365)
 _FOR_WHAT_CHANGES: Final = timedelta(days=90)
 _WHILE_SOMETHING_ENDS: Final = timedelta(days=30)
+_WHILE_A_YEAR_IS_COMPLETED: Final = timedelta(days=7)
 _WORDS_OF_PORTFOLIOS: Final = frozenset(("portfolio", "website", "personal", "blog"))
 
 
@@ -143,25 +144,26 @@ def _until_it_ends(end: PartialDate | None, today: date) -> date:
 
 
 def _until_years_are_added(facts: Sequence[ConfirmedFact], today: date, latest: date) -> date:
-    years = _full_years(facts, today)
     last = _last_day(today.year, today.month)
-    while last < latest and _full_years(facts, last + timedelta(days=1)) == years:
+    if _completes_a_year_in(today, facts):
+        return min(last, today + _WHILE_A_YEAR_IS_COMPLETED)
+    while last < latest and not _completes_a_year_in(last + timedelta(days=1), facts):
         next_day = last + timedelta(days=1)
         last = _last_day(next_day.year, next_day.month)
     return min(last, latest)
 
 
-def _full_years(facts: Sequence[ConfirmedFact], today: date) -> tuple[int, ...]:
-    """At the start of this month and of the last one: a year that is completed in a month can be
-    completed on any day of it."""
-    before = today.replace(day=1) - timedelta(days=1)
+def _completes_a_year_in(month: date, facts: Sequence[ConfirmedFact]) -> bool:
+    """On which day of it is not known. The first and the last month of a job count in full, so its
+    years are complete by the end of the month before."""
+    before = month.replace(day=1) - timedelta(days=1)
     earlier = before.replace(day=1) - timedelta(days=1)
-    counted = (time_worked(facts, day) for day in (before, earlier))
-    return tuple(
-        months // MONTHS_IN_YEAR
-        for worked in counted
-        for months in (worked.fewest_months, worked.most_months)
-    )
+    return _full_years(facts, before) != _full_years(facts, earlier)
+
+
+def _full_years(facts: Sequence[ConfirmedFact], day: date) -> tuple[int, int]:
+    worked = time_worked(facts, day)
+    return worked.fewest_months // MONTHS_IN_YEAR, worked.most_months // MONTHS_IN_YEAR
 
 
 def _last_day(year: int, month: int) -> date:

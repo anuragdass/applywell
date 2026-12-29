@@ -112,6 +112,4 @@ def person_of(
 
 
 def _study(study: Education) -> str:
-    """Without the name of a degree that the person said they do not have."""
-    degree = None if study.level == "none_of_these" else study.degree
-    return " ".join(filter(None, (degree, study.field)))
+    return " ".join(filter(None, (study.degree_held, study.field)))

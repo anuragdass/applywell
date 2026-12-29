@@ -1,13 +1,22 @@
 import httpx2
 from playwright.async_api import Browser, expect
+from sqlalchemy import func, update
 
 from applywell.config import Settings
+from applywell.db.applications import list_wanted
 from applywell.db.connection import Database
+from applywell.db.models import ApplicationRecord
 from applywell.schemas.application_answers import Answered
 from applywell.schemas.applications import WantedJob
 from applywell.schemas.career import Skill
-from applywell.services.applications import read_application, record_applied_by_hand
+from applywell.services.applications import (
+    list_with_one_read,
+    read_application,
+    record_applied_by_hand,
+    view_application,
+)
 from applywell.services.job_decisions import decide_on_job
+from applywell.services.profile import save_user_fact
 from applywell.web.application_form import field_name
 from tests.db.test_resume_facts import upload
 from tests.graphs.test_application import EMAIL, ai, state
@@ -29,12 +38,25 @@ from tests.web.test_applications import (
     seen_profile,
     want,
 )
+from tests.web.test_browser import MEASURE_CONTRAST
 from tests.web.test_check_browser import OVERLAPPING_TARGETS, open_signed_in, tab_to
 from tests.web.test_fields_browser import SIDEWAYS
 
 __all__ = ["ai", "job", "mailing"]
 
 ANSWER = field_name(PRONOUNS)
+
+
+CONTRAST = f"""(item) => {{{MEASURE_CONTRAST}
+  return contrast(ground(item), getComputedStyle(item).color);
+}}"""
+
+
+async def set_preparing(database: Database) -> None:
+    async with database.unit_of_work() as session:
+        await session.execute(
+            update(ApplicationRecord).values(state="preparing", next_step_at=func.now())
+        )
 
 
 def headline(page: str) -> str:
@@ -45,7 +67,7 @@ def shown(page: str) -> dict[str, str]:
     return {
         name: item.attributes["value"] or ""
         for item in elements(page)
-        if (name := item.attributes.get("name")) in ("seen", "thing")
+        if (name := item.attributes.get("name")) in ("seen", "thing", "asked_for")
     }
 
 
@@ -127,6 +149,91 @@ async def test_a_question_asked_beside_another_profile_is_offered_anew(
     assert news.headers["HX-Retarget"] == "#home-headline"
     assert "Your profile has changed since this was asked." in news.text
     assert later.status_code == 204
+
+
+async def test_nothing_is_said_of_the_profile_where_no_question_is_shown(
+    app: RunningApp, database: Database, ai: Settings, job: WantedJob
+) -> None:
+    other = await want(app, database, "Baker")
+    await ask(database, ai, job, EMAIL)
+    async with app.signed_in_client() as (client, _):
+        seen = shown(await home(client))
+        await ask(database, ai, other, PRONOUNS)
+        await close(database, other)
+        await ask(database, ai, await want(app, database, "Cook"), EMAIL)
+        news = await client.get("/overview/next", params=seen)
+
+    assert news.status_code == 200
+    assert "Your profile has changed" not in news.text
+
+
+async def test_a_question_stays_while_its_application_is_prepared_again(
+    app: RunningApp, database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask(database, ai, job, PRONOUNS)
+    async with app.signed_in_client() as (client, token):
+        page = await home(client)
+        await set_preparing(database)
+        await state(Skill(name="Pruning"), database, job)
+        meanwhile = await client.get("/overview/next", params=shown(page) | seen_profile(page))
+        entered = {ANSWER: "they/them", "only": PRONOUNS.id, "csrf_token": token}
+        refused = await client.post(f"{path(job)}?back=home", data=entered | seen_profile(page))
+        saved = await client.post(path(job), data=entered | seen_profile(refused.text))
+
+    assert meanwhile.status_code == 204
+    assert refused.status_code == 422
+    assert 'value="they/them"' in refused.text
+    assert saved.headers["location"] == f"{path(job)}?said=saved"
+
+
+async def test_the_list_and_the_application_read_with_it_are_of_one_moment(
+    database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask(database, ai, job, PRONOUNS)
+
+    async with database.consistent_reads() as session:
+        [listed] = await list_wanted(session, job.account_id)
+        await set_preparing(database)
+        beside = await view_application(session, job)
+    _, first = await list_with_one_read(job.account_id, lambda all_: all_[0], database=database)
+
+    assert (listed.state, beside.wanted.state) == ("needs_you", "needs_you")
+    assert first
+    assert first.wanted.state == "preparing"
+
+
+async def test_a_question_answered_in_another_tab_is_said_to_be_answered(
+    app: RunningApp, database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask(database, ai, job, PRONOUNS, PAY)
+    async with app.signed_in_client() as (client, token):
+        await save(client, token, path(job), **{ANSWER: "they/them"})
+        again = await save(
+            client, token, f"{path(job)}?back=home", only=PRONOUNS.id, **{ANSWER: "she/her"}
+        )
+        told = (await client.get(again.headers["location"])).text
+
+    assert again.headers["location"] == "/?said=answered_before"
+    assert "this question has been answered in the meantime" in told
+
+
+async def test_the_news_about_the_profile_can_be_read_and_pressed(
+    chromium: Browser, app: RunningApp, database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask(database, ai, job, PRONOUNS)
+    page = await open_signed_in(chromium, app, "/")
+    await save_user_fact(job.account_id, Skill(name="Pruning"), database=database)
+    link = page.get_by_role("link", name="Show it now")
+    await expect(link).to_be_visible()
+    for width in (390, 1440):
+        await page.set_viewport_size({"width": width, "height": 800})
+        for scheme in ("light", "dark"):
+            await page.emulate_media(color_scheme=scheme)
+            box = await link.bounding_box()
+            assert box
+            assert box["height"] >= 44
+            assert await link.evaluate(CONTRAST) >= 4.5, (width, scheme)
+    await page.close()
 
 
 async def test_an_empty_answer_comes_back_to_the_first_page(

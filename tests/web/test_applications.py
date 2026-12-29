@@ -36,6 +36,7 @@ __all__ = ["ai"]
 OTHER_PERSON = "other@example.com"
 PRONOUNS = asked("Pronouns", field="question_pronouns")
 NICKNAME = asked("Preferred pronouns, if any", field="question_nickname", required=False)
+NOTICE = asked("Notice period", field="question_notice")
 PAY = asked("What salary do you expect?", "long_text", field="question_pay")
 AGREE = asked("I agree to the privacy notice", "consent", field="question_agree").model_copy(
     update={"description": "The notice is kept for a year."}
@@ -688,3 +689,18 @@ async def test_what_is_no_number_or_date_is_explained(
             assert refused.status_code == 422
             assert message in refused.text
             assert f'value="{written}"' in refused.text
+
+
+async def test_an_answer_that_cannot_count_elsewhere_is_said_to_be_used_only_here(
+    app: RunningApp, database: Database, ai: Settings, job: WantedJob
+) -> None:
+    await ask(database, ai, job, NOTICE)
+    name = field_name(NOTICE)
+    async with app.signed_in_client() as (client, token):
+        saved = await save(
+            client, token, path(job), **{name: "Free from 1 April", f"{name}-everywhere": "yes"}
+        )
+        told = (await client.get(saved.headers["location"])).text
+
+    assert saved.headers["location"].endswith("?said=saved_only_here")
+    assert "You are asked again for the next application" in told
