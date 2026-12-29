@@ -24,11 +24,14 @@ def read_job_places(locations: tuple[str, ...]) -> JobPlaces:
 
 
 def read_only_market(locations: tuple[str, ...]) -> Market | None:
-    """The market of a job that is certain to be in that one country and in no other."""
+    country = read_only_country(locations)
+    return _MARKET_COUNTRIES.get(country) if country else None
+
+
+def read_only_country(locations: tuple[str, ...]) -> str | None:
+    """Of a job that is certain to be in that one country and in no other."""
     countries, unplaced = _read_countries(locations)
-    if unplaced or len(countries) != 1:
-        return None
-    return _MARKET_COUNTRIES.get(next(iter(countries)))
+    return None if unplaced or len(countries) != 1 else next(iter(countries))
 
 
 def _read_countries(locations: tuple[str, ...]) -> tuple[frozenset[str], bool]:

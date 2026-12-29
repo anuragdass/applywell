@@ -171,6 +171,9 @@ def test_a_study_brings_the_names_a_list_may_have_for_it() -> None:
         ("Bachelor of Technology", "Bachelor's Degree"),
         ("B.E. (Hons)", "Bachelor's Degree"),
         ("BSc Physics", "Bachelor's Degree"),
+        ("BSc (Hons) in Computer Science", "Bachelor's Degree"),
+        ("B.Sc. Physics, Hons", "Bachelor's Degree"),
+        ("Bachelor of Nursing", "Bachelor's Degree"),
         ("Master of Science", "Master's Degree"),
         ("M.C.A.", "Master's Degree"),
         ("MBA, Finance", "Master of Business Administration"),
@@ -179,8 +182,8 @@ def test_a_study_brings_the_names_a_list_may_have_for_it() -> None:
         ("Higher Secondary Certificate", "High School"),
     ],
 )
-def test_the_level_of_a_degree_is_known_from_how_it_starts(degree: str, level: str) -> None:
-    names = names_of_degree(degree)
+def test_the_level_of_a_whole_degree_is_known(degree: str, level: str) -> None:
+    names = names_of_degree(Education(degree=degree))
 
     assert names[0] == degree
     assert level in names
@@ -195,11 +198,41 @@ def test_the_level_of_a_degree_is_known_from_how_it_starts(degree: str, level: s
         "Diploma in Nursing",
         "Bachelor of Arts (incomplete)",
         "B.Tech, dropped after two years",
+        "Bachelor of Science (did not graduate)",
+        "Bachelor of Science (withdrew)",
+        "BSc (left after 2 years)",
+        "BSc (in progress)",
+        "BSc - pursuing",
+        "BSc candidate",
+        "BSc coursework",
+        "BSc (exchange semester)",
+        "BSc in progress",
+        "MBA Essentials certificate",
+        "Master in Baking short course",
         "Associate Certified Coach",
     ],
 )
 def test_no_level_is_claimed_for_what_is_no_degree_or_was_not_finished(degree: str) -> None:
-    assert names_of_degree(degree) == (degree,)
+    assert names_of_degree(Education(degree=degree)) == (degree,)
+
+
+@pytest.mark.parametrize(
+    ("field", "result", "expected"),
+    [
+        ("Baking", "First class", True),
+        ("Baking", "7.8 CGPA", True),
+        ("Baking (did not graduate)", None, False),
+        ("Baking, short course", None, False),
+        ("Baking", "Withdrew", False),
+        ("Baking", "60 of 120 credits", False),
+    ],
+)
+def test_the_subject_and_the_result_can_tell_that_a_degree_was_not_reached(
+    field: str, result: str | None, *, expected: bool
+) -> None:
+    names = names_of_degree(Education(degree="BSc in Baking", field=field, result=result))
+
+    assert ("Bachelor's Degree" in names) is expected
 
 
 def test_an_optional_question_that_the_page_does_not_show_is_no_problem() -> None:

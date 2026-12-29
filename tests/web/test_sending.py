@@ -9,7 +9,7 @@ from applywell.config import Settings
 from applywell.db.connection import Database
 from applywell.db.models import SubmissionRecord
 from applywell.db.submissions import begin_sending, load_submission, stop_submission
-from applywell.schemas.application_answers import Answered, ResumeAnswer
+from applywell.schemas.application_answers import Answered, ResumeAnswer, TextAnswer
 from applywell.schemas.applications import SettledQuestion, WantedJob
 from applywell.schemas.form_entries import EntryProblem
 from applywell.schemas.profile import FullName
@@ -218,6 +218,28 @@ async def test_the_resume_that_was_sent_is_named(
         page = (await client.get(path(job))).text
 
     assert "Robin.pdf" in page
+
+
+async def test_a_sent_answer_from_when_the_ai_still_answered_stays_readable(
+    app: RunningApp, database: Database, ready_job: WantedJob
+) -> None:
+    assert await approve_as_shown(database, ready_job)
+    answer = Answered(question_id=EMAIL.id, value=TextAnswer(text="Because."), origin="model")
+    sent = SentAnswers(
+        form=form(EMAIL),
+        settled=(SettledQuestion(outcome=answer, facts_key=""),),
+        facts=(),
+        resume_name=None,
+    )
+    claimed = await claim(database, ready_job)
+    async with database.unit_of_work() as session:
+        assert await begin_sending(session, claimed, sent, per_day=10)
+    async with app.signed_in_client() as (client, _):
+        response = await client.get(path(ready_job))
+
+    assert response.status_code == 200
+    assert "Because." in response.text
+    assert "Written by the AI from your profile" in response.text
 
 
 @pytest.mark.parametrize(

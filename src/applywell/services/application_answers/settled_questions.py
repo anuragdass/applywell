@@ -10,9 +10,9 @@ from dataclasses import dataclass
 from typing import Final, Literal, Protocol
 
 from applywell.schemas.jobs import Workplace
+from applywell.services.application_answers.named_places import countries_of, usual_country_of
 from applywell.services.application_answers.wording import plain_words
 from applywell.services.comparable_text import fold
-from applywell.services.place_names import gazetteer
 from applywell.services.places import with_larger_country
 
 _NOW: Final = r"(?: currently| presently| now| already)?"
@@ -44,7 +44,7 @@ _WORKPLACE: Final = re.compile(
 )
 _WHICH_WORKPLACE: Final = re.compile(
     rf"{_YOUR}(?:preferred|desired) work(?:ing|place)?"
-    r"(?: (?:arrangement|location|mode|model|setting|style|type))?(?: preference)?"
+    r"(?: (?:arrangement|mode|model|setting|style|type))?(?: preference)?"
 )
 _WORKPLACES: Final[tuple[tuple[Workplace, str, re.Pattern[str]], ...]] = (
     ("remote", "Remote", re.compile(r"(?:fully )?remote")),
@@ -56,7 +56,7 @@ _MOVING: Final = re.compile(
     rf"|(?:would|can|could) you (?:consider )?(?:relocate|relocating|move|moving))"
     rf"(?: to (?:(?P<elsewhere>another (?:city|state|country))|{_PLACE}))?{_THIS_JOB}"
 )
-_OF_WORK: Final = r"(?: (?:total|overall|full time|professional|work|working))*"
+_OF_WORK: Final = r"(?: (?:total|overall|work|working))*"
 _YEARS: Final = re.compile(
     r"do you have (?:at least |a minimum of |(?P<over>over |more than ))?"
     rf"(?P<years>\d+|{'|'.join(_NUMBERS)})"
@@ -95,12 +95,9 @@ _PRESENT_TITLE: Final = re.compile(
 _PRESENT_EMPLOYER: Final = re.compile(rf"{_YOUR}(?:current|present) (?:employer|company)")
 _IS_EMPLOYED: Final = re.compile(r"are you (?:currently|presently|now) (?:employed|working)")
 _SKILL: Final = (
-    re.compile(
-        r"(?:do you have|have you)(?: (?:any|some|prior|previous|hands on|work|working))*"
-        r" experience (?:with|in|using|of|working with) (?P<name>.+)"
-    ),
+    re.compile(r"(?:do you have|have you)(?: any)? experience (?:with|in|using|of) (?P<name>.+)"),
     re.compile(r"do you have(?: any)? (?P<name>.+) experience"),
-    re.compile(r"have you(?: ever)? (?:used|worked with) (?P<name>.+)"),
+    re.compile(r"have you(?: ever)? used (?P<name>.+)"),
     re.compile(r"do you know(?: how to use)? (?P<name>.+)"),
     re.compile(r"are you familiar with (?P<name>.+)"),
 )
@@ -137,11 +134,12 @@ class LivesIn:
     def verdict(self, asked: str) -> Verdict | None:
         found = _HOME.fullmatch(asked)
         place = found and (found["place"] or found["resident_of"])
-        countries = _countries_of(place) if place else None
-        if countries is None:
+        countries = countries_of(place) if place else None
+        if not place or countries is None:
             return None
-        if any(place in _plain(part) for part in self.parts):
-            return "yes"
+        if self.may_be_called(place):
+            # Many cities share their name with a better known one.
+            return "yes" if usual_country_of(place) == self.country else "unknown"
         # Only another country is certain: a city can have two names, or lie in the area of another.
         home = with_larger_country(frozenset((self.country,)))
         return "unknown" if with_larger_country(countries) & home else "no"
@@ -156,8 +154,26 @@ class LivesIn:
         if _WHERE.fullmatch(asked) is None:
             return False
         names = "|".join(re.escape(name) for part in self._names(asked) for name in _plain(part))
-        place = re.compile(rf"(?:{names})(?: (?:{names}))*")
-        return bool(names) and place.fullmatch(plain_words(said)) is not None
+        words = plain_words(said)
+        if not names or re.fullmatch(rf"(?:{names})(?: (?:{names}))*", words) is None:
+            return False
+        asks_for_one_part = len(self._names(asked)) < len(self.parts)
+        if asks_for_one_part or words not in _plain(self.parts[0]):
+            return True
+        return countries_of(words) is None or usual_country_of(words) == self.country
+
+    def may_be_called(self, place: str) -> bool:
+        return any(place in _plain(part) for part in self.parts)
+
+    def is_certainly_at(self, location: str) -> bool:
+        city, *larger = (f"(?:{'|'.join(map(re.escape, _plain(part)))})" for part in self.parts)
+        words = plain_words(location)
+        # Without its region it can be another city of the same name.
+        if not larger:
+            return False
+        nearest, *country = larger
+        whole = rf"{city} {nearest}" + "".join(f"(?: {one})?" for one in country)
+        return re.fullmatch(whole, words) is not None
 
     def _names(self, asked: str) -> tuple[tuple[str, ...], ...]:
         found = _WHERE.fullmatch(asked)
@@ -175,6 +191,7 @@ class LivesIn:
 @dataclass(frozen=True, slots=True)
 class AcceptsWorkplaces:
     accepted: frozenset[Workplace]
+    job_is_in_reach: bool
 
     def verdict(self, asked: str) -> Verdict | None:
         found = _WORKPLACE.fullmatch(asked)
@@ -184,7 +201,7 @@ class AcceptsWorkplaces:
             "remote" if found["remote"] else "hybrid" if found["hybrid"] else "onsite"
         )
         if wanted in self.accepted:
-            return "yes"
+            return "yes" if wanted == "remote" or self.job_is_in_reach else "unknown"
         # Partly in an office is some of both.
         return "no" if wanted == "remote" or self.accepted == {"remote"} else "unknown"
 
@@ -201,22 +218,31 @@ class AcceptsWorkplaces:
 
 @dataclass(frozen=True, slots=True)
 class WouldMove:
+    """To another city, which says nothing of another country."""
+
     willing: bool
-    country: str | None
-    """Where the person lives, since moving to another city says nothing of another country."""
+    home: LivesIn
+    job_country: str | None
+    """Which is meant where the question names no place. None when it is not certain."""
 
     def verdict(self, asked: str) -> Verdict | None:
         found = _MOVING.fullmatch(asked)
         if found is None:
             return None
-        place = found["place"]
-        if place and _countries_of(place) is None:
-            return None
-        if not self.willing:
+        if found["elsewhere"] and not self.willing:
             return "no"
-        is_abroad = bool(place) and _usual_country_of(place) != self.country
+        place = found["place"]
+        countries = countries_of(place) if place else _only(self.job_country)
+        if place and countries is None:
+            return None
+        if countries is None or (place and self.home.may_be_called(place)):
+            return "unknown"
+        if not self.willing:
+            home = with_larger_country(frozenset((self.home.country,)))
+            return "unknown" if with_larger_country(countries) & home else "no"
+        meant = usual_country_of(place) if place else self.job_country
         goes_further = found["elsewhere"] in ("another state", "another country")
-        return "unknown" if is_abroad or goes_further else "yes"
+        return "yes" if meant == self.home.country and not goes_further else "unknown"
 
     def says(self, asked: str) -> None:
         return None
@@ -235,9 +261,9 @@ class HasWorked:
             return None
         years = found["years"]
         wanted = int(years) if years.isdigit() else _NUMBERS.index(years) + 1
-        if found["over"] and wanted == self.full_years:
-            return "unknown"
-        return "yes" if wanted <= self.full_years else "no"
+        # Never a no, since a profile may leave out old jobs.
+        is_enough = wanted < self.full_years if found["over"] else wanted <= self.full_years
+        return "yes" if is_enough else "unknown"
 
     def says(self, asked: str) -> str | None:
         return str(self.full_years) if _HOW_MANY_YEARS.fullmatch(asked) else None
@@ -248,7 +274,8 @@ class HasWorked:
             return False
         low = int(found["low"])
         if found["high"]:
-            return low <= self.full_years <= int(found["high"])
+            # Some months more than the highest number are more than it.
+            return low <= self.full_years < int(found["high"])
         if found["more"]:
             return low < self.full_years
         is_open = found["least"] or found["up"] or found["up_behind"]
@@ -351,33 +378,9 @@ def is_certified(name: str) -> HasListed:
     return HasListed(re.sub(r"(?i)\s+(?:certification|certificate)$", "", name), _CERTIFICATE)
 
 
+def _only(country: str | None) -> frozenset[str] | None:
+    return frozenset((country,)) if country else None
+
+
 def _plain(names: tuple[str, ...]) -> frozenset[str]:
     return frozenset(map(plain_words, names))
-
-
-def _usual_country_of(words: str) -> str | None:
-    """The one that is meant, as by "London". None when that is not clear."""
-    countries = _countries_of(words) or frozenset()
-    if len(countries) == 1:
-        return next(iter(countries))
-    named = gazetteer().names.get(tuple(words.split()))
-    return named.usual if named else None
-
-
-def _countries_of(words: str) -> frozenset[str] | None:
-    """Where the place may be. None unless the words are names of places alone."""
-    names, codes, left = gazetteer().names, gazetteer().codes, tuple(words.split())
-    if left not in names and left[-1] == "area":
-        left = left[:-1]
-    countries: frozenset[str] | None = None
-    while left:
-        longest = next((end for end in range(len(left), 0, -1) if left[:end] in names), 0)
-        if longest:
-            found = names[left[:longest]].countries
-        elif countries is not None and left[0] in codes:
-            longest, found = 1, codes[left[0]].countries
-        else:
-            return None
-        countries = found if countries is None else countries & found
-        left = left[longest:]
-    return countries

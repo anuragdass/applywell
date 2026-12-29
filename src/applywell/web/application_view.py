@@ -86,6 +86,7 @@ _SOURCES: Final[Mapping[AnswerOrigin, str]] = {
     "profile": "From your profile",
     "account": "The email address of your account",
     "resume": UPLOADED_RESUME.source,
+    "model": "Written by the AI from your profile",
     "person": "Your answer",
     "given_before": "Your answer from an earlier application",
 }

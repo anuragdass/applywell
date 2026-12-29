@@ -1,11 +1,38 @@
-# How a degree may start, in plain words, and what lists of employers call its level, the most exact
-# first. The first level that fits counts.
+# The degrees that count as reached, in plain words. The whole of what the person wrote has to be one
+# of them, with or without its subject. Anything beside it can mean that it was not finished, or that
+# it was a short course.
 
-# A degree with one of these was not reached.
-unfinished = ["incomplete", "unfinished", "discontinued", "dropped", "partial", "not completed"]
+# May stand behind the name of a degree.
+honours = ["hons", "honours", "honors", "with honours", "with honors"]
 
+# Counts as a subject where the profile names none.
+subjects = [
+  "accounting", "agriculture", "applied mathematics", "architecture", "artificial intelligence",
+  "biochemistry", "biology", "biotechnology", "business", "business administration",
+  "chemical engineering", "chemistry", "civil engineering", "commerce", "communication",
+  "communications", "computer applications", "computer engineering", "computer science",
+  "computer science engineering", "cyber security", "cybersecurity", "data science", "design",
+  "economics", "education", "electrical engineering", "electronics", "electronics engineering",
+  "engineering", "english", "environmental science", "finance", "geography", "graphic design",
+  "history", "hospitality management", "human resources", "information systems",
+  "information technology", "international relations", "journalism", "law", "machine learning",
+  "management", "marketing", "mathematics", "mechanical engineering", "microbiology", "music",
+  "nursing", "philosophy", "physics", "political science", "psychology", "public health",
+  "social work", "sociology", "software engineering", "statistics",
+]
+
+# In a subject or a result, says that the course was not finished or was no degree course.
+unfinished = [
+  "abandoned", "audited", "candidate", "certificate", "course", "courses",
+  "coursework", "credit", "credits", "deferred", "did", "discontinued", "dropped", "exchange",
+  "expected", "fail", "failed", "incomplete", "left", "never", "no", "not", "ongoing", "partial",
+  "pending", "progress", "pursuing", "semester", "semesters", "suspended", "unfinished", "until",
+  "withdrawn", "withdrew", "without", "year", "years",
+]
+
+# Every level with its names and what lists of employers call it, the most exact first.
 [[level]]
-starts = ["mba", "m b a", "master of business administration", "masters of business administration"]
+names = ["mba", "m b a", "master of business administration", "masters of business administration"]
 called = [
   "Master of Business Administration (M.B.A.)",
   "Master of Business Administration",
@@ -17,7 +44,7 @@ called = [
 ]
 
 [[level]]
-starts = ["phd", "ph d", "dphil", "d phil", "doctor of philosophy", "doctorate"]
+names = ["phd", "ph d", "dphil", "d phil", "doctor of philosophy", "doctorate", "doctoral degree"]
 called = [
   "Doctor of Philosophy (Ph.D.)",
   "Doctor of Philosophy",
@@ -29,26 +56,45 @@ called = [
 ]
 
 [[level]]
-starts = [
-  "master of", "master in", "master degree", "masters", "mtech", "m tech", "msc", "m sc", "ms", "m s", "ma", "m a", "mca", "m c a",
-  "mcom", "m com", "meng", "m eng", "me", "m e",
+names = [
+  "master", "masters", "master degree", "masters degree", "mtech", "m tech", "msc", "m sc", "ms",
+  "m s", "ma", "m a", "mca", "m c a", "mcom", "m com", "meng", "m eng", "me", "m e", "med", "m ed",
+  "mfa", "m f a", "mph", "m p h", "msw", "m s w", "march", "m arch", "mpharm", "m pharm", "llm",
+  "ll m", "master of applied science", "master of architecture", "master of arts",
+  "master of commerce", "master of computer applications", "master of design",
+  "master of education", "master of engineering", "master of fine arts", "master of laws",
+  "master of pharmacy", "master of public administration", "master of public health",
+  "master of science", "master of social work", "master of technology",
 ]
-except = ["ms office", "ms excel", "ms word", "ms project", "ms access"]
 called = ["Master's Degree", "Master's", "Masters", "Master", "Masters Degree", "Master Degree"]
 
 [[level]]
-starts = [
-  "bachelor of", "bachelor in", "bachelor degree", "bachelors", "btech", "b tech", "bsc", "b sc", "bs", "b s", "ba", "b a", "bca",
-  "b c a", "bcom", "b com", "bba", "b b a", "beng", "b eng", "be", "b e",
+names = [
+  "bachelor", "bachelors", "bachelor degree", "bachelors degree", "btech", "b tech", "bsc", "b sc",
+  "bs", "b s", "ba", "b a", "bca", "b c a", "bcom", "b com", "bba", "b b a", "beng", "b eng", "be",
+  "b e", "bed", "b ed", "bfa", "b f a", "bsn", "b s n", "bsw", "b s w", "barch", "b arch",
+  "bpharm", "b pharm", "bdes", "b des", "llb", "ll b", "basc", "b a sc",
+  "bachelor of applied science", "bachelor of architecture", "bachelor of arts",
+  "bachelor of business administration", "bachelor of commerce",
+  "bachelor of computer applications", "bachelor of design", "bachelor of education",
+  "bachelor of engineering", "bachelor of fine arts", "bachelor of laws", "bachelor of music",
+  "bachelor of pharmacy", "bachelor of science", "bachelor of social work",
+  "bachelor of technology",
 ]
 called = [
   "Bachelor's Degree", "Bachelor's", "Bachelors", "Bachelor", "Bachelors Degree", "Bachelor Degree",
 ]
 
 [[level]]
-starts = ["associate of", "associate in", "associate degree", "associates"]
+names = [
+  "associate degree", "associates degree", "associate of arts", "associate of science",
+  "associate of applied science", "associates of arts", "associates of science",
+]
 called = ["Associate's Degree", "Associate's", "Associates", "Associate", "Associate Degree"]
 
 [[level]]
-starts = ["high school", "higher secondary", "senior secondary", "ged"]
+names = [
+  "high school", "high school diploma", "high school graduate", "higher secondary",
+  "higher secondary certificate", "senior secondary", "senior secondary certificate", "ged",
+]
 called = ["High School", "High School Diploma", "High School Diploma or GED"]

@@ -55,6 +55,8 @@ from applywell.schemas.jobs import APPLIED_BY_HAND
 
 _APPLICATION = ApplicationRecord
 _ANSWER = ApplicationAnswerRecord
+# One higher whenever the rules change, so that whatever has not been sent is answered anew.
+_ANSWERING_RULES = "2"
 
 
 async def applications_to_prepare(session: AsyncSession, limit: int) -> tuple[WantedJob, ...]:
@@ -429,8 +431,8 @@ def is_due(basis_key: ColumnElement[str] | str) -> ColumnElement[bool]:
 
 
 def basis_key(account_id: InstrumentedAttribute[UUID]) -> ColumnElement[str]:
-    """Changes with every confirmed fact, every answer given for all jobs, the resume and the email
-    address."""
+    """Changes with every confirmed fact, every answer given for all jobs, the resume, the email
+    address and the rules by which questions are answered."""
     fact = func.concat(cast(ProfileFactRecord.id, Text), cast(ProfileFactRecord.value, Text))
     facts = (
         select(func.string_agg(fact, aggregate_order_by(literal("\n"), ProfileFactRecord.id)))
@@ -462,4 +464,5 @@ def basis_key(account_id: InstrumentedAttribute[UUID]) -> ColumnElement[str]:
         .correlate_except(account)
         .scalar_subquery()
     )
-    return func.md5(func.concat(facts, "\n", given, "\n", resume, "\n", email), type_=Text)
+    parts = (literal(_ANSWERING_RULES), facts, given, resume, email)
+    return func.md5(func.concat_ws("\n", *(func.coalesce(one, "") for one in parts)), type_=Text)

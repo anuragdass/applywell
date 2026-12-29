@@ -32,6 +32,7 @@ from applywell.db.models import (
 from applywell.db.profile_facts import delete_fact, save_user_fact
 from applywell.graphs.application import PreparationContext, prepare_application
 from applywell.schemas.application_answers import (
+    Answered,
     ForThePerson,
     LeftEmpty,
     QuestionOutcome,
@@ -309,6 +310,32 @@ async def test_what_the_model_writes_is_only_suggested(
     assert (await stored(database)).state == ("needs_you" if required else "ready")
     assert await suggested_words(database) == "Austin"
     assert "answered" not in (await outcomes(database)).values()
+
+
+async def test_what_the_model_answered_under_older_rules_becomes_a_suggestion(
+    database: Database, ai: Settings, use_model: UseModel, job: WantedJob
+) -> None:
+    await ask_in_form(database, job.posting_id, NEAR)
+    await state(AUSTIN, database, job)
+    use_model(drafted(text("Austin", LIVES)), reviewed(True))
+    await prepare(database, ai, job)
+    before = Answered(
+        question_id=NEAR.id, value=TextAnswer(text="Austin, as before"), origin="model"
+    )
+    async with database.unit_of_work() as session:
+        await session.execute(
+            update(ApplicationAnswerRecord).values(outcome=before.model_dump(mode="json"))
+        )
+        await session.execute(
+            update(ApplicationRecord).values(state="ready", basis_key="of older rules")
+        )
+    use_model(drafted(text("Austin", LIVES)), reviewed(True))
+
+    assert await due(database) == [job]
+    await prepare(database, ai, job)
+
+    assert (await stored(database)).state == "needs_you"
+    assert await suggested_words(database) == "Austin"
 
 
 async def test_the_employer_and_the_places_of_the_job_decide_about_work_permission(

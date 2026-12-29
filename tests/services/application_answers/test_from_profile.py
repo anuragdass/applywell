@@ -6,6 +6,7 @@ from applywell.schemas.career import Certification, Education, Job, Language, Sk
 from applywell.schemas.profile import ConfirmedFact, JobPreferences, Residence
 from applywell.schemas.resume_facts import PartialDate
 from applywell.services.application_answers.from_profile import answer_from_profile
+from applywell.services.application_answers.work_permission import JobAsked
 from tests.services.application_answers.asking import NOW, asked, fact
 
 HOME = fact(Residence(city="Austin", region="Texas", country="US"))
@@ -32,8 +33,13 @@ PMP = fact(Certification(name="PMP"))
 FACTS = (HOME, WISHES, PRESENT, PAST, STUDY, EXCEL, SPANISH, PMP)
 
 
-def answer(question: Question, facts: tuple[ConfirmedFact, ...] = FACTS) -> Answered | None:
-    return answer_from_profile(question, facts, company="Example Orchard", today=NOW.date())
+JOB = JobAsked.at("Example Orchard", ("Dallas, TX",))
+
+
+def answer(
+    question: Question, facts: tuple[ConfirmedFact, ...] = FACTS, job: JobAsked = JOB
+) -> Answered | None:
+    return answer_from_profile(question, facts, job, today=NOW.date())
 
 
 def offering(label: str, *choices: str) -> Question:
@@ -49,7 +55,7 @@ def offering(label: str, *choices: str) -> Question:
         ("City", "Austin", (HOME,)),
         ("How many years of experience do you have?", "12", (PRESENT, PAST)),
         ("Highest level of education", "BSc", (STUDY,)),
-        ("Are you willing to relocate?", "Yes", (WISHES,)),
+        ("Are you willing to relocate?", "Yes", (WISHES, HOME)),
         ("Do you know Excel?", "Yes", (EXCEL,)),
         ("Do you speak Spanish?", "Yes", (SPANISH,)),
         ("Do you have a PMP certification?", "Yes", (PMP,)),
@@ -75,6 +81,7 @@ def test_the_profile_answers_what_it_settles(
         (offering("Are you open to relocation?", "Yes", "No", "Maybe"), "Yes"),
         (offering("Country", "Canada", "USA"), "USA"),
         (offering("Years of experience", "0-5 years", "6-10 years", "10+ years"), "10+ years"),
+        (offering("Highest level of education", "Master's", "Bachelor's"), "Bachelor's"),
         (offering("Preferred work arrangement", "Remote", "Hybrid"), "Hybrid"),
         (offering("How did you hear about us?", "LinkedIn", "Your website"), "Your website"),
     ],
@@ -137,3 +144,71 @@ def test_names_that_differ_by_a_sign_are_not_mixed_up(skill: str, asked_for: str
     question = asked(f"Do you have experience with {asked_for}?")
 
     assert answer(question, (fact(Skill(name=skill)),)) is None
+
+
+@pytest.mark.parametrize(
+    ("degree", "end"),
+    [
+        ("Bachelor of Science (did not graduate)", 2012),
+        ("BSc, coursework only", 2012),
+        ("MBA Essentials certificate", 2020),
+        ("Master in Baking short course", 2020),
+    ],
+)
+def test_a_course_beside_a_degree_is_not_the_degree(degree: str, end: int) -> None:
+    study = fact(Education(degree=degree, end=PartialDate(year=end, month=None)))
+
+    for question in (
+        asked("Do you have a degree?"),
+        asked("Do you have a Bachelor's degree?"),
+        asked("Do you have a Master's degree?"),
+        asked("Do you have an MBA?"),
+        asked("Highest level of education"),
+    ):
+        assert answer(question, (study,)) is None
+
+
+@pytest.mark.parametrize(
+    ("locations", "open_to_moving", "said"),
+    [
+        (("Austin, TX",), False, "Yes"),
+        (("Dallas, TX",), True, "Yes"),
+        (("Dallas, TX",), False, None),
+        (("Berlin",), True, None),
+        (("Austin, TX", "Berlin"), True, None),
+        ((), True, None),
+    ],
+)
+def test_an_office_is_accepted_only_where_the_person_would_be(
+    locations: tuple[str, ...], said: str | None, *, open_to_moving: bool
+) -> None:
+    wishes = fact(
+        JobPreferences(
+            roles=("Nurse",),
+            workplaces=frozenset({"onsite"}),
+            open_to_relocation=open_to_moving,
+        )
+    )
+    job = JobAsked.at("Example Orchard", locations)
+
+    found = answer(asked("Are you able to work in our office?"), (HOME, wishes), job)
+
+    assert (found.value if found else None) == (TextAnswer(text=said) if said else None)
+
+
+def test_without_a_home_nothing_is_said_of_an_office_or_a_move() -> None:
+    wishes = fact(
+        JobPreferences(
+            roles=("Nurse",), workplaces=frozenset({"onsite", "remote"}), open_to_relocation=True
+        )
+    )
+
+    assert answer(asked("Can you work on-site?"), (wishes,)) is None
+    assert answer(asked("Are you willing to relocate?"), (wishes,)) is None
+    assert answer(asked("Can you work remotely?"), (wishes,)) is not None
+
+
+def test_more_months_than_a_range_holds_leave_the_choice_open() -> None:
+    question = offering("Years of experience", "5-12 years", "More than 12 years")
+
+    assert answer(question) is None
