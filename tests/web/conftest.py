@@ -89,6 +89,16 @@ async def submit(
         return await submit_access_form(client, csrf_token(page.text), path, email, password)
 
 
+STATUS_AT_REST = """() =>
+  performance.getEntriesByType("resource").some(({ name }) => name.endsWith("/agent/status"))
+  && !document.querySelector(".htmx-request, .htmx-swapping, .htmx-settling")"""
+
+
+async def at_rest(page: Page) -> None:
+    # A button that a refresh has just drawn is pressed without the script until htmx has taken it.
+    await page.wait_for_function(STATUS_AT_REST)
+
+
 async def after_the_quiet_moment(page: Page) -> None:
     # A form that a swap has just put on the page takes no press for a moment, and shows no sign.
     await page.wait_for_timeout(800)

@@ -15,6 +15,7 @@ from tests.web.conftest import (
     RECORD_PRESSES_SENT,
     RunningApp,
     after_the_quiet_moment,
+    at_rest,
     the_answer_has_arrived,
 )
 from tests.web.resume_uploads import account_of
@@ -73,7 +74,7 @@ async def signed_in(chromium: Browser, app: RunningApp, path: str) -> Held:
     # An open dashboard asks for all its parts again as soon as its stream opens.
     if path == "/":
         await settled(page)
-        await page.wait_for_function("() => !document.querySelector('.htmx-request')")
+        await at_rest(page)
     return Held(page)
 
 

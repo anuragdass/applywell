@@ -28,7 +28,7 @@ from tests.graphs.test_application import EMAIL, LIVES, NEAR, ai, prepare, state
 from tests.services.application_answers.test_by_model import drafted, reviewed, text
 from tests.services.emailing import Mailing, mailing
 from tests.services.resume_facts.fake_model import UseModel
-from tests.web.conftest import RunningApp, after_the_quiet_moment
+from tests.web.conftest import RunningApp, after_the_quiet_moment, at_rest
 from tests.web.markup import elements
 from tests.web.test_applications import (
     PAY,
@@ -457,6 +457,7 @@ async def test_work_that_waits_for_a_paused_agent_is_not_said_to_go_on(
     await expect(title).to_have_text("Nothing needs you now")
     await expect(page.get_by_role("heading", name="Working on it now")).to_be_visible()
 
+    await at_rest(page)
     await page.get_by_role("button", name="Pause").click()
     await expect(title).to_have_text("The agent is paused")
     await expect(page.get_by_role("heading", name="1 application waits for it")).to_be_visible()
