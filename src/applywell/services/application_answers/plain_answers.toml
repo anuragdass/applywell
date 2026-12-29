@@ -3,29 +3,32 @@
 # so do the words of the question.
 home = [
   "acst", "aedt", "aest", "africa", "akst", "america", "asia", "atlantic", "australian", "awst",
-  "bronx", "bst", "cdt", "central", "cest", "cet", "cst", "daylight", "eastern", "edt", "eest", "eet",
-  "est", "europe", "european", "gmt", "greenwich", "hkt", "hst", "indian", "ist", "japan", "jst",
-  "kst", "mdt", "mean", "mountain", "msk", "mst", "no", "nzdt", "nzst", "pacific", "pdt", "pkt", "pst",
-  "queens", "sast", "sgt", "standard", "time", "utc", "western", "yes", "zone",
+  "bronx", "bst", "cdt", "central", "cest", "cet", "cst", "daylight", "eastern", "edt", "eest",
+  "eet", "est", "europe", "european", "gmt", "greenwich", "hague", "hkt", "hst", "indian", "island",
+  "ist", "japan", "jst", "kst", "mdt", "mean", "mountain", "msk", "mst", "no", "nzdt", "nzst",
+  "pacific", "pdt", "pkt", "pst", "queens", "sast", "sgt", "standard", "staten", "time", "utc",
+  "western", "yes", "zone",
 ]
 # Beside the names of the jobs in the profile.
 job = ["a", "am", "an", "as", "at", "for", "i", "of", "the", "with"]
 pay = [
-  "a", "about", "aed", "an", "and", "annual", "annually", "annum", "around", "as", "at", "aud", "base",
-  "between", "brl", "cad", "chf", "cny", "company", "crore", "crores", "ctc", "daily", "day", "dkk",
-  "dollars", "eur", "euros", "flexible", "from", "gbp", "gross", "hkd", "hour", "hourly", "hr", "inr",
-  "jpy", "k", "lakh", "lakhs", "least", "lpa", "market", "max", "maximum", "min", "minimum", "month",
-  "monthly", "mxn", "myr", "negotiable", "net", "nok", "norms", "nzd", "open", "or", "p", "per", "php",
-  "pln", "plus", "pounds", "qar", "range", "rate", "rates", "rs", "rupees", "sar", "sek", "sgd",
-  "standards", "starting", "the", "to", "up", "usd", "week", "weekly", "year", "yearly", "yr", "zar",
+  "a", "about", "aed", "an", "and", "annual", "annually", "annum", "around", "as", "at", "aud",
+  "base", "between", "bi", "biweekly", "brl", "cad", "chf", "cny", "company", "crore", "crores",
+  "ctc", "daily", "day", "dkk", "dollars", "eur", "euros", "flexible", "fortnight", "fortnightly",
+  "from", "gbp", "gross", "hkd", "hour", "hourly", "hr", "industry", "inr", "jpy", "k", "lakh",
+  "lakhs", "least", "lpa", "m", "market", "max", "maximum", "million", "min", "minimum", "month",
+  "monthly", "mxn", "myr", "negotiable", "net", "nok", "norms", "nzd", "open", "or", "p", "per",
+  "php", "pln", "plus", "pounds", "qar", "range", "rate", "rates", "rs", "rupees", "sar", "sek",
+  "sgd", "standards", "starting", "the", "thousand", "to", "up", "usd", "week", "weekly", "year",
+  "yearly", "yr", "zar",
 ]
 # Beside the names of the courses in the profile.
 study = [
   "a", "an", "and", "b", "certificate", "college", "completed", "d", "doctor", "doctoral", "earned",
   "education", "equivalent", "formal", "from", "gpa", "graduate", "graduated", "have", "high",
   "higher", "hold", "honors", "honours", "hons", "i", "in", "less", "m", "my", "no", "none", "of",
-  "or", "out", "ph", "postgraduate", "s", "school", "secondary", "some", "tech", "than", "the",
-  "trade", "undergraduate", "university", "vocational", "with", "yes",
+  "or", "out", "ph", "postgraduate", "professional", "s", "school", "secondary", "some", "tech",
+  "than", "the", "trade", "undergraduate", "university", "vocational", "with", "yes",
 ]
 # What a person can be in the middle of, unlike a field, which a degree is "in".
 courses = [
@@ -34,7 +37,11 @@ courses = [
   "md", "me", "ms", "msc", "mtech", "phd",
 ]
 fields = [
-  "administration", "arts", "business", "law", "philosophy", "science",
+  "administration", "arts", "business", "law", "medicine", "philosophy", "science",
+]
+# Codes of states and countries that people also write as words, as in "Dallas or Oklahoma".
+words_like_codes = [
+  "am", "as", "at", "be", "by", "do", "in", "is", "it", "me", "my", "no", "on", "or", "so", "to",
 ]
 permission = [
   "1b", "a", "am", "america", "an", "and", "any", "applicable", "asylee", "authorised",
