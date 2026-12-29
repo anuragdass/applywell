@@ -231,10 +231,15 @@ async def test_a_reading_reaches_the_open_pages_of_who_added_the_company(
         await post(client, token, LINK, NAME)
         [board_id] = await board_ids(database)
         await refresh(database, settings, board_id, feed())
-        assert (await next_event(events)).event == "jobs"
+        told = await next_event(events)
 
         await other.post("/agent/pause", data={"csrf_token": other_token})
-        assert (await next_event(other_events)).event == "state"
+        other_told = await next_event(other_events)
+
+    assert (told.event, other_told.event) == ("jobs", "state")
+    assert told.id
+    assert other_told.id
+    assert int(told.id) < int(other_told.id)
 
 
 def company(**changes: object) -> AddedCompany:
