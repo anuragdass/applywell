@@ -191,7 +191,7 @@ def _last_day(
 
 def _holds(words: Sequence[str], basis: Basis) -> Holds:
     return min(
-        (how_long_it_holds(one, basis.part) for one in words), default=Holds.AS_LONG_AS_THE_PROFILE
+        (how_long_it_holds(one, basis) for one in words), default=Holds.AS_LONG_AS_THE_PROFILE
     )
 
 

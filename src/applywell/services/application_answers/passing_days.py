@@ -2,16 +2,12 @@
 
 import calendar
 import re
-import tomllib
-from collections.abc import Mapping
 from enum import IntEnum
-from functools import cache
-from importlib.resources import files
 from typing import Final
 
-from pydantic import TypeAdapter
-
 from applywell.schemas.application_answers import RestsOn
+from applywell.services.application_answers.kept_with_facts import Basis
+from applywell.services.application_answers.plain_answers import is_plain
 from applywell.services.application_answers.wording import plain_words
 
 
@@ -23,7 +19,6 @@ class Holds(IntEnum):
     AS_LONG_AS_THE_PROFILE = 2
 
 
-_LISTED: Final = TypeAdapter(Mapping[RestsOn, frozenset[str]])
 # A name may be Till or Coming.
 _NEVER_PASSES: Final[frozenset[RestsOn]] = frozenset(("name", "link"))
 # Of these, people also name states without any day.
@@ -50,7 +45,7 @@ _LASTS: Final = re.compile(
     r"(?:(?:job )?offer|accept(?:ance|ing|ed)?|hired?|selection|selected|join(?:ing)?|resign(?:ing"
     r"|ation)?|giving (?:my )?notice|signing|confirmation)"
     r"|(?:when|once|if|as) (?:needed|required|necessary|requested|asked)"
-    r"|since (?:\w+ )?(?:19|20)\d\d|once an?|available now|after hours|24/7)\b",
+    r"|since (?:\w+ )?(?:19|20)\d\d|once an?|available now|after hours|24/7|as soon as possible)\b",
     re.IGNORECASE,
 )
 _NAMES_A_TIME: Final = re.compile(
@@ -79,15 +74,16 @@ _NAMES_A_STATE: Final = re.compile(
     r"|(?:early|late|available|free|\d) may|may \d+)\b|^\W*may\W*$",
     re.IGNORECASE,
 )
-# Beside a place they say more than where somebody lives.
-_MORE_THAN_A_PLACE: Final = re.compile(
-    r"\b(?:in|for|at|but|then|from|to|now|currently|temporar\w+|travel\w*|staying|visiting)\b",
+# As in "Next Day Air" and "End of Year Accountant".
+_IN_THE_NAME_OF_A_JOB: Final = re.compile(
+    rf"\b(?=(?-i:[A-Z]))(?:tomorrow|(?:next|this|coming) {_SPAN}|end of (?:the )?{_SPAN}"
+    rf"|final (?:year|semester|term))(?=\.\w| (?-i:[A-Z]))",
     re.IGNORECASE,
 )
 
 
-def how_long_it_holds(said: str, part: RestsOn) -> Holds:
-    """Where people describe passing states in ever new words, only plain answers are trusted."""
+def how_long_it_holds(said: str, basis: Basis) -> Holds:
+    part = basis.part
     if part in _NEVER_PASSES:
         return Holds.AS_LONG_AS_THE_PROFILE
     # Everybody comes of age.
@@ -95,25 +91,12 @@ def how_long_it_holds(said: str, part: RestsOn) -> Holds:
         of_age = plain_words(said).startswith("yes")
         return Holds.AS_LONG_AS_THE_PROFILE if of_age else Holds.UNTIL_IT_PASSES
     itself = _LASTS.sub(" ", said)
+    if part == "job":
+        itself = _IN_THE_NAME_OF_A_JOB.sub(" ", itself)
     if names_a_time(itself) or (part in _NAMES_STATES and _NAMES_A_STATE.search(itself)):
         return Holds.UNTIL_IT_PASSES
-    return Holds.AS_LONG_AS_THE_PROFILE if _is_plain(itself, part) else Holds.FOR_AN_UNKNOWN_TIME
+    return Holds.AS_LONG_AS_THE_PROFILE if is_plain(itself, basis) else Holds.FOR_AN_UNKNOWN_TIME
 
 
 def names_a_time(said: str) -> bool:
     return _NAMES_A_TIME.search(said) is not None
-
-
-def _is_plain(said: str, part: RestsOn) -> bool:
-    if part == "home":
-        return _MORE_THAN_A_PLACE.search(said) is None
-    known = _plain_answers().get(part)
-    return known is None or all(
-        word.isdecimal() or word in known for word in plain_words(said).split()
-    )
-
-
-@cache
-def _plain_answers() -> Mapping[RestsOn, frozenset[str]]:
-    listed = files(__package__).joinpath("plain_answers.toml")
-    return _LISTED.validate_python(tomllib.loads(listed.read_text(encoding="utf-8")))
