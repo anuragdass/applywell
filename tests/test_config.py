@@ -443,6 +443,20 @@ def test_an_unknown_sign_up_value_is_refused_by_name(
         load_settings()
 
 
+@pytest.mark.parametrize(
+    ("name", "most"), [("FEED_MAX_RESPONSE_BYTES", 50_000_000), ("FEED_MAX_POSTINGS", 40_000)]
+)
+def test_a_job_feed_is_never_larger_than_the_worker_has_memory_for(
+    monkeypatch: pytest.MonkeyPatch, name: str, most: int
+) -> None:
+    monkeypatch.setenv(name, str(most))
+    assert getattr(load_settings(), name.lower()) == most
+
+    monkeypatch.setenv(name, str(most + 1))
+    with pytest.raises(ConfigurationError, match=f"{name}: .* less than or equal to {most}"):
+        load_settings()
+
+
 @pytest.mark.parametrize("value", ["obscura", "Chromium", "none"])
 def test_an_unknown_browser_is_refused_by_name(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
     monkeypatch.setenv("BROWSER_PROVIDER", value)
