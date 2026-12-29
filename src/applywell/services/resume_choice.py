@@ -1,5 +1,6 @@
 """Which resume goes with an application: the uploaded one, unless the person chose a fitted one."""
 
+import hashlib
 from collections.abc import Collection
 from dataclasses import dataclass, field
 
@@ -15,12 +16,13 @@ from applywell.schemas.fitted_resumes import FittedResume
 from applywell.schemas.profile import ConfirmedFact
 from applywell.schemas.resume_document import ResumeDocument
 from applywell.schemas.tailoring import Tailoring
+from applywell.services.application_standing import can_be_changed
 from applywell.services.applications import (
     ApplicationNotFoundError,
     ApplicationView,
     view_application,
 )
-from applywell.services.fitted_resume import fitted_document, source_key
+from applywell.services.fitted_resume import fitted_document
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,13 +33,20 @@ class FittedView:
     """What was sent, or would be. None when no resume is written for this job."""
 
 
+def resume_version(view: ApplicationView) -> str:
+    """Another one as soon as the fitted resume or its changes differ. Empty when there is none
+    that can be chosen."""
+    if view.fitted is None or not view.fitted_is_current or not can_be_changed(view.wanted):
+        return ""
+    return hashlib.sha256(view.fitted.model_dump_json().encode()).hexdigest()[:32]
+
+
 async def read_fitted_resume(job: WantedJob, email: str, *, database: Database) -> FittedView:
     async with database.consistent_reads() as session:
         view = await view_application(session, job)
         facts = await list_confirmed_facts(session, job.account_id)
     fitted = view.fitted
-    # After a change of the profile it is made again, and the old one is not shown meanwhile.
-    if fitted and fitted.tailoring and fitted.made_from == source_key(email, facts):
+    if fitted and fitted.tailoring and view.fitted_is_current:
         return FittedView(view, facts, fitted_document(email, facts, fitted.tailoring))
     return FittedView(view, facts, view.written_resume)
 
@@ -62,7 +71,7 @@ async def use_fitted_resume(
         stored = await _unsent(session, job)
         if stored is None or stored.fitted is None or stored.fitted.tailoring is None:
             return False
-        if (await view_application(session, job)).version != seen:
+        if not seen or resume_version(await view_application(session, job)) != seen:
             return False
         chosen = stored.fitted.model_copy(
             update={

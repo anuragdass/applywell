@@ -5,15 +5,17 @@ import pytest
 from playwright.async_api import Browser, expect
 
 from applywell.config import Settings
+from applywell.db.applications import prepare_anew
 from applywell.db.connection import Database
 from applywell.db.submissions import begin_sending, load_submission
 from applywell.schemas.applications import WantedJob
-from applywell.schemas.profile import FullName
+from applywell.schemas.profile import FullName, WorkEligibility
 from applywell.schemas.submissions import SentAnswers, SubmissionClaim
 from applywell.services.resume_text import read_resume
+from applywell.web.application_form import field_name
 from tests.db.test_resumes import keep
 from tests.db.test_submissions import approve_as_shown, claim
-from tests.graphs.test_application import EMAIL, ai, state
+from tests.graphs.test_application import EMAIL, ai, ask_in_form, prepare, state
 from tests.services.requirement_fit.asking import Asks, was_read
 from tests.services.resume_facts.fake_model import UseModel
 from tests.services.test_resume_choice import (
@@ -29,7 +31,7 @@ from tests.services.test_resume_choice import (
 )
 from tests.web.conftest import RunningApp
 from tests.web.markup import elements
-from tests.web.test_applications import ask, headings, job, path, save
+from tests.web.test_applications import PRONOUNS, ask, headings, job, path, save
 from tests.web.test_applications_browser import SMALL_TARGETS
 from tests.web.test_check_browser import open_signed_in, tab_to
 from tests.web.test_fields_browser import SIDEWAYS
@@ -151,6 +153,51 @@ async def test_changes_the_person_did_not_see_are_shown_again(
 
     assert "Nothing was done, because this application has changed." in page
     assert "It is used only if you choose it." in page
+
+
+async def test_only_another_resume_is_news_and_refused(
+    app: RunningApp, database: Database, fitting: Fitting
+) -> None:
+    await make(fitting)
+    async with app.signed_in_client() as (client, token):
+        page = (await client.get(choice_path(fitting))).text
+        words = {"seen": seen(page)}
+        permission = WorkEligibility.for_market("us", authorized=True, needs_sponsorship=False)
+        await state(permission, database, fitting.job)
+        await save(
+            client,
+            token,
+            f"{path(fitting.job)}/change?question={EMAIL.id}",
+            **{field_name(EMAIL): "new@example.com"},
+        )
+        same = await client.get(f"{choice_path(fitting)}/news", params=words)
+        used = await choose(client, token, fitting, "use", **words)
+        news = await client.get(f"{choice_path(fitting)}/news", params=words)
+
+    assert same.status_code == 204
+    assert "Nothing was done" not in used
+    assert "Your resume, fitted to this job, goes with this application." in used
+    assert "This page has changed since you opened it." in news.text
+
+
+async def test_a_resume_that_is_made_again_is_not_offered_while_a_question_is_open(
+    app: RunningApp, database: Database, fitting: Fitting
+) -> None:
+    await make(fitting)
+    await ask_in_form(database, fitting.job.posting_id, EMAIL, RESUME, PRONOUNS)
+    async with database.unit_of_work() as session:
+        await prepare_anew(session, fitting.job.posting_id, ())
+    await prepare(database, fitting.settings, fitting.job, with_model=False)
+    async with app.signed_in_client() as (client, _):
+        current = (await client.get(path(fitting.job))).text
+        await state(FullName(name="Robin Later"), database, fitting.job)
+        outdated = (await client.get(path(fitting.job))).text
+
+    assert "Needs your answers" in current
+    assert "Check what changed" in current
+    assert "Needs your answers" in outdated
+    assert "Check what changed" not in outdated
+    assert "It is made again where your profile has changed" in outdated
 
 
 async def test_the_uploaded_resume_can_be_taken_after_all(

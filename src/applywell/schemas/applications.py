@@ -63,6 +63,7 @@ class StoredApplication(FormModel):
     form: ApplicationForm
     company: str | None
     locations: tuple[str, ...]
+    email: str = Field(repr=False)
     settled: tuple[SettledQuestion, ...] = Field(repr=False)
     fitted: FittedResume | None = Field(default=None, repr=False)
 

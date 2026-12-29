@@ -291,7 +291,9 @@ async def find_application(
             ApplicationFormRecord.form,
             func.coalesce(JobBoardRecord.company, JobPostingRecord.company).label("company"),
             JobPostingRecord.locations,
+            AccountRecord.email,
         )
+        .join(AccountRecord, AccountRecord.id == _APPLICATION.account_id)
         .join(JobPostingRecord, JobPostingRecord.id == _APPLICATION.posting_id)
         .join(JobBoardRecord, JobBoardRecord.id == JobPostingRecord.board_id)
         .join(ApplicationFormRecord, ApplicationFormRecord.posting_id == JobPostingRecord.id)

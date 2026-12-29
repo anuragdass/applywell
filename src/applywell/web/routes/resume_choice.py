@@ -10,6 +10,7 @@ from applywell.services.fitted_resume import resume_file
 from applywell.services.resume_choice import (
     ask_for_fitted_resume,
     read_fitted_resume,
+    resume_version,
     use_fitted_resume,
     use_uploaded_resume,
 )
@@ -53,7 +54,7 @@ async def show_changes_news(
 ) -> Response:
     job = WantedJob(account_id=user.account.id, posting_id=job_id)
     view = await read_application(job.account_id, job_id, database=context.database)
-    return page_news(request, shown, view.version)
+    return page_news(request, shown, resume_version(view))
 
 
 @router.get(RESUME_CHOICE_PATH)
@@ -72,7 +73,7 @@ async def show_changes(
         {
             "page": page,
             "news_path": f"{request.url.path}/news",
-            "shown": {"seen": page.version},
+            "shown": {"seen": resume_version(view.application)},
             "changes": resume_changes(view, fitted.tailoring),
             "action": str(request.url.path),
             "file_path": RESUME_FILE_PATH.format(job_id=job_id),
