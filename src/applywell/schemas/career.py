@@ -13,6 +13,7 @@ from pydantic import (
     Field,
     StrictBool,
     StringConstraints,
+    field_validator,
     model_validator,
 )
 from pydantic_core import PydanticCustomError
@@ -38,10 +39,18 @@ HIGHLIGHTS_MAX_CHARACTERS = LARGEST_TEXT_READ_BYTES
 _SCHEME = re.compile(r"[a-z][a-z0-9+.-]*://", re.IGNORECASE)
 
 type DegreeLevel = Literal[
-    "high_school", "associate", "bachelor", "master", "mba", "phd", "doctorate", "none_of_these"
+    "high_school",
+    "associate",
+    "bachelor",
+    "master",
+    "mba",
+    "phd",
+    "other_doctorate",
+    "none_of_these",
 ]
-"""How far a degree goes. A doctorate is any but a Ph.D., such as one in medicine or law. The last
-one is also for a course that was not finished."""
+"""How far a degree goes. Another doctorate is one in medicine or law, for example. The last one is
+also for a course that was not finished."""
+_DOCTORATE_OF_ANY_KIND: Final = "doctorate"
 type CareerRule = Literal["no_name", "ends_before_start", "current_and_ended"]
 
 
@@ -191,6 +200,17 @@ class Education(ProfileModel):
     start: PartialDate | None = Field(default=None, repr=False)
     end: PartialDate | None = Field(default=None, repr=False)
     result: CareerShortName | None = Field(default=None, repr=False)
+
+    @field_validator("level", mode="before")
+    @classmethod
+    def ask_again_which_doctorate(cls, level: object) -> object:
+        """It was one choice with the Ph.D. before, and lists of employers tell them apart."""
+        return None if level == _DOCTORATE_OF_ANY_KIND else level
+
+    @property
+    def degree_held(self) -> str | None:
+        """Not the name of one that the person said they do not have."""
+        return None if self.level == "none_of_these" else self.degree
 
     @model_validator(mode="after")
     def require_a_possible_course(self) -> Self:

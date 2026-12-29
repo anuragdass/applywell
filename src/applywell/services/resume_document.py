@@ -69,7 +69,7 @@ def _sections(facts: Sequence[ConfirmedFact]) -> Iterator[EntrySection | ListSec
         yield EntrySection(heading="Experience", entries=jobs)
     if skills := tuple(skill.name for skill in _values(facts, Skill)):
         yield ListSection(heading="Skills", items=skills, in_one_line=True)
-    if studies := tuple(map(_study, _values(latest, Education))):
+    if studies := tuple(map(_study, filter(_says_what_or_where, _values(latest, Education)))):
         yield EntrySection(heading="Education", entries=studies)
     if courses := tuple(course.name for course in _values(facts, Certification)):
         yield ListSection(heading="Certifications", items=courses, in_one_line=False)
@@ -89,8 +89,12 @@ def _job(job: Job) -> ResumeEntry:
     )
 
 
+def _says_what_or_where(study: Education) -> bool:
+    return bool(study.degree_held or study.field or study.institution)
+
+
 def _study(study: Education) -> ResumeEntry:
-    subject = ", ".join(filter(None, (study.degree, study.field)))
+    subject = ", ".join(filter(None, (study.degree_held, study.field)))
     title, *others = filter(None, (subject, study.institution, study.result))
     return ResumeEntry(
         title=title, details=tuple(others), period=_period(study.start, study.end, current=False)

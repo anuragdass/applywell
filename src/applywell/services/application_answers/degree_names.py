@@ -18,9 +18,9 @@ _LISTED: Final[TypeAdapter[Mapping[DegreeLevel, tuple[str, ...]]]] = TypeAdapter
 def names_of_degree(study: Education) -> tuple[str, ...]:
     """The person's own words first, then the names of the level that they said it has. None where
     they said that it is no degree of any level, since a list would claim one."""
-    if not study.degree or study.level == "none_of_these":
+    if not study.degree_held:
         return ()
-    return (study.degree, *(_names_by_level()[study.level] if study.level else ()))
+    return (study.degree_held, *(_names_by_level()[study.level] if study.level else ()))
 
 
 @cache

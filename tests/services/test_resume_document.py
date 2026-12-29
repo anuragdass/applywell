@@ -10,7 +10,7 @@ from applywell.schemas.career import (
     Skill,
 )
 from applywell.schemas.profile import FactValue, FullName, Phone, Residence
-from applywell.schemas.resume_document import ResumeDocument
+from applywell.schemas.resume_document import EntrySection, ResumeDocument
 from applywell.schemas.resume_facts import PartialDate
 from applywell.services.resume_document import NoNameError, resume_document
 from applywell.services.resume_pdf import (
@@ -166,6 +166,31 @@ async def test_names_of_many_alphabets_can_be_written(name: str) -> None:
 async def test_a_script_without_a_font_is_refused_and_never_left_out(name: str) -> None:
     with pytest.raises(ResumeNotWritableError):
         await prove_resume_pdf(document(Skill(name=name)))
+
+
+@pytest.mark.parametrize(
+    ("study", "titles"),
+    [
+        (Education(degree="BSc", field="Biology", institution="Riverside"), ["BSc, Biology"]),
+        (
+            Education(
+                degree="BSc", level="none_of_these", field="Biology", institution="Riverside"
+            ),
+            ["Biology"],
+        ),
+        (Education(degree="BSc", level="none_of_these", institution="Riverside"), ["Riverside"]),
+        (Education(degree="BSc", level="none_of_these"), []),
+    ],
+)
+def test_no_degree_is_stated_that_the_person_does_not_have(
+    study: Education, titles: list[str]
+) -> None:
+    sections = document(study).sections
+
+    entries = [
+        one.title for part in sections if isinstance(part, EntrySection) for one in part.entries
+    ]
+    assert entries == titles
 
 
 def test_a_resume_needs_a_name() -> None:
