@@ -6,12 +6,19 @@
 {% endblock %}
 {% block content %}
 <div class="home" hx-ext="sse" sse-connect="/events" sse-close="session-expired">
-  <section class="next" id="home-next" aria-labelledby="home-heading" hx-get="{{ next_path }}" hx-include="#home-headline" hx-trigger="sse:applications, sse:refresh, htmx:sseOpen from:body" hx-sync="this:replace" hx-disinherit="hx-sync">
-    {% include "partials/home_next.html" %}
-  </section>
-  <div class="home__side">
+  <div class="home__main stack">
+    <section class="next" id="home-next" aria-labelledby="home-heading" hx-get="{{ next_path }}" hx-include="#home-headline" hx-trigger="sse:applications, sse:refresh, htmx:sseOpen from:body" hx-sync="this:replace" hx-disinherit="hx-sync">
+      {% include "partials/home_next.html" %}
+    </section>
     {% include "partials/connection_notice.html" %}
     {% if said %}{{ ui.notice(said, announce=true) }}{% endif %}
+    {% include "partials/home_after.html" %}
+    <div id="overview-profile" hx-get="{{ profile_link_path }}" hx-trigger="sse:resume, sse:profile, sse:refresh, htmx:sseOpen from:body" hx-sync="this:replace" hx-disinherit="hx-sync">{% include "partials/overview_profile.html" %}</div>
+    {% if skipped_places %}
+      <p class="muted">You skipped work permission for {{ skipped_places|join(" and ") }}. {{ ui.link("Answer now", skipped_path, icon_name="arrow-right") }}</p>
+    {% endif %}
+  </div>
+  <div class="home__side">
     <div id="home-activity" hx-get="{{ activity_path }}" hx-trigger="sse:applications, sse:refresh, htmx:sseOpen from:body" hx-sync="this:replace" hx-disinherit="hx-sync">{% include "partials/home_activity.html" %}</div>
     <section class="panel" id="agent-status" aria-label="Agent status" aria-live="polite" data-redrawn-after-answers
       hx-get="/agent/status" hx-sync="this:replace" hx-disinherit="hx-sync"
@@ -20,10 +27,6 @@
     </section>
     {% if autopilot %}
     <p class="muted">{{ autopilot.sentence }} {{ ui.link(autopilot.link, autopilot_path, icon_name="arrow-right") }}</p>
-    {% endif %}
-    <div id="overview-profile" hx-get="{{ profile_link_path }}" hx-trigger="sse:resume, sse:profile, sse:refresh, htmx:sseOpen from:body" hx-sync="this:replace" hx-disinherit="hx-sync">{% include "partials/overview_profile.html" %}</div>
-    {% if skipped_places %}
-    <p class="muted">You skipped work permission for {{ skipped_places|join(" and ") }}. {{ ui.link("Answer now", skipped_path, icon_name="arrow-right") }}</p>
     {% endif %}
   </div>
 </div>

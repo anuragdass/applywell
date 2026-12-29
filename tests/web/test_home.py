@@ -63,8 +63,10 @@ async def test_what_is_missing_comes_one_after_the_other(app: RunningApp) -> Non
         page = await home(client)
 
     assert headline(page) == "Add your resume, then 1 more thing"
-    assert 'href="/profile/resume"' in page
-    assert "Say which jobs you want" not in page
+    first, after = page.split('id="home-after"')
+    assert 'href="/profile/resume"' in first
+    assert "Say which jobs you want" not in first
+    assert "Say which jobs you want" in after
 
 
 async def test_a_question_is_answered_on_the_first_page_and_the_next_one_follows(
@@ -109,7 +111,7 @@ async def test_a_question_only_the_profile_can_answer_leads_there(
         page = await home(client)
 
     assert "next-form" not in page
-    assert "Resume/CV" in page
+    assert "This application needs your resume" in page
     assert 'href="/profile/resume"' in page
 
 
@@ -128,6 +130,26 @@ async def test_an_application_to_approve_and_then_an_email_are_led_to(
     assert f'href="{path(ready)}"' in approving
     assert headline(reading) == "One email to read, then 1 more thing"
     assert f'href="{path(mailing.job)}/email"' in reading
+
+
+async def test_what_comes_next_is_named_with_what_it_needs_and_the_rest_is_counted(
+    app: RunningApp, database: Database, ai: Settings
+) -> None:
+    await app.complete_setup()
+    for title in ("Baker", "Cook"):
+        await ask(database, ai, await want(app, database, title), EMAIL)
+    await ask(database, ai, await want(app, database, "Florist"), PRONOUNS)
+    async with app.signed_in_client() as (client, _):
+        page = await home(client)
+
+    first, after = page.split('id="home-after"')
+    assert headline(page) == "One question for you, then 4 more things"
+    assert "Florist" in first
+    assert "Florist" not in after
+    assert after.count("To approve") == 2
+    assert "Add your resume" in after
+    assert "Say which jobs you want" not in after
+    assert "See all in Applications" in after
 
 
 async def test_a_job_only_the_person_can_apply_for_is_led_to(

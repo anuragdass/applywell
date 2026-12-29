@@ -44,6 +44,10 @@ GROUPS: Final[Mapping[Standing, GroupWords]] = {
         "Waiting for your approval",
         "Every question has an answer. Nothing is sent before you have approved it.",
     ),
+    Standing.STUCK: GroupWords(
+        "You have to apply yourself",
+        f"{PRODUCT_NAME} cannot fill in the forms of these jobs. The job's own page has the form.",
+    ),
     Standing.PREPARING: GroupWords(
         "Being prepared",
         "There is nothing for you to do. You are asked here if something is missing.",
@@ -53,9 +57,5 @@ GROUPS: Final[Mapping[Standing, GroupWords]] = {
         "They are sent one after another, and none while the agent is paused.",
     ),
     Standing.SENT: GroupWords("Sent", "The jobs you have applied for."),
-    Standing.STUCK: GroupWords(
-        "You have to apply yourself",
-        f"{PRODUCT_NAME} cannot fill in the forms of these jobs. The job's own page has the form.",
-    ),
     Standing.CLOSED: GroupWords("No longer open", "These jobs closed before you applied."),
 }

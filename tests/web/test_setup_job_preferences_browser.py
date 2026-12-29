@@ -41,7 +41,7 @@ async def test_a_new_person_finishes_setup_and_changes_the_answers_later(
         await page.get_by_role("button", name="Save and continue").click()
 
         await expect(page).to_have_url(f"{app.url}/")
-        await expect(page.get_by_role("link", name="Add your job preferences")).to_have_count(0)
+        await expect(page.get_by_role("link", name="Say which jobs you want")).to_have_count(0)
         await page.get_by_role("button", name="Sign out").click()
         await page.get_by_label("Email address").fill(EMAIL)
         await page.get_by_label("Password", exact=True).fill(PASSWORD)
@@ -114,6 +114,6 @@ async def test_skip_for_now_leads_to_the_overview_with_a_way_back(app: RunningAp
         await assert_no_sideways_scroll(page)
         await add_resume(app)
         await page.reload()
-        await page.get_by_role("link", name="Add your job preferences").click()
+        await page.get_by_role("link", name="Say which jobs you want").click()
         await expect(page).to_have_url(f"{app.url}/profile/job-preferences")
         await chromium.close()
