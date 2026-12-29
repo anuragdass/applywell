@@ -68,20 +68,30 @@ _POSTCODE: Final = re.compile(
     r"\b(?:[a-z]{1,2}\d[a-z\d]? ?\d[a-z]{2}|[a-z]\d[a-z] ?\d[a-z]\d"
     r"|[a-z]\d[\dw] ?(?=[a-z]*\d)[a-z\d]{4})\b"
 )
-_ROOM: Final = r"(?:apt|apartment|unit|suite|flat) (?:\d+ ?[a-z]?|[a-z] ?\d*)"
+_ROOM: Final = (
+    r"(?:(?:apt|apartment|unit|suite|flat|floor|sector|block) (?:\d+ ?[a-z]?|[a-z] ?\d*)"
+    r"|\d+(?:st|nd|rd|th) floor)"
+)
 _STREET_ADDRESS: Final = re.compile(
     r"(?!.*\b(?:the|my|an?|at|on|in|more|from|near|by|for|to|with|friends?|hotel|hostel|airbnb"
-    r"|temporar(?:y|ily)|(?:day|week|month|year|night|hour|hr|minute|min|mile|km)s?)\b)"
+    r"|temp(?:orar(?:y|ily))?|sublet|housing|rental"
+    r"|(?:day|week|month|mo|year|night|hour|hr|minute|min|mile|km)s?)\b)"
     r"\d+[a-z]? (?:\w+ )*?(?:broadway|\w+ (?:street|st|avenue|ave|road|rd|drive|dr|lane|ln"
     r"|boulevard|blvd|court|ct|terrace|square|circle|parkway|pkwy|highway|hwy|way|close|place|pl"
     r"|crescent|gardens|grove))"
     rf"(?: (?:[nsew]|[ns][ew]|north|south|east|west))?(?: (?:{_ROOM}|\d+ ?[a-z]?))?|{_ROOM}"
     r"|p ?o box \d+"
 )
-_PART_OF_A_NUMBER: Final = re.compile(r"(?<![\d.])\d{1,2}\s*(?:/|(?:out\s+)?of)\s*\d{1,2}(?!\.?\d)")
+_A_PART_DONE: Final = re.compile(
+    r"(?<![\d.])\d{1,2}\s*(?:completed\s+)?(?:/|-|(?:out\s+)?of)\s*\d{1,2}(?!\.?\d)"
+    r"|\d\s*%.*\bcompleted\b|\bcompleted\b.*\d\s*%",
+    re.IGNORECASE,
+)
+_NUMBERS_OR_THE_COUNTRY: Final = re.compile(r"(?:\d+|usa?|\s)*")
 _IN_A_COURSE_OF: Final = re.compile(
     r"^in\b.*\b(?:school|college|university|education|degree|diploma)\b"
 )
+_SIGN_BETWEEN: Final = re.compile(r"[<>&+\u2190-\u21ff]")
 _BETWEEN_PARTS: Final = re.compile(r"[,;/|]|\s[-\u2013\u2014]\s")
 
 
@@ -169,7 +179,7 @@ def _is_one_place(said: str, names: frozenset[str]) -> bool:
         or place in _codes_of_places()
         or _has_only(_listed().home, place)
         or (
-            not _holds_a_word_like_a_code(said)
+            not _joins_places(said)
             and any(
                 " ".join(words[:end]) in names and _are_states_or_countries(words[end:])
                 for end in range(1, len(words))
@@ -178,11 +188,13 @@ def _is_one_place(said: str, names: frozenset[str]) -> bool:
     )
 
 
-def _holds_a_word_like_a_code(said: str) -> bool:
-    """ "Dallas or Oklahoma", unlike "Portland OR"."""
-    return any(
-        word.casefold() in _listed().words_like_codes and (said.isupper() or not word.isupper())
-        for word in said.split()
+def _joins_places(said: str) -> bool:
+    """ "Dallas or Oklahoma" and "India -> Canada", unlike "Portland OR 97201"."""
+    words = said.casefold().split()
+    return _SIGN_BETWEEN.search(said) is not None or any(
+        word in _listed().words_like_codes
+        and _NUMBERS_OR_THE_COUNTRY.fullmatch(" ".join(words[place:])) is None
+        for place, word in enumerate(words, start=1)
     )
 
 
@@ -235,8 +247,11 @@ def _is_studying(said: str, words: str, rest: str) -> bool:
 
 def _is_a_part_done(said: str, words: str) -> bool:
     """ "BSc 3/4", unlike a grade by itself."""
-    named = {word for word in words.split() if not word.isdecimal()} - {"of", "out"}
-    return bool(named) and "gpa" not in named and _PART_OF_A_NUMBER.search(said) is not None
+    named = {word for word in words.split() if not word.isdecimal()} - {"gpa", "of", "out"}
+    return bool(named) and any(
+        _A_PART_DONE.search(part) and "gpa" not in part.casefold()
+        for part in re.split("[,;]", said)
+    )
 
 
 @cache

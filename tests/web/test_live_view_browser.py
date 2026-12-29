@@ -257,12 +257,15 @@ async def test_coming_back_to_the_screen_shows_the_page_again(
     await page.close()
 
 
-@pytest.mark.parametrize("width", [320, 1440])
+@pytest.mark.parametrize(
+    ("width", "height", "text_size"), [(320, 256, "100%"), (390, 844, "200%"), (1440, 900, "100%")]
+)
 async def test_a_page_that_can_no_longer_be_sent_says_so_wherever_the_person_is_on_it(
-    chromium: Browser, job: Employment, width: int
+    chromium: Browser, job: Employment, width: int, height: int, text_size: str
 ) -> None:
     page = await open_signed_in(chromium, job.app, job.screen)
-    await page.set_viewport_size({"width": width, "height": 800})
+    await page.set_viewport_size({"width": width, "height": height})
+    await page.evaluate("size => document.documentElement.style.fontSize = size", text_size)
     async with job.working():
         await sees_the_page(page)
         await page.locator("#live-typing").scroll_into_view_if_needed()
@@ -270,10 +273,10 @@ async def test_a_page_that_can_no_longer_be_sent_says_so_wherever_the_person_is_
             job.wanted.account_id, FullName(name="Robin Reed"), database=job.database
         )
 
-        told = page.get_by_text("This page can no longer be sent")
-        await expect(told).to_be_in_viewport(ratio=1)
-        await expect(page.locator("#live-help")).to_be_hidden()
-        await expect(page.get_by_text("Your answers are looked at again first")).to_be_hidden()
+        told = page.get_by_text("Your answers are looked at again first")
+        await expect(told).to_be_in_viewport()
+        for gone in ("#live-page", "#live-typing", "#live-help"):
+            await expect(page.locator(gone)).to_be_hidden()
         assert await page.evaluate(SIDEWAYS) == 0
         await page.get_by_role("button", name="Stop without sending").click()
         await page.wait_for_url(f"**{path(job.wanted)}*")

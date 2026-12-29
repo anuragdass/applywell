@@ -13,6 +13,7 @@ const CONTROL_CHARACTERS = /\p{Cc}+/gu;
 const area = document.getElementById("live");
 const page = document.getElementById("live-page");
 const lost = document.getElementById("live-lost");
+const state = document.getElementById("live-state");
 const typing = document.getElementById("live-typing");
 const typed = typing.elements.namedItem("typed");
 const context = page.getContext("2d");
@@ -24,6 +25,7 @@ let newest = 0;
 let touch = null;
 let isPressed = false;
 let resized = null;
+let wasOutdated = false;
 
 function show(isLost) {
   lost.hidden = !isLost;
@@ -219,6 +221,15 @@ typing.addEventListener("click", (event) => {
   if (button) {
     act({ kind: "key", key: button.dataset.key });
   }
+});
+
+// It takes the place of the page, which the person may have scrolled far down.
+state.addEventListener("htmx:afterSwap", () => {
+  const outdated = state.querySelector(".live__outdated");
+  if (!wasOutdated) {
+    outdated?.scrollIntoView();
+  }
+  wasOutdated = outdated !== null;
 });
 
 document.addEventListener("visibilitychange", () => (document.hidden ? disconnect() : connect()));

@@ -158,6 +158,8 @@ def _outdated(wanted: WantedApplication) -> SendingPart:
         then = " Your approval was for the answers as they were, so you are asked for it again."
     elif wanted.approved_by_agent:
         then = " Autopilot then decides again whether it is sent."
+    elif wanted.held_back:
+        then = " It is then not sent before you approve it."
     is_approved = wanted.submission == "approved"
     return SendingPart(
         f"{_LOOKED_AT_AGAIN}{then}", choices=(_WITHDRAW if is_approved else BY_HAND,)
