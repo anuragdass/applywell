@@ -2411,6 +2411,21 @@ html:not(.can-copy) .command .button {
     justify-content: flex-start;
     gap: var(--space-3);
     padding: 0 var(--space-3);
+.live > :not(.live__shown),
+.live__shown > :not(.live__page) {
+  max-width: var(--width-content);
+}
+
+.live__touch {
+  display: none;
+}
+
+@media (hover: none) {
+  .live__touch {
+    display: block;
+  }
+}
+
     border: none;
     border-radius: var(--radius-md);
     color: var(--color-on-accent-muted);
@@ -2538,7 +2553,7 @@ html:not(.can-copy) .command .button {
 }
 
 @media (min-width: 64rem) {
-  .content:has(> .home) {
+  .content:has(> :is(.home, .live)) {
     max-width: var(--width-home);
   }
 

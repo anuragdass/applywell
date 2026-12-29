@@ -24,7 +24,7 @@ from applywell.web.hidden_characters import clean_text
 from applywell.web.journey import Journey
 from applywell.web.reason import ReasonLink
 from applywell.web.sending_view import day_of
-from applywell.web.settings_page import MAILBOX_PATH
+from applywell.web.settings_answers import MAILBOX_PATH
 from applywell.web.setup_steps import BASICS, RESUME
 
 
@@ -54,6 +54,7 @@ class EmailPage:
     version: str
     heading: str
     lead: str
+    is_being_written: bool
     link: ReasonLink | None
     choices: tuple[EmailChoice, ...]
     written_to_before: bool
@@ -111,8 +112,8 @@ _MISSING: Final[Mapping[MissingPart, _Words]] = {
 _WITHOUT_TEXT: Final[Mapping[EmailState, _Words]] = {
     "preparing": _Words(
         "Your email is being written",
-        "This takes about a minute, or longer when the AI has no quota left. It appears here by "
-        "itself.",
+        "This usually takes about a minute. It can take longer when the AI is busy. It appears "
+        "here by itself.",
     ),
     "no_contact": _Words(
         "No address found",
@@ -172,6 +173,7 @@ def email_page(view: EmailView, surroundings: Surroundings) -> EmailPage | None:
         version=_version(view),
         heading=words.heading,
         lead=words.lead,
+        is_being_written=words is _WITHOUT_TEXT["preparing"],
         link=words.link,
         choices=words.choices,
         written_to_before=editable and view.written_to_before,

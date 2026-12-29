@@ -6,7 +6,7 @@
   {{ forms.email_field("address", "Email address", value=address.address, errors=errors.get("address", ()), autocomplete="off", autofocus=errors|length == 1 and "address" in errors) }}
   {{ forms.text_field("first_name", "First name", value=address.first_name, errors=errors.get("first_name", ()), hint="If you know who reads it. The email greets them with it.", optional=true, autocomplete="off", autofocus=errors|length == 1 and "first_name" in errors) }}
   {% call ui.button_row() %}
-  {{ ui.button(button, variant="primary" if page.asks_for_address == "first" else "secondary", busy_label="Saving") }}
+  {{ ui.button(button, variant="primary" if page.asks_for_address == "first" or wrong_address else "secondary", busy_label="Saving") }}
   {% endcall %}
 {% endcall %}
 {% endmacro %}
@@ -18,10 +18,14 @@
   {% if said %}{{ ui.notice(said, announce=true) }}{% endif %}
   {% if warning %}{{ ui.notice(warning, tone="warning", announce=true) }}{% endif %}
   {% if errors|length > 1 %}{{ forms.error_summary(errors, "Write to this address" if wrong_address else "Send this email", "Nothing has been sent.") }}{% endif %}
+  {% if page.is_being_written %}
+  <div class="panel">{{ ui.empty_state("file-text", page.heading, page.lead) }}</div>
+  {% else %}
   <div>
     <h2 class="job-list__heading">{{ page.heading }}</h2>
     <p class="job-list__lead">{{ page.lead }}</p>
   </div>
+  {% endif %}
   {% if page.link %}
   <p>{{ ui.link(page.link.words, page.link.path, icon_name="arrow-right") }}</p>
   {% endif %}
@@ -97,7 +101,7 @@
   {% call forms.form("step-form", step_path, session_csrf_token) %}
     {% call ui.button_row() %}
     {% for choice in page.choices %}
-    {{ ui.button(choice.label, variant="primary" if choice.main else "secondary", busy_label="Saving", attributes={"name": "action", "value": choice.action}) }}
+    {{ ui.button(choice.label, variant="primary" if choice.main and not wrong_address else "secondary", busy_label="Saving", attributes={"name": "action", "value": choice.action}) }}
     {% endfor %}
     {% endcall %}
   {% endcall %}

@@ -4,5 +4,5 @@
 {% elif on_its_way %}
 <p>Your application is on its way. This takes up to a minute.</p>
 {% else %}
-<p class="live__opening">The employer's page is being opened and filled in. This takes about a minute, or longer while other applications are being sent.</p>
+<div class="panel live__opening">{{ ui.empty_state("file-text", "The employer's page is being opened and filled in", "This usually takes about a minute. It can take longer while other applications are being sent.") }}</div>
 {% endif %}

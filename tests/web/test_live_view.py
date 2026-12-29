@@ -82,8 +82,8 @@ async def test_a_stopped_application_is_finished_by_the_person(
     assert "You can finish it here" in stopped
     assert offered(stopped)[0] == "finish"
     assert "Finish your application" in screen
-    assert "The employer's page is being opened" in screen
-    assert "up to 3 minutes" in screen
+    assert "page is being opened and filled in" in screen
+    assert "This usually takes about a minute" in screen
     assert "up to 8 minutes" in screen
     assert "You are finishing this application yourself" in beside
     assert f'href="{live(ready_job)}"' in beside
