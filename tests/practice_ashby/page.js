@@ -21,7 +21,7 @@ const ask = async (operationName, variables) => {
 };
 const toast = (words) => {
   const shown = make("p", { textContent: words });
-  document.body.append(shown);
+  document.body.append(make("section", {}, shown));
   return shown;
 };
 

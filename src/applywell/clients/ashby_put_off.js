@@ -1,16 +1,16 @@
 (words) => {
-  let notice = null;
+  const says = (node) => node.textContent.includes(words);
+  let wasShown = false;
   const gone = new Promise((resolve) => {
     const observer = new MutationObserver((changes) => {
-      for (const { addedNodes } of changes) {
-        notice = [...addedNodes].find((node) => node.textContent.includes(words)) ?? notice;
-      }
-      if (notice && !notice.isConnected) {
+      const isShown = document.body.innerText.includes(words);
+      wasShown ||= isShown || changes.flatMap(({ addedNodes }) => [...addedNodes]).some(says);
+      if (wasShown && !isShown) {
         observer.disconnect();
         resolve();
       }
     });
-    observer.observe(document.body, { childList: true, subtree: true });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
   });
   return { gone };
 }
