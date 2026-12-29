@@ -382,7 +382,8 @@ services:
       - "1"
       - --max-memory-per-child
       - "204800"
-    mem_limit: 512m
+    # A feed at its limit of 25 MB takes about 240 MiB on top of the worker while it is read.
+    mem_limit: 768m
     stop_grace_period: 30s
     depends_on: *background-dependencies
     healthcheck:
