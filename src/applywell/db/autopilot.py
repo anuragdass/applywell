@@ -76,11 +76,7 @@ async def count_sent_with_approval(session: AsyncSession, account_id: UUID) -> i
 
 
 async def turn_on(session: AsyncSession, account_id: UUID, rules: AutopilotRules) -> None:
-    """What already waits for the person goes on waiting for them."""
     await require_account(session, account_id, one_at_a_time=True)
-    before = await read_autopilot(session, account_id)
-    if before is None or not before.turned_on:
-        await _hold_what_waits(session, account_id)
     chosen = rules.model_dump() | {"turned_on": True, "updated_at": func.now()}
     await session.execute(
         insert(_AUTOPILOT)
@@ -194,27 +190,6 @@ async def read_offers(
         posting_id: JobOffer(company=company, room=max(limit.applications - taken[company], 0))
         for posting_id, company in companies.items()
     }
-
-
-async def _hold_what_waits(session: AsyncSession, account_id: UUID) -> None:
-    waiting = (
-        select(ApplicationRecord.id)
-        .where(
-            ApplicationRecord.account_id == account_id,
-            ApplicationRecord.state == "ready",
-            ~exists().where(
-                SubmissionRecord.account_id == ApplicationRecord.account_id,
-                SubmissionRecord.posting_id == ApplicationRecord.posting_id,
-                SubmissionRecord.state != "stopped",
-            ),
-        )
-        .order_by(ApplicationRecord.id)
-        .with_for_update()
-    )
-    ids = (await session.scalars(waiting)).all()
-    await session.execute(
-        update(ApplicationRecord).where(ApplicationRecord.id.in_(ids)).values(held_back=True)
-    )
 
 
 def _is_running() -> ColumnElement[bool]:

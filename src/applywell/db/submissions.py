@@ -87,8 +87,7 @@ async def take_back(
     session: AsyncSession, job: WantedJob, state: Literal["approved", "by_hand"]
 ) -> bool:
     """An approval only until the sending has begun, which then goes on."""
-    if state == "approved":
-        await hold_back(session, job, held=True)
+    await hold_back(session, job, held=True)
     removed = await session.scalar(
         delete(_SUBMISSION)
         .where(

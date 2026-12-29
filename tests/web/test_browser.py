@@ -269,9 +269,10 @@ async def test_a_live_refresh_during_a_request_keeps_the_button_busy(
     button = page.locator("#agent-toggle")
     await button.click()
     await eventually(holding)
+    await button.evaluate("item => item.setAttribute('data-before', '')")
     quiet_app.context.broker.publish_to_everyone("refresh")
-    await settled(page)
 
+    await expect(button).not_to_have_attribute("data-before", "")
     await expect(button).to_have_accessible_name("Pausing")
     await expect(button).to_have_attribute("aria-disabled", "true")
     await button.click(force=True)

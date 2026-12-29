@@ -84,13 +84,10 @@ _STREET_ADDRESS: Final = re.compile(
 )
 _A_PART_DONE: Final = re.compile(
     r"(?<![\d.])\d{1,2}\s*(?:completed\s+)?(?:/|-|(?:out\s+)?of)\s*\d{1,2}(?!\.?\d)"
-    r"|\d\s*%.*\bcompleted\b|^\s*completed\s+[\d.]+\s*%|\bcompleted\s+[\d.]+\s*%\s*of\b",
+    r"|\d\s*%.*\bcompleted\b|\bcompleted\s+[\d.]+\s*%",
     re.IGNORECASE,
 )
-_THE_US: Final = r"(?:usa?|united states(?: of america)?)"
-_POSTCODE_BESIDE_A_STATE: Final = re.compile(
-    rf"(?:{_THE_US} )?\d{{5,6}}(?:[- ]\d{{4}})?(?: {_THE_US})?"
-)
+_POSTCODE_IN_DIGITS: Final = re.compile(r"\b\d{5,6}(?:[- ]\d{4})?\b")
 _IN_A_COURSE_OF: Final = re.compile(
     r"^in\b.*\b(?:school|college|university|education|degree|diploma)\b"
 )
@@ -185,8 +182,9 @@ def _is_one_place(said: str, names: frozenset[str]) -> bool:
         or (
             not _joins_places(said)
             and any(
-                " ".join(words[:end]) in names and _are_states_or_countries(words[end:])
-                for end in range(1, len(words))
+                (not end or " ".join(words[:end]) in names)
+                and _are_states_or_countries(words[end:])
+                for end in range(len(words))
             )
         )
     )
@@ -202,15 +200,18 @@ def _joins_places(said: str) -> bool:
 
 
 def _is_a_code(words: Sequence[str], place: int) -> bool:
-    """ "Portland OR USA", unlike "Austin or US", "India to US" and "Dallas in 2027"."""
+    """ "Portland OR USA" and "Toronto ON Canada", unlike "Austin or US" and "Dallas in 2027"."""
     before, code = [word.casefold() for word in words[:place]], words[place]
     after = " ".join(words[place + 1 :]).casefold()
-    if not after or _POSTCODE_BESIDE_A_STATE.fullmatch(after):
+    country = _POSTCODE_IN_DIGITS.sub("", _POSTCODE.sub("", after)).split()
+    if not country:
         return True
-    return (
-        re.fullmatch(_THE_US, after) is not None
-        and code in _codes_of_us_states()
-        and not " ".join(words[: place + 1]).isupper()
+    meaning = gazetteer().names.get(tuple(country))
+    if meaning is None or meaning.kind == "city":
+        return False
+    return " ".join(country) != after or (
+        any(f"{one}-{code}" in _codes_of_regions() for one in meaning.countries)
+        and not " ".join(words[:place]).isupper()
         and not _is_a_state_or_country(before)
     )
 
@@ -249,10 +250,8 @@ def _codes_of_places() -> frozenset[str]:
 
 
 @cache
-def _codes_of_us_states() -> frozenset[str]:
-    return frozenset(
-        region.code.removeprefix("US-") for region in _regions() if region.code.startswith("US-")
-    )
+def _codes_of_regions() -> frozenset[str]:
+    return frozenset(region.code for region in _regions())
 
 
 @cache
