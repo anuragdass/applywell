@@ -275,12 +275,17 @@ async def test_the_state_says_that_the_answers_are_looked_at_again_first(
         page = (await client.get(live(attended))).text
         await save_user_fact(attended.account_id, FullName(name="Robin Reed"), database=database)
         waiting = (await state_of(client, attended)).text
+        async with database.unit_of_work() as session:
+            await set_paused(session, attended.account_id, paused=True)
+        while_paused = (await state_of(client, attended)).text
 
     heard = element(page, "live-state").attributes["hx-trigger"] or ""
     assert {"sse:profile", "sse:session-expired", "htmx:sseError from:body"} <= set(
         heard.split(", ")
     )
-    assert "This page can no longer be sent" in waiting
+    assert "cannot be sent as it was filled in" in waiting
+    assert "Your answers are looked at again first" in while_paused
+    assert "is paused" in while_paused
     assert "Your answers are looked at again first" in waiting
     assert "is being opened" not in waiting
 

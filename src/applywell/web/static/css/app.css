@@ -2420,18 +2420,12 @@ html:not(.can-copy) .command .button {
 
 .live:not(.live--shown) .live__shown,
 .live--shown .live__opening,
-.live--shown:has(.live__outdated) .live__help {
+.live:has(.live__outdated) :is(.live__shown, .live__help) {
   display: none;
 }
 
-.live--shown > :has(> .live__opening:only-child) {
+.live--shown > :has(> .live__opening) {
   position: absolute;
-}
-
-.live--shown > :has(> .live__outdated) {
-  position: sticky;
-  z-index: var(--layer-nav);
-  top: var(--space-2);
 }
 
 .live > :not(.live__shown),
