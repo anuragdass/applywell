@@ -1,18 +1,17 @@
-"""Skills, languages and credentials that questions ask about by name, and which of them are
-certainly not the same."""
+"""Skills, languages and credentials that questions ask about by name, and which of them have
+nothing to do with each other."""
 
 import re
 import tomllib
 from collections.abc import Iterable, Mapping
 from functools import cache, lru_cache
 from importlib.resources import files
-from typing import Final
+from typing import Final, Self
 
 import pycountry
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from applywell.services.application_answers.wording import plain_words
-from applywell.services.job_filter import equal_spellings
 from applywell.services.skill_search import skill_spellings
 
 CREDENTIALS: Final = (
@@ -21,8 +20,6 @@ CREDENTIALS: Final = (
 )  # fmt: skip
 # In plain words C, C++ and C# are one, so an answer about one would count for the others.
 _SYMBOL: Final = re.compile(r"[+#]|^.$")
-# Two letters stand inside too many other names.
-_SHORTEST_PART: Final = 3
 
 
 class _KnownSkills(BaseModel):
@@ -35,6 +32,19 @@ class _LanguageNames(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     same: tuple[tuple[str, ...], ...]
+
+
+class _UnrelatedNames(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    groups: tuple[tuple[str, ...], ...]
+
+    @model_validator(mode="after")
+    def require_each_name_once(self) -> Self:
+        names = [name for group in self.groups for name in group]
+        if len(set(names)) < len(names):
+            raise ValueError("a name is listed twice")
+        return self
 
 
 class _Language(BaseModel):
@@ -60,21 +70,10 @@ def known_languages() -> frozenset[str]:
 
 
 def is_certainly_not_asked_about(name: str, asked: str) -> bool:
-    """Only where both are known by name, since anything else can be another name for the same."""
-    held = plain_words(name)
-    names_asked = _names_in(asked)
-    return (
-        bool(names_asked)
-        and held in _all_names()
-        and not any(_may_be_one(held, one) for one in names_asked)
-    )
-
-
-def _may_be_one(one: str, other: str) -> bool:
-    if other in _spellings().get(one, frozenset((one,))):
-        return True
-    shorter, longer = sorted((one.replace(" ", ""), other.replace(" ", "")), key=len)
-    return len(shorter) >= _SHORTEST_PART and shorter in longer
+    """Only where it is stated, since most names have others that mean or include the same."""
+    held = _groups().get(plain_words(name))
+    wanted = {_groups().get(one) for one in _names_in(asked)}
+    return held is not None and bool(wanted) and wanted.isdisjoint((None, held))
 
 
 @lru_cache(maxsize=256)
@@ -89,10 +88,9 @@ def _all_names() -> frozenset[str]:
 
 
 @cache
-def _spellings() -> Mapping[str, frozenset[str]]:
-    skills = (group.spellings for group in (*equal_spellings().group, *skill_spellings().group))
-    groups = (*(frozenset(_plain_names(group)) for group in skills), *_same_languages())
-    return {name: group for group in groups for name in group}
+def _groups() -> Mapping[str, int]:
+    listed = _UnrelatedNames.model_validate(_read("unrelated_names.toml"))
+    return {name: number for number, group in enumerate(listed.groups) for name in group}
 
 
 @cache

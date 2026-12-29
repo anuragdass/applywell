@@ -1,0 +1,31 @@
+# A name has nothing to do with the names of the other groups, so an answer about one says nothing
+# about them. In plain words. Names within a group may include one another. Whoever knows a general
+# name, such as software development or accounting, may know several groups, so it is in none.
+groups = [
+  ["python", "django", "flask", "fastapi", "pandas", "numpy", "pytorch"],
+  ["java", "spring", "spring boot", "hibernate", "kotlin", "android"],
+  ["javascript", "js", "typescript", "react", "reactjs", "react js", "angular", "vue", "vue js",
+   "node", "node js", "nodejs", "next js", "express", "jquery", "html", "css"],
+  ["ruby", "ruby on rails", "rails"], ["php", "laravel"], ["rust"], ["cobol"],
+  ["swift", "objective c"],
+  ["docker", "kubernetes", "k8s", "helm", "openshift"],
+  ["salesforce", "apex"], ["sap", "abap"], ["autocad", "revit", "solidworks"],
+  ["excel", "microsoft excel", "ms excel", "word", "microsoft word", "ms word", "powerpoint",
+   "microsoft powerpoint", "outlook", "microsoft outlook", "microsoft office", "ms office",
+   "google sheets"],
+  ["photoshop", "adobe photoshop", "illustrator", "adobe illustrator", "indesign",
+   "adobe indesign", "after effects", "premiere pro"],
+  ["nursing", "nurse", "registered nurse", "rn", "lpn", "cna", "patient care", "cpr", "bls", "acls",
+   "first aid", "ehr", "emr", "medical billing", "phlebotomy"],
+  ["forklift", "cdl", "driving", "truck driving", "warehousing"],
+  ["cooking", "baking", "bartending", "food service", "restaurants"],
+  ["plumbing", "electrical work", "carpentry", "welding", "construction", "landscaping",
+   "gardening", "farming"],
+  ["cpa", "certified public accountant"], ["cfa", "chartered financial analyst"], ["cissp"],
+  ["pmp", "project management professional", "scrum master", "csm", "capm"],
+  ["english"], ["spanish", "castilian", "español"], ["french", "français"], ["german", "deutsch"],
+  ["italian"], ["russian"], ["arabic"], ["chinese", "mandarin", "cantonese"], ["japanese"],
+  ["korean"], ["hindi", "urdu", "hindustani"], ["tamil"], ["telugu"], ["kannada"], ["malayalam"],
+  ["bengali", "bangla"], ["gujarati"], ["marathi"], ["punjabi", "panjabi"], ["turkish"],
+  ["polish"], ["vietnamese"], ["thai"], ["greek"], ["hebrew"],
+]
