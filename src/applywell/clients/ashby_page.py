@@ -1,12 +1,13 @@
 """The page where an application to an Ashby job is filled in, as a person would fill it in."""
 
+import asyncio
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
 from importlib.resources import files
 from typing import ClassVar, Final
 from urllib.parse import parse_qsl, urlsplit
 
-from playwright.async_api import FilePayload, Locator, Request, Response
+from playwright.async_api import FilePayload, JSHandle, Locator, Request, Response, Route
 from pydantic import ValidationError
 
 from applywell.clients.application_page import (
@@ -45,7 +46,9 @@ from applywell.schemas.form_entries import (
 from applywell.schemas.job_boards import JobBoardAddress
 from applywell.schemas.submission_states import SendingOutcome, Stop
 
-_READ_FIELDS: Final = files("applywell.clients").joinpath("ashby_page.js").read_text("utf-8")
+_SCRIPTS: Final = files("applywell.clients")
+_READ_FIELDS: Final = _SCRIPTS.joinpath("ashby_page.js").read_text("utf-8")
+_WATCH_FOR_A_NOTICE: Final = _SCRIPTS.joinpath("ashby_put_off.js").read_text("utf-8")
 _PART: Final = ".ashby-application-form"
 _TEXT_FIELD: Final = f"{_PART}-input-text, {_PART}-input-textarea"
 _BOX_LABELS: Final = (
@@ -99,6 +102,7 @@ _TRAFFIC: Final = SiteTraffic(
 
 class AshbyPage(ApplicationPage):
     _FORM_AT: ClassVar[str] = "#form"
+    _put_off: JSHandle
 
     @property
     def _traffic(self) -> SiteTraffic:
@@ -131,11 +135,26 @@ class AshbyPage(ApplicationPage):
         return field_id
 
     async def _press(self) -> None:
+        # Watched from before the press, since the notice can be gone a moment after it.
+        self._put_off = await self._page.evaluate_handle(_WATCH_FOR_A_NOTICE, _STILL_SAVING)
         await super()._press()
-        still_saving = self._page.get_by_text(_STILL_SAVING).first
-        if await still_saving.count():
-            await still_saving.wait_for(state="hidden", timeout=self._load_milliseconds)
-            await super()._press()
+
+    async def _wait_for_a_reaction(self, application: asyncio.Future[Route]) -> None:
+        pressing = asyncio.ensure_future(self._press_again_once_saved())
+        try:
+            await super()._wait_for_a_reaction(application)
+        finally:
+            pressing.cancel()
+            await asyncio.wait([pressing])
+        if not application.done() and not pressing.cancelled():
+            pressing.result()
+
+    async def _press_again_once_saved(self) -> None:
+        """The page takes no press while it saves an answer, which it also does for the field that
+        the press leaves."""
+        while True:
+            await self._put_off.evaluate("notice => notice.gone")
+            await self._press()
 
     async def _why_nothing_left(self) -> Stop:
         found = await super()._why_nothing_left()

@@ -137,7 +137,7 @@ def test_slow_work_has_its_own_queues_and_limits(
         )
     )
 
-    assert app.amqp.router.route({}, REFRESH_BOARD_TASK)["queue"].name == "slow"
+    assert app.amqp.router.route({}, REFRESH_BOARD_TASK)["queue"].name == "boards"
     assert app.amqp.router.route({}, READ_RESUME_TASK)["queue"].name == "resumes"
     assert app.amqp.router.route({}, READ_POSTING_TASK)["queue"].name == "postings"
     assert app.amqp.router.route({}, PREPARE_APPLICATION_TASK)["queue"].name == "applications"

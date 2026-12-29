@@ -214,7 +214,8 @@ docker compose run --rm --build --no-deps preflight python -m applywell.check_ai
 |---|---|
 | `web` | Dashboard: FastAPI, Jinja templates and htmx |
 | `worker` | Celery worker for quick background jobs |
-| `slow-worker` | Celery worker for slow background jobs, such as reading job boards |
+| `slow-worker` | Celery worker for work that uses the AI model: reading resumes and job posts, preparing applications |
+| `board-worker` | Celery worker that reads the job boards |
 | `beat` | Celery scheduler |
 | `browser-worker` | Celery worker for jobs that use the browser; when it starts, it checks that the browser answers |
 | `browser` | Chromium on a network of its own, with every private address closed to it |

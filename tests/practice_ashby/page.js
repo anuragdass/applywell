@@ -21,7 +21,7 @@ const ask = async (operationName, variables) => {
 };
 const toast = (words) => {
   const shown = make("p", { textContent: words });
-  document.body.append(shown);
+  document.body.append(make("section", {}, shown));
   return shown;
 };
 
@@ -56,6 +56,11 @@ const textField = (entry, kind) => {
     error.remove();
     if (kind === "Url" && !input.value.includes(".")) input.after(error);
     else waiting = setTimeout(() => save(path, input.value), 60);
+  });
+  // Theirs saves it once more when it is left, also for the press on the button to send.
+  input.addEventListener("blur", () => {
+    clearTimeout(waiting);
+    if (input.value && !error.isConnected) save(path, input.value);
   });
   return [input];
 };
@@ -258,6 +263,7 @@ const submit = async () => {
   if (saving.size) {
     const words = "We're updating your application, please try again when they're finished.";
     toasts.add(toast(words));
+    document.querySelector(`.${PART}-submit-button`).disabled = PAGE.locksWhileSaving;
     return;
   }
   const operation = posting.surveyForms.length
@@ -269,6 +275,7 @@ const submit = async () => {
 };
 
 const draw = async () => {
+  await ask("ApiOrganizationFromHostedJobsPageName", { organizationHostedJobsPageName: "acme" });
   const answer = await ask("ApiJobPosting", { jobPostingId: PAGE.jobId });
   posting = answer.data.jobPosting;
   if (!posting) {

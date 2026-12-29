@@ -39,7 +39,7 @@ docker compose run --rm --no-deps -T -e POSTGRES_DB=$restored migrate \
   python -m applywell.secure_restored_data </dev/null
 
 echo "Saving the present data ..."
-docker compose stop web worker slow-worker browser-worker beat
+docker compose stop web worker slow-worker board-worker browser-worker beat
 trap 'echo "The backup was not restored. Start again with: docker compose up --detach" >&2' EXIT
 sh scripts/backup.sh
 

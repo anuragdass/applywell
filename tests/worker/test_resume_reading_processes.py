@@ -87,7 +87,7 @@ async def slow_worker(
         "--hostname",
         SLOW_NODE,
         "--queues",
-        "slow,resumes,postings,applications",
+        "resumes,postings,applications",
         "--concurrency",
         "1",
         **LIMITS | ai_at(server) | environment,
@@ -363,7 +363,7 @@ async def test_a_worker_killed_in_any_phase_leaves_the_reading_to_be_made_again(
     assert (interrupted.read_at, interrupted.unfinished_claims) == (None, 1)
     assert interrupted.leased_until is not None
     rig.server.delay_seconds = 0
-    rig.broker.delete("celery", "slow", "resumes", "unacked", "unacked_index")
+    rig.broker.delete("celery", "boards", "resumes", "unacked", "unacked_index")
     # One case waits for the lease to run out by itself; the others end it at once.
     if phase != "model call":
         await end_lease(rig.database, resume_id)
@@ -513,77 +513,15 @@ async def test_a_broker_emptied_after_the_claim_does_not_stop_the_reading(rig: R
         await read_successfully(rig.database, resume_id)
 
 
-async def test_a_resume_waits_for_one_job_board_read_at_most(rig: Rig) -> None:
+async def test_a_resume_does_not_wait_for_the_job_boards(rig: Rig) -> None:
     boards = [await add_named(rig.database, f"orchard-{number}") for number in range(5)]
     resume_id = await upload(rig.database, rig.account_id)
     for board_id in boards:
         rig.celery_app.send_task(REFRESH_BOARD_TASK, args=[str(board_id)])
     rig.send_reading(resume_id)
-    assert (rig.broker.llen("slow"), rig.broker.llen("resumes")) == (5, 1)
-    log = rig.folder / "slow.log"
+    assert (rig.broker.llen("boards"), rig.broker.llen("resumes")) == (5, 1)
 
-    async with slow_worker(rig.celery_app, log, rig.server, "tests.worker.fake_feeds"):
-        await logged(log, "succeeded in", 6)
-
-    finished = [line for line in log.read_text().splitlines() if "succeeded in" in line]
-    [position] = [number for number, line in enumerate(finished) if READ_RESUME_TASK in line]
-    assert position <= 1
-
-
-async def test_the_sweep_adds_nothing_while_resumes_still_wait_in_the_queue(
-    database: Database, account_id: UUID, broker: Redis, celery_app: Celery, tmp_path: Path
-) -> None:
-    other_id = await add_account(database, "other@example.com")
-    third_id = await add_account(database, "third@example.com")
-    for owner in (account_id, other_id, third_id):
-        await upload(database, owner)
-    log = tmp_path / "quick.log"
-
-    async with quick_worker(celery_app, log):
-
-        async def sweep(number: int) -> None:
-            celery_app.send_task(SWEEP_RESUMES_TASK)
-            await logged(log, "succeeded in", number)
-
-        for number in (1, 2, 3):
-            await sweep(number)
-        assert broker.llen("resumes") == 3
-        broker.delete("resumes")
-        await sweep(4)
-        assert broker.llen("resumes") == 3
-        broker.delete("resumes")
-
-
-async def test_a_sweep_takes_no_more_than_its_limit(
-    database: Database, account_id: UUID, broker: Redis, celery_app: Celery, tmp_path: Path
-) -> None:
-    other_id = await add_account(database, "other@example.com")
-    for owner in (account_id, other_id):
-        await upload(database, owner)
-    log = tmp_path / "quick.log"
-
-    async with celery_process(
-        log, "worker", "--hostname", NODE, "--queues", "celery", RESUME_SWEEP_LIMIT="1"
-    ):
-        celery_app.send_task(SWEEP_RESUMES_TASK)
-        await logged(log, "succeeded in")
-        assert broker.llen("resumes") == 1
-        broker.delete("resumes")
-        await settled()
-
-
-async def test_a_sweep_that_cannot_reach_the_database_logs_one_warning(
-    broker: Redis, celery_app: Celery, tmp_path: Path
-) -> None:
-    log = tmp_path / "quick.log"
-
-    async with celery_process(
-        log, "worker", "--hostname", NODE, "--queues", "celery", POSTGRES_PORT="1"
-    ):
-        celery_app.send_task(SWEEP_RESUMES_TASK)
-        await logged(log, "raised expected: OperationalError")
-        await settled()
-
-    output = log.read_text()
-    assert output.count("Due resumes not read, the database is unreachable") == 1
-    assert "Traceback" not in output
+    async with slow_worker(rig.celery_app, rig.folder / "slow.log", rig.server):
+        await read_successfully(rig.database, resume_id)
+        assert rig.broker.llen("boards") == 5
+        rig.broker.delete("boards")

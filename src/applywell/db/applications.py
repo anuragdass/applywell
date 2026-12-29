@@ -40,7 +40,7 @@ from applywell.db.models import (
 )
 from applywell.db.posting_readings import read_requirements
 from applywell.db.profile_facts import list_confirmed_facts
-from applywell.db.submission_guard import begun_for, withdraw_unsent
+from applywell.db.submission_guard import begun_for, lock_applications, withdraw_unsent
 from applywell.schemas.application_answers import ForThePerson
 from applywell.schemas.applications import (
     ApplicationBasis,
@@ -186,7 +186,14 @@ async def finish_preparation(
     """Whether the person is now asked for something that they do not know of yet. What was approved
     before has to be approved again. None, and nothing written, when a newer claim has taken over
     or the application was changed meanwhile."""
-    kept = await _end_claim(
+    held = await lock_applications(
+        session,
+        _APPLICATION.id == claim.application_id,
+        _APPLICATION.leased_until == claim.leased_until,
+    )
+    if not held:
+        return None
+    await _end_claim(
         session,
         claim,
         state=state,
@@ -196,8 +203,6 @@ async def finish_preparation(
         held_back=_waits_for_the_person(),
         approval_ended=or_(_APPLICATION.approval_ended, _is_approved_by_the_person()),
     )
-    if not kept:
-        return None
     withdrawn = await withdraw_unsent(session, claim.account_id, [claim.posting_id])
     before = await read_answers(session, claim.application_id)
     await _keep_answers(session, claim.application_id, settled)
@@ -368,10 +373,11 @@ async def prepare_anew(
 ) -> None:
     """For everybody who has not applied yet, since the form asks something else now. An answer to
     a question that has changed goes, even when the person gave it: it answered other words."""
+    locked = await lock_applications(session, _APPLICATION.posting_id == posting_id)
     again = await session.execute(
         update(_APPLICATION)
         .where(
-            _APPLICATION.posting_id == posting_id,
+            _APPLICATION.id.in_(locked),
             ~begun_for(_APPLICATION.account_id, _APPLICATION.posting_id),
         )
         .values(
@@ -435,18 +441,16 @@ async def read_answers(session: AsyncSession, application_id: UUID) -> tuple[Set
     return tuple(SettledQuestion.model_validate(row) for row in answers.mappings())
 
 
-async def _end_claim(session: AsyncSession, claim: ApplicationClaim, **outcome: object) -> bool:
+async def _end_claim(session: AsyncSession, claim: ApplicationClaim, **outcome: object) -> None:
     """Writes nothing when a newer claim, known by its other lease end, has taken over."""
-    ended = await session.scalar(
+    await session.execute(
         update(_APPLICATION)
         .where(
             _APPLICATION.id == claim.application_id,
             _APPLICATION.leased_until == claim.leased_until,
         )
         .values(leased_until=None, updated_at=func.now(), **outcome)
-        .returning(_APPLICATION.id)
     )
-    return ended is not None
 
 
 async def _keep_answers(

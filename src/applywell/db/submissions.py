@@ -25,6 +25,7 @@ from applywell.db.models import (
     SubmissionRecord,
 )
 from applywell.db.profile_facts import list_confirmed_facts
+from applywell.db.submission_guard import lock_applications
 from applywell.schemas.applications import WantedJob
 from applywell.schemas.events import ApplicationsChanged
 from applywell.schemas.submission_states import (
@@ -125,6 +126,21 @@ async def hold_back(session: AsyncSession, job: WantedJob, *, held: bool) -> Non
     )
 
 
+async def leave_to_the_person(session: AsyncSession, job: WantedJob) -> bool:
+    """True when it did not wait for them before."""
+    left = await session.scalar(
+        update(_APPLICATION)
+        .where(
+            _APPLICATION.account_id == job.account_id,
+            _APPLICATION.posting_id == job.posting_id,
+            ~_APPLICATION.held_back,
+        )
+        .values(held_back=True)
+        .returning(_APPLICATION.id)
+    )
+    return left is not None
+
+
 async def settle_unconfirmed(session: AsyncSession, job: WantedJob, *, arrived: bool) -> bool:
     """Only the person can find out what became of it."""
     stop = None if arrived else Stop(reason="not_arrived").model_dump(mode="json")
@@ -147,6 +163,7 @@ async def settle_unconfirmed(session: AsyncSession, job: WantedJob, *, arrived: 
 async def record_applied_by_hand(session: AsyncSession, job: WantedJob) -> bool:
     """From then on it counts as applied to, so that no second application is sent."""
     await require_account(session, job.account_id, one_at_a_time=True)
+    await _lock_application(session, job)
     done = {"state": "by_hand", "stop": None, "ended_at": func.now(), "by_agent": False}
     recorded = await session.scalar(
         insert(_SUBMISSION)
@@ -365,6 +382,7 @@ async def end_sending(
 
 async def stop_submission(session: AsyncSession, claim: SubmissionClaim, stop: Stop) -> bool:
     """Before anything was sent. False when this claim no longer holds."""
+    await _lock_application(session, claim)
     stopped = await session.scalar(
         update(_SUBMISSION)
         .where(_is_held(claim))
@@ -413,6 +431,14 @@ async def end_interrupted_sendings(session: AsyncSession, after_seconds: float) 
     for account_id in accounts:
         await publish_event(session, account_id, ApplicationsChanged())
     return accounts
+
+
+async def _lock_application(session: AsyncSession, job: WantedJob | SubmissionClaim) -> None:
+    await lock_applications(
+        session,
+        _APPLICATION.account_id == job.account_id,
+        _APPLICATION.posting_id == job.posting_id,
+    )
 
 
 def _is_held(claim: SubmissionClaim) -> ColumnElement[bool]:

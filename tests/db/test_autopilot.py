@@ -23,6 +23,7 @@ from applywell.db.autopilot import (
     turn_on,
 )
 from applywell.db.connection import Database
+from applywell.db.events import publish_event
 from applywell.db.job_decisions import choose_for_the_person
 from applywell.db.models import (
     ApplicationRecord,
@@ -33,7 +34,7 @@ from applywell.db.models import (
 )
 from applywell.db.restored_data import secure_restored_data
 from applywell.db.submission_guard import withdraw_unsent
-from applywell.db.submissions import approve, hold_back
+from applywell.db.submissions import approve, begin_sending, hold_back, stop_submission
 from applywell.graphs import application
 from applywell.schemas.applications import (
     ApplicationClaim,
@@ -42,6 +43,7 @@ from applywell.schemas.applications import (
     WantedJob,
 )
 from applywell.schemas.autopilot import Autopilot, AutopilotRules
+from applywell.schemas.events import ApplicationsChanged
 from applywell.schemas.profile import FullName
 from applywell.services.applications import (
     forget_applied_by_hand,
@@ -52,6 +54,8 @@ from applywell.services.job_decisions import decide_on_job
 from tests.conftest import add_account, delete_account, eventually, is_blocked_on_a_lock
 from tests.db.test_submissions import (
     CAPTCHA,
+    PER_DAY,
+    SENT,
     Ready,
     approve_as_shown,
     begin,
@@ -485,6 +489,28 @@ async def test_a_preparation_that_ends_after_a_newer_one_changes_nothing(
     assert await approvals(database) == [True]
 
 
+async def test_a_preparation_that_ends_after_a_newer_one_leaves_its_approval_alone(
+    database: Database,
+    ai: Settings,
+    on_autopilot: UUID,
+    job: WantedJob,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await ask_in_form(database, job.posting_id, EMAIL)
+    of_the_newer: list[SubmissionRecord] = []
+
+    async def prepare_meanwhile() -> None:
+        await end_wait(database)
+        await prepare(database, ai, job, with_model=False)
+        of_the_newer.append(await only(database))
+
+    during_the_next_preparation(monkeypatch, prepare_meanwhile)
+    await prepare(database, ai, job, with_model=False)
+
+    assert (await only(database)).id == of_the_newer[0].id
+    assert not await is_held_back(database)
+
+
 async def test_a_profile_that_changes_during_the_decision_leads_to_another_look(
     database: Database,
     ai: Settings,
@@ -700,6 +726,81 @@ async def test_turning_it_off_waits_for_a_preparation_that_is_just_ending(
 
     assert await records(database) == []
     assert await is_held_back(database)
+
+
+async def test_having_applied_oneself_waits_for_a_preparation_that_is_just_ending(
+    database: Database, on_autopilot: UUID, ready: Ready
+) -> None:
+    wanted = await ready("Gardener")
+    async with database.unit_of_work() as session:
+        await withdraw_unsent(session, on_autopilot, [wanted.posting_id])
+    async with database.unit_of_work() as session:
+        await hold_back(session, wanted, held=False)
+        await publish_event(session, on_autopilot, ApplicationsChanged())
+        recorded = asyncio.create_task(record_applied_by_hand(wanted, database=database))
+        await eventually(lambda: is_blocked_on_a_lock(database))
+        assert await approve_for_the_person(session, wanted, COMPANY_LIMIT) == "approved"
+
+    assert not await recorded
+    assert await approvals(database) == [True]
+
+
+@pytest.mark.usefixtures("on_autopilot")
+@pytest.mark.parametrize(
+    "meanwhile", ["a preparation begins", "a preparation ends", "the form changes"]
+)
+async def test_one_that_is_just_being_stopped_waits_for_the_person(
+    database: Database,
+    ai: Settings,
+    ready: Ready,
+    *,
+    monkeypatch: pytest.MonkeyPatch,
+    meanwhile: str,
+) -> None:
+    wanted = await ready("Gardener")
+    claimed = await claim(database, wanted)
+    await change_the_name(database, wanted)
+    stops: list[asyncio.Task[None]] = []
+
+    async def begin_to_stop() -> None:
+        about_to_end = asyncio.Event()
+
+        async def stop() -> None:
+            async with database.unit_of_work() as session:
+                assert await stop_submission(session, claimed, CAPTCHA)
+                about_to_end.set()
+                await eventually(lambda: is_blocked_on_a_lock(database))
+
+        stops.append(asyncio.create_task(stop()))
+        await about_to_end.wait()
+
+    if meanwhile == "a preparation ends":
+        during_the_next_preparation(monkeypatch, begin_to_stop)
+    else:
+        await begin_to_stop()
+    if meanwhile == "the form changes":
+        await prepare_for_a_changed_form(database, wanted)
+    await prepare(database, ai, wanted, with_model=False)
+    await asyncio.gather(*stops)
+
+    assert len(stops) == 1
+    assert await is_held_back(database)
+    assert await approvals(database) == []
+
+
+async def test_a_form_that_changes_leaves_a_sending_alone_that_is_just_beginning(
+    database: Database, on_autopilot: UUID, ready: Ready
+) -> None:
+    wanted = await ready("Gardener")
+    claimed = await claim(database, wanted)
+    async with database.unit_of_work() as session:
+        assert await begin_sending(session, claimed, SENT, per_day=PER_DAY)
+        changed = asyncio.create_task(prepare_for_a_changed_form(database, wanted))
+        await eventually(lambda: is_blocked_on_a_lock(database))
+    await changed
+
+    now = await shown(database, wanted)
+    assert (now.state, now.submission) == ("ready", "sending")
 
 
 @asynccontextmanager

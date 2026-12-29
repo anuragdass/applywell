@@ -367,12 +367,12 @@ async def test_a_captcha_is_left_to_the_person(page: Page) -> None:
     assert (record.asked, practice.applications) == (0, [])
 
 
-async def test_a_page_that_does_nothing_has_failed(page: Page) -> None:
+async def test_a_page_that_does_nothing_is_reported_as_that(page: Page) -> None:
     practice = PracticeLever()
     practice.sends["captcha"] = "silent"
     form, _ = await filled(page, practice)
 
-    assert await form.send(Record().begin) == Stop(reason="page_failed")
+    assert await form.send(Record().begin) == Stop(reason="no_reaction")
 
 
 async def test_what_the_page_refuses_is_named_and_nothing_is_sent(page: Page) -> None:

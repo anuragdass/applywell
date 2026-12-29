@@ -13,7 +13,7 @@ from applywell.db.models import (
     JobPostingRecord,
     SubmissionRecord,
 )
-from applywell.db.submission_guard import has_applied, withdraw_unsent
+from applywell.db.submission_guard import has_applied, lock_applications, withdraw_unsent
 from applywell.schemas.job_decisions import Decision, JobState
 
 # Any number will do, as long as nothing else takes the same advisory lock namespace.
@@ -164,12 +164,10 @@ async def _forget_decisions(
 
 async def _withdraw_unsent_copies(session: AsyncSession, account_id: UUID, job_id: UUID) -> None:
     copies = select(JobPostingRecord.id).where(JobPostingRecord.same_job_id == job_id)
-    # The application first, as everywhere: a sending that begins takes them in this order too.
-    await session.execute(
-        select(ApplicationRecord.id)
-        .where(ApplicationRecord.account_id == account_id, ApplicationRecord.posting_id.in_(copies))
-        .order_by(ApplicationRecord.id)
-        .with_for_update()
+    await lock_applications(
+        session,
+        ApplicationRecord.account_id == account_id,
+        ApplicationRecord.posting_id.in_(copies),
     )
     # What the person says yes to once more goes on, and an approval that ends here was not renewed.
     submitted = exists().where(

@@ -20,7 +20,7 @@ from applywell.services.board_refresh import (
     refresh_claimed_board,
 )
 from applywell.services.job_boards import add_starter_boards
-from applywell.worker.queues import SLOW_QUEUE, waiting_messages
+from applywell.worker.queues import BOARD_QUEUE, waiting_messages
 from applywell.worker.runtime import WorkerRuntime, run_in_worker, run_slow_in_worker
 
 HEARTBEAT_TASK = "applywell.heartbeat"
@@ -76,9 +76,9 @@ async def _abandon_board(claim: BoardClaim, failure: FeedFailure, runtime: Worke
 
 
 async def _queue_due_boards(runtime: WorkerRuntime) -> None:
-    waiting = waiting_messages(refresh_board.app, SLOW_QUEUE)
+    waiting = waiting_messages(refresh_board.app, BOARD_QUEUE)
     if waiting >= runtime.settings.board_sweep_limit:
-        logger.warning("Due job boards not queued, %d slow tasks are already waiting", waiting)
+        logger.warning("Due job boards not queued, %d are already waiting", waiting)
         return
     async with runtime.database.unit_of_work() as session:
         board_ids = await due_board_ids(session, runtime.settings.board_sweep_limit)

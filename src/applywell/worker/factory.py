@@ -16,12 +16,12 @@ from applywell.worker.interview_tasks import PREPARE_INTERVIEW_TASK, SWEEP_INTER
 from applywell.worker.posting_tasks import READ_POSTING_TASK, SWEEP_POSTINGS_TASK
 from applywell.worker.queues import (
     APPLICATION_QUEUE,
+    BOARD_QUEUE,
     BROWSER_QUEUE,
     CHECK_BROWSER_TASK,
     POSTING_QUEUE,
     RESUME_QUEUE,
     SEND_APPLICATION_TASK,
-    SLOW_QUEUE,
 )
 from applywell.worker.recruiter_email_tasks import (
     PREPARE_RECRUITER_EMAIL_TASK,
@@ -95,7 +95,7 @@ def create_celery(settings: Settings) -> Celery:
             SEND_RECRUITER_EMAIL_TASK: slow_limits,
         },
         task_routes={
-            REFRESH_BOARD_TASK: {"queue": SLOW_QUEUE},
+            REFRESH_BOARD_TASK: {"queue": BOARD_QUEUE},
             READ_RESUME_TASK: {"queue": RESUME_QUEUE},
             READ_POSTING_TASK: {"queue": POSTING_QUEUE},
             PREPARE_APPLICATION_TASK: {"queue": APPLICATION_QUEUE},

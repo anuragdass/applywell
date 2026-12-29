@@ -18,7 +18,7 @@ from applywell.db.applications import finish_preparation, load_basis
 from applywell.db.autopilot import approve_for_the_person
 from applywell.db.connection import Database
 from applywell.db.fitted_resumes import keep_made_resume
-from applywell.db.submissions import hold_back
+from applywell.db.submissions import leave_to_the_person
 from applywell.schemas.application_answers import QuestionOutcome
 from applywell.schemas.applications import ApplicationBasis, ApplicationClaim, WantedJob
 from applywell.schemas.fitted_resumes import FittedResume
@@ -155,17 +155,15 @@ async def _keep(state: _Finished, runtime: Runtime[PreparationContext]) -> None:
         if is_news is None:
             return
         job = WantedJob(account_id=claim.account_id, posting_id=claim.posting_id)
-        if needs_a_look(outcomes, basis):
-            await hold_back(session, job, held=True)
+        is_left = needs_a_look(outcomes, basis) and await leave_to_the_person(session, job)
+        tells = is_news or made or (is_left and state_now == "ready")
         settings = runtime.context.settings
         outcome = (
             await approve_for_the_person(session, job, settings.company_limit)
             if state_now == "ready"
             else None
         )
-        if outcome == "left_to_the_person" or (
-            outcome in (None, "still_waits") and (is_news or made)
-        ):
+        if outcome == "left_to_the_person" or (outcome in (None, "still_waits") and tells):
             await plan_alert(session, claim.account_id, settings)
 
 

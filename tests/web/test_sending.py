@@ -454,6 +454,7 @@ STOPS: Mapping[StopReason, str] = {
     "page_differs": "could not be filled in completely",
     "form_gone": "no longer has a form",
     "page_failed": "did not work",
+    "no_reaction": "did nothing when its button to send was pressed",
     "security_code": "a code that it sends to your email address",
     "captcha": "a check that only a person can do",
     "answers_refused": "did not accept every answer",

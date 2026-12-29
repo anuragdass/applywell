@@ -69,11 +69,11 @@ class ApplicationPage(ABC):
         async with self._gate.expecting() as application:
             try:
                 await self._press()
+                await self._wait_for_a_reaction(application)
             except PlaywrightTimeoutError:
                 if await self._button.is_disabled():
                     return Stop(reason="captcha")
                 raise
-            await self._wait_for_a_reaction(application)
             if not application.done():
                 return await self._why_nothing_left()
             route = application.result()
@@ -187,7 +187,7 @@ class ApplicationPage(ABC):
             for field in await self.fields()
             if field.refused
         )
-        return Stop(reason="page_differs" if problems else "page_failed", problems=problems)
+        return Stop(reason="page_differs" if problems else "no_reaction", problems=problems)
 
     async def _outcome_of(self, route: Route) -> SendingOutcome | Stop:
         try:

@@ -36,6 +36,7 @@ from tests.web.conftest import (
     RECORD_PRESSES_SENT,
     RunningApp,
     after_the_quiet_moment,
+    at_rest,
     running_app,
     sent_from,
     stop_the_clock,
@@ -221,6 +222,7 @@ async def test_pressing_pause_twice_asks_once_and_says_so(
     await browser.add_init_script(RECORD_A_SWAP)
     page = await open_dashboard(browser, quiet_app)
     await settled(page)
+    await at_rest(page)
     held: list[Route] = []
 
     async def hold(route: Route) -> None:
@@ -257,6 +259,7 @@ async def test_a_live_refresh_during_a_request_keeps_the_button_busy(
     await browser.add_init_script(RECORD_A_SWAP)
     page = await open_dashboard(browser, quiet_app)
     await settled(page)
+    await at_rest(page)
     held: list[Route] = []
 
     async def hold(route: Route) -> None:
@@ -293,6 +296,7 @@ async def test_a_double_press_on_pause_pauses_and_a_later_press_resumes(
     await browser.add_init_script(RECORD_PRESSES_SENT)
     page = await open_dashboard(browser, quiet_app)
     await settled(page)
+    await at_rest(page)
     await stop_the_clock(page)
     held: list[tuple[Route, APIResponse]] = []
 
@@ -355,6 +359,7 @@ async def test_a_late_answer_to_pause_never_shows_that_the_resumed_agent_is_paus
     await browser.add_init_script(RECORD_PRESSES_SENT)
     page = await open_dashboard(browser, quiet_app)
     await settled(page)
+    await at_rest(page)
     held: list[tuple[Route, APIResponse]] = []
 
     async def hold_the_answer(route: Route) -> None:
@@ -397,6 +402,7 @@ async def test_a_refresh_older_than_the_answer_to_pause_is_not_drawn_over_it(
     await browser.add_init_script(RECORD_PRESSES_SENT)
     page = await open_dashboard(browser, quiet_app)
     await settled(page)
+    await at_rest(page)
     monkeypatch.setattr(quiet_app.context.broker, "publish", lambda *_: None)
     held: list[tuple[Route, APIResponse]] = []
 
@@ -433,6 +439,7 @@ async def test_a_failure_that_pause_answers_with_is_not_cleared_by_a_redraw(
 
     page = await open_dashboard(browser, quiet_app)
     await open_streams(quiet_app, 1)
+    await at_rest(page)
     monkeypatch.setattr(overview, "set_paused", broken)
 
     await page.locator("#agent-toggle").click()
@@ -446,6 +453,7 @@ async def test_a_button_can_be_pressed_again_after_its_request_failed(
     browser: BrowserContext, quiet_app: RunningApp
 ) -> None:
     page = await open_dashboard(browser, quiet_app)
+    await at_rest(page)
     await page.route("**/agent/pause", lambda route: route.abort())
     button = page.locator("#agent-toggle")
 
@@ -462,6 +470,7 @@ async def test_a_request_without_an_answer_ends_in_words_and_a_working_button(
     await browser.add_init_script(RECORD_A_SWAP)
     page = await open_dashboard(browser, quiet_app)
     await settled(page)
+    await at_rest(page)
     await open_streams(quiet_app, 1)
     held: list[Route] = []
 
@@ -492,6 +501,7 @@ async def test_a_form_is_free_again_when_the_page_it_leads_to_does_not_open(
 ) -> None:
     page = await open_dashboard(browser, quiet_app)
     await open_streams(quiet_app, 1)
+    await at_rest(page)
     await page.clock.install()
     await page.route("**/login", lambda route: route.fulfill(status=204))
     await browser.clear_cookies()
@@ -523,11 +533,6 @@ COUNT_NOTICES = """() => {
 }"""
 
 
-STATUS_AT_REST = """() =>
-  performance.getEntriesByType("resource").some(({ name }) => name.endsWith("/agent/status"))
-  && !document.querySelector(".htmx-request, .htmx-swapping, .htmx-settling")"""
-
-
 @pytest.mark.parametrize("ending", ["timeout", "failed connection"])
 @pytest.mark.parametrize("replaced", [True, False])
 async def test_a_missing_answer_is_reported_once_also_when_the_form_was_replaced(
@@ -535,7 +540,7 @@ async def test_a_missing_answer_is_reported_once_also_when_the_form_was_replaced
 ) -> None:
     page = await open_dashboard(browser, quiet_app)
     await open_streams(quiet_app, 1)
-    await page.wait_for_function(STATUS_AT_REST)
+    await at_rest(page)
     held: list[Route] = []
 
     async def hold(route: Route) -> None:
@@ -633,6 +638,7 @@ async def form_page(browser: BrowserContext, quiet_app: RunningApp) -> FormPage:
     await browser.add_init_script(RECORD_A_SWAP)
     page = await open_dashboard(browser, quiet_app)
     await settled(page)
+    await at_rest(page)
     shown = FormPage(page, quiet_app)
 
     async def answer(route: Route) -> None:
@@ -1283,6 +1289,7 @@ async def test_try_again_fetches_the_status_when_no_event_will_follow(
     await browser.add_init_script(RECORD_A_SWAP)
     page = await open_dashboard(browser, quiet_app)
     await settled(page)
+    await at_rest(page)
     with monkeypatch.context() as patched:
         patched.setattr(overview, "get_agent_state", exhausted)
         quiet_app.context.broker.publish_to_everyone("refresh")

@@ -11,6 +11,7 @@ type StopReason = Literal[
     "page_differs",
     "form_gone",
     "page_failed",
+    "no_reaction",
     "security_code",
     "captcha",
     "answers_refused",

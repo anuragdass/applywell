@@ -3,7 +3,7 @@
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Final
+from typing import Final, Literal
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -71,6 +71,9 @@ async def send_waiting_alert(
         if claim is None:
             return
         message = await read_waiting_alert(session, claim.account_id)
+        if message == "not_yet":
+            await put_back_alert(session, claim, settings.alert_gather_seconds, counts=False)
+            return
     keys = await alerts.keys()
     if message is None or keys is None or _is_tried_too_often(claim, settings):
         await _end(claim, database)
@@ -92,10 +95,16 @@ async def send_waiting_alert(
             await end_sent_alert(session, claim, spacing_seconds=settings.alert_spacing_seconds)
 
 
-async def read_waiting_alert(session: AsyncSession, account_id: UUID) -> PushMessage | None:
-    return waiting_alert(
-        await list_wanted(session, account_id), await list_recruiter_emails(session, account_id)
-    )
+async def read_waiting_alert(
+    session: AsyncSession, account_id: UUID
+) -> PushMessage | Literal["not_yet"] | None:
+    """Not yet while the answers of an application are looked at again, since what it asks for then
+    is no news and plans no other alert."""
+    applications = await list_wanted(session, account_id)
+    message = waiting_alert(applications, await list_recruiter_emails(session, account_id))
+    if message is None and any(map(_is_prepared, applications)):
+        return "not_yet"
+    return message
 
 
 def waiting_alert(
@@ -114,6 +123,12 @@ def waiting_alert(
                 title=title, body=words.body, topic="applications", path=APPLICATIONS_PATH
             )
     return _alert_of_emails([one for one in emails if one.state in WAITING_STATES])
+
+
+def _is_prepared(application: WantedApplication) -> bool:
+    return application.state == "preparing" and (
+        last_known_standing(application) is Standing.PREPARING
+    )
 
 
 def _alert_of_emails(waiting: Sequence[ListedEmail]) -> PushMessage | None:
