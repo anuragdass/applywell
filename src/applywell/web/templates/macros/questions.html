@@ -1,6 +1,14 @@
 {% import "macros/ui.html" as ui %}
 {% import "macros/forms.html" as forms %}
 
+{% macro because(field, out_of_band=false) %}
+<ul{{ {"id": field.name ~ "-because", "hx-swap-oob": "true" if out_of_band else none}|xmlattr }}>
+  {% for line in field.because %}
+  <li><bdi>{{ line }}</bdi></li>
+  {% endfor %}
+</ul>
+{% endmacro %}
+
 {% macro question(field) %}
 {% set shared = {"errors": field.errors, "hint": field.hint, "optional": not field.question.required} %}
 <div class="question">
@@ -25,11 +33,7 @@
   <div class="question__suggested">
     <p>Suggested by the AI. Change it if it is not right.</p>
     {% call ui.disclosure("What it is based on") %}
-    <ul>
-      {% for line in field.because %}
-      <li><bdi>{{ line }}</bdi></li>
-      {% endfor %}
-    </ul>
+    {{ because(field) }}
     {% endcall %}
   </div>
   {% endif %}

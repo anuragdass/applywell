@@ -1,3 +1,9 @@
 {% include "partials/home_headline.html" if same_thing else "partials/home_next.html" %}
+{% if same_suggestion %}
+{% import "macros/forms.html" as forms %}
+{% import "macros/questions.html" as questions %}
+{{ forms.hidden_field("profile_version", part.thing.profile_version, attributes={"id": "next-profile", "hx-swap-oob": "true"}) }}
+{% if part.thing.field.because %}{{ questions.because(part.thing.field, out_of_band=true) }}{% endif %}
+{% endif %}
 {% set out_of_band = true %}
 {% include "partials/home_after.html" %}

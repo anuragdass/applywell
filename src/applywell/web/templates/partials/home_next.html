@@ -12,7 +12,7 @@
   </div>
   {% if thing.field %}
   {% call forms.form("next-form", thing.path ~ "?back=home", session_csrf_token, class="stack", attributes={"novalidate": ""}) %}
-    {{ forms.hidden_field("profile_version", thing.profile_version) }}
+    {{ forms.hidden_field("profile_version", thing.profile_version, attributes={"id": "next-profile"}) }}
     {{ forms.hidden_field("only", thing.field.question.id) }}
     {{ questions.question(thing.field) }}
     {{ ui.button("Save and go on", busy_label="Saving", id="next-save") }}
