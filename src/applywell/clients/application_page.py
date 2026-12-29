@@ -19,6 +19,7 @@ from applywell.schemas.place_names import folded_place_name
 from applywell.schemas.submission_states import SendingOutcome, Stop
 
 CLIENT_ERRORS: Final = range(400, 500)
+_LOCKED: Final = ":disabled, [aria-disabled=true]"
 _FIELDS: TypeAdapter[tuple[PageField, ...]] = TypeAdapter(tuple[PageField, ...])
 
 
@@ -187,7 +188,11 @@ class ApplicationPage(ABC):
             for field in await self.fields()
             if field.refused
         )
-        return Stop(reason="page_differs" if problems else "no_reaction", problems=problems)
+        if problems:
+            return Stop(reason="page_differs", problems=problems)
+        # Without a mistake to correct, a page locks its button while it checks who is pressing.
+        is_checking = await self._button.and_(self._page.locator(_LOCKED)).count()
+        return Stop(reason="captcha" if is_checking else "no_reaction")
 
     async def _outcome_of(self, route: Route) -> SendingOutcome | Stop:
         try:

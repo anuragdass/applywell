@@ -163,6 +163,8 @@ class PracticeAshby:
             await route.fulfill(status=204, headers={"access-control-allow-origin": "*"})
         elif address.path == _API:
             await self._operate(route, parse_qs(address.query)["op"][0])
+        elif address.path == "/recaptcha/enterprise/bframe":
+            await route.fulfill(content_type="text/html", body="<p>Which of these is a tree?</p>")
         else:
             await route.abort()
 
